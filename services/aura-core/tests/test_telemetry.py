@@ -1449,6 +1449,12 @@ async def test_coordinator_records_actual_execution_boundaries() -> None:
     output = next(item for item in measurements if item.metric == "output_tokens")
     assert output.value == 3
     assert dict(output.dimensions)["token_estimator"] == "chars_div_4_ceil"
+    # Input usage is a count-only estimate of the compiled provider messages.
+    input_usage = next(item for item in measurements if item.metric == "input_tokens")
+    assert input_usage.component_id == "aura.runtime.model_inference"
+    assert input_usage.value >= 1
+    assert dict(input_usage.dimensions)["token_estimator"] == "chars_div_4_ceil"
+    assert "question" not in repr(input_usage)
     duration = next(item for item in measurements if item.metric == "run_duration_ms")
     assert dict(duration.dimensions)["status"] == "completed"
     assert all(item.trace_id == run.id.hex for item in measurements)
