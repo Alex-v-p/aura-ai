@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deciding, menu and Advanced states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2i-split{display:flex;flex:1 1 auto;min-height:0;align-items:stretch;position:relative}
+.w2i-split > .page{flex:1 1 auto;min-width:0;padding:28px 24px 48px}
+.w2i-h{display:flex;flex-direction:column;gap:16px}
+.aura .tabs{overflow-y:hidden}
+.w2i-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 7px;border-radius:999px;background:var(--surface-sunken);color:var(--text-muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.aura a.tab{color:var(--text-muted)}
+.aura a.tab.on{color:var(--text)}
+.tab.on .w2i-n{background:var(--accent-subtle);color:var(--accent-text)}
+.w2i-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2i-day{font-size:13px;font-weight:650;color:var(--text-muted);margin:4px 0 -4px}
+.w2i-row{align-items:center}
+.w2i-row .w2i-rl{display:flex;flex-direction:column;color:var(--text);min-width:0;flex:1 1 auto}
+.w2i-row .w2i-rl:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.w2i-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2i-row.sel{background:var(--accent-subtle)}
+.w2i-row.sel{box-shadow:inset 3px 0 0 var(--accent)}
+.w2i-row.read .t{font-weight:500;color:var(--text-muted)}
+.w2i-unread{width:8px;height:8px;flex:0 0 8px;border-radius:999px;background:var(--accent)}
+.w2i-gap{width:8px;flex:0 0 8px}
+.w2i-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--text-muted)}
+.w2i-out{font-size:13px;color:var(--text-muted);white-space:nowrap}
+.w2i-out b{font-weight:600;color:var(--text)}
+.w2i-dl{font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--text-muted)}
+.w2i-dt{font-size:19px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.w2i-what{display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:var(--r-md);background:var(--surface-subtle);border:1px solid var(--border)}
+.w2i-quote{font-size:16px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.w2i-when{display:flex;align-items:center;gap:8px;font-size:14px}
+.w2i-when svg{width:16px;height:16px;color:var(--text-muted)}
+.w2i-acts{display:flex;gap:8px}
+.w2i-acts .btn{flex:1 1 0}
+.w2i-link{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.w2i-link svg{width:16px;height:16px}
+.details summary svg{width:16px;height:16px}
+.w2i-adv dl{grid-template-columns:110px minmax(0,1fr);font-size:13px}
+.w2i-adv dd{overflow-wrap:anywhere}
+.w2i-adv .mono{font-size:12px}
+.w2i-cp{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--text-muted);vertical-align:middle;cursor:pointer}
+.w2i-cp svg{width:14px;height:14px}
+.w2i-final{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-md);background:var(--surface-sunken);font-size:14px}
+.w2i-final svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px;color:var(--text-muted)}
+.w2i-steps{display:flex;flex-direction:column;gap:0;font-size:14px}
+.w2i-step{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:6px 0}
+.w2i-step i{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:12px;font-weight:700;background:var(--surface-sunken);color:var(--text-muted)}
+.w2i-step.done i{background:var(--success-surface);color:var(--success-text)}
+.w2i-step.now i{background:var(--warning-surface);color:var(--warning-text)}
+.w2i-step i svg{width:14px;height:14px}
+.w2i-step b{font-weight:600}
+.w2i-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:2}
+.dark .w2i-scrim{background:rgb(0 0 0 / .62)}
+.w2i-menu{position:absolute;z-index:3;min-width:236px;max-width:280px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.w2i-menu button,.w2i-menu a{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 12px;border:0;background:none;border-radius:var(--r-sm);font:inherit;font-size:14px;font-weight:500;color:var(--text);text-align:left;cursor:pointer}
+.w2i-menu button:hover,.w2i-menu .hv{background:var(--surface-subtle)}
+.w2i-menu svg{width:16px;height:16px;color:var(--text-muted)}
+.w2i-menu hr{border:0;border-top:1px solid var(--border);margin:6px 0}
+.w2i-menu .note{font-size:12px;color:var(--text-muted);padding:4px 12px 6px}
+.w2i-lift{position:relative;z-index:3;background:var(--surface)}
+.w2i-toastwrap{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:4}
+.w2i-sheetback{display:none}
+.w2i-mstat{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+@container (max-width: 760px){
+ .w2i-split > .page{padding:20px 16px 88px}
+ .w2i-row.sel{background:transparent;box-shadow:none}
+ .w2i-row > .pill,.w2i-row > .w2i-out,.w2i-row > .btn{display:none}
+ .w2i-mstat{display:flex}
+ .w2i-tabs-m{margin:0 -16px;padding:0 16px;mask-image:linear-gradient(90deg,#000 85%,transparent)}
+ .w2i-sheet .drawer{display:flex;width:auto;flex:1 1 auto;border-left:0}
+ .w2i-sheet .w2i-split > .page,.w2i-sheet .mbar{display:none}
+ .w2i-sheet .app{min-height:812px}
+ .w2i-sheet .drawer-h{padding:10px 8px}
+ .w2i-sheet .drawer-b{padding:16px 16px 32px}
+ .w2i-sheet .w2i-sheetback{display:inline-flex}
+ .w2i-sheet .w2i-xclose{display:none}
+ .w2i-sheet .w2i-acts{position:sticky;bottom:0}
+ .w2i-sheet .w2i-acts .btn{height:44px}
+}
+
+.w2i-sb{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:40px}
+.w2i-sb > header h1{font-size:32px;font-weight:700;letter-spacing:-.01em}
+.w2i-grp{display:flex;flex-direction:column;gap:18px}
+.w2i-grp > h2{font-size:20px;font-weight:650;display:flex;align-items:center;gap:10px}
+.w2i-grp > h2 .mono{font-size:13px;color:var(--text-muted);font-weight:500}
+.w2i-grp > p{color:var(--text-muted);font-size:14px;max-width:80ch;margin-top:-10px}
+.w2i-cell{display:flex;flex-direction:column;gap:8px}
+.w2i-cl{font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--text-muted)}
+.w2i-cl span{font-weight:500;letter-spacing:0;text-transform:none}
+.w2i-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.w2i-c{border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--canvas);position:relative;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.w2i-c > .w2i-th{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-muted);margin-bottom:-4px}
+.w2i-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);display:flex;flex-direction:column;overflow:hidden}
+.w2i-panel .drawer-b{gap:14px}
+.w2i-hh{display:flex;flex-direction:column;gap:12px}
+.w2i-hh h1{font-size:24px;font-weight:700}
+.w2i-skr{display:flex;align-items:center;gap:14px;padding:14px 16px;border-top:1px solid var(--border)}
+.w2i-skr:first-child{border-top:0}
+.w2i-skr .sk.ic{width:36px;height:36px;flex:0 0 36px;border-radius:10px}
+.w2i-side{background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--r-md);padding:8px;display:flex;flex-direction:column;gap:2px}
+.w2i-dotonly{margin-left:auto;width:9px;height:9px;border-radius:999px;background:var(--accent)}
+.w2i-mb{display:flex;align-items:center;gap:6px;background:var(--canvas);border:1px solid var(--border);border-radius:var(--r-md);padding:6px 10px}
+.w2i-mb .dot.only{min-width:9px;width:9px;height:9px;padding:0;top:6px;right:6px}
+.w2i-bub{background:var(--surface-subtle);border-radius:var(--r-lg);padding:12px 14px;font-size:14px;max-width:92%}
+.w2i-ac{border:1px solid var(--border);border-left:3px solid var(--warning);border-radius:var(--r-md);background:var(--surface);padding:14px;display:flex;flex-direction:column;gap:10px}
+.w2i-ac.ok{border-left-color:var(--success)}
+.w2i-ac.mute{border-left-color:var(--control-border)}
+.w2i-runstep{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);font-size:14px}
+.w2i-runstep svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px}
+.w2i-prog{height:6px;border-radius:999px;background:var(--surface-sunken);overflow:hidden}
+.w2i-prog span{display:block;height:100%;background:var(--accent);border-radius:999px}
+</style>
+</helmet>
+<div class="{{cls}}" style="min-height: 5680px">
+<div class="w2i-sb">
+  <header>
+    <p class="muted small">Inbox · states</p>
+    <h1>Deciding, menu and Advanced states</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">Saving a decision and what happens when it goes wrong, the decision toast, the row menu and the Advanced section. Light and dark side by side.</p>
+  </header>
+  <section class="w2i-grp">
+    <h2>Deciding: saving and when it goes wrong <span class="mono">INBOX-07</span></h2>
+    <p>Shown inside the request panel, above the buttons.</p>
+    <div class="w2i-cell">
+      <p class="w2i-cl">LOADING <span>· both buttons disable</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="w2i-acts"><button class="btn primary" type="button" disabled style="opacity: .7">Saving…</button><button class="btn secondary" type="button" disabled style="opacity: .7">Saving…</button></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="w2i-acts"><button class="btn primary" type="button" disabled style="opacity: .7">Saving…</button><button class="btn secondary" type="button" disabled style="opacity: .7">Saving…</button></div></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">ERROR · NOT SENT</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>We couldn't send your decision</b>Nothing has happened yet. The request is still waiting.</div><div><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Try again</button></div></div></div><div class="w2i-acts"><button class="btn primary" type="button">Approve</button><button class="btn secondary" type="button">Decline</button></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>We couldn't send your decision</b>Nothing has happened yet. The request is still waiting.</div><div><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Try again</button></div></div></div><div class="w2i-acts"><button class="btn primary" type="button">Approve</button><button class="btn secondary" type="button">Decline</button></div></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">ERROR · CHANGED ELSEWHERE <span>· 409</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill ok" style="align-self: flex-start">Approved</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>This request changed somewhere else</b>It was decided in another tab or device. We've shown its latest status.</div><div class="row" style="gap: 8px"><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Refresh</button><button class="btn ghost sm" type="button">Dismiss</button></div></div></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill ok" style="align-self: flex-start">Approved</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>This request changed somewhere else</b>It was decided in another tab or device. We've shown its latest status.</div><div class="row" style="gap: 8px"><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Refresh</button><button class="btn ghost sm" type="button">Dismiss</button></div></div></div></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">ERROR · OUTCOME UNCONFIRMED <span>· buttons hidden until refreshed</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>We're not sure your decision went through</b>Refresh to check before deciding again.</div><div class="row" style="gap: 8px"><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Refresh</button><button class="btn ghost sm" type="button">Dismiss</button></div></div></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>We're not sure your decision went through</b>Refresh to check before deciding again.</div><div class="row" style="gap: 8px"><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Refresh</button><button class="btn ghost sm" type="button">Dismiss</button></div></div></div></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">NO PERMISSION · 401 SIGNED OUT <span>· no retry; sign in, then back to the request</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>Your session ended</b>Sign in again to decide. Nothing was changed.</div></div></div><button class="btn primary" type="button">Sign in again</button></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>Your session ended</b>Sign in again to decide. Nothing was changed.</div></div></div><button class="btn primary" type="button">Sign in again</button></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">NO PERMISSION · 403 NOT ALLOWED <span>· no retry, no button</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>You can't decide on this request</b>Only the owner can approve or decline. Nothing has happened yet.</div></div></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><span class="pill warn" style="align-self: flex-start">Needs you</span><h2 class="w2i-dt" style="font-size: 17px">Add a reminder: “Order timber for the shed”</h2><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>You can't decide on this request</b>Only the owner can approve or decline. Nothing has happened yet.</div></div></div></div></div></div>
+      </div>
+    </div>
+  </section><section class="w2i-grp">
+    <h2>Decision toast <span class="mono">INBOX-08</span></h2>
+    <p>Decisions are final, so there is no Undo. After a decision the next waiting request opens.</p>
+    <div class="w2i-cell">
+      <p class="w2i-cl">SUCCESS · APPROVED</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="toast" role="status">Approved. Aura is adding the reminder. <a href="#">See decided</a></div><p class="tiny muted">The next waiting request (Continue “Friday wrap-up”?) opens in the panel. With nothing left, the panel closes and the list shows the empty state.</p></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="toast" role="status">Approved. Aura is adding the reminder. <a href="#">See decided</a></div><p class="tiny muted">The next waiting request (Continue “Friday wrap-up”?) opens in the panel. With nothing left, the panel closes and the list shows the empty state.</p></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">SUCCESS · DECLINED</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="toast" role="status">Declined. Nothing was added. <a href="#">See decided</a></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="toast" role="status">Declined. Nothing was added. <a href="#">See decided</a></div></div>
+      </div>
+    </div>
+  </section><section class="w2i-grp">
+    <h2>Needs you row menu <span class="mono">INBOX-09</span></h2>
+    <p>Menu open: W2InboxMenus.</p>
+    <div class="w2i-cell">
+      <p class="w2i-cl">ERROR <span>· same notice as INBOX-07, under the row</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="list"><div class="li w2i-row">
+          <div class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+          <a class="w2i-rl" href="#"><span class="t w2i-trunc">Add a reminder: “Order timber for the shed”</span><span class="s">From the chat “Plan for the garden shed” · expires in 23 hours</span><span class="w2i-mstat" aria-hidden="true"><span class="pill warn">Needs you</span></span></a>
+          <span class="pill warn">Needs you</span>
+          <button class="more" type="button" aria-label="More actions for Add a reminder: Order timber for the shed"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>We couldn't send your decision</b>Nothing has happened yet. The request is still waiting.</div><div><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Try again</button></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="list"><div class="li w2i-row">
+          <div class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+          <a class="w2i-rl" href="#"><span class="t w2i-trunc">Add a reminder: “Order timber for the shed”</span><span class="s">From the chat “Plan for the garden shed” · expires in 23 hours</span><span class="w2i-mstat" aria-hidden="true"><span class="pill warn">Needs you</span></span></a>
+          <span class="pill warn">Needs you</span>
+          <button class="more" type="button" aria-label="More actions for Add a reminder: Order timber for the shed"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="grow col" style="gap: 8px"><div><b>We couldn't send your decision</b>Nothing has happened yet. The request is still waiting.</div><div><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Try again</button></div></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">SUCCESS</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="toast" role="status">Declined. Nothing was added.</div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="toast" role="status">Declined. Nothing was added.</div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">NO PERMISSION <span>· decide items hidden</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-menu" style="position: static; align-self: flex-start" role="menu"><button type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>See details</button><p class="note">Only the owner can approve or decline.</p></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-menu" style="position: static; align-self: flex-start" role="menu"><button type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>See details</button><p class="note">Only the owner can approve or decline.</p></div></div>
+      </div>
+    </div>
+  </section><section class="w2i-grp">
+    <h2>Advanced (inside the request) <span class="mono">INBOX-10</span></h2>
+    <p>Collapsed by default. Rows that don't apply are hidden.</p>
+    <div class="w2i-cell">
+      <p class="w2i-cl">EMPTY · ROWS HIDDEN <span>· new reminder: no operation or target</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><details class="details w2i-adv" open>
+        <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary>
+        <div class="db">
+          <dl class="kv">
+            <dt>Tool</dt><dd><span class="mono">reminder.create</span> · version 1</dd>
+            <dt>Approval ID</dt><dd><span class="mono">a3f9c2d1-7b4e-4c8a-9e21-5d6f0b8a1c47</span><button class="w2i-cp" type="button" aria-label="Copy approval ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd>
+            <dt>Proposal ID</dt><dd><span class="mono">e81b44f0-2c9d-4a6e-b3f7-91d0c5a2e6b8</span><button class="w2i-cp" type="button" aria-label="Copy proposal ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd>
+            <dt>Revision</dt><dd class="num">1</dd>
+            <dt>Created</dt><dd>26 Nov 2026, 14:10 CET</dd>
+            <dt>Updated</dt><dd>26 Nov 2026, 14:10 CET</dd>
+            <dt>Expires</dt><dd><span class="mono">2026-11-27T13:10:00Z</span></dd>
+          </dl>
+          <p class="tiny muted" style="margin-top: 10px">Operation, target type and target ID don't apply to a new reminder, so they're not shown.</p>
+        </div>
+      </details></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><details class="details w2i-adv" open>
+        <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary>
+        <div class="db">
+          <dl class="kv">
+            <dt>Tool</dt><dd><span class="mono">reminder.create</span> · version 1</dd>
+            <dt>Approval ID</dt><dd><span class="mono">a3f9c2d1-7b4e-4c8a-9e21-5d6f0b8a1c47</span><button class="w2i-cp" type="button" aria-label="Copy approval ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd>
+            <dt>Proposal ID</dt><dd><span class="mono">e81b44f0-2c9d-4a6e-b3f7-91d0c5a2e6b8</span><button class="w2i-cp" type="button" aria-label="Copy proposal ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd>
+            <dt>Revision</dt><dd class="num">1</dd>
+            <dt>Created</dt><dd>26 Nov 2026, 14:10 CET</dd>
+            <dt>Updated</dt><dd>26 Nov 2026, 14:10 CET</dd>
+            <dt>Expires</dt><dd><span class="mono">2026-11-27T13:10:00Z</span></dd>
+          </dl>
+          <p class="tiny muted" style="margin-top: 10px">Operation, target type and target ID don't apply to a new reminder, so they're not shown.</p>
+        </div>
+      </details></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">SUCCESS · CHANGE REQUEST <span>· long IDs in monospace, wrap, copy button</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><details class="details w2i-adv" open><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary><div class="db"><dl class="kv"><dt>Tool</dt><dd><span class="mono">reminder.reschedule</span> · version 1</dd><dt>Operation</dt><dd><span class="mono">reschedule</span></dd><dt>Target type</dt><dd><span class="mono">occurrence</span></dd><dt>Target ID</dt><dd><span class="mono">occ_3e7d10b2-8f4a-4c61-9d0e-a2b5c7f81e44</span><button class="w2i-cp" type="button" aria-label="Copy target ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd><dt>Approval ID</dt><dd><span class="mono">5d8e2f1a-0c47-4b9e-a316-7f2b9c0d4e85</span><button class="w2i-cp" type="button" aria-label="Copy approval ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd><dt>Proposal ID</dt><dd><span class="mono">c2a91e7f-46b0-4d38-8e5c-0b1f7a3d9e26</span><button class="w2i-cp" type="button" aria-label="Copy proposal ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd><dt>Revision</dt><dd class="num">1</dd><dt>Created</dt><dd>26 Nov 2026, 13:02 CET</dd><dt>Updated</dt><dd>26 Nov 2026, 13:02 CET</dd><dt>Expires</dt><dd><span class="mono">2026-11-26T15:02:00Z</span></dd></dl></div></details></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><details class="details w2i-adv" open><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary><div class="db"><dl class="kv"><dt>Tool</dt><dd><span class="mono">reminder.reschedule</span> · version 1</dd><dt>Operation</dt><dd><span class="mono">reschedule</span></dd><dt>Target type</dt><dd><span class="mono">occurrence</span></dd><dt>Target ID</dt><dd><span class="mono">occ_3e7d10b2-8f4a-4c61-9d0e-a2b5c7f81e44</span><button class="w2i-cp" type="button" aria-label="Copy target ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd><dt>Approval ID</dt><dd><span class="mono">5d8e2f1a-0c47-4b9e-a316-7f2b9c0d4e85</span><button class="w2i-cp" type="button" aria-label="Copy approval ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd><dt>Proposal ID</dt><dd><span class="mono">c2a91e7f-46b0-4d38-8e5c-0b1f7a3d9e26</span><button class="w2i-cp" type="button" aria-label="Copy proposal ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd><dt>Revision</dt><dd class="num">1</dd><dt>Created</dt><dd>26 Nov 2026, 13:02 CET</dd><dt>Updated</dt><dd>26 Nov 2026, 13:02 CET</dd><dt>Expires</dt><dd><span class="mono">2026-11-26T15:02:00Z</span></dd></dl></div></details></div></div></div>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":5680}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
