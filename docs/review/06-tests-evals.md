@@ -16,7 +16,7 @@ Scope: backend, contract, deploy and architecture tests, frontend unit and Playw
 ### TEST-1 — Bare `uv run pytest` only runs aura-core; other Python test trees are not collected
 **Priority:** high · **Effort:** M · **Touches:** `pyproject.toml`, `README.md`, `docs/development/architecture-enforcement.md`, `tooling/architecture/tests/`
 
-**Problem.** `pyproject.toml` `[tool.pytest.ini_options] testpaths` lists only `services/aura-core/tests` and `services/aura-core/tests/system`. Not collected: `services/aura-observatory/tests`, `contracts/tests`, `deploy/tests`, `services/aura-research-static-fetcher/tests`, `services/aura-research-browser-fetcher/tests`, `tooling/architecture/tests`. `README.md` (around line 189) tells contributors to run `uv run pytest`. `docs/development/architecture-enforcement.md` (line ~15) uses `python3 -m unittest discover`, and `python3` is a Store stub on this machine. `[tool.ruff] src` (line 54) also omits the two fetcher services, although `[tool.pyright]` includes them. Note: the aura-core tests do import `evaluations.research.suites.gate`, so that part is covered.
+**Problem.** `pyproject.toml` `[tool.pytest.ini_options] testpaths` lists only `services/aura-core/tests` and `services/aura-core/tests/system`. Not collected: `services/aura-observatory/tests`, `contracts/tests`, `deploy/tests`, `services/aura-research-static-fetcher/tests`, `services/aura-research-browser-fetcher/tests`, `tooling/architecture/tests`. `README.md` (around line 189) tells contributors to run `uv run pytest`. `docs/development/architecture-enforcement.md` (line ~15) uses `python3 -m unittest discover`, and `python3` is a Store stub on this machine. `[tool.ruff] src` (line 54) also omits the two fetcher services, and so does `[tool.pyright] include` (the fetchers appear only in `executionEnvironments`; corrected at synthesis, see CI-5 in [07-ci.md](07-ci.md)). Note: the aura-core tests do import `evaluations.research.suites.gate`, so that part is covered.
 
 **Recommendation.** Provide one documented entry point for the whole backend surface (extend `testpaths` or a script running `uv run pytest <path>` per area), check for module-name collisions and conftest conflicts first, make the architecture tests runnable via `py -m pytest`, and document per-area commands. Do not remove or loosen any test.
 
@@ -97,6 +97,8 @@ Scope: backend, contract, deploy and architecture tests, frontend unit and Playw
 **Priority:** low · **Effort:** L · **Touches:** `services/aura-core/tests/`, `services/aura-observatory/tests/`, `deploy/tests/`, `contracts/tests/`, `frontend/apps/aura-web-e2e/src/`
 
 **Problem.** Many tests are named by ticket (`test_aura0133_execution.py`, `test_aura0094_final_review.py`, `deploy/tests/test_aura0079_runtime_wiring_regressions.py`, `aura0155-sidebar-layout.spec.ts`), which stops meaning anything once work items are removed and prevents mapping source area to tests by name. `services/aura-core/tests/test_conversations.py` is 3,886 lines.
+
+See also: REPO-4 ([02](02-repo-structure.md)), ARCH-7 ([03](03-architecture.md)), DEPL-8 ([08](08-deployment.md)); merged into one rename slice in [README.md](README.md).
 
 **Recommendation.** Pure `git mv` renames by behavior plus splitting `test_conversations.py` by concern, one slice per service, no assertion edits, updating node-id inventories (`legacy-conditional-skips-v1.json`) in the same slice. Sequence after TEST-4 and TEST-3.
 
