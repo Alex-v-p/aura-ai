@@ -74,6 +74,7 @@
 - 19:27 B4 reviewed (safe) and MERGED. check.py on integration: adr-index now PASSES; remaining FAILED = module-registry + module-size (B3 + core-ratchet in flight) and protected-paths (needs Alex's label, by design).
 - 19:29 S0 review: no blockers; should-fix (seed guard must also verify the Docker target is the local-http compose project / local daemon; test-password file safety) + nits → sent with the NATS ACL fix. A stray untracked dir `C:Users...agent-a82b...` in the S0 worktree holds a test-password copy; deleting it was blocked by a safety check (path ambiguity), so it stays until the worktree is removed at cleanup — listed for HANDOFF if it survives.
 - 19:43 S0 re-verified (all fixed) and MERGED (b831dc6; .gitignore + shape-validator conflicts resolved, both sides kept). check.py: 7/10 pass (module-registry/module-size wait on B3; protected-paths needs Alex). Agent started to move the stack worktree to b831dc6 via the tracked launcher, rerun the seed, and verify documents + a chat reply.
+- 19:45 core-ratchet reviewed (safe) and MERGED. No Core files fail module-size/module-registry any more; remaining failures are Observatory-only (B3) + protected-paths (Alex). P0 session now idle.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
