@@ -16,7 +16,8 @@ except ImportError as exc:  # pragma: no cover - environment failure
     raise SystemExit("PyYAML is required for Aura governance checks") from exc
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_DIR = ROOT / "work-items" / "schema"
+WORK_ITEMS_DIR = Path("docs") / "history" / "work-items"
+SCHEMA_DIR = ROOT / WORK_ITEMS_DIR / "schema"
 
 # Work-item source-of-truth entries may also record an owner decision or an
 # external reference.  These prefixes are deliberately excluded from local
@@ -24,15 +25,14 @@ SCHEMA_DIR = ROOT / "work-items" / "schema"
 # below against the repository root.
 EXTERNAL_REFERENCE_PREFIXES = ("http://", "https://", "external:")
 LOCAL_REFERENCE_ROOTS = {
-    ".agents",
-    ".codex",
-    "AGENTS.md",
+    ".claude",
+    "CLAUDE.md",
     "contracts",
     "docs",
     "frontend",
     "services",
+    "scripts",
     "tooling",
-    "work-items",
 }
 
 
@@ -121,18 +121,18 @@ def resolve_work_item(explicit: str | None = None, cwd: Path = ROOT) -> Path | N
     if identifier.endswith((".yaml", ".yml")) or "/" in identifier:
         candidate = Path(identifier)
         candidate = candidate if candidate.is_absolute() else cwd / candidate
-        active = (cwd / "work-items" / "active").resolve()
+        active = (cwd / WORK_ITEMS_DIR / "active").resolve()
         try:
             candidate.resolve().relative_to(active)
         except ValueError:
             return None
         return candidate
-    directory = cwd / "work-items" / "active"
+    directory = cwd / WORK_ITEMS_DIR / "active"
     for suffix in (".yaml", ".yml"):
         candidate = directory / f"{identifier}{suffix}"
         if candidate.is_file():
             return candidate
-    return cwd / "work-items" / "active" / f"{identifier}.yaml"
+    return cwd / WORK_ITEMS_DIR / "active" / f"{identifier}.yaml"
 
 
 def _json_types(schema_type: Any) -> tuple[str, ...]:
@@ -227,7 +227,7 @@ def _looks_like_repository_reference(value: str) -> bool:
     path = Path(normalized)
     first_segment = normalized.removeprefix("./").split("/", 1)[0]
     return (
-        normalized == "AGENTS.md"
+        normalized == "CLAUDE.md"
         or path.suffix
         in {
             ".md",
@@ -249,7 +249,7 @@ def repository_reference_errors(item: dict[str, Any], item_path: Path | None = N
     """
 
     errors: list[str] = []
-    origin = item_path or ROOT / "work-items" / "<unknown>.yaml"
+    origin = item_path or ROOT / WORK_ITEMS_DIR / "<unknown>.yaml"
     sources = item.get("sources_of_truth", {})
     if not isinstance(sources, dict):
         return errors

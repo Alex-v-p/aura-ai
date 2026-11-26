@@ -22,8 +22,8 @@
 **/coverage
 **/playwright-report
 **/test-results
-.codex
-.agents
+.claude
+scripts
 docs
 evaluations
 infra
@@ -31,6 +31,6 @@ services
 contracts
 packages
 satellites
-work-items
+CLAUDE.md
 compose.yaml
 *.log

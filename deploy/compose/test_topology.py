@@ -344,8 +344,8 @@ class ComposeTopologyTests(unittest.TestCase):
             self.assertIn(exclusion, dockerignore)
 
         for top_level in (
-            ".codex",
-            ".agents",
+            ".claude",
+            "scripts",
             "docs",
             "evaluations",
             "infra",
@@ -353,7 +353,7 @@ class ComposeTopologyTests(unittest.TestCase):
             "contracts",
             "packages",
             "satellites",
-            "work-items",
+            "CLAUDE.md",
             "compose.yaml",
             "deploy/*",
         ):

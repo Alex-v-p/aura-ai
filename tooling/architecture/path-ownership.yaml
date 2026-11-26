@@ -1,14 +1,17 @@
 ownership:
-  - pattern: AGENTS.md
+  - pattern: CLAUDE.md
     roles: [delivery_lead, platform_worker]
+    architectural_owner: repository-governance
+  - pattern: .worktreeinclude
+    roles: [platform_worker]
     architectural_owner: repository-governance
   - pattern: .gitignore
     roles: [platform_worker]
     architectural_owner: repository-governance
-  - pattern: .codex/**
+  - pattern: .claude/**
     roles: [delivery_lead, platform_worker]
     architectural_owner: repository-governance
-  - pattern: .agents/**
+  - pattern: scripts/**
     roles: [delivery_lead, platform_worker]
     architectural_owner: repository-governance
   - pattern: compose.yaml
@@ -35,7 +38,7 @@ ownership:
   - pattern: tooling/architecture/**
     roles: [platform_worker]
     architectural_owner: repository-governance
-  - pattern: work-items/**
+  - pattern: docs/history/work-items/**
     roles: [delivery_lead, integration_maintainer]
     architectural_owner: delivery
   - pattern: docs/**

@@ -176,7 +176,7 @@ class ObservabilityTests(unittest.TestCase):
                 sys.executable,
                 str(VALIDATOR),
                 "--work-item",
-                "work-items/archived/AURA-0048.yaml",
+                "docs/history/work-items/archived/AURA-0048.yaml",
             ],
             cwd=ROOT,
             check=False,
