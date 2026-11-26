@@ -1,17 +1,34 @@
 #!/usr/bin/env python3
-"""Validate the explicit Aura module registry and dependency declarations."""
+"""Validate the Aura module registry (modules.yaml) and dependency-rule schema.
+
+Ownership is by root, not by file list: a Python file belongs to the registered
+module whose dotted name is the longest prefix of the file's dotted name, so files
+can move or be added inside a registered package without editing the registry.
+Every Python file under `services/*/src` must have an owner, and every import from
+one registered Python module into another must be a declared dependency.
+
+`--write` (alias `--regenerate`) rewrites modules.yaml from the tree: it drops
+Python modules whose root no longer exists, registers every new package directory,
+derives `python_modules` and recomputes the Python dependencies from the real
+imports. Hand-written fields (id, kind, public_api, non-Python dependencies and all
+contract/frontend entries) are kept. Review the resulting diff: a new dependency
+edge in modules.yaml is a new coupling. Forbidden edges are enforced separately by
+validate-import-boundaries.py and validate-service-isolation.py.
+"""
 
 from __future__ import annotations
 
 import argparse
-import ast
 from pathlib import Path
 from typing import Any
 
+import yaml
 from common import ROOT, emit, read_yaml
+from imports import file_imports, module_name, relative_posix, service_src_roots
 
 MANIFEST = ROOT / "tooling" / "architecture" / "modules.yaml"
 RULES = ROOT / "tooling" / "architecture" / "dependency-rules.yaml"
+CHECK = "module-registry"
 REQUIRED_FIELDS = ("id", "root", "kind", "public_api", "dependencies")
 SUPPORTED_KINDS = {
     "service",
@@ -29,6 +46,22 @@ SUPPORTED_KINDS = {
     "openapi-contract",
     "event-contract",
 }
+RULE_RESTRICTIONS = (
+    "policy",
+    "forbidden_imports",
+    "forbidden_import_prefixes",
+    "forbidden_segments",
+    "require_cross_domain_public_api",
+)
+METADATA = {
+    "purpose": "Module roots of the repository and their dependency graph.",
+    "ownership": "A Python file belongs to the module with the longest matching "
+    "python_modules prefix; files may move inside a registered package freely.",
+    "regenerate": "uv run python tooling/architecture/validate-module-registry.py --write",
+}
+
+
+# --- path helpers -------------------------------------------------------------
 
 
 def _relative_path(value: Any, label: str) -> tuple[Path | None, list[str]]:
@@ -63,127 +96,53 @@ def _path_within(child: Path, parent: Path) -> bool:
     return True
 
 
-def _source_paths(
-    module: dict[str, Any], repo_root: Path, root: Path
-) -> tuple[list[Path], list[str]]:
-    errors: list[str] = []
-    raw_sources = module.get("source_files")
-    if raw_sources is None and not module.get("python_modules"):
-        return [], errors
-    if raw_sources is not None and not isinstance(raw_sources, list):
-        return [], ["source_files must be a list"]
-    values = raw_sources if raw_sources is not None else [module.get("root")]
-    paths: list[Path] = []
-    for index, value in enumerate(values):
-        path, path_errors = _resolved_path(repo_root, value, f"source_files[{index}]")
-        errors.extend(path_errors)
-        if path is None:
-            continue
-        if not _path_within(path, root):
-            errors.append(f"source_files[{index}] must be within the module root: {value!r}")
-        elif path.is_dir():
-            paths.extend(sorted(path.rglob("*.py")))
-        elif path.suffix == ".py":
-            paths.append(path)
-        else:
-            errors.append(
-                f"source_files[{index}] must identify a Python file or directory: {value!r}"
-            )
-    return paths, errors
+def _python_files(root: Path) -> list[Path]:
+    if root.is_file():
+        return [root] if root.suffix == ".py" else []
+    if not root.is_dir():
+        return []
+    return sorted(path for path in root.rglob("*.py") if "__pycache__" not in path.parts)
 
 
-def _import_targets(path: Path, module_name: str | None) -> tuple[list[str], list[str]]:
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (OSError, SyntaxError) as exc:
-        return [], [f"unable to parse Python source {path}: {exc}"]
-    targets: list[str] = []
-    errors: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            targets.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0:
-                if node.module:
-                    targets.append(node.module)
-                    targets.extend(
-                        f"{node.module}.{alias.name}" for alias in node.names if alias.name != "*"
-                    )
-                continue
-            if module_name is None:
-                errors.append(
-                    f"unable to resolve relative import in {path}: "
-                    "source module identity is missing"
-                )
-                continue
-            package_parts = module_name.split(".")
-            if path.name != "__init__.py":
-                package_parts = package_parts[:-1]
-            ascend = node.level - 1
-            if ascend >= len(package_parts):
-                errors.append(
-                    f"unable to resolve relative import in {path}: "
-                    f"level {node.level} escapes module package {module_name}"
-                )
-                continue
-            base_parts = package_parts[: len(package_parts) - ascend]
-            base = ".".join(base_parts)
-            target_base = f"{base}.{node.module}" if node.module else base
-            targets.append(target_base)
-            targets.extend(
-                f"{target_base}.{alias.name}" for alias in node.names if alias.name != "*"
-            )
-    return targets, errors
-
-
-def _resolve_module(target: str, module_map: dict[str, str]) -> str | None:
-    parts = target.split(".")
+def _longest_owner(dotted: str, module_map: dict[str, str]) -> str | None:
+    parts = dotted.split(".")
     for index in range(len(parts), 0, -1):
-        candidate = ".".join(parts[:index])
-        if candidate in module_map:
-            return module_map[candidate]
+        owner = module_map.get(".".join(parts[:index]))
+        if owner is not None:
+            return owner
     return None
 
 
-def _source_module_name(module: dict[str, Any], source_path: Path, root_path: Path) -> str | None:
-    python_modules = module.get("python_modules", [])
-    if not isinstance(python_modules, list) or len(python_modules) != 1:
-        return None
-    declared = python_modules[0]
-    if not isinstance(declared, str) or not declared.strip():
-        return None
-    if root_path.is_file():
-        return declared
-    try:
-        relative = source_path.relative_to(root_path)
-    except ValueError:
-        return None
-    if relative.name == "__init__.py":
-        return declared
-    suffix = ".".join(relative.with_suffix("").parts)
-    return f"{declared}.{suffix}"
+def _service_module_name(path: Path, repo_root: Path) -> str | None:
+    """Dotted name of a path inside `services/*/src`, else None."""
+    for _service, src in service_src_roots(repo_root):
+        if _path_within(path, src):
+            return module_name(path, src)
+    return None
 
 
-def validate_manifest(document: Any, repo_root: Path = ROOT) -> list[str]:
+# --- manifest structure ---------------------------------------------------------
+
+
+def _structure_errors(modules: list[Any], repo_root: Path) -> list[str]:
     errors: list[str] = []
-    if not isinstance(document, dict):
-        return ["manifest must be a mapping"]
-    if document.get("version") != 1:
-        errors.append("manifest version must be 1")
-    modules = document.get("modules")
-    if not isinstance(modules, list) or not modules:
-        return errors + ["modules must be a non-empty list"]
-
     ids: set[str] = set()
     roots: dict[str, str] = {}
-    declared_dependencies: list[tuple[str, Any]] = []
+    declared: list[tuple[str, Any]] = []
     for index, module in enumerate(modules):
         location = f"modules[{index}]"
         if not isinstance(module, dict):
             errors.append(f"{location} must be a mapping")
             continue
-        missing = [field for field in REQUIRED_FIELDS if field not in module]
-        errors.extend(f"{location} missing required field {field}" for field in missing)
+        errors.extend(
+            f"{location} missing required field {field}"
+            for field in REQUIRED_FIELDS
+            if field not in module
+        )
+        if "source_files" in module:
+            errors.append(
+                f"{location}.source_files is not supported: ownership follows the module root"
+            )
         module_id = module.get("id")
         if not isinstance(module_id, str) or not module_id.strip():
             errors.append(f"{location}.id must be a non-empty string")
@@ -197,26 +156,19 @@ def validate_manifest(document: Any, repo_root: Path = ROOT) -> list[str]:
             errors.append(f"{location}.kind must be a non-empty string")
         elif kind not in SUPPORTED_KINDS:
             errors.append(f"{location}.kind is unsupported: {kind!r}")
-        for field in ("root", "public_api"):
-            resolved, path_errors = _resolved_path(
-                repo_root, module.get(field), f"{location}.{field}"
-            )
-            errors.extend(path_errors)
-            if field == "root" and resolved is not None:
-                normalized = resolved.relative_to(repo_root.resolve()).as_posix()
-                previous = roots.get(normalized)
-                if previous is not None:
-                    errors.append(
-                        f"duplicate module root {normalized!r}: {previous} and {module_id}"
-                    )
-                else:
-                    roots[normalized] = str(module_id)
         root_path, root_errors = _resolved_path(repo_root, module.get("root"), f"{location}.root")
         errors.extend(root_errors)
         public_path, public_errors = _resolved_path(
             repo_root, module.get("public_api"), f"{location}.public_api"
         )
         errors.extend(public_errors)
+        if root_path is not None:
+            normalized = relative_posix(root_path, repo_root)
+            previous = roots.get(normalized)
+            if previous is not None:
+                errors.append(f"duplicate module root {normalized!r}: {previous} and {module_id}")
+            else:
+                roots[normalized] = str(module_id)
         if (
             root_path is not None
             and public_path is not None
@@ -228,97 +180,145 @@ def validate_manifest(document: Any, repo_root: Path = ROOT) -> list[str]:
             not isinstance(value, str) or not value.strip() for value in python_modules
         ):
             errors.append(f"{location}.python_modules must be a list of non-empty strings")
+        elif python_modules and root_path is not None and root_path.exists():
+            expected = _service_module_name(root_path, repo_root)
+            if expected is not None and python_modules[0] != expected:
+                errors.append(
+                    f"{location}.python_modules must start with {expected!r} "
+                    f"(the module name of its root)"
+                )
         dependencies = module.get("dependencies")
         if not isinstance(dependencies, list):
             errors.append(f"{location}.dependencies must be a list")
         else:
-            declared_dependencies.extend(
-                (str(module_id), dependency) for dependency in dependencies
-            )
-
-    for module_id, dependency in declared_dependencies:
+            declared.extend((str(module_id), dependency) for dependency in dependencies)
+    for module_id, dependency in declared:
         if not isinstance(dependency, str) or dependency not in ids:
             errors.append(f"module {module_id} declares unknown dependency {dependency!r}")
         elif dependency == module_id:
             errors.append(f"module {module_id} cannot depend on itself")
+    return errors
 
+
+def _python_module_map(modules: list[Any]) -> tuple[dict[str, str], list[str]]:
     module_map: dict[str, str] = {}
+    errors: list[str] = []
+    for module in modules:
+        if not isinstance(module, dict) or not isinstance(module.get("python_modules"), list):
+            continue
+        module_id = str(module.get("id"))
+        for python_module in module["python_modules"]:
+            if not isinstance(python_module, str):
+                continue
+            previous = module_map.get(python_module)
+            if previous is not None and previous != module_id:
+                errors.append(
+                    f"duplicate Python module {python_module!r}: {previous} and {module_id}"
+                )
+            else:
+                module_map[python_module] = module_id
+    return module_map, errors
+
+
+def _source_files(modules: list[Any], repo_root: Path) -> dict[Path, str]:
+    """Map every Python file covered by a module root to its dotted module name."""
+    entries: list[tuple[int, Path, str]] = []
     for module in modules:
         if not isinstance(module, dict):
             continue
-        module_id = module.get("id")
-        for python_module in module.get("python_modules", []):
-            if python_module in module_map and module_map[python_module] != module_id:
+        python_modules = module.get("python_modules")
+        root_value = module.get("root")
+        if not python_modules or not isinstance(root_value, str):
+            continue
+        declared = python_modules[0]
+        root = (repo_root / root_value).resolve()
+        if not isinstance(declared, str) or not root.exists() or not _path_within(root, repo_root):
+            continue
+        entries.append((len(root.parts), root, declared))
+    files: dict[Path, str] = {}
+    for _depth, root, declared in sorted(entries, key=lambda item: item[0]):
+        for path in _python_files(root):
+            if root.is_file():
+                files[path] = declared
+                continue
+            relative = path.relative_to(root).with_suffix("")
+            parts = list(relative.parts)
+            if parts[-1] == "__init__":
+                parts.pop()
+            files[path] = ".".join([declared, *parts])
+    return files
+
+
+def import_graph(
+    modules: list[Any], repo_root: Path
+) -> tuple[dict[str, set[str]], dict[Path, str], list[str]]:
+    """Return (module id -> imported module ids, file -> owner, errors)."""
+    module_map, errors = _python_module_map(modules)
+    tops = {name.split(".")[0] for name in module_map}
+    graph: dict[str, set[str]] = {}
+    owners: dict[Path, str] = {}
+    for path, dotted in _source_files(modules, repo_root).items():
+        owner = _longest_owner(dotted, module_map)
+        if owner is None:
+            continue
+        owners[path] = owner
+        refs, parse_errors = file_imports(path, dotted)
+        display = relative_posix(path, repo_root)
+        errors.extend(f"unable to resolve import in {display}: {error}" for error in parse_errors)
+        edges = graph.setdefault(owner, set())
+        for ref in refs:
+            if ref.target.split(".")[0] not in tops:
+                continue
+            dependency = _longest_owner(ref.target, module_map)
+            if dependency is None:
+                errors.append(f"module {owner} imports unregistered Python module {ref.target}")
+            elif dependency != owner:
+                edges.add(dependency)
+    return graph, owners, errors
+
+
+def validate_manifest(document: Any, repo_root: Path = ROOT) -> list[str]:
+    if not isinstance(document, dict):
+        return ["manifest must be a mapping"]
+    errors: list[str] = []
+    if document.get("version") != 1:
+        errors.append("manifest version must be 1")
+    modules = document.get("modules")
+    if not isinstance(modules, list) or not modules:
+        return errors + ["modules must be a non-empty list"]
+    errors.extend(_structure_errors(modules, repo_root))
+    graph, owners, graph_errors = import_graph(modules, repo_root)
+    errors.extend(graph_errors)
+    declared = {
+        str(module.get("id")): set(module.get("dependencies") or [])
+        for module in modules
+        if isinstance(module, dict) and isinstance(module.get("dependencies"), list)
+    }
+    for module_id, targets in graph.items():
+        for dependency in sorted(targets - declared.get(module_id, set())):
+            errors.append(
+                f"module {module_id} imports {dependency} without declaring the dependency "
+                "(run validate-module-registry.py --write and review the diff)"
+            )
+    python_ids = set(_python_module_map(modules)[0].values())
+    for module_id in sorted(set(graph) & python_ids):
+        unused = (declared.get(module_id, set()) & python_ids) - graph[module_id]
+        for dependency in sorted(unused):
+            errors.append(
+                f"module {module_id} declares dependency {dependency} it does not import "
+                "(run validate-module-registry.py --write)"
+            )
+    for _service, src in service_src_roots(repo_root):
+        for path in _python_files(src):
+            if path.resolve() not in owners and path not in owners:
                 errors.append(
-                    f"duplicate Python module {python_module!r}: "
-                    f"{module_map[python_module]} and {module_id}"
+                    f"Python source {relative_posix(path, repo_root)} has no registry owner; "
+                    "register its package (validate-module-registry.py --write)"
                 )
-            else:
-                module_map[python_module] = str(module_id)
-
-    source_owners: dict[Path, list[str]] = {}
-    package_roots: list[Path] = []
-    for index, module in enumerate(modules):
-        if not isinstance(module, dict):
-            continue
-        module_id = str(module.get("id", f"<invalid-{index}>"))
-        root_path, root_errors = _resolved_path(
-            repo_root, module.get("root"), f"modules[{index}].root"
-        )
-        errors.extend(root_errors)
-        if root_path is None:
-            continue
-        source_paths, source_errors = _source_paths(module, repo_root, root_path)
-        errors.extend(f"modules[{index}]: {error}" for error in source_errors)
-        if module.get("kind") == "package":
-            package_roots.append(root_path)
-        for source_path in source_paths:
-            source_owners.setdefault(source_path, []).append(module_id)
-        declared = (
-            set(module.get("dependencies", []))
-            if isinstance(module.get("dependencies"), list)
-            else set()
-        )
-        for source_path in source_paths:
-            module_name = _source_module_name(module, source_path, root_path)
-            targets, parse_errors = _import_targets(source_path, module_name)
-            errors.extend(parse_errors)
-            for target in targets:
-                if not target.startswith("aura_core"):
-                    continue
-                dependency = _resolve_module(target, module_map)
-                if dependency is None:
-                    errors.append(f"module {module_id} imports unregistered Python module {target}")
-                elif dependency != module_id and dependency not in declared:
-                    errors.append(
-                        f"module {module_id} imports {target} ({dependency}) "
-                        "without declaring the dependency"
-                    )
-
-    core_root = (repo_root / "services" / "aura-core" / "src" / "aura_core").resolve()
-    covered_core_files: set[Path] = set()
-    for package_root in package_roots:
-        if not _path_within(package_root, core_root):
-            continue
-        covered_core_files.update(package_root.rglob("*.py"))
-    for source_path, owners in source_owners.items():
-        if source_path in covered_core_files and len(owners) != 1:
-            errors.append(
-                f"Core Python source {source_path.relative_to(repo_root.resolve())} "
-                f"must have exactly one registry owner; found {owners}"
-            )
-    for source_path in sorted(covered_core_files):
-        owners = source_owners.get(source_path, [])
-        if len(owners) != 1:
-            try:
-                display = source_path.relative_to(repo_root.resolve())
-            except ValueError:
-                display = source_path
-            errors.append(
-                f"Core Python source {display} must have exactly one registry owner; "
-                f"found {owners or 'none'}"
-            )
     return sorted(set(errors))
+
+
+# --- dependency rules schema ------------------------------------------------------
 
 
 def validate_dependency_rules(document: Any) -> list[str]:
@@ -346,18 +346,16 @@ def validate_dependency_rules(document: Any) -> list[str]:
             errors.append(f"{location}.source must be a non-empty path pattern")
         elif Path(source).is_absolute() or ".." in Path(source).parts:
             errors.append(f"{location}.source must be repository-relative and nonescaping")
-        restrictions = (
-            "policy",
-            "forbidden_imports",
-            "forbidden_import_prefixes",
-            "forbidden_segments",
-            "require_cross_domain_public_api",
-        )
-        if not any(key in rule for key in restrictions):
+        if not any(key in rule for key in RULE_RESTRICTIONS):
             errors.append(f"{location} must declare a policy or restriction")
         if "policy" in rule and (not isinstance(rule["policy"], str) or not rule["policy"].strip()):
             errors.append(f"{location}.policy must be a non-empty string")
-        for key in ("forbidden_imports", "forbidden_import_prefixes", "forbidden_segments"):
+        for key in (
+            "forbidden_imports",
+            "forbidden_import_prefixes",
+            "forbidden_segments",
+            "exclude",
+        ):
             if key in rule and (
                 not isinstance(rule[key], list)
                 or not rule[key]
@@ -368,6 +366,25 @@ def validate_dependency_rules(document: Any) -> list[str]:
             rule["require_cross_domain_public_api"], bool
         ):
             errors.append(f"{location}.require_cross_domain_public_api must be boolean")
+        if "forbidden_segments" in rule and rule.get("require_cross_domain_public_api") is not True:
+            errors.append(f"{location}.forbidden_segments needs require_cross_domain_public_api")
+        if "domain_depth" in rule and (
+            not isinstance(rule["domain_depth"], int) or rule["domain_depth"] < 1
+        ):
+            errors.append(f"{location}.domain_depth must be a positive integer")
+        exceptions = rule.get("exceptions")
+        if exceptions is not None:
+            if not isinstance(exceptions, list) or not exceptions:
+                errors.append(f"{location}.exceptions must be a non-empty list")
+            else:
+                for number, item in enumerate(exceptions):
+                    if not isinstance(item, dict) or any(
+                        not isinstance(item.get(field), str) or not item[field].strip()
+                        for field in ("path", "import", "reason")
+                    ):
+                        errors.append(
+                            f"{location}.exceptions[{number}] needs path, import and reason"
+                        )
     return sorted(set(errors))
 
 
@@ -390,19 +407,152 @@ def check(
     return sorted(set(errors))
 
 
+# --- regenerate --------------------------------------------------------------------
+
+
+def _infer_kind(dotted: str) -> str:
+    parts = dotted.split(".")[1:]
+    if not parts:
+        return "package"
+    return {
+        "domains": "domain",
+        "providers": "provider",
+        "entrypoints": "entrypoint",
+        "bootstrap": "bootstrap",
+        "platform": "platform",
+        "runtime": "runtime",
+    }.get(parts[0], "package")
+
+
+def _new_package_entry(service: str, directory: Path, src: Path, repo_root: Path) -> dict[str, Any]:
+    dotted = module_name(directory / "__init__.py", src)
+    rest = dotted.split(".")[1:]
+    identifier = f"{service}.{'.'.join(rest).replace('_', '-')}" if rest else f"{service}.package"
+    public = directory / "public.py"
+    return {
+        "id": identifier,
+        "root": relative_posix(directory, repo_root),
+        "kind": _infer_kind(dotted),
+        "public_api": relative_posix(
+            public if public.is_file() else directory / "__init__.py", repo_root
+        ),
+        "python_modules": [dotted],
+        "dependencies": [],
+    }
+
+
+def regenerate(document: Any, repo_root: Path = ROOT) -> dict[str, Any]:
+    """Return a manifest rebuilt from the tree, keeping hand-written fields."""
+    if not isinstance(document, dict) or not isinstance(document.get("modules"), list):
+        raise ValueError("manifest must be a mapping with a modules list")
+    src_roots = service_src_roots(repo_root)
+    modules: list[dict[str, Any]] = []
+    removed: set[str] = set()
+    for module in document["modules"]:
+        if not isinstance(module, dict):
+            continue
+        module = {key: value for key, value in module.items() if key != "source_files"}
+        root = repo_root / str(module.get("root", ""))
+        in_service_src = any(_path_within(root, src) for _service, src in src_roots)
+        if in_service_src and root.name == "__init__.py":
+            root = root.parent
+            module["root"] = relative_posix(root, repo_root)
+        if in_service_src and not root.exists():
+            removed.add(str(module.get("id")))
+            continue
+        if in_service_src:
+            derived = _service_module_name(root.resolve(), repo_root)
+            extra = [
+                name
+                for name in module.get("python_modules") or []
+                if name != derived and _longest_owner_exists(name, repo_root)
+            ]
+            module["python_modules"] = [derived, *extra]
+            public = repo_root / str(module.get("public_api", ""))
+            if not public.exists() or not _path_within(public, root):
+                module["public_api"] = relative_posix(
+                    root / "__init__.py" if root.is_dir() else root, repo_root
+                )
+        modules.append(module)
+    known_roots = {(repo_root / str(module["root"])).resolve() for module in modules}
+    ids = {str(module["id"]) for module in modules}
+    for service, src in src_roots:
+        for init in sorted(src.rglob("__init__.py")):
+            directory = init.parent.resolve()
+            if "__pycache__" in directory.parts or directory in known_roots:
+                continue
+            entry = _new_package_entry(service, directory, src, repo_root)
+            while entry["id"] in ids:
+                entry["id"] = f"{entry['id']}-package"
+            ids.add(entry["id"])
+            modules.append(entry)
+            known_roots.add(directory)
+    python_ids = {str(module["id"]) for module in modules if module.get("python_modules")}
+    graph, _owners, _errors = import_graph(modules, repo_root)
+    for module in modules:
+        module_id = str(module["id"])
+        kept = [
+            dependency
+            for dependency in module.get("dependencies") or []
+            if dependency not in python_ids and dependency not in removed and dependency in ids
+        ]
+        computed = sorted(graph.get(module_id, set()) - {module_id})
+        module["dependencies"] = sorted(set(kept)) + computed
+    return {"version": 1, "metadata": dict(METADATA), "modules": modules}
+
+
+def _longest_owner_exists(dotted: str, repo_root: Path) -> bool:
+    """True when the dotted module still exists as a file or package in a service."""
+    parts = dotted.split(".")
+    for _service, src in service_src_roots(repo_root):
+        base = src.joinpath(*parts)
+        if base.with_suffix(".py").is_file() or (base / "__init__.py").is_file():
+            return True
+    return False
+
+
+HEADER = (
+    "# Module registry. Generated layout; edit ids, kinds and public_api by hand, then run\n"
+    "#   uv run python tooling/architecture/validate-module-registry.py --write\n"
+    "# to refresh python_modules, new packages and Python dependencies from the tree.\n"
+)
+
+
+def write_manifest(document: dict[str, Any], path: Path) -> None:
+    text = yaml.safe_dump(document, sort_keys=False, allow_unicode=True, width=100)
+    path.write_text(HEADER + text, encoding="utf-8", newline="\n")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
     parser.add_argument("--rules", type=Path, default=RULES)
+    parser.add_argument(
+        "--write",
+        "--regenerate",
+        dest="write",
+        action="store_true",
+        help="rewrite the manifest from the tree before validating it",
+    )
     args = parser.parse_args()
-    errors = check(args.manifest, args.rules, ROOT)
     try:
         manifest_display = args.manifest.resolve().relative_to(ROOT.resolve()).as_posix()
     except ValueError:
         manifest_display = str(args.manifest)
+    if args.write:
+        try:
+            write_manifest(regenerate(read_yaml(args.manifest), ROOT), args.manifest)
+        except Exception as exc:
+            return emit(
+                "failed",
+                CHECK,
+                [f"unable to regenerate module registry: {exc}"],
+                module_registry=manifest_display,
+            )
+    errors = check(args.manifest, args.rules, ROOT)
     return emit(
         "failed" if errors else "passed",
-        "module-registry",
+        CHECK,
         errors or ["Module roots and dependency rules are valid."],
         module_registry=manifest_display,
     )

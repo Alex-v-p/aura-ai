@@ -1,65 +1,69 @@
 #!/usr/bin/env python3
+"""Enforce the in-service Python import rules of dependency-rules.yaml.
+
+Every rule with `forbidden_imports` or `forbidden_segments` whose id does not start
+with `service.` is checked against the source of all services under `services/*/src`
+(service-to-service rules are validate-service-isolation.py). Imports are resolved by
+imports.py: relative imports, `from pkg import submodule`, aliases, literal importlib
+calls and TYPE_CHECKING blocks count.
+"""
+
 from __future__ import annotations
 
-import ast
+import argparse
 from pathlib import Path
 
-from common import ROOT, emit
+from common import ROOT, emit, read_yaml
+from imports import (
+    ImportRef,
+    evaluate_rules,
+    file_imports,
+    iter_service_sources,
+    python_rules,
+    relative_posix,
+)
 
-CORE = ROOT / "services" / "aura-core" / "src" / "aura_core"
+CHECK = "python-import-boundaries"
+RULES = ROOT / "tooling" / "architecture" / "dependency-rules.yaml"
 
 
-def imported_names(path: Path) -> list[str]:
+def collect(
+    repo_root: Path = ROOT,
+) -> tuple[list[tuple[str, str | None, list[ImportRef]]], list[str]]:
+    files: list[tuple[str, str | None, list[ImportRef]]] = []
+    errors: list[str] = []
+    for source in iter_service_sources(repo_root):
+        path = relative_posix(source.path, repo_root)
+        refs, parse_errors = file_imports(source.path, source.module)
+        errors.extend(f"{path}: {error}" for error in parse_errors)
+        files.append((path, source.module, refs))
+    return files, errors
+
+
+def check(rules_path: Path = RULES, repo_root: Path = ROOT) -> list[str]:
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except OSError, SyntaxError:
-        return []
-    names = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.append(node.module)
-    return names
+        rules = python_rules(read_yaml(rules_path), service_rules=False)
+    except Exception as exc:
+        return [f"unable to read dependency rules: {exc}"]
+    if not rules:
+        return ["dependency rules define no in-service Python import rule"]
+    files, errors = collect(repo_root)
+    return sorted(errors) + evaluate_rules(rules, files)
 
 
-def check() -> list[str]:
-    errors = []
-    domains = CORE / "domains"
-    if not domains.is_dir():
-        return errors
-    for path in domains.rglob("*.py"):
-        relative = path.relative_to(domains)
-        owner = relative.parts[0] if relative.parts else ""
-        for name in imported_names(path):
-            if name.startswith("aura_core.providers"):
-                errors.append(f"{path.relative_to(ROOT)} imports provider implementation {name}")
-            match = name.split("aura_core.domains.", 1)
-            if len(match) == 2:
-                parts = match[1].split(".")
-                if (
-                    parts
-                    and parts[0] != owner
-                    and any(part in {"adapters", "persistence"} for part in parts)
-                ):
-                    errors.append(
-                        f"{path.relative_to(ROOT)} imports another domain's internals: {name}"
-                    )
-    return errors
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rules", type=Path, default=RULES)
+    args = parser.parse_args()
+    if not (ROOT / "services").is_dir():
+        return emit("skipped", CHECK, ["No services tree exists yet."])
+    problems = check(args.rules)
+    return emit(
+        "failed" if problems else "passed",
+        CHECK,
+        problems or ["Python import boundaries hold."],
+    )
 
 
 if __name__ == "__main__":
-    if not CORE.is_dir():
-        raise SystemExit(
-            emit(
-                "skipped", "python-import-boundaries", ["Aura Core source tree does not exist yet."]
-            )
-        )
-    problems = check()
-    raise SystemExit(
-        emit(
-            "failed" if problems else "passed",
-            "python-import-boundaries",
-            problems or ["Python import boundaries hold."],
-        )
-    )
+    raise SystemExit(main())
