@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import re
 import subprocess
 from collections.abc import Iterable
@@ -100,27 +101,51 @@ def ref_exists(ref: str, root: Path = ROOT) -> bool:
     return True
 
 
-def resolve_base(explicit: str | None, root: Path = ROOT) -> tuple[str | None, str]:
+def resolve_base(
+    explicit: str | None, root: Path = ROOT, *, strict: bool = False
+) -> tuple[str | None, str]:
     """Return ``(base, note)``; ``base`` is a ref or SHA, ``note`` says which.
 
-    ``explicit`` (a branch, tag or raw SHA) is used when it resolves. When it
-    does not (an unfetched ref, or the all-zero ``before`` SHA of a new branch
-    push), the check falls back to ``HEAD~1`` and says so in the note. Without
-    ``explicit`` the first resolvable of ``origin/dev`` and ``HEAD~1`` is used.
-    ``None`` means nothing resolves (a single-commit clone): base-ref checks
-    then report ``skipped`` with the reason, never ``passed``.
+    Without ``explicit`` the ``CHECK_BASE`` environment variable is used (set it
+    to the feature branch when a slice was cut from one), then the first
+    resolvable of ``origin/dev`` and ``HEAD~1``.
+
+    Non-strict (local runs): an ``explicit`` base that does not resolve falls
+    back to ``HEAD~1`` and the note says so. Strict (CI, ``--strict-base``): an
+    unresolvable base returns ``None`` with the reason, and the caller fails.
+    ``None`` without strict means nothing resolves (a single-commit clone):
+    base-ref checks then report ``skipped``, never ``passed``.
     """
 
+    explicit = explicit or os.environ.get("CHECK_BASE", "").strip() or None
     if explicit:
         if ref_exists(explicit, root):
             return explicit, f"base {explicit}"
+        if strict:
+            return None, f"base {explicit!r} not found (strict: no fallback)"
         if ref_exists("HEAD~1", root):
             return "HEAD~1", f"base {explicit!r} not found, fell back to HEAD~1"
         return None, f"base {explicit!r} not found and HEAD~1 does not exist"
+    if strict:
+        return None, "strict base requested but no --base or CHECK_BASE given"
     for candidate in DEFAULT_BASE_REFS:
         if ref_exists(candidate, root):
             return candidate, f"default base {candidate}"
     return None, "no base ref (tried " + ", ".join(DEFAULT_BASE_REFS) + ")"
+
+
+def show_at(ref: str, path: str, root: Path = ROOT) -> str | None:
+    """Content of ``path`` at ``ref``, or ``None`` when it did not exist there."""
+
+    result = subprocess.run(
+        ["git", "show", f"{ref}:{path}"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return result.stdout if result.returncode == 0 else None
 
 
 def merge_base(base: str, root: Path = ROOT) -> str:
@@ -145,17 +170,19 @@ def changed_paths(base: str, root: Path = ROOT) -> list[str]:
 
 
 def changed_paths_or_skip(
-    check: str, base: str | None, root: Path = ROOT
+    check: str, base: str | None, root: Path = ROOT, *, strict: bool = False
 ) -> tuple[list[str], str, str, int | None]:
     """Return ``(paths, resolved_base, note, exit_code)``.
 
     ``exit_code`` is set (and the JSON already printed) when the check is done:
-    ``skipped`` without a base, ``failed`` when git fails.
+    ``skipped`` without a base (``failed`` when ``strict``), ``failed`` when git fails.
     """
 
     try:
-        resolved, note = resolve_base(base, root)
+        resolved, note = resolve_base(base, root, strict=strict)
         if resolved is None:
+            if strict:
+                return [], "", note, emit("failed", check, [f"No usable base: {note}."])
             return [], "", note, emit("skipped", check, [f"Nothing to compare: {note}."])
         return changed_paths(resolved, root), resolved, note, None
     except RuntimeError as exc:

@@ -128,3 +128,13 @@ def test_imports_module_matches_the_three_import_forms() -> None:
     assert check_changed.imports_module("import a.b\n", "a.b")
     assert check_changed.imports_module("from a import x, b\n", "a.b")
     assert not check_changed.imports_module("from a.bc import d\n", "a.b")
+
+
+def test_workflow_change_runs_architecture_and_a_workflow_check() -> None:
+    labels = _labels([".github/workflows/ci.yml"])
+    assert labels[0] == "architecture checks"
+    assert labels[1] in {"actionlint", "workflow YAML parse"}
+
+
+def test_claude_md_change_runs_the_protected_paths_check() -> None:
+    assert _labels(["CLAUDE.md"]) == ["architecture checks"]

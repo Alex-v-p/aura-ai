@@ -34,10 +34,14 @@ def discover(directory: Path = HERE) -> dict[str, Path]:
     }
 
 
-def run_check(name: str, script: Path, base: str | None) -> dict[str, Any]:
+def run_check(
+    name: str, script: Path, base: str | None, strict_base: bool = False
+) -> dict[str, Any]:
     command = [sys.executable, str(script)]
     if base and name in BASE_REF_CHECKS:
         command += ["--base", base]
+    if strict_base and name in BASE_REF_CHECKS:
+        command.append("--strict-base")
     result = subprocess.run(
         command, cwd=ROOT, check=False, text=True, capture_output=True, encoding="utf-8"
     )
@@ -65,7 +69,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run every architecture validator.")
     parser.add_argument(
         "--base",
-        help="base ref or SHA for base-ref checks (default: origin/dev, else HEAD~1)",
+        help="base ref or SHA for base-ref checks (default: CHECK_BASE, origin/dev, else HEAD~1)",
+    )
+    parser.add_argument(
+        "--strict-base",
+        action="store_true",
+        help="fail base-ref checks when the base does not resolve (CI); default: HEAD~1",
     )
     parser.add_argument("--json", action="store_true", help="print one JSON object")
     parser.add_argument("--only", help="comma-separated check names to run")
@@ -89,7 +98,10 @@ def main(argv: list[str] | None = None) -> int:
         checks = {name: checks[name] for name in wanted}
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(
-            pool.map(lambda item: run_check(item[0], item[1], args.base), checks.items())
+            pool.map(
+                lambda item: run_check(item[0], item[1], args.base, args.strict_base),
+                checks.items(),
+            )
         )
     failed = any(result["status"] == "failed" for result in results)
     overall = "failed" if failed else "passed"

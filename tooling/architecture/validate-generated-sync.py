@@ -41,9 +41,16 @@ def errors_for(paths: list[str]) -> list[str]:
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--base", help="base ref or SHA (default: origin/dev, else HEAD~1)")
+    parser.add_argument(
+        "--base", help="base ref or SHA (default: CHECK_BASE, origin/dev, else HEAD~1)"
+    )
+    parser.add_argument(
+        "--strict-base", action="store_true", help="fail when the base does not resolve"
+    )
     args = parser.parse_args(argv)
-    paths, _base, note, done = changed_paths_or_skip(CHECK, args.base, root)
+    paths, _base, note, done = changed_paths_or_skip(
+        CHECK, args.base, root, strict=args.strict_base
+    )
     if done is not None:
         return done
     errors = errors_for(paths)

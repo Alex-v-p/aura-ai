@@ -1,9 +1,19 @@
-# Paths whose changes need a visible human acknowledgement.
-# Read by validate-protected-paths.py; see README.md for the acknowledgement rule.
-# Never remove an entry to make a check pass.
+# Paths whose changes need a visible human acknowledgement (validate-protected-paths.py).
+# The validator applies the union of this file at the merge base, this file at HEAD and its
+# built-in floor, so removing an entry here never unprotects anything in the same change.
+# Keep .github/CODEOWNERS in step: every pattern here should need a code-owner review.
 protected:
+  # Contracts and evaluation results: compatibility and quality baselines.
   - contracts/**
   - evaluations/golden-results/**
   - evaluations/**/baselines/**
   - evaluations/**/*baseline*.yaml
   - evaluations/**/*threshold*.yaml
+  # The rules themselves: checks, CI, agent guardrails and recorded decisions.
+  - tooling/architecture/**
+  - tooling/ci/**
+  - .github/**
+  - .claude/**
+  - CLAUDE.md
+  - '**/CLAUDE.md'
+  - docs/adr/**

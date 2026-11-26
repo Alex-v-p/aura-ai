@@ -14,7 +14,7 @@ uv run python tooling/architecture/check.py --list
 
 `check.py` discovers every `validate-*.py` here (the check name is the file name without `validate-` and `.py`), runs them, and exits `0` when every check passed or skipped, `1` otherwise, `2` on a usage error (unknown `--only` name, bad flag). `--json` prints `{"status": "passed|failed", "checks": [{"check", "status", "messages"}]}`; a validator that prints no JSON, or exits nonzero, counts as failed.
 
-`--base` (a ref or a raw SHA) goes to the base-ref checks only (`--list` marks them). Without it they use `origin/dev`, else `HEAD~1`. A `--base` that does not resolve (not fetched, or the all-zero SHA of a new-branch push) falls back to `HEAD~1` and says so in the message; when nothing resolves (a single-commit clone) they report `skipped` with the reason, never `passed`. CI passes the PR base with full history (`fetch-depth: 0`). Base-ref checks diff the merge base of the base and HEAD against the working tree, so they see committed, uncommitted and untracked changes.
+`--base` (a ref or a raw SHA) goes to the base-ref checks only (`--list` marks them). Without it they use `CHECK_BASE`, then `origin/dev`, else `HEAD~1`. A `--base` that does not resolve (not fetched, or the all-zero SHA of a new-branch push) falls back to `HEAD~1` and says so in the message, unless `--strict-base` (CI) is given, which fails instead; when nothing resolves (a single-commit clone) they report `skipped` with the reason, never `passed`. CI passes the PR base with full history (`fetch-depth: 0`). Base-ref checks diff the merge base of the base and HEAD against the working tree, so they see committed, uncommitted and untracked changes.
 
 The architecture tests: `uv run pytest tooling/architecture/tests -q`.
 
@@ -23,6 +23,7 @@ The architecture tests: `uv run pytest tooling/architecture/tests -q`.
 | Check | What fails it | Inputs |
 |---|---|---|
 | `adr-index` | A `docs/adr/NNNN-*.md` not linked from `docs/adr/README.md` and from the architecture handover's ADR list, or a link to an ADR that does not exist | `docs/adr/`, handover |
+| `frontend-tags` | A `frontend/**/project.json` without exactly one `scope:*` tag (untagged projects escape the Nx boundary rules) | — |
 | `generated-sync` (base-ref) | `contracts/openapi/*-v1.yaml` changed but its generated frontend client did not. The full regeneration diff is the Nx `check-generated` target (`pnpm nx run-many -t check-generated` in `frontend/`), which CI runs | — |
 | `import-boundaries` | Core domain code importing providers or another domain's internals | `dependency-rules.yaml`, `imports.py` |
 | `module-registry` | `modules.yaml` roots, kinds, public APIs and declared dependencies not matching the real import graph | `modules.yaml`, `dependency-rules.yaml` |
@@ -36,11 +37,11 @@ Frontend product boundaries are enforced by `@nx/enforce-module-boundaries` in `
 
 ## Protected paths
 
-`protected-paths.yaml` lists `contracts/**`, `evaluations/golden-results/**`, `evaluations/**/baselines/**`, `evaluations/**/*baseline*.yaml` and `evaluations/**/*threshold*.yaml`. A change to any of them since the base passes only when:
+Protected is the union of the built-in floor in `validate-protected-paths.py`, `protected-paths.yaml` at the merge base and `protected-paths.yaml` at HEAD: the contracts (`contracts/**`), the evaluation golden results, baselines and thresholds, and the rules themselves: `tooling/architecture/**`, `tooling/ci/**`, `.github/**`, `.claude/**`, every `CLAUDE.md` and `docs/adr/**`. Reading the base's patterns means a branch cannot drop a pattern and change the file it guarded in one go. A change to a protected path since the base passes only when:
 
-- a commit on the branch (merge base..HEAD) has the trailer `Protected-Change-Ack: <reason>` in its last paragraph, or
-- the environment sets `AURA_PROTECTED_CHANGE_ACK=<reason>` (CI sets it from the PR label `protected-change-approved`, and on pushes to `dev`/`main`), or
-- every changed protected path is a contract file **added** under a version directory (`contracts/.../vN/`) that does not exist at the merge base. A new version is the prescribed non-breaking route. Editing or deleting an existing version, adding a file to an existing version, `contracts/openapi/*`, `contracts/tests/**`, or any evaluation baseline/threshold always needs an acknowledgement.
+- **CI** (`CI=true`): the environment sets `AURA_PROTECTED_CHANGE_ACK`, which the workflow does only for a PR labelled `protected-change-approved` (or a push merged from such a PR). Trailers are ignored in CI, because anyone, a fork included, can write one. `.github/CODEOWNERS` makes the label follow a code-owner review.
+- **Locally**: also a commit trailer in merge base..HEAD that names the paths it covers, `Protected-Change-Ack: <glob>[, <glob>] -- <reason>`. Each trailer covers only the paths its globs match.
+- No acknowledgement is needed for a contract file **added** under a new version directory of a real contract family (`contracts/{evaluation,events,providers,telemetry}/.../vN/`), or for a ratchet change that only tightens: lower ceilings or removed entries in `size-ratchet.yaml`, removed exceptions or added exception-free rules in `dependency-rules.yaml`, removed entries in `tooling/ci/allowed-skips.yaml`. Editing or deleting an existing contract version, `contracts/openapi/*`, `contracts/tests/**`, any evaluation baseline or threshold, or loosening a ratchet always needs one.
 
 The acknowledgement records that a human approved the change; it never makes weakening a threshold or baseline acceptable. Never remove a pattern to make the check pass.
 
