@@ -215,7 +215,7 @@ contracts, and run the checks named by the active work item before handoff.
 | [`deploy`](deploy)                                                                 | Compose, identity, research-provider, and operational deployment assets     |
 | [`docs`](docs)                                                                     | Architecture, specifications, ADRs, design guidance, and runbooks           |
 | [`evaluations`](evaluations)                                                       | Governed research and system evaluation fixtures and suites                 |
-| [`work-items`](work-items)                                                         | Approved scope, implementation handoffs, reviews, and integration records   |
+| [`scripts`](scripts)                                                               | Worktree, blast-radius check, and secret-scan scripts                       |
 
 ## Documentation
 
@@ -228,7 +228,7 @@ contracts, and run the checks named by the active work item before handoff.
 - [Governed research, artifacts, and Task Center design](docs/design/governed-research-artifacts-and-tasks.md)
 - [Accepted ADRs](docs/adr/README.md)
 - [Aura API contract](contracts/openapi/aura-v1.yaml)
-- [Development and work-item process](docs/development/codex-agent-system.md)
+- [Development workflow](docs/workflows/quick-changes.md) · [orchestration](docs/workflows/orchestration.md) · [ADR-0019](docs/adr/0019-claude-code-development-workflow.md)
 
 ## Project status
 
@@ -241,21 +241,20 @@ capabilities, not a promise that every listed integration is enabled or
 production-ready.
 
 Before merging substantial changes into `main`, maintainers should require a
-valid work item, focused implementation and review handoffs, contract and
-architecture validation, security/privacy review where applicable, and the
-aggregate checks recorded by the integration report. Do not commit secrets,
+reviewed PR into `dev`, contract and architecture validation, security/privacy
+review where applicable, and green CI. Do not commit secrets,
 private captures, fetched pages, or generated local state. Provider rollout is
 deliberately staged: local HTTP and provider-disabled validation come before
 operator-enabled external research or home integrations.
 
 ## Contributing
 
-Start with the [work-item process](docs/development/work-item-process.md) and
-the nearest `AGENTS.md`. Keep changes inside the approved ownership zone, use
-public module APIs and versioned contracts, preserve Core/Observatory isolation,
-and add tests at the boundary you change. Reviewers report findings; the owning
-worker addresses them. Create focused Conventional Commits only after a
-milestone is reviewed and validated. Pushes, releases, and publication of
+Start with [`CLAUDE.md`](CLAUDE.md), the nearest nested `CLAUDE.md`, and the
+[quick-changes workflow](docs/workflows/quick-changes.md). Work in a worktree
+from `dev`, use public module APIs and versioned contracts, preserve
+Core/Observatory isolation, and add tests at the boundary you change.
+Reviewers report findings; the author addresses them. Use focused
+Conventional Commits and open a PR into `dev`. Pushes, releases, and publication of
 artifacts are separate explicit decisions.
 
 Aura is built for careful iteration: inspectable state, bounded execution,
