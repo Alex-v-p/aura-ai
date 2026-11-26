@@ -72,7 +72,10 @@ def check_docker_target(environ: Mapping[str, str], context_show: Callable[[], s
 
 
 def _context_show() -> str:
-    return _docker(["context", "show"], check=False) or "default"
+    try:
+        return _docker(["context", "show"])
+    except (RuntimeError, OSError) as error:
+        raise SeedRefused("could not determine the Docker context") from error
 
 
 def guard_local_http_stack(

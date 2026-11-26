@@ -11,3 +11,6 @@ __pycache__/
 .ruff_cache/
 .pyright/
 .venv/
+
+# Local Ollama relay pid (Windows fallback)
+.local-ollama-relay.pid
