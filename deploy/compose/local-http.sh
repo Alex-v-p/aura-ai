@@ -166,7 +166,8 @@ validate_relay_target() {
     validate_relay_port "$port"
     case "$host" in
       ::1|0:0:0:0:0:0:0:1) ;;
-      fc*|fd*) ;;
+      # fc00::/7 means the FIRST 16-bit group is fcXX or fdXX (four digits); fc::1 is 00fc::1.
+      f[cd][0-9a-f][0-9a-f]:*) ;;
       *) die "AURA_LOCAL_OLLAMA_RELAY_TARGET must be IPv6 loopback [::1] or a unique-local [fc00::/7] address" ;;
     esac
     return 0
