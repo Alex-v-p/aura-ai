@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Memory states · Saved list and filters</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2m .tabs{overflow-y:hidden}
+.w2m .app{position:relative}
+.w2m .drawer{width:440px;flex:0 0 440px}
+.w2m .drawer-h h2{font-size:15px;font-weight:650}
+.w2m .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.w2m .li.sel{background:var(--surface-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.w2m .li a.t{color:var(--text)}
+.w2m .li.off a.t{color:var(--text-muted)}
+.w2m .li .s a{font-weight:600}
+.w2m-tool{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.w2m-search{flex:1 1 240px;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface)}
+.w2m-search svg{width:16px;height:16px;color:var(--text-muted);flex:0 0 16px}
+.field .w2m-search,.w2m-menu .w2m-search{flex:0 0 auto}
+.w2m-search input{border:0;background:transparent;font:inherit;font-size:14px;color:var(--text);outline:none;flex:1;min-width:0}
+.w2m-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700}
+.w2m-cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:12px;font-weight:700}
+.chip.on .w2m-cnt{background:var(--canvas);color:var(--text)}
+.w2m-sub{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2m-sec{display:flex;flex-direction:column;gap:8px}
+.w2m-sec h3{font-size:14px;font-weight:650}
+.w2m-src{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;display:flex;flex-direction:column;gap:6px;background:var(--surface-subtle);font-size:13px}
+.w2m-src .q{font-size:14px;color:var(--text)}
+.w2m-src .hd{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--text)}
+.w2m-src .hd svg{width:16px;height:16px;color:var(--text-muted)}
+.w2m-hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.w2m-hist li{display:grid;grid-template-columns:12px 1fr;gap:10px;padding:6px 0;font-size:13px}
+.w2m-hist li::before{content:'';width:8px;height:8px;border-radius:999px;background:var(--control-border);margin-top:6px}
+.w2m-hist li.now::before{background:var(--accent)}
+.w2m-hist b{font-weight:600}
+.w2m-dim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:5}
+.dark .w2m-dim{background:rgb(0 0 0 / .62)}
+.w2m-dlg{position:absolute;z-index:6;left:50%;transform:translateX(-50%);width:min(480px,calc(100% - 32px));background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:16px;color:var(--text)}
+.w2m-dlg.form{width:min(600px,calc(100% - 32px))}
+.w2m-dlg.st{position:static;transform:none;width:100%;max-width:480px;margin-inline:auto}
+.w2m-dlg.st.form{max-width:600px}
+.w2m-dlg h2{font-size:20px;font-weight:650;line-height:1.3}
+.w2m-dlg-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.w2m-dlg-f{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;align-items:center}
+.w2m-menu{position:absolute;z-index:6;width:240px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.w2m-menu.st{position:static}
+.w2m-mi{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border-radius:6px;border:0;background:none;font:inherit;font-size:14px;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.w2m-mi svg{width:16px;height:16px;color:var(--text-muted);flex:0 0 16px}
+.w2m-mi:hover,.w2m-mi.hl{background:var(--surface-subtle)}
+.w2m-mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.w2m-mi.dng,.w2m-mi.dng svg{color:var(--danger-text)}
+.w2m-sep{height:1px;background:var(--border);margin:4px 0}
+.w2m-toggle{appearance:none;-webkit-appearance:none;width:44px;height:24px;flex:0 0 44px;border-radius:999px;background:var(--surface-sunken);border:1px solid var(--control-border);position:relative;cursor:pointer;margin:0}
+.w2m-toggle::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:999px;background:var(--text-muted)}
+.w2m-toggle:checked{background:var(--accent);border-color:var(--accent)}
+.w2m-toggle:checked::after{left:22px;background:var(--on-accent)}
+.w2m-toggle:disabled{opacity:.5}
+.w2m-sw{display:flex;align-items:flex-start;gap:12px;padding:14px 0;border-top:1px solid var(--border)}
+.w2m-sw:first-of-type{border-top:0}
+.w2m-sw .txt{flex:1 1 auto;min-width:0}
+.w2m-sw .txt label,.w2m-sw .txt .lbl{font-weight:600;font-size:14px;display:block}
+.w2m-sw .txt p{font-size:13px;color:var(--text-muted)}
+.w2m-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.w2m-opts.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.w2m-opts label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;cursor:pointer;background:var(--surface);font-size:14px}
+.w2m-opts label b{display:block;font-weight:600}
+.w2m-opts label span{font-size:13px;color:var(--text-muted)}
+.w2m-opts label.on{border-color:var(--accent);background:var(--accent-subtle);box-shadow:inset 0 0 0 1px var(--accent)}
+.w2m-opts input{margin:3px 0 0;accent-color:var(--accent);width:16px;height:16px;flex:0 0 16px}
+.w2m-prog{height:8px;border-radius:999px;background:var(--surface-sunken);overflow:hidden}
+.w2m-prog span{display:block;height:100%;background:var(--accent);border-radius:999px}
+.w2m-dock{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:7}
+.w2m-panel{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);display:flex;flex-direction:column;overflow:hidden}
+.w2m-vl{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);padding:20px 40px 8px;background:var(--surface-sunken);border-top:1px solid var(--border)}
+.w2m-vl:first-child{border-top:0}
+.w2m-cb{width:20px;height:20px;accent-color:var(--accent);flex:0 0 20px;margin:0}
+.w2m-grp{font-size:12px;font-weight:600;color:var(--text-muted);padding:8px 16px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.w2m-grp:first-child{border-top:0}
+.w2m-bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 8px 8px 16px;border-radius:var(--r-md);background:var(--text);color:var(--canvas);font-size:14px;font-weight:600}
+.w2m-bulk .btn{height:32px;padding:0 12px;font-size:13px}
+.w2m-bulk .btn.inv{background:var(--canvas);color:var(--text)}
+.w2m-bulk .btn.ghost{color:var(--canvas)}
+.w2m-res{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--border);font-size:14px;cursor:pointer}
+.w2m-res:first-child{border-top:0}
+.w2m-res.on{background:var(--accent-subtle)}
+.w2m-res input{margin:3px 0 0;accent-color:var(--accent);width:16px;height:16px;flex:0 0 16px}
+.w2m-res .m{font-size:12px;color:var(--text-muted)}
+.w2m-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;min-height:24px}
+.w2m-crumb svg{width:14px;height:14px}
+.w2m-ph-icon{width:48px;height:48px;flex-basis:48px;border-radius:14px}
+.w2m-as{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.w2m-ver{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--border);font-size:13px}
+.w2m-ver:first-of-type{border-top:0}
+.w2m-chiprm{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 6px 0 12px;border-radius:999px;background:var(--surface-sunken);font-size:13px;font-weight:600}
+.w2m-chiprm button{width:24px;height:24px;border:0;background:none;border-radius:999px;color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.w2m-chiprm svg{width:14px;height:14px}
+.w2m-range{width:100%;accent-color:var(--accent)}
+.w2m-models{display:flex;flex-direction:column}
+.w2m-models .r{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border);font-size:14px}
+.w2m-models .r:first-child{border-top:0}
+.w2m-center{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:48px 24px}
+.w2m-center .ico{width:48px;height:48px;border-radius:14px}
+.w2m-center h2{font-size:18px;font-weight:650}
+.w2m-center p{color:var(--text-muted);max-width:40ch;font-size:14px}
+.w2m-pts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.w2m-pts div{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-muted)}
+.w2m-pts b{color:var(--text);font-size:14px}
+.w2m-req{color:var(--danger-text);font-size:13px}
+.w2m-detail{display:flex;flex-direction:column;gap:20px}
+.w2m-detail h2.mt{font-size:19px;font-weight:650;line-height:1.35}
+@container (max-width: 760px){
+ .w2m-dlg:not(.st){left:0;right:0;bottom:0;top:auto!important;transform:none;width:100%;max-width:none;border-radius:var(--r-xl) var(--r-xl) 0 0}
+ .w2m .ph .actions .btn.secondary{display:inline-flex}
+ .w2m-as{grid-template-columns:minmax(0,1fr)}
+ .w2m-opts,.w2m-opts.three,.w2m-pts{grid-template-columns:minmax(0,1fr)}
+ .w2m .tool-more{display:none}
+}
+.w2m-states{padding:40px;display:flex;flex-direction:column;gap:36px}
+.w2m-states > header h1{font-size:30px;font-weight:700;letter-spacing:-.01em}
+.w2m-states > header p{color:var(--text-muted);max-width:80ch;margin-top:6px}
+.w2m-gh{display:flex;flex-direction:column;gap:4px;border-bottom:1px solid var(--border);padding-bottom:10px}
+.w2m-gh h2{font-size:22px;font-weight:650}
+.w2m-gh p{color:var(--text-muted);font-size:14px}
+.w2m-st{display:flex;flex-direction:column;gap:10px}
+.w2m-st > h3{font-size:16px;font-weight:650;display:flex;align-items:center;gap:8px}
+.w2m-st > p{font-size:13px;color:var(--text-muted)}
+.w2m-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.w2m-c{border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--canvas);position:relative;display:flex;flex-direction:column;gap:12px}
+.w2m-c > .w2m-search{flex:0 0 auto}
+.w2m-c > .w2m-tag{position:absolute;top:8px;right:12px;font-size:11px;font-weight:600;color:var(--text-muted)}
+.w2m-scrim{background:rgb(20 14 17 / .48);border-radius:12px;padding:20px}
+.dark .w2m-scrim{background:rgb(0 0 0 / .62)}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="w2m-states">
+  <header><h1>Memory states: Saved list and filters</h1><p>Every state for MEM-01 to MEM-04. Each cell shows the region that changes, in light and dark.</p></header>
+  <div class="w2m-gh"><h2>MEM-01 · Saved list</h2><p>The list area of Assistants › Memory › Saved.</p></div>
+  <section class="w2m-st">
+    <h3>Empty</h3>
+    <p>No memories at all (memory is already on).</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg></div><h3>Aura hasn't saved anything yet</h3><p>When you tell Aura something worth keeping, it shows up here. You can also add one yourself.</p><button class="btn primary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add memory</button></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg></div><h3>Aura hasn't saved anything yet</h3><p>When you tell Aura something worth keeping, it shows up here. You can also add one yourself.</p><button class="btn primary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add memory</button></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Loading</h3>
+    <p>Row skeletons replace the old 'Loading memories…' text. Screen readers hear 'Loading memories'.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="list" aria-busy="true"><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 78%"></div><div class="sk" style="width: 52%; height: 10px"></div></div></div><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 64%"></div><div class="sk" style="width: 40%; height: 10px"></div></div></div><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 85%"></div><div class="sk" style="width: 58%; height: 10px"></div></div></div><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div></div><p class="sr-only" role="status">Loading memories</p>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="list" aria-busy="true"><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 78%"></div><div class="sk" style="width: 52%; height: 10px"></div></div></div><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 64%"></div><div class="sk" style="width: 40%; height: 10px"></div></div></div><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 85%"></div><div class="sk" style="width: 58%; height: 10px"></div></div></div><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div></div><p class="sr-only" role="status">Loading memories</p>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Error</h3>
+    <p>Load failed. The list is replaced by the message; filters stay.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><b>We couldn't load your memories</b>Nothing was changed or deleted. Check that Aura is running, then try again.<br><button class="btn secondary sm" type="button" style="margin-top: 8px">Try again</button></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><b>We couldn't load your memories</b>Nothing was changed or deleted. Check that Aura is running, then try again.<br><button class="btn secondary sm" type="button" style="margin-top: 8px">Try again</button></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Success</h3>
+    <p>Default Status: Active. Rows with text, Pinned pill, who can use it (assistant name links to its What it remembers tab), when updated. Turned off / Archived pills show only under those filters or All. Toast after an action.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="list"><div class="li"><div class="grow"><a class="t clamp" href="#">Prefers trains over short flights when travelling in Europe</a><p class="s">All my assistants · From chat "Weekend in Lyon" · 3 days ago</p></div><span class="pill accent">Pinned</span><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li"><div class="grow"><a class="t clamp" href="#">Rental contract ends 31 August 2027; the notice period is 3 months</a><p class="s">Only <a href="#">Home helper</a> · From file "Rental contract.pdf" · 12 Nov</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li"><div class="grow"><a class="t clamp" href="#">Car is a 2019 Škoda Octavia estate; the next inspection is due in May</a><p class="s">All my assistants · From chat "Winter tyres" · 9 Nov</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div><div class="toast" role="status">Pinned "Prefers trains over short flights…". <a href="#">Undo</a></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="list"><div class="li"><div class="grow"><a class="t clamp" href="#">Prefers trains over short flights when travelling in Europe</a><p class="s">All my assistants · From chat "Weekend in Lyon" · 3 days ago</p></div><span class="pill accent">Pinned</span><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li"><div class="grow"><a class="t clamp" href="#">Rental contract ends 31 August 2027; the notice period is 3 months</a><p class="s">Only <a href="#">Home helper</a> · From file "Rental contract.pdf" · 12 Nov</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li"><div class="grow"><a class="t clamp" href="#">Car is a 2019 Škoda Octavia estate; the next inspection is due in May</a><p class="s">All my assistants · From chat "Winter tyres" · 9 Nov</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div><div class="toast" role="status">Pinned "Prefers trains over short flights…". <a href="#">Undo</a></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Long content</h3>
+    <p>Text clamps to 2 lines. 'Group by topic' (NEW, off by default, next to the count on the Saved list) adds topic headers. 50 at a time.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="row between" style="margin-top: 10px"><p class="small muted">212 memories</p><label class="row small" style="gap: 8px"><input type="checkbox" class="w2m-cb" checked>Group by topic <span class="new">NEW</span></label></div>
+<div class="list"><p class="w2m-grp">Home · 41</p><div class="li"><div class="grow"><a class="t clamp" href="#">Rental contract ends 31 August 2027; the notice period is 3 months</a><p class="s">Only <a href="#">Home helper</a> · From file "Rental contract.pdf" · 12 Nov</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li"><div class="grow"><a class="t clamp" href="#">Heat pump quote from the installer was €11,400 before the subsidy, valid until 15 January. Includes removal of the old gas boiler, a 200 litre water tank and the first service visit, but not the electrician's work on the fuse box</a><p class="s">Only <a href="#">Home helper</a> · From research "Heat pumps vs gas boilers" · 28 Oct</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><p class="w2m-grp">Travel · 18</p><div class="li"><div class="grow"><a class="t clamp" href="#">Prefers trains over short flights when travelling in Europe</a><p class="s">All my assistants · From chat "Weekend in Lyon" · 3 days ago</p></div><span class="pill accent">Pinned</span><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+<div class="row between"><p class="small muted">Showing 50 of 212</p><button class="btn secondary sm" type="button">Load 50 more</button></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="row between" style="margin-top: 10px"><p class="small muted">212 memories</p><label class="row small" style="gap: 8px"><input type="checkbox" class="w2m-cb" checked>Group by topic <span class="new">NEW</span></label></div>
+<div class="list"><p class="w2m-grp">Home · 41</p><div class="li"><div class="grow"><a class="t clamp" href="#">Rental contract ends 31 August 2027; the notice period is 3 months</a><p class="s">Only <a href="#">Home helper</a> · From file "Rental contract.pdf" · 12 Nov</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li"><div class="grow"><a class="t clamp" href="#">Heat pump quote from the installer was €11,400 before the subsidy, valid until 15 January. Includes removal of the old gas boiler, a 200 litre water tank and the first service visit, but not the electrician's work on the fuse box</a><p class="s">Only <a href="#">Home helper</a> · From research "Heat pumps vs gas boilers" · 28 Oct</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><p class="w2m-grp">Travel · 18</p><div class="li"><div class="grow"><a class="t clamp" href="#">Prefers trains over short flights when travelling in Europe</a><p class="s">All my assistants · From chat "Weekend in Lyon" · 3 days ago</p></div><span class="pill accent">Pinned</span><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+<div class="row between"><p class="small muted">Showing 50 of 212</p><button class="btn secondary sm" type="button">Load 50 more</button></div>
+      </div>
+    </div>
+  </section>
+  <div class="w2m-gh"><h2>MEM-02 · First use</h2><p>Memory not set up yet (no model choice saved).</p></div>
+  <section class="w2m-st">
+    <h3>Empty (first use)</h3>
+    <p>Banner on top of the empty list. Replaces 'Your memory workspace is ready'.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<section class="card col" style="gap: 10px; border-color: var(--accent)"><div class="row" style="gap: 12px; align-items: flex-start"><span class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg></span><div class="col" style="gap: 2px"><p style="font-weight: 650">Let Aura remember what matters</p><p class="small muted">Turn on memory and Aura picks up useful things from your chats. You see everything it keeps.</p></div></div><div class="row wrap" style="gap: 8px"><a class="btn primary sm" href="#">Turn on memory</a><button class="btn secondary sm" type="button">Add one yourself</button></div></section>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<section class="card col" style="gap: 10px; border-color: var(--accent)"><div class="row" style="gap: 12px; align-items: flex-start"><span class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg></span><div class="col" style="gap: 2px"><p style="font-weight: 650">Let Aura remember what matters</p><p class="small muted">Turn on memory and Aura picks up useful things from your chats. You see everything it keeps.</p></div></div><div class="row wrap" style="gap: 8px"><a class="btn primary sm" href="#">Turn on memory</a><button class="btn secondary sm" type="button">Add one yourself</button></div></section>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Success (after Save and turn on)</h3>
+    <p>Setup saved on Options: the big banner is replaced by a one-time 'Memory is on' notice.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="banner info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><div><b>Memory is on</b>New things Aura learns from chats will show up here or in To review.</div></div><p class="small muted">Nothing saved yet. Finish a chat and Aura saves clear facts here or asks you in To review.</p>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="banner info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><div><b>Memory is on</b>New things Aura learns from chats will show up here or in To review.</div></div><p class="small muted">Nothing saved yet. Finish a chat and Aura saves clear facts here or asks you in To review.</p>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Success (added one by hand, not set up)</h3>
+    <p>The first memory is saved, but automatic memory is still off. The banner shrinks to one line so setup stays one click away.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><div><b>Automatic memory is off.</b> Aura only keeps what you add yourself. <a href="#">Turn on memory</a></div></div><div class="list"><div class="li"><div class="grow"><a class="t clamp" href="#">Household of 4 people: two adults, Sam (9) and Lena (6)</a><p class="s">All my assistants · Added by you · just now</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div><div class="toast" role="status">Memory added.</div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><div><b>Automatic memory is off.</b> Aura only keeps what you add yourself. <a href="#">Turn on memory</a></div></div><div class="list"><div class="li"><div class="grow"><a class="t clamp" href="#">Household of 4 people: two adults, Sam (9) and Lena (6)</a><p class="s">All my assistants · Added by you · just now</p></div><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div><div class="toast" role="status">Memory added.</div></div>
+      </div>
+    </div>
+  </section>
+  <div class="w2m-gh"><h2>MEM-03 · Search and Status</h2><p>Search box (max 200 characters) and the Status menu: Active, Not used lately, Turned off, Archived, All. Replaced and Contradicted are under More filters.</p></div>
+  <section class="w2m-st">
+    <h3>Empty (no matches)</h3>
+    <p>Filters or search return nothing.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><h3>No memories match these filters</h3><p>Try another word, or clear the filters to see everything.</p><button class="btn secondary sm" type="button">Clear filters</button></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><h3>No memories match these filters</h3><p>Try another word, or clear the filters to see everything.</p><button class="btn secondary sm" type="button">Clear filters</button></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Loading (while typing)</h3>
+    <p>The list re-skeletons 300 ms after typing stops; the search keeps focus.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Search memory" value="boile"></div><div class="list" aria-busy="true"><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 78%"></div><div class="sk" style="width: 52%; height: 10px"></div></div></div><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 64%"></div><div class="sk" style="width: 40%; height: 10px"></div></div></div></div><p class="sr-only" role="status">Loading memories</p>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Search memory" value="boile"></div><div class="list" aria-busy="true"><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 78%"></div><div class="sk" style="width: 52%; height: 10px"></div></div></div><div class="li" aria-hidden="true"><div class="grow col" style="gap: 8px"><div class="sk" style="width: 64%"></div><div class="sk" style="width: 40%; height: 10px"></div></div></div></div><p class="sr-only" role="status">Loading memories</p>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Error</h3>
+    <p>Same as the list error; the search text stays.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Search memory" value="boiler"></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><b>We couldn't load your memories</b>Your search is kept. Nothing was changed.<br><button class="btn secondary sm" type="button" style="margin-top: 8px">Try again</button></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Search memory" value="boiler"></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><b>We couldn't load your memories</b>Your search is kept. Nothing was changed.<br><button class="btn secondary sm" type="button" style="margin-top: 8px">Try again</button></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Success</h3>
+    <p>Status menu with counts (code's 'dormant' is 'Not used lately'). Picking Turned off shows only turned-off memories, with Clear filters.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-menu" role="menu" aria-label="Status" style="position: relative; width: 240px"><button class="w2m-mi" role="menuitemradio" aria-checked="false" type="button"><span style="width: 16px"></span>Active<span class="grow"></span><span class="small muted">35</span></button><button class="w2m-mi" role="menuitemradio" aria-checked="false" type="button"><span style="width: 16px"></span>Not used lately<span class="grow"></span><span class="small muted">2</span></button><button class="w2m-mi hl" role="menuitemradio" aria-checked="true" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Turned off<span class="grow"></span><span class="small muted">2</span></button><button class="w2m-mi" role="menuitemradio" aria-checked="false" type="button"><span style="width: 16px"></span>Archived<span class="grow"></span><span class="small muted">1</span></button><button class="w2m-mi" role="menuitemradio" aria-checked="false" type="button"><span style="width: 16px"></span>All<span class="grow"></span><span class="small muted">40</span></button></div><div class="w2m-tool"><button class="chip on" type="button">Status: Turned off<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><button class="btn ghost sm" type="button">Clear filters</button></div><div class="list"><div class="li off"><div class="grow"><a class="t clamp" href="#">Budget for a new e-bike is about €2,500</a><p class="s">All my assistants · From chat "E-bike shortlist" · 9 Nov</p></div><span class="pill neutral">Turned off</span><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li off"><div class="grow"><a class="t clamp" href="#">Gym membership at FitHub ends in March</a><p class="s">All my assistants · Added by you · 1 Oct</p></div><span class="pill neutral">Turned off</span><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-menu" role="menu" aria-label="Status" style="position: relative; width: 240px"><button class="w2m-mi" role="menuitemradio" aria-checked="false" type="button"><span style="width: 16px"></span>Active<span class="grow"></span><span class="small muted">35</span></button><button class="w2m-mi" role="menuitemradio" aria-checked="false" type="button"><span style="width: 16px"></span>Not used lately<span class="grow"></span><span class="small muted">2</span></button><button class="w2m-mi hl" role="menuitemradio" aria-checked="true" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Turned off<span class="grow"></span><span class="small muted">2</span></button><button class="w2m-mi" role="menuitemradio" aria-checked="false" type="button"><span style="width: 16px"></span>Archived<span class="grow"></span><span class="small muted">1</span></button><button class="w2m-mi" role="menuitemradio" aria-checked="false" type="button"><span style="width: 16px"></span>All<span class="grow"></span><span class="small muted">40</span></button></div><div class="w2m-tool"><button class="chip on" type="button">Status: Turned off<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><button class="btn ghost sm" type="button">Clear filters</button></div><div class="list"><div class="li off"><div class="grow"><a class="t clamp" href="#">Budget for a new e-bike is about €2,500</a><p class="s">All my assistants · From chat "E-bike shortlist" · 9 Nov</p></div><span class="pill neutral">Turned off</span><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li off"><div class="grow"><a class="t clamp" href="#">Gym membership at FitHub ends in March</a><p class="s">All my assistants · Added by you · 1 Oct</p></div><span class="pill neutral">Turned off</span><button class="more" type="button" aria-label="More actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Long content</h3>
+    <p>At 200 characters the box stops and says so.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="field"><div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Search memory" value="heat pump quote installer subsidy boiler removal water tank service visit fuse box electrician Vaillant aroTHERM plus 7 kW outdoor unit noise level garden distance neighbours permit…"></div><p class="help" role="status">Searches can be up to 200 characters.</p></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="field"><div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Search memory" value="heat pump quote installer subsidy boiler removal water tank service visit fuse box electrician Vaillant aroTHERM plus 7 kW outdoor unit noise level garden distance neighbours permit…"></div><p class="help" role="status">Searches can be up to 200 characters.</p></div>
+      </div>
+    </div>
+  </section>
+  <div class="w2m-gh"><h2>MEM-04 · More filters</h2><p>Panel under the toolbar. Esc or the close button folds it back.</p></div>
+  <section class="w2m-st">
+    <h3>Success</h3>
+    <p>Panel closed with filters on: count badge on the button, Clear filters next to it.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-tool"><button class="chip" type="button">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><button class="chip" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters <span class="w2m-badge">3</span></button><button class="btn ghost sm" type="button">Clear filters</button></div><p class="small muted">Home helper · From chats · Saved after 1 Oct</p>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-tool"><button class="chip" type="button">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><button class="chip" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters <span class="w2m-badge">3</span></button><button class="btn ghost sm" type="button">Clear filters</button></div><p class="small muted">Home helper · From chats · Saved after 1 Oct</p>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Long content</h3>
+    <p>Many assistants: the Assistant picker gets a find box and scrolls.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-menu st" role="listbox" aria-label="Assistant" style="width: 100%"><div class="w2m-search" style="margin-bottom: 6px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Find an assistant" placeholder="Find an assistant"></div><div style="max-height: 180px; overflow: auto"><button class="w2m-mi" type="button" role="option">Any assistant</button><button class="w2m-mi hl" type="button" role="option">Home helper</button><button class="w2m-mi" type="button" role="option">Research helper</button><button class="w2m-mi" type="button" role="option">Travel planner</button><button class="w2m-mi" type="button" role="option">Garden planner</button><button class="w2m-mi" type="button" role="option">Money coach</button><button class="w2m-mi" type="button" role="option">Recipe finder</button><button class="w2m-mi" type="button" role="option">Kids' school helper</button><button class="w2m-mi" type="button" role="option">Car and bikes</button><button class="w2m-mi" type="button" role="option">Work notes</button><button class="w2m-mi" type="button" role="option">Health log</button><button class="w2m-mi" type="button" role="option">Book club</button></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-menu st" role="listbox" aria-label="Assistant" style="width: 100%"><div class="w2m-search" style="margin-bottom: 6px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Find an assistant" placeholder="Find an assistant"></div><div style="max-height: 180px; overflow: auto"><button class="w2m-mi" type="button" role="option">Any assistant</button><button class="w2m-mi hl" type="button" role="option">Home helper</button><button class="w2m-mi" type="button" role="option">Research helper</button><button class="w2m-mi" type="button" role="option">Travel planner</button><button class="w2m-mi" type="button" role="option">Garden planner</button><button class="w2m-mi" type="button" role="option">Money coach</button><button class="w2m-mi" type="button" role="option">Recipe finder</button><button class="w2m-mi" type="button" role="option">Kids' school helper</button><button class="w2m-mi" type="button" role="option">Car and bikes</button><button class="w2m-mi" type="button" role="option">Work notes</button><button class="w2m-mi" type="button" role="option">Health log</button><button class="w2m-mi" type="button" role="option">Book club</button></div></div>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":5745}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura w2m' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

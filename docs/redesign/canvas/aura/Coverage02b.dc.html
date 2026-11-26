@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library: Research, Files, Made by Aura</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.cov td{font-size:12px;padding:8px 10px;vertical-align:top}
+.cov th{padding:8px 10px;font-size:11px}
+.cov td.st{font-size:11px;color:var(--text-muted);max-width:120px}
+.cov td.st.na{opacity:.6}
+.cov .scr{font-weight:650;font-size:13px}
+</style>
+</helmet>
+<div class="aura" style="min-height: 1320px">
+<div style="max-width: 1220px; margin: 0 auto; padding: 40px 30px; display: flex; flex-direction: column; gap: 24px">
+<div><p class="muted small"><a href="Coverage.dc.html">Coverage</a></p><h1 style="font-size: 26px; font-weight: 700">Library: Research, Files, Made by Aura (part 2 of 2)</h1><p class="muted small" style="margin-top: 4px">39 rows · 39 designed · 0 partial · 0 missing</p></div>
+<div class="tbl-box"><table class="tbl cov"><thead><tr><th>Screen</th><th>Empty</th><th>Loading</th><th>Error</th><th>Success</th><th>Long content</th><th>No permission</th><th>Actions → leads to</th><th>Boards</th><th>Status</th></tr></thead><tbody>
+<tr><td><p class="scr">Advanced: versions, integrity, where it came from, cleanup</p><p class="mono tiny muted">MADE-05 · (collapsible on /artifacts/:id) · panel</p></td><td class="st">applies: &#x27;Nothing to clean up right now&#x27;</td><td class="st">applies: &#x27;Retrying cleanup…&#x27;</td><td class="st">applies: integrity &#x27;Doesn&#x27;t match&#x27;; cleanup needs retry</td><td class="st">applies: &#x27;Matches&#x27;</td><td class="st">applies: Show older versions</td><td class="st na">N/A</td><td class="small">View (old version) → older-version view; Research link → /research/:id; Retry cleanup; Check cleanup status</td><td class="small"><a href="MadeByAura.dc.html">MadeByAura</a>, <a href="W2LibMadeReader.dc.html">W2LibMadeReader</a>, +Dark), <a href="W2LibStatesMade2.dc.html">W2LibStatesMade2</a>, <a href="W2LibFlows.dc.html">W2LibFlows</a></td><td><span class="pill ok">Designed</span></td></tr>
+<tr><td><p class="scr">Delete this item? confirm</p><p class="mono tiny muted">MADE-06 · (dialog on /artifacts/:id) · dialog</p></td><td class="st na">N/A</td><td class="st">applies: &#x27;Deleting…&#x27;</td><td class="st">applies: &#x27;Deleting failed. Nothing changed.&#x27;</td><td class="st">applies: → MADE-07</td><td class="st na">N/A</td><td class="st">applies: hidden without delete capability</td><td class="small">Keep it → closes; Delete → MADE-07</td><td class="small"><a href="W2LibMadeDelete.dc.html">W2LibMadeDelete</a>, <a href="W2LibStatesMade2.dc.html">W2LibStatesMade2</a>, <a href="W2LibFlows.dc.html">W2LibFlows</a></td><td><span class="pill ok">Designed</span></td></tr>
+<tr><td><p class="scr">Deleted item / deletion in progress / cleanup stuck</p><p class="mono tiny muted">MADE-07 · /artifacts/:id · app-state</p><p class="tiny muted" style="margin-top: 4px">In the can&#x27;t-confirm variant the header New research is secondary so Check again is the only primary action.</p></td><td class="st">applies: &#x27;This item was deleted&#x27;</td><td class="st">applies: &#x27;Deleting this item&#x27;, preview/download off</td><td class="st">applies: &#x27;Deleting didn&#x27;t finish&#x27; (Finish deleting) / &#x27;can&#x27;t confirm&#x27; (Check again) + support reference under Advanced</td><td class="st">applies: toast &#x27;Deleted.&#x27;</td><td class="st na">N/A</td><td class="st na">N/A</td><td class="small">Finish deleting; Check again; back → /artifacts</td><td class="small"><a href="W2LibMadeDeleted.dc.html">W2LibMadeDeleted</a>, <a href="W2LibStatesMade2.dc.html">W2LibStatesMade2</a>, <a href="W2LibFlows.dc.html">W2LibFlows</a></td><td><span class="pill ok">Designed</span></td></tr>
+<tr><td><p class="scr">Download (and download errors)</p><p class="mono tiny muted">MADE-08 · (action on /artifacts/:id) · inline</p></td><td class="st na">N/A</td><td class="st">applies: &#x27;Downloading…&#x27;</td><td class="st">applies: &#x27;Download unavailable&#x27; / &#x27;didn&#x27;t match what Aura saved&#x27;</td><td class="st">applies: toast &#x27;Saved … to your downloads.&#x27;</td><td class="st na">N/A</td><td class="st">applies: hidden without capability</td><td class="small">Download → browser file save</td><td class="small"><a href="MadeByAura.dc.html">MadeByAura</a>, <a href="W2LibStatesMade2.dc.html">W2LibStatesMade2</a>, <a href="W2LibFlows.dc.html">W2LibFlows</a></td><td><span class="pill ok">Designed</span></td></tr>
+<tr><td><p class="scr">Made by Aura signed out / not found</p><p class="mono tiny muted">MADE-09 · /artifacts, /artifacts/:id · app-state</p></td><td class="st">applies: &#x27;This item isn&#x27;t available&#x27;</td><td class="st na">N/A</td><td class="st">applies: session expired + Sign in</td><td class="st na">N/A</td><td class="st na">N/A</td><td class="st">applies: auth gate</td><td class="small">Sign in → sign-in; Back → /artifacts</td><td class="small"><a href="W2LibSignedOut.dc.html">W2LibSignedOut</a>, +Dark), <a href="W2LibStatesMade2.dc.html">W2LibStatesMade2</a>, <a href="W2LibFlows.dc.html">W2LibFlows</a></td><td><span class="pill ok">Designed</span></td></tr>
+</tbody></table></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1320}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
