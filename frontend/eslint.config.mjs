@@ -66,7 +66,7 @@ const legacyWaitForTimeoutFiles = [
  * Rules introduced by FRON-8 (angular-eslint) with violations in files this tooling slice does not
  * own. Each entry turns ONE rule off for the listed files only (inline templates of a listed
  * `.ts` file included). Owners: FRON-7/S16 for Aura and shared templates, S17 for Observatory,
- * S15 for the conversations store, S16 for storybook.
+ * S15 for the conversations store.
  */
 const legacyRuleExceptions = {
   // FRON-7: replace $any() with typed handlers.
@@ -109,8 +109,6 @@ const legacyRuleExceptions = {
     'libs/aura/interaction/conversations/src/lib/conversation-store.ts',
     'libs/aura/knowledge/documents/src/lib/documents-store.ts',
   ],
-  // Relative import of a library; use '@aura/aura/automation/workflows'.
-  '@nx/enforce-module-boundaries': ['apps/storybook/src/workflow-studio.stories.ts'],
 };
 
 const legacyExceptionConfigs = Object.entries(legacyRuleExceptions).map(([rule, files]) => ({
