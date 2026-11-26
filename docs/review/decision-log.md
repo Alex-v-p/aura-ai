@@ -56,6 +56,7 @@
 - 18:28 S8 DONE (`slice/s8-observatory-data` @ e114acb): 6 additive Observatory endpoints (insights health/usage/model-prices/failures, run log, evaluation quality), Core emits input_tokens, ADR-0021, no breaking changes; regenerated Observatory TS client. Independent review started.
 - 18:36 S-GOV review: 2 blockers (rule files unprotected + patterns read from HEAD; self-applied ack trailer) + 5 should-fix → one fix round to the P0 session (`sgov-review-findings.md`). CODEOWNERS = repo owner; enabling code-owner review is an owner action for the hand-off.
 - 18:36 S8 review: 1 blocker (quality rollup reads the wrong provenance key → always empty in prod) + 5 should-fix (newest rows dropped at cap, run-log status from truncated rows, unbounded ClickHouse scans, unpriced cost counted as 0, empty provider = free) → one fix round to the S8 agent. Privacy/authz/isolation clean.
+- 18:51 S8 re-verified (all fixed) and MERGED. Post-merge: 6 validators passed, test_s8_insights 18 passed. Briefs now ready: B3 Observatory backend structure, B4 Contracts + ADR index (need a session; no free session).
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
