@@ -1,6 +1,6 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import { CdkMenuGroup, CdkMenuItemRadio } from '@angular/cdk/menu';
-import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, HostListener, Input, OnDestroy, Output, ViewChild, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy, SimpleChanges, Output, ViewChild, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import {
   AuraThemeService, ButtonComponent, IconButtonComponent, IconComponent, MenuComponent, MenuItemComponent, MenuLabelComponent,
@@ -9,7 +9,7 @@ import {
 import { ApprovalStore } from '@aura/aura/governance/approvals';
 import { NotificationStore } from '@aura/aura/automation/notifications';
 import {
-  RECENT_CHAT_LIMIT, SHELL_DESTINATIONS, destinationForUrl, hubTabForUrl, initialOf, readRememberedTabs, writeRememberedTabs,
+  RECENT_CHAT_LIMIT, SETTINGS_DESTINATION, SHELL_DESTINATIONS, destinationForUrl, hubTabForUrl, initialOf, readRememberedTabs, writeRememberedTabs,
   type ShellDestination,
 } from './shell-navigation';
 
@@ -34,7 +34,7 @@ const MOBILE_QUERY = '(max-width: 760px)';
   templateUrl: './aura-shell.component.html',
   styleUrl: './aura-shell.component.css',
 })
-export class AuraShellComponent implements OnDestroy {
+export class AuraShellComponent implements OnChanges, OnDestroy {
   private readonly router = inject(Router);
   readonly approvals = inject(ApprovalStore);
   readonly notifications = inject(NotificationStore);
@@ -52,11 +52,11 @@ export class AuraShellComponent implements OnDestroy {
   @Output() readonly conversationSelected = new EventEmitter<string>();
   @Output() readonly mobileOpenChange = new EventEmitter<boolean>();
   @Output() readonly signOut = new EventEmitter<void>();
-  @ViewChild('menuButton') private readonly menuButton?: ElementRef<HTMLButtonElement>;
+  @ViewChild('menuButton', { read: ElementRef }) private readonly menuButton?: ElementRef<HTMLButtonElement>;
 
   readonly destinations = SHELL_DESTINATIONS;
   readonly primaryDestinations = SHELL_DESTINATIONS.filter((destination) => destination.id !== 'settings');
-  readonly settingsDestination = SHELL_DESTINATIONS.find((destination) => destination.id === 'settings')!;
+  readonly settingsDestination = SETTINGS_DESTINATION;
   readonly currentUrl = signal(this.router.url);
   readonly currentDestination = computed(() => destinationForUrl(this.currentUrl()));
   readonly rememberedTabs = signal<Record<string, string>>(readRememberedTabs());
@@ -67,6 +67,7 @@ export class AuraShellComponent implements OnDestroy {
     { value: 'dark', label: 'Dark', icon: 'moon' },
   ];
 
+  private restoreFocusOnClose = false;
   private readonly mediaQuery = typeof window === 'undefined' || !window.matchMedia ? null : window.matchMedia(MOBILE_QUERY);
   private readonly mediaListener = (event: MediaQueryListEvent): void => {
     this.isMobile.set(event.matches);
@@ -124,8 +125,16 @@ export class AuraShellComponent implements OnDestroy {
   openDrawer(): void { this.mobileOpenChange.emit(true); }
 
   closeDrawer(restoreFocus = true): void {
+    // Focus returns to the menu button once the parent closes the drawer and the top bar is no longer inert.
+    this.restoreFocusOnClose = restoreFocus;
     this.mobileOpenChange.emit(false);
-    if (restoreFocus) setTimeout(() => this.menuButton?.nativeElement.focus(), 0);
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['mobileOpen'] && !this.mobileOpen && this.restoreFocusOnClose) {
+      this.restoreFocusOnClose = false;
+      setTimeout(() => this.menuButton?.nativeElement.focus(), 0);
+    }
   }
 
   startNewChat(): void {
