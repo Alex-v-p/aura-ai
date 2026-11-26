@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What changed and why</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.area{display:grid;grid-template-columns:200px minmax(0,1fr) minmax(0,1fr);gap:20px;padding:18px 0;border-top:1px solid var(--border)}
+.area h3{font-size:16px;font-weight:700}
+.area .lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.03em;margin-bottom:4px}
+.area ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.sz{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:var(--surface-sunken);font-size:12px;font-weight:700}
+@container (max-width: 760px){.area{grid-template-columns:minmax(0,1fr)}}
+</style>
+</helmet>
+<div class="aura" style="min-height: 3200px">
+<div style="max-width: 1200px; margin: 0 auto; padding: 48px 40px; display: flex; flex-direction: column; gap: 32px">
+  <div>
+    <p class="muted small">What changed</p>
+    <h1 style="font-size: 32px; font-weight: 700">What changed and why</h1>
+    <p class="muted" style="max-width: 74ch; margin-top: 6px">The before screenshots are in <span class="mono">docs/redesign/before/</span>. Nothing the apps can do today was removed. Things moved, got plain names, or went behind "Advanced".</p>
+  </div>
+
+  <div class="col" style="gap: 0">
+    <div class="area"><h3>Shell and navigation</h3><div><p class="lbl">CHANGED</p><ul><li>17 links in 7 groups become 6 spaces plus Settings, with tabs inside each.</li><li>Recent chats sit under Chats on every page.</li><li>One Inbox for approvals, updates and tasks. The badge counts only decisions.</li><li>Figtree font, Lucide icons, one page width and one page header pattern.</li></ul></div><div><p class="lbl">WHY</p><ul><li>The sidebar scrolled and hid half its links. Three separate places answered "what needs me?".</li><li>Every page had a different width, header and status chip.</li></ul></div></div>
+    <div class="area"><h3>Today</h3><div><p class="lbl">CHANGED</p><ul><li>An ask box at the top.</li><li>Approve, remember, tick off and snooze right on the card.</li><li>Schedule, briefing and "Running now" sit on the side.</li></ul></div><div><p class="lbl">WHY</p><ul><li>Cards only linked away, and jargon eyebrows ("personal operating view") explained nothing. The page should answer "what's on today?" in one look.</li></ul></div></div>
+    <div class="area"><h3>Chat</h3><div><p class="lbl">CHANGED</p><ul><li>A calm thread with citations as numbered chips.</li><li>Work steps fold into one line ("Read 3 files…").</li><li>A reminder confirmation card sits inline.</li><li>The assistant is picked in the composer.</li><li>Model, run details and answer versions move to Chat details › Advanced.</li></ul></div><div><p class="lbl">WHY</p><ul><li>The header had three unlabeled icons and the composer two "+" buttons.</li><li>A model error showed with no way out. It now points to Settings › Advanced.</li><li>Engine words (branches, model thinking, inspect runs) were in the main view.</li></ul></div></div>
+    <div class="area"><h3>Library</h3><div><p class="lbl">CHANGED</p><ul><li>Files, Research and Made by Aura become tabs of one space.</li><li>Research has a start box with Quick, Standard and Deep. Limits and domains move under Advanced.</li><li>File statuses are in words.</li><li>Made by Aura shows where each item came from. Integrity, lineage and cleanup move under Advanced.</li></ul></div><div><p class="lbl">WHY</p><ul><li>Raw budgets ("90 seconds default · 6 sources · max 6"), SHA and "reconcile cleanup" meant nothing to an owner.</li><li>Empty states rendered huge text.</li><li>Research and its results lived in two unrelated places.</li></ul></div></div>
+    <div class="area"><h3>Automations</h3><div><p class="lbl">CHANGED</p><ul><li>Reminders, Briefings and Workflows are tabs of one space.</li><li>Workflows have a list page plus an editor with a vertical step list and run history.</li><li>Repeats, past briefings and run history live inside each item.</li><li>The four briefing delete buttons become one dialog.</li></ul></div><div><p class="lbl">WHY</p><ul><li>"Workflow studio" mixed list, editor, runs and deletion scopes on one screen, with raw ids.</li><li>Briefings asked for an "agent revision".</li><li>Page widths didn't match.</li></ul></div></div>
+    <div class="area"><h3>Assistants</h3><div><p class="lbl">CHANGED</p><ul><li>Agents become Assistants and Personas become Personalities.</li><li>Create is one form, not 6 or 4 steps.</li><li>The assistant page has tabs: Basics, What it can use, What it remembers, History.</li><li>"Save" instead of "publish revision".</li><li>Memory is a tab here, with chips for Saved, To review and Options.</li></ul></div><div><p class="lbl">WHY</p><ul><li>The wizards were long for three fields.</li><li>"Mission control", "immutable revision", "default deny" and raw policy ids were jargon.</li><li>Memory asked users to type raw ids to relate records. That is now a search picker.</li></ul></div></div>
+    <div class="area"><h3>Inbox, Settings, Connections</h3><div><p class="lbl">CHANGED</p><ul><li>Needs you, Updates and Tasks are tabs.</li><li>"Mark as read" replaces "Acknowledge", and there's a new "Mark all as read".</li><li>Settings holds Appearance, Connections and Advanced.</li><li>Calendar status is in words ("Not connected").</li></ul></div><div><p class="lbl">WHY</p><ul><li>"Delivery updates", "decision inbox" and "authoritative source snapshots" were jargon.</li><li>The theme was hidden in a Preferences popover.</li><li>The calendar card printed raw states ("Available actions: connect").</li></ul></div></div>
+    <div class="area"><h3>Observatory</h3><div><p class="lbl">CHANGED</p><ul><li>11 pages in 4 groups become 4 tabs: Health, Problems, Quality, More.</li><li>Health gives a verdict plus usage, and old metrics sit behind "Show technical details".</li><li>Problems goes from failed run to steps to details.</li><li>Quality shows the pass rate and what got worse.</li><li>Everything else is under More.</li></ul></div><div><p class="lbl">WHY</p><ul><li>Overview led with lifetime counters and ingest statistics, not "is it OK?".</li><li>Evaluations opened on an error with 10 tabs.</li><li>Trace was an empty page.</li><li>Every screen began with UTC windows and query builders.</li></ul></div></div>
+  </div>
+
+  <div class="col" style="gap: 12px">
+    <h2 style="font-size: 20px; font-weight: 650">New features <span class="muted small" style="font-weight: 400">(S = under 2h, M = half a day, L = needs backend or an ADR)</span></h2>
+    <div class="tbl-box">
+      <table class="tbl">
+        <thead><tr><th>Feature</th><th>Where</th><th>Why it's worth it</th><th class="r">Size</th></tr></thead>
+        <tbody>
+          <tr><td><span class="new">NEW</span> Act on Today cards</td><td>Today</td><td>Approve, remember, tick off or snooze without leaving the page</td><td class="r"><span class="sz">S</span></td></tr>
+          <tr><td><span class="new">NEW</span> Recent chats in the sidebar</td><td>Shell</td><td>Continuing yesterday's chat becomes one click</td><td class="r"><span class="sz">S</span></td></tr>
+          <tr><td><span class="new">NEW</span> Settings page</td><td>/settings</td><td>The theme and technical options get a findable home</td><td class="r"><span class="sz">S</span></td></tr>
+          <tr><td><span class="new">NEW</span> Starter prompts and an assistant picker in the composer</td><td>New chat</td><td>A first-time user knows what to type and who answers</td><td class="r"><span class="sz">S</span></td></tr>
+          <tr><td><span class="new">NEW</span> Mark all as read</td><td>Inbox › Updates</td><td>Clearing updates after time away</td><td class="r"><span class="sz">S</span></td></tr>
+          <tr><td><span class="new">NEW</span> Keep or forget several memory suggestions at once</td><td>Assistants › Memory › To review</td><td>Long chats create many suggestions</td><td class="r"><span class="sz">S</span></td></tr>
+          <tr><td><span class="new">NEW</span> Snooze a reminder</td><td>Today, Reminders</td><td>The most common answer to a nudge</td><td class="r"><span class="sz">S</span></td></tr>
+          <tr><td><span class="new">NEW</span> Morning briefing card</td><td>Today</td><td>The briefing is visible where the day starts</td><td class="r"><span class="sz">S</span></td></tr>
+          <tr><td><span class="new">NEW</span> Edit a single reminder</td><td>Reminders</td><td>Today a typo means cancel and recreate</td><td class="r"><span class="sz">M</span></td></tr>
+          <tr><td><span class="new">NEW</span> Pin a chat</td><td>Chats</td><td>Keeps long-running chats on top (needs a pinned flag)</td><td class="r"><span class="sz">M</span></td></tr>
+          <tr><td><span class="new">NEW</span> "Get one now" for a briefing</td><td>Briefings</td><td>Test a new briefing without waiting a day (needs a manual trigger)</td><td class="r"><span class="sz">M</span></td></tr>
+          <tr><td><span class="new">NEW</span> Start a workflow from a template</td><td>Workflows (empty state)</td><td>An easy first workflow (needs a small template catalogue)</td><td class="r"><span class="sz">M</span></td></tr>
+          <tr><td><span class="new">NEW</span> Save an answer to Library</td><td>Chat</td><td>Keep a good answer as a Made by Aura item</td><td class="r"><span class="sz">M</span></td></tr>
+          <tr><td>Observatory cost tracking</td><td>Health</td><td>Shown as "Not tracked yet". Needs input tokens and a price table.</td><td class="r"><span class="sz">L</span></td></tr>
+          <tr><td>Observatory logs</td><td>Problems › run › Details</td><td>Shown as "Not collected yet". Needs a log stream.</td><td class="r"><span class="sz">L</span></td></tr>
+          <tr><td>Plain error message per failed run</td><td>Problems</td><td>Today there is only an error class</td><td class="r"><span class="sz">M</span></td></tr>
+          <tr><td>Quality summary over time</td><td>Quality</td><td>Pass rate and trend need a rollup query</td><td class="r"><span class="sz">S</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted">Suggested for tonight: all S items, plus "Edit a single reminder". The L items stay as honest empty states and need an ADR before backend work.</p>
+  </div>
+
+  <div class="grid2" style="gap: 24px">
+    <div class="col" style="gap: 10px">
+      <h2 style="font-size: 20px; font-weight: 650">Moved behind "Advanced" or one click away</h2>
+      <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 14px">
+        <li><b>Chat:</b> model, run details, answer versions, Inspect runs (now "See how this answer was made")</li>
+        <li><b>Chats list:</b> Model and Run status filters (under More filters)</li>
+        <li><b>Research:</b> domains, starting links, the 5 limits, saved defaults</li>
+        <li><b>Files:</b> characters read, searchable sections</li>
+        <li><b>Made by Aura:</b> versions, integrity, lineage, cleanup</li>
+        <li><b>Workflows:</b> ids, earlier versions, delete scopes</li>
+        <li><b>Assistants:</b> run limits, timeout, memory thresholds and budgets, versions</li>
+        <li><b>Personalities:</b> preview model, version history</li>
+        <li><b>Memory:</b> type, confidence, importance, half-life, ids, model pickers</li>
+        <li><b>Reminders and briefings:</b> time zone, revision, "check if it saved"</li>
+        <li><b>Observatory:</b> ingest and freshness metrics, P50/P95, spans and ids, judges and calibration, and every old page under More</li>
+      </ul>
+    </div>
+    <div class="col" style="gap: 10px">
+      <h2 style="font-size: 20px; font-weight: 650">Removed</h2>
+      <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 14px">
+        <li>No features.</li>
+        <li>Sidebar group headings (Personalize, Knowledge, Automate, Connect, Activity).</li>
+        <li>Eyebrow lines such as "Mission control", "Creative library", "Governed web research", "Memory governance".</li>
+        <li>Separate sidebar links for Approvals, Notifications, Tasks and Calendar (now tabs), and the Preferences button (now Settings and the account menu).</li>
+        <li>The Conversation library popover (now the Chats list).</li>
+        <li>Observatory: the "Operational metadata" header, the Monitor/Analyze/Evaluate/Operate groups and the lifetime counters (replaced by today and the last 7 days).</li>
+      </ul>
+      <p class="small muted">Every existing URL keeps working; old Observatory destinations redirect to their new tab.</p>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":3200}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
