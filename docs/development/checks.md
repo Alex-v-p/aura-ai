@@ -53,14 +53,16 @@ uv run python tooling/architecture/check.py --only <a,b>     # a subset
 uv run python tooling/architecture/check.py --base origin/dev --json
 ```
 
-Exit code 0 when every check passed or was skipped, 1 when one failed, 2 on a usage error. `--base` is the ref the diff-based checks (protected paths, contract changes) compare against; see [`tooling/architecture/README.md`](../../tooling/architecture/README.md) for its default. Individual validators stay runnable as `uv run python tooling/architecture/validate-<name>.py`; see [`architecture-enforcement.md`](architecture-enforcement.md).
+Exit code 0 when every check passed or was skipped, 1 when one failed, 2 on a usage error. `--base` is the ref the diff-based checks (protected paths, generated-client sync) compare against. Without it they use `CHECK_BASE`, then `origin/dev`, then `HEAD~1`: when your branch was cut from a feature branch, pass `--base <feature branch>` or set `CHECK_BASE` so the diff covers only your work. `--strict-base` (CI) fails instead of falling back. See [`tooling/architecture/README.md`](../../tooling/architecture/README.md) for its default. Individual validators stay runnable as `uv run python tooling/architecture/validate-<name>.py`; see [`architecture-enforcement.md`](architecture-enforcement.md).
 
 ## Protected paths
 
-`contracts/**`, `evaluations/golden-results/**`, `evaluations/**/baselines/**`, `evaluations/**/*baseline*.yaml` and `evaluations/**/*threshold*.yaml` are protected. A branch that touches them fails `validate-protected-paths.py` unless the change is acknowledged in one of two ways:
+Protected: the contracts (`contracts/**`), the evaluation golden results, baselines and thresholds, and the rules themselves: `tooling/architecture/**`, `tooling/ci/**`, `.github/**`, `.claude/**`, every `CLAUDE.md` and `docs/adr/**`. A branch that touches them fails `validate-protected-paths.py` unless the change is acknowledged:
 
-- a commit trailer in one of the branch's commits: `Protected-Change-Ack: <why this change is intended>`;
-- the PR label `protected-change-approved` (set by the owner or a reviewer). CI turns the label into the `AURA_PROTECTED_CHANGE_ACK` environment variable; locally you can set that variable yourself to test the check.
+- **In CI, only** the PR label `protected-change-approved`, applied after the code-owner review that `.github/CODEOWNERS` requires. CI turns it into `AURA_PROTECTED_CHANGE_ACK`. Commit trailers are ignored in CI.
+- **Locally**, also a commit trailer naming the paths it covers: `Protected-Change-Ack: tooling/ci/**, .github/** -- <why this change is intended>`. A trailer covers only the paths its globs match; one without ` -- <reason>` counts for nothing. You can also set `AURA_PROTECTED_CHANGE_ACK` to test the check.
+
+No acknowledgement is needed to tighten a ratchet (lower `size-ratchet.yaml` ceilings, drop `dependency-rules.yaml` exceptions or add rules, drop `tooling/ci/allowed-skips.yaml` entries) or to add a new contract version directory (`contracts/<family>/.../vN/`). Loosening any of them needs one.
 
 Adding a new contract version (a new versioned directory) is handled by the rules in [`tooling/architecture/README.md`](../../tooling/architecture/README.md). The guard hook separately blocks agent edits to the evaluation baselines and thresholds. Never weaken a threshold, baseline or golden result to make a check pass.
 
@@ -83,14 +85,15 @@ Tests that need PostgreSQL carry a pytest marker and read a DSN from an environm
 
 | Job | Command |
 |---|---|
-| `architecture` | `tooling/architecture/check.py --base origin/<base branch> --json` (full history; label becomes `AURA_PROTECTED_CHANGE_ACK`) |
+| `architecture` | `tooling/architecture/check.py --base origin/<base branch> --strict-base --json` (full history; only the PR label acknowledges protected changes) |
 | `python` | `verify_all.py --group python --fail-on-skip --junit-dir reports` against a PostgreSQL service, `AURA_REQUIRE_DB=1` |
 | `frontend` | `pnpm install --frozen-lockfile`, then `verify_all.py --group frontend` |
 | `deploy` | `verify_all.py --group deploy` (Compose config only) |
 | `node` | `verify_all.py --group node` |
 | `secrets` | gitleaks over the PR's commit range |
 | `ci-ok` | passes only when every job above succeeded; the one required status |
+| `lint`, `typecheck` | advisory ruff and pyright (`verify_all.py --group lint` / `--group typecheck`); never block, outside `ci-ok` |
 
-Not in CI on PRs: `evaluations/` suites, Playwright e2e and Storybook accessibility runs, image builds, the `deploy/compose/e2e` stacks, pyright.
+Not in CI on PRs: `evaluations/` suites, Playwright e2e and Storybook accessibility runs, image builds, the `deploy/compose/e2e` stacks. Workflow files: `check_changed.py` runs `actionlint` when it is installed, else a YAML parse.
 
 Read a failure with `gh pr checks` and `gh run view --log-failed`, reproduce it with the matching `verify_all.py --group` command, fix, push.

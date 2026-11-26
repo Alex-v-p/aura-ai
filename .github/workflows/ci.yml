@@ -29,6 +29,10 @@ jobs:
     name: architecture
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # Push runs look up the PR a commit came from to read its labels.
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,16 +44,19 @@ jobs:
       - run: uv sync --locked --dev
       - name: Architecture validators
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BASE: ${{ github.base_ref }}
           PUSH_BEFORE: ${{ github.event.before }}
-          REF_NAME: ${{ github.ref_name }}
           APPROVED_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'protected-change-approved') }}
         run: |
-          # A PR acknowledges protected-path changes with the `protected-change-approved` label
-          # (or a Protected-Change-Ack: commit trailer). A push to dev/main only lands through
-          # such a PR, where this check already ran, so the push run carries the acknowledgement.
+          # Only the `protected-change-approved` PR label acknowledges a protected-path change in CI
+          # (validate-protected-paths.py ignores commit trailers when CI=true). The label is applied
+          # after the code-owner review that .github/CODEOWNERS requires on those paths.
+          strict="--strict-base"
           case "$EVENT" in
             pull_request)
               base="origin/$PR_BASE"
@@ -59,16 +66,21 @@ jobs:
               ;;
             push)
               base="$PUSH_BEFORE"
-              export AURA_PROTECTED_CHANGE_ACK="push to $REF_NAME, checked on its pull request"
+              # Acknowledge a push only when it came from a PR that carries the label. A direct push
+              # (admin bypass) has no such PR and fails on any protected change.
+              labelled=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+                --jq '[.[] | select(any(.labels[]; .name == "protected-change-approved")) | .number] | first // empty')
+              if [ -n "$labelled" ]; then
+                export AURA_PROTECTED_CHANGE_ACK="merged from PR #$labelled labelled protected-change-approved"
+              fi
               ;;
             *)
+              # Manual runs compare against the default base and may fall back to HEAD~1.
               base=""
+              strict=""
               ;;
           esac
-          if [ -z "$base" ] || ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
-            base="HEAD~1"
-          fi
-          uv run python tooling/architecture/check.py --base "$base" --json
+          uv run python tooling/architecture/check.py ${base:+--base "$base"} $strict --json
 
   python:
     name: python
@@ -190,6 +202,38 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: "false"
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+  # Advisory: ruff and pyright have known findings today (BACK-8, REPO-2). These jobs show the
+  # trend without blocking; they are outside `ci-ok`. Make them blocking once they are clean.
+  lint:
+    name: lint (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked --dev
+      - name: Ruff (advisory)
+        run: uv run python tooling/ci/verify_all.py --group lint
+
+  typecheck:
+    name: typecheck (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked --dev
+      - name: Pyright (advisory)
+        run: uv run python tooling/ci/verify_all.py --group typecheck
 
   ci-ok:
     name: ci-ok
