@@ -1,0 +1,70 @@
+# Redesign contracts
+
+Shapes that redesign slices hand to each other. Each slice owns only its own section.
+
+## Observatory API (owned by S8)
+
+Decision record: [ADR-0021](../adr/0021-observatory-insights-usage-cost-and-quality.md). Machine-readable source: `contracts/openapi/observatory-v1.yaml` (operation ids below). The generated TypeScript client in `frontend/libs/platform/observatory-api-client` already contains these operations and types.
+
+**Common rules.** Every endpoint needs the owner session cookie (401 without it, 403 for a non-owner), returns `Cache-Control: no-store`, answers 400 for bad parameters and 503 when storage is down. Times are UTC ISO-8601 with `Z`. Everything is metadata only (`capturePolicy: "metadata_only"`): no prompts, replies, tool arguments or results. `partial: true` means a bound was hit; show the data and say it may be incomplete. Token counts are estimates (`estimator: "chars_div_4_ceil"`), so cost is an estimate too.
+
+All endpoints are new and additive. No existing endpoint changed.
+
+**Design-driven fields** are marked ✱ in the tables below. They follow design summary §5–6 as it stands now (Health verdict wording, "Needs a look" max 3, usage shown as output words, Problems › Failed, Quality "Got worse"). The design isn't approved yet, so these may change. The other fields are plain data and should stay stable.
+
+### Health tab: `GET /api/v1/insights/health` (`getHealthSummary`, schema `HealthLandingSummary`)
+
+Query: `utc_offset_minutes` (−840…840, default 0) sets where "today" starts.
+
+| Field | Meaning |
+| --- | --- |
+| `verdict` ✱ | `ok` → "Everything is working", `needs_look` → "Something needs a look", `cannot_check` → "Can't check right now". Server suggestion; never `ok` on stale data. |
+| `reasons[]` ✱ | `stale_data`, `observatory_unavailable`, `observatory_degraded`, `part_failing`, `high_failure_rate`, `stuck_work` |
+| `freshness` | `latestObservationAt`, `dataAgeMs`, `staleAfterMs` (15 min), `stale`, `observatoryState` (healthy/delayed/partial/degraded/unavailable). Use for "last good data at …". |
+| `today` | `answers`, `failures`, `cancelled` (runs finished since `dayStartedAt`) |
+| `speed` | `sampleCount`, `p50Ms`, `p95Ms` (whole answer), `firstReplyP50Ms`, `firstReplyP95Ms` (time to first word); null when there is no data |
+| `work` | `waiting` (queued), `inProgress` (running), `stuck` (waiting or running for over 1 h), `background[]` = latest `{componentId, metric: backlog\|backlog_depth\|memory_reindex_backlog, value, observedAt}` |
+| `parts[]` | `{componentId, state: ok\|degraded\|failing, observations, failures, lastSeenAt}` over the last hour, failing first. "Parts of Aura". |
+| `needsLook[]` ✱ | at most 3 `{kind: failed_runs\|part_failing\|stuck_work, count, componentId, runId}` → link to Problems › Failed, the part, or the run |
+| `usageLast7Days` ✱ | `{window, currency, models[], totals, partial}`, with the same item shapes as the usage report below. `models[].outputWordsEstimate` is for the "output words, by model" tile. |
+| `observedAt`, `dayStartedAt`, `partial` | |
+
+### Cost and usage
+
+`GET /api/v1/insights/usage?from&to` (`getUsageReport`, schema `UsageReport`). Default is the last 7 days; the maximum window is 31 days.
+
+| Field | Meaning |
+| --- | --- |
+| `days[]` | `{day: "YYYY-MM-DD", inputTokens, outputTokens, cost, models[]: {model, pricing, inputTokens, outputTokens, modelCalls, cost}}` |
+| `models[]` | totals per model, largest first: `{model, pricing, inputTokens, outputTokens, outputWordsEstimate ✱, modelCalls, cost}` |
+| `totals` | `{inputTokens, outputTokens, outputWordsEstimate ✱, cost, costComplete, unpricedModels[]}` |
+| `pricing` | `priced` (from the price table), `local` (unlisted local Ollama model, cost 0: show "local"), `unpriced` (cost `null`: show "no price set") |
+| `currency`, `window`, `estimator`, `partial` | |
+
+`GET /api/v1/insights/model-prices` (`getModelPriceTable`): `{currency, unit: "per_million_estimated_tokens", source: default|configured, localDefault, models[]: {model, inputPerMillion, outputPerMillion}}`. Read-only. Prices are set by the operator through `AURA_OBSERVATORY_MODEL_PRICE_TABLE_FILE` or `AURA_OBSERVATORY_MODEL_PRICE_TABLE_JSON`.
+
+### Problems tab
+
+`GET /api/v1/insights/failures?from&to&limit` (`listFailedRuns`, schema `FailedRunList`) ✱ for Problems › Failed. Default is the last 24 h (maximum 7 days); `limit` is 1–50 (default 20).
+
+`items[]`: `{runId, failedAt, startedAt, durationMs, model, traceId, errorClass, errorSummary, componentId, operation}`, newest first, plus `totalFailed` and `partial`. `errorSummary` is a fixed plain sentence picked from `errorClass` (safe to show next to the class); `traceId` links to the existing `/api/v1/traces/{trace_id}`.
+
+`GET /api/v1/runs/{run_id}/log?limit` (`getRunLog`, schema `RunLog`) for run page › Details › logs. `limit` is 1–500 (default 200); 404 if the run is unknown.
+
+| Field | Meaning |
+| --- | --- |
+| `status`, `traceId` | run header |
+| `failure` | `{errorClass, errorSummary, componentId, operation, at}` for the first error, or `null`. Use for "What happened". |
+| `events[]` | in time order: `{observationId, at, level: info\|warning\|error, kind: metric\|span, componentId, operation, measurement: {name, value, unit}, outcome, errorClass, errorSummary, dependency, spanId, parentSpanId}` |
+| `eventCount`, `limit`, `partial` | `partial: true` means more events exist than `limit` |
+
+### Quality tab: `GET /api/v1/evaluation/quality?from&to&bucket` (`getQualityRollup`, schema `QualityRollup`)
+
+Default is the last 30 days (maximum 92); `bucket` is `day` (default) or `week`. Read-only: it never changes suites, baselines or thresholds.
+
+| Field | Meaning |
+| --- | --- |
+| `overall` | `{passRate, passed, failed, inconclusive}`. Pass rate counts pass and fail only. |
+| `series[]` | per suite and model: `{suiteId, suiteVersion, modelId, passRate, latestPassRate, previousPassRate, trend ✱: better\|steady\|worse\|unknown, passed, failed, inconclusive, points[]: {bucketStart, passed, failed, inconclusive, passRate}}`, `worse` first. `trend` compares the last two buckets with a 0.05 tolerance. |
+| `gotWorse[]` ✱ | regressed decisions: `{regressionId, createdAt, experimentId, baselineId, baselineVersion, variantId, modelId, regressedMetricCount, worst: {metric, metricClass, direction, baselineValue, candidateValue, difference, relativeChange}, exampleResultIds[] (max 5)}`. Before/after = `worst.baselineValue` → `worst.candidateValue`. Example cases → `GET /api/v1/evaluation/results/{result_id}` for each `exampleResultIds` entry. The full decision is at the existing `/api/v1/evaluation/regressions/{regression_id}`. |
+| `scannedScores`, `partial`, `window`, `bucket` | at most 5,000 newest scores are scanned; `partial: true` means older scores were cut |
