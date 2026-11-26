@@ -9,6 +9,7 @@
 ## Usage readings
 - 16:54 — weekly 98% (pre-reset, log only)
 - 17:05 — weekly 98% before starting P0/P0.1/P0.2 sessions (pre-reset). Estimate for the three: ~15% of a fresh week.
+- 17:08 — weekly 98%, 5-hour 22% (watchdog; pre-reset, log only)
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
