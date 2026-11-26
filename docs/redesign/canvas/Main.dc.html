@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aura redesign: start here</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+</style>
+</helmet>
+<div class="{{cls}}" style="min-height: 900px">
+<div style="max-width: 1120px; margin: 0 auto; padding: 56px 40px; display: flex; flex-direction: column; gap: 40px">
+  <div style="display: flex; align-items: center; gap: 14px">
+    <div class="brand-mark" style="width: 44px; height: 44px; border-radius: 12px; font-size: 22px">✦</div>
+    <div>
+      <p class="muted small">Design for the overnight redesign · 26 November 2026</p>
+      <h1 style="font-size: 40px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em">Aura redesign</h1>
+    </div>
+  </div>
+  <p style="font-size: 19px; max-width: 60ch; color: var(--text)">One design for Aura and the Observatory. It keeps every feature, but moves the rare and technical ones out of the way, so a first-time user can get through the main tasks without help.</p>
+
+  <div class="grid3">
+    <div class="card">
+      <h2>Start here</h2>
+      <p class="muted small" style="margin-top: 6px">Tokens, type, components, the navigation map and the shared state patterns.</p>
+    </div>
+    <div class="card">
+      <h2>Aura app</h2>
+      <p class="muted small" style="margin-top: 6px">Full-fidelity screens, light and dark: Today, Conversation, Research, Documents, Artifacts, Workflows, Agents, Personas. Phone versions at 375px.</p>
+    </div>
+    <div class="card">
+      <h2>Page specs</h2>
+      <p class="muted small" style="margin-top: 6px">Layout, actions, filters, menus and where each action leads for Memory, Tasks, Reminders, Briefings, Approvals, Integrations, Notifications, Settings and the inbox.</p>
+    </div>
+    <div class="card">
+      <h2>Observatory</h2>
+      <p class="muted small" style="margin-top: 6px">The new, much smaller monitoring app: Health, Problems and Quality, with everything else under Advanced.</p>
+    </div>
+    <div class="card">
+      <h2>What changed</h2>
+      <p class="muted small" style="margin-top: 6px">What changed and why for each area, the new features (marked NEW, with size), and anything moved or removed.</p>
+    </div>
+    <div class="card flat">
+      <h2>Build from</h2>
+      <p class="muted small" style="margin-top: 6px"><span class="mono">docs/redesign/design-summary.md</span> repeats the tokens, nav map, page owners and state table in text for the build sessions.</p>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="col" style="gap: 12px">
+      <h2 style="font-size: 18px; font-weight: 650">Product decisions</h2>
+      <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 15px">
+        <li>Keep Aura's name, mark and dusty-rose palette. Refine tokens, don't replace them.</li>
+        <li>New font: Figtree (friendlier than Inter, open licence, self-hosted). JetBrains Mono for code.</li>
+        <li>Plain, friendly English. Short sentence-case labels. Technical terms live behind "Advanced" or a tooltip.</li>
+        <li>Desktop first, and every page works at 375px.</li>
+        <li>Theme follows the system by default, with a light/dark/system switch in Settings and the account menu.</li>
+        <li>WCAG 2.2 AA: 4.5:1 text, 3:1 controls, visible focus, 24px minimum targets (44px on touch).</li>
+      </ul>
+    </div>
+    <div class="col" style="gap: 12px">
+      <h2 style="font-size: 18px; font-weight: 650">Who it's for</h2>
+      <p>The owner of an Aura install, who uses it every day to chat, research, keep documents and automate small jobs. Not a developer when using it. They want to know what needs them today and to finish things quickly.</p>
+      <p class="muted">Admins get the same app. Technical detail (models, run status, tool policies, traces) is still there, one click away under "Advanced" or in the Observatory.</p>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

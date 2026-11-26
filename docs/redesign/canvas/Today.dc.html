@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Today</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.today-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:24px;align-items:start}
+.ask{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--control-border);border-radius:var(--r-lg);padding:8px 8px 8px 16px;box-shadow:var(--shadow-sm)}
+.ask input{flex:1;border:0;background:transparent;font:inherit;font-size:15px;color:var(--text);outline:none;min-width:0}
+.ev{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:10px 0;border-top:1px solid var(--border)}
+.ev:first-of-type{border-top:0}
+.ev .tm{font-size:13px;font-weight:600;color:var(--text-muted)}
+@container (max-width: 760px){.today-grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="app">
+<nav class="side" aria-label="Main">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span>Aura</a>
+  <a class="btn primary" href="#" style="margin: 0 2px 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</a>
+  <a class="nav on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Today</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Chats</a>
+  <div class="recent" aria-label="Recent chats">
+    <a href="#" style="padding-left: 38px">Energy contract comparison</a>
+    <a href="#" style="padding-left: 38px">Plan for the garden shed</a>
+    <a href="#" style="padding-left: 38px">Summarise the board minutes</a>
+    <a href="#" style="padding-left: 38px">Birthday gift ideas for Sam</a>
+    <a href="#" style="padding-left: 38px; color: var(--text-muted)">All chats</a>
+  </div>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Library</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Automations</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Assistants</a>
+  <a class="nav" href="#" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox<span class="count">2</span></a>
+  <div class="side-foot">
+    <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    <a class="nav" href="#"><span class="avatar" style="width: 24px; height: 24px; font-size: 11px">O</span>Owner<span class="hint">Theme: auto</span></a>
+  </div>
+</nav>
+<main class="main">
+  <header class="topbar mbar">
+    <button class="iconbtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="brand" style="padding: 0; font-size: 17px"><span class="brand-mark" style="width: 24px; height: 24px; font-size: 13px" aria-hidden="true">✦</span>Aura</span>
+    <span class="spacer"></span>
+    <button class="iconbtn" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span class="dot">2</span></button>
+    <button class="iconbtn" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="page">
+    <div class="ph">
+      <div><p class="muted small">Thursday 26 November</p><h1>Good afternoon</h1><p>2 things need you, 3 events left today.</p></div>
+    </div>
+
+    <form class="ask" aria-label="Ask Aura">
+      <label for="ask" class="sr-only" style="position: absolute; left: -9999px">Ask Aura anything</label>
+      <input id="ask" placeholder="Ask Aura anything, or start research…">
+      <button class="btn ghost sm" type="button" aria-label="Attach a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 12-8.6 8.6a5 5 0 0 1-7-7l8.5-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg></button>
+      <button class="btn primary sm" type="button">Ask</button>
+    </form>
+
+    <div class="today-grid">
+      <div class="col" style="gap: 24px">
+        <section class="col" style="gap: 12px" aria-labelledby="needs">
+          <div class="sec-h"><h2 id="needs">Needs you</h2><a class="small" href="#">Open inbox</a></div>
+          <div class="list">
+            <div class="li" style="align-items: flex-start">
+              <div class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+              <div class="grow col" style="gap: 10px">
+                <div><p class="t">Continue "Friday wrap-up"?</p><p class="s">The workflow wants to read this week's calendar and send you a summary · expires in 2 hours</p></div>
+                <div class="row wrap" style="gap: 8px"><button class="btn primary sm">Approve</button><button class="btn secondary sm">Decline</button><a class="small" href="#">See what it will do</a></div>
+              </div>
+            </div>
+            <div class="li" style="align-items: flex-start">
+              <div class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg></div>
+              <div class="grow col" style="gap: 10px">
+                <div><p class="t">Remember "Prefers vegetarian restaurants"?</p><p class="s">Aura noticed this in "Birthday gift ideas for Sam"</p></div>
+                <div class="row wrap" style="gap: 8px"><button class="btn secondary sm">Remember</button><button class="btn ghost sm">Don't remember</button></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="col" style="gap: 12px" aria-labelledby="rem">
+          <div class="sec-h"><h2 id="rem">Reminders</h2><a class="small" href="#">All reminders</a></div>
+          <div class="list">
+            <div class="li"><input type="checkbox" aria-label="Mark done: Call the plumber" style="width: 20px; height: 20px; accent-color: var(--accent)"><div class="grow"><p class="t">Call the plumber about the boiler</p><p class="s">Today 16:00</p></div><button class="btn ghost sm">Snooze</button></div>
+            <div class="li"><input type="checkbox" aria-label="Mark done: Water the plants" style="width: 20px; height: 20px; accent-color: var(--accent)"><div class="grow"><p class="t">Water the plants</p><p class="s">Today 19:00 · repeats every Thursday</p></div><button class="btn ghost sm">Snooze</button></div>
+            <div class="li"><div class="grow"><p class="s">Later this week: 4 more</p></div><a class="small" href="#">Show</a></div>
+          </div>
+        </section>
+
+        <section class="col" style="gap: 12px" aria-labelledby="cont">
+          <div class="sec-h"><h2 id="cont">Pick up where you left off</h2></div>
+          <div class="grid2">
+            <a class="card" href="#" style="color: var(--text)"><div class="row" style="gap: 10px"><div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div class="grow"><p class="t" style="font-weight: 600">Energy contract comparison</p><p class="s muted small">Chat · 2 hours ago</p></div></div></a>
+            <a class="card" href="#" style="color: var(--text)"><div class="row" style="gap: 10px"><div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><div class="grow"><p style="font-weight: 600">Heat pumps vs gas boilers</p><p class="muted small">Research · finished, 9 sources</p></div></div></a>
+          </div>
+        </section>
+      </div>
+
+      <aside class="col" style="gap: 24px">
+        <section class="card col" style="gap: 4px" aria-labelledby="cal">
+          <div class="sec-h" style="margin-bottom: 8px"><h2 id="cal" style="font-size: 16px">Schedule</h2><span class="pill ok">Calendar connected</span></div>
+          <div class="ev"><span class="tm">13:00</span><div><p style="font-weight: 600; font-size: 14px">Lunch with Marie</p><p class="small muted">Café Central</p></div></div>
+          <div class="ev"><span class="tm">15:30</span><div><p style="font-weight: 600; font-size: 14px">Dentist</p><p class="small" style="color: var(--warning-text)">Overlaps with "Team call"</p></div></div>
+          <div class="ev"><span class="tm">15:30</span><div><p style="font-weight: 600; font-size: 14px">Team call</p><p class="small muted">Video call</p></div></div>
+          <div class="ev"><span class="tm">18:00</span><div><p style="font-weight: 600; font-size: 14px">Gym</p></div></div>
+          <a class="small" href="#" style="margin-top: 8px">Open calendar settings</a>
+        </section>
+        <section class="card flat col" style="gap: 8px">
+          <div class="row" style="gap: 8px"><h2 style="font-size: 16px">Morning briefing</h2><span class="new">NEW</span></div>
+          <p class="small muted">Your 07:30 briefing was ready this morning: 3 meetings, 1 overlap, 2 reminders.</p>
+          <a class="small" href="#">Read today's briefing</a>
+        </section>
+        <section class="card flat col" style="gap: 8px">
+          <h2 style="font-size: 16px">Running now</h2>
+          <div class="row between small"><span>Research: "Best e-bikes under €2,000"</span><span class="pill info">Step 3 of 5</span></div>
+          <a class="small" href="#">See all tasks</a>
+        </section>
+      </aside>
+    </div>
+  </div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

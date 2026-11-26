@@ -130,7 +130,37 @@ Separate app, four top tabs (judge panel picked this over a single scrolling pag
 
 Data gaps (honest empty states now, backend later): cost (needs input tokens + price table), logs (no log stream), per-run error message (only error class), quality rollup over time.
 
-## 6. Where the detail is
+## 6. New features
 
-- Canvas "Page specs": layout, actions, filters, menus and "where it leads" for every page not drawn at full fidelity.
-- Canvas "What changed": what changed and why per area, NEW features (reason + size), and the moved/removed list.
+S = under 2h, M = half a day, L = needs backend work and an ADR first. Suggested for tonight: every S, plus "Edit a single reminder".
+
+| Feature | Where | Size | Note |
+| --- | --- | --- | --- |
+| Act on Today cards (approve, remember, tick off, snooze) | Today | S | Reuses the existing approval, memory and reminder APIs |
+| Recent chats in the sidebar | Shell | S | |
+| Settings page | `/settings` | S | The only new route |
+| Starter prompts + assistant picker in the composer | New chat | S | |
+| Mark all as read | Inbox › Updates | S | Needs a bulk call, or loops over the existing one |
+| Keep or forget several memory suggestions at once | Memory › To review | S | |
+| Snooze a reminder | Today, Reminders | S | |
+| Morning briefing card | Today | S | |
+| Edit a single reminder | Reminders | M | Needs an update endpoint |
+| Pin a chat | Chats | M | Needs a pinned flag |
+| "Get one now" for a briefing | Briefings | M | Needs a manual trigger |
+| Start a workflow from a template | Workflows | M | Needs a small template catalogue; steps are limited to the 4 real kinds |
+| Save an answer to Library | Chat | M | |
+| Cost, logs, per-run error message, quality rollup | Observatory | L / L / M / S | Shown as honest "Not tracked yet" states until built |
+
+## 7. Where the detail is
+
+- `docs/redesign/canvas/`: a copy of the canvas source (`*.dc.html` + `aura.css` + `canvas.json`). Open any `.dc.html` in a text editor for exact markup and copy. `aura.css` is a working token and component sheet.
+- `docs/redesign/before/`: screenshots and a list of current problems.
+- Canvas "Page specs": layout, actions, filters, menus and "where it leads" for every page not drawn at full fidelity (Memory, Tasks, Reminders, Briefings, Inbox, Connections, Settings, Chats list, chat options, assistant create).
+- Canvas "What changed": what changed and why per area, NEW features, and the moved/removed list.
+- Builders' backend notes, to check before building:
+  - Workflows only start by hand (no schedules), and the steps can't send email.
+  - "Used in N workflows" has no count.
+  - Research failures have no Retry; the design starts a new research with the same question.
+  - Files have no progress percentage.
+  - "Made from" needs a title lookup.
+  - Observatory figures for answers today, speed tiles and words by model need summary queries.
