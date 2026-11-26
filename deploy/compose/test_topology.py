@@ -778,6 +778,61 @@ class ComposeTopologyTests(unittest.TestCase):
         self.assertNotIn("ports:", postgres)
         self.assertNotIn("expose:", postgres)
 
+    def test_nats_core_user_acl_covers_every_core_consumer_and_subject(self) -> None:
+        script = (ROOT / "deploy/docker/nats-entrypoint.sh").read_text(encoding="utf-8")
+        user_block = script.split('user: "$normal_user"', 1)[1]
+        user_block = user_block.split('user: "$bootstrap_user"', 1)[0]
+        publish = re.search(r"publish: \{\s*allow: \[(.*?)\]", user_block, re.S)
+        subscribe = re.search(r"subscribe: \{\s*allow: \[(.*?)\]", user_block, re.S)
+        assert publish is not None and subscribe is not None
+        publish_allow = re.findall(r'"([^"]+)"', publish.group(1))
+        subscribe_allow = re.findall(r'"([^"]+)"', subscribe.group(1))
+
+        def matches(pattern: str, subject: str) -> bool:
+            have, want = pattern.split("."), subject.split(".")
+            for index, token in enumerate(have):
+                if token == ">":
+                    return len(want) > index
+                if index >= len(want) or token not in ("*", want[index]):
+                    return False
+            return len(have) == len(want)
+
+        source = ROOT / "services/aura-core/src/aura_core"
+        text = "\n".join(path.read_text(encoding="utf-8") for path in source.rglob("*.py"))
+        durables = set(re.findall(r'durable(?::\s*str)?\s*=\s*"(aura-core-[a-z-]+)"', text))
+        durables -= {"aura-core-evaluation-runner", "aura-core-evaluation-cancellation"}
+        durables.discard("aura-core-json-event-consumer")
+        durables.discard("aura-core-identifier-worker")
+        self.assertTrue(
+            {"aura-core-research-worker", "aura-core-workflow-worker",
+             "aura-core-task-projection", "aura-core-briefing-worker"} <= durables
+        )
+        for durable in sorted(durables):
+            for prefix in ("INFO", "MSG.NEXT"):
+                self.assertIn(f"\\$JS.API.CONSUMER.{prefix}.AURA_RUNS.{durable}", publish_allow)
+            self.assertIn(f"\\$JS.ACK.AURA_RUNS.{durable}.>", publish_allow)
+            self.assertTrue(
+                any(
+                    entry.startswith(f"\\$JS.API.CONSUMER.CREATE.AURA_RUNS.{durable}.")
+                    for entry in publish_allow
+                ),
+                durable,
+            )
+        subjects = set(re.findall(r'"(aura\.[a-z_]+(?:\.[a-z_]+)*\.v1)"', text))
+        subjects = {
+            s for s in subjects
+            if not s.startswith("aura.evaluation.") and s != "aura.runs.evidence.v1"
+        }
+        for subject in sorted(subjects):
+            self.assertTrue(any(matches(a, subject) for a in publish_allow), f"publish {subject}")
+        for consumed in (
+            "aura.knowledge.research.execute.v1",
+            "aura.workflows.wake.v1",
+            "aura.execution.task_source_invalidated.v1",
+            "aura.automation.briefings.wake.v1",
+        ):
+            self.assertTrue(any(matches(a, consumed) for a in subscribe_allow), consumed)
+
     def test_garage_is_private_digest_qualified_and_core_only(self) -> None:
         garage = service_block(self.compose, "aura-garage", "aura-garage-config")
         config = service_block(self.compose, "aura-garage-config", "aura-garage-bootstrap")
@@ -1817,6 +1872,14 @@ class ComposeTopologyTests(unittest.TestCase):
         self.assertIn("local_http_core_garage_config:/run/garage-config:ro", block)
         self.assertNotIn("AURA_STATE_ROOT", block)
 
+    def test_windows_relay_fallback_is_loopback_only(self) -> None:
+        relay = (ROOT / "deploy/compose/ollama-relay.py").read_text(encoding="utf-8")
+        script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
+        self.assertIn('("127.0.0.1", args.listen_port)', relay)
+        self.assertNotIn("0.0.0.0", relay)
+        self.assertIn("start_windows_relay", script)
+        self.assertIn("ollama-relay.py", script)
+
     def test_gitattributes_keeps_container_executed_files_lf(self) -> None:
         attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
         for rule in ("*.sh text eol=lf", "deploy/** text eol=lf", "*.Dockerfile text eol=lf"):
@@ -1827,7 +1890,7 @@ class ComposeTopologyTests(unittest.TestCase):
         script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
         helper = script.split("die() {", 1)[1].split("\nwrite_local_environment()", 1)[0]
         shell = (
-            "ROOT=" + str(ROOT) + "\n"
+            "ROOT='" + ROOT.as_posix() + "'\n"
             "ENV_FILE=/dev/null\n"
             "LOCAL_ENV_FILE=/dev/null\n"
             "die() { printf '%s\\n' \"$1\" >&2; exit 1; }\n"

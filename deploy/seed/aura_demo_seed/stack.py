@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,8 +56,34 @@ class Stack:
         return self.root / ".secrets"
 
 
-def guard_local_http_stack(root: Path, project: str = DEFAULT_PROJECT) -> Stack:
+LOCAL_DOCKER_CONTEXTS = {"default", "desktop-linux"}
+LOCAL_COMPOSE_FILE = "deploy/compose/local-http.yaml"
+
+
+def check_docker_target(environ: Mapping[str, str], context_show: Callable[[], str]) -> None:
+    """Refuse a remote Docker daemon or a non-default Docker context."""
+
+    host = environ.get("DOCKER_HOST", "").strip()
+    if host and not host.startswith(("unix://", "npipe://")):
+        raise SeedRefused("DOCKER_HOST points at a non-local Docker daemon")
+    named = environ.get("DOCKER_CONTEXT", "").strip() or context_show().strip()
+    if named not in LOCAL_DOCKER_CONTEXTS:
+        raise SeedRefused(f"Docker context {named!r} is not the local default context")
+
+
+def _context_show() -> str:
+    return _docker(["context", "show"], check=False) or "default"
+
+
+def guard_local_http_stack(
+    root: Path,
+    project: str = DEFAULT_PROJECT,
+    *,
+    context_show: Callable[[], str] | None = None,
+) -> Stack:
     """Return the stack description or refuse with a clear reason."""
+
+    check_docker_target(os.environ, context_show or _context_show)
 
     overlay = read_env_file(root / ".env.local-http")
     if not overlay:
@@ -116,12 +143,19 @@ def container_for(stack: Stack, service: str) -> str:
             "--filter",
             "status=running",
             "--format",
-            "{{.Names}}",
+            '{{.Names}}|{{.Label "com.docker.compose.project.config_files"}}',
         ]
-    ).split()
-    if not output:
-        raise SeedRefused(f"service {service} is not running in compose project {stack.project}")
-    return output[0]
+    ).splitlines()
+    for line in output:
+        name, _, config_files = line.partition("|")
+        if LOCAL_COMPOSE_FILE in config_files.replace("\\", "/"):
+            return name
+    if output:
+        raise SeedRefused(
+            f"service {service} was not started with {LOCAL_COMPOSE_FILE}; "
+            "this is not the local-http stack"
+        )
+    raise SeedRefused(f"service {service} is not running in compose project {stack.project}")
 
 
 def psql(stack: Stack, service: str, sql: str, *, tuples: bool = True) -> str:

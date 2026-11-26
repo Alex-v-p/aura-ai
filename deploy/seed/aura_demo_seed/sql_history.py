@@ -16,6 +16,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from .api_seed import ONE_OFF_REMINDERS
 from .ids import demo_uuid
 from .sqlutil import in_list, insert, lit
 from .stack import Stack, psql, psql_json
@@ -862,6 +863,7 @@ def seed_history(
         "aura-core-postgres",
         "select id, content from reminders "
         f"where principal_subject = {lit(owner.subject)} and status = 'scheduled' "
+        f"and content in {in_list(content for content, _ in ONE_OFF_REMINDERS)} "
         "order by due_at limit 3",
     )
     now = datetime.now(UTC)
