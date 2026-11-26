@@ -1,29 +1,102 @@
+# Import rules enforced by the architecture validators.
+#
+# Python rules (read by validate-service-isolation.py for ids starting with
+# `service.`, and by validate-import-boundaries.py for every other rule with
+# `forbidden_imports` or `forbidden_segments`):
+#   source            repo-relative glob of the files the rule applies to (`dir/**`).
+#   exclude           optional globs removed from `source`.
+#   forbidden_imports dotted import patterns; a target matches when it or one of its
+#                     parent modules matches. `*` is one dotted segment, `**` any number.
+#   forbidden_segments + require_cross_domain_public_api
+#                     a file in one domain may not import a module of another domain
+#                     whose dotted path contains one of these segments. A domain is the
+#                     first `domain_depth` segments under `domain_package` (area.context).
+#   exceptions        known violations, each with `path`, `import` (pattern) and `reason`.
+#                     An exception that no longer matches any import fails the check, so
+#                     delete it as soon as the code is fixed. Never add one to make new
+#                     code pass; fix the code or get an ADR.
+# Imports are resolved with tooling/architecture/imports.py: relative imports,
+# `from pkg import submodule`, aliases, literal importlib calls and TYPE_CHECKING
+# blocks all count.
+#
+# Rules with only `policy` are documentation; frontend rules
+# (`forbidden_import_prefixes`) are enforced by Nx module-boundary lint.
 rules:
-  - id: service.observatory-no-core-implementation
-    source: services/aura-observatory/src/**
-    forbidden_imports: [aura_core]
-  - id: service.core-no-observatory
-    source: services/aura-core/src/aura_core/**
-    forbidden_imports: [aura_observatory]
+  - id: service.core-isolated
+    source: services/aura-core/**
+    forbidden_imports: [aura_observatory, aura_research_static_fetcher, aura_research_browser_fetcher]
+  - id: service.observatory-isolated
+    source: services/aura-observatory/**
+    forbidden_imports: [aura_core, aura_research_static_fetcher, aura_research_browser_fetcher]
+  - id: service.static-fetcher-isolated
+    source: services/aura-research-static-fetcher/**
+    forbidden_imports: [aura_core, aura_observatory, aura_research_browser_fetcher]
+  - id: service.browser-fetcher-isolated
+    source: services/aura-research-browser-fetcher/**
+    forbidden_imports: [aura_core, aura_observatory, aura_research_static_fetcher]
   - id: core.domain-no-cross-internals
     source: services/aura-core/src/aura_core/domains/**
-    forbidden_segments: [/adapters/, /persistence/]
+    domain_package: aura_core.domains
+    domain_depth: 2
+    forbidden_segments: [adapters, persistence]
     require_cross_domain_public_api: true
+    policy: cross-domain access uses public commands, queries, DTOs, or events; adapters and persistence are private
   - id: core.domain-no-provider-implementations
     source: services/aura-core/src/aura_core/domains/**
     forbidden_imports: [aura_core.providers]
+  - id: core.domain-no-composition
+    source: services/aura-core/src/aura_core/domains/**
+    forbidden_imports: [aura_core.bootstrap]
+    policy: domains never depend on composition code; bootstrap depends on domains
+  - id: core.entrypoints-are-leaves
+    source: services/aura-core/src/aura_core/**
+    exclude: [services/aura-core/src/aura_core/entrypoints/**]
+    forbidden_imports: [aura_core.entrypoints]
+  - id: core.runtime-provider-agnostic
+    source: services/aura-core/src/aura_core/runtime/**
+    forbidden_imports: [aura_core.providers, aura_core.bootstrap]
+  - id: core.platform-no-composition
+    source: services/aura-core/src/aura_core/platform/**
+    forbidden_imports: [aura_core.bootstrap]
+    exceptions:
+      - path: services/aura-core/src/aura_core/platform/readiness.py
+        import: aura_core.bootstrap.health
+        reason: readiness reuses the bootstrap DependencyCheck type; move the type into platform
+  - id: core.provider-inward-port
+    source: services/aura-core/src/aura_core/providers/**
+    forbidden_imports: [aura_core.bootstrap]
+    policy: providers implement runtime ports and do not become dependencies of domain modules
   - id: core.thin-entrypoints
     source: services/aura-core/src/aura_core/entrypoints/**
-    policy: entrypoints may translate input and call application APIs but may not own domain rules
+    forbidden_imports:
+      - aura_core.providers
+      - aura_core.domains.**.adapters
+      - aura_core.domains.**.persistence
+    policy: entrypoints translate input and call application APIs; only bootstrap picks providers and adapters. Size budget in size-ratchet.yaml.
+    exceptions:
+      # ARCH-3: composition still lives in these entrypoints; S04 moves it to bootstrap/.
+      - path: services/aura-core/src/aura_core/entrypoints/api/state.py
+        import: aura_core.providers.**
+        reason: ARCH-3 API state composes Ollama model and embedding adapters
+      - path: services/aura-core/src/aura_core/entrypoints/api/state.py
+        import: aura_core.domains.**.adapters
+        reason: ARCH-3 API state builds SQL agent and persona stores
+      - path: services/aura-core/src/aura_core/entrypoints/worker/app.py
+        import: aura_core.providers.**
+        reason: ARCH-3 worker run_forever composes Ollama model and embedding adapters
+      - path: services/aura-core/src/aura_core/entrypoints/worker/app.py
+        import: aura_core.domains.**.adapters
+        reason: ARCH-3 worker builds SQL agent and persona stores
+      - path: services/aura-core/src/aura_core/entrypoints/cli.py
+        import: aura_core.domains.**.adapters
+        reason: ARCH-3 CLI seeds agents and personas through SQL seeders
   - id: core.bootstrap-composition-only
     source: services/aura-core/src/aura_core/bootstrap/**
     policy: bootstrap may compose public module APIs and concrete providers; domain rules remain in domains
-  - id: core.provider-inward-port
-    source: services/aura-core/src/aura_core/providers/**
-    policy: providers implement runtime ports and do not become dependencies of domain modules
-  - id: core.public-module-apis
-    source: services/aura-core/src/aura_core/domains/**
-    policy: cross-domain access uses public commands, queries, DTOs, or events; adapters and persistence are private
+  - id: observatory.entrypoints-are-leaves
+    source: services/aura-observatory/src/aura_observatory/**
+    exclude: [services/aura-observatory/src/aura_observatory/entrypoints/**]
+    forbidden_imports: [aura_observatory.entrypoints]
   - id: contract.generated-client-transport-only
     source: frontend/libs/platform/aura-api-client/src/**
     forbidden_import_prefixes: [frontend/libs/aura, frontend/libs/observatory, '@aura/aura', '@aura/observatory']

@@ -344,8 +344,8 @@ class ComposeTopologyTests(unittest.TestCase):
             self.assertIn(exclusion, dockerignore)
 
         for top_level in (
-            ".codex",
-            ".agents",
+            ".claude",
+            "scripts",
             "docs",
             "evaluations",
             "infra",
@@ -353,7 +353,7 @@ class ComposeTopologyTests(unittest.TestCase):
             "contracts",
             "packages",
             "satellites",
-            "work-items",
+            "CLAUDE.md",
             "compose.yaml",
             "deploy/*",
         ):
@@ -777,6 +777,69 @@ class ComposeTopologyTests(unittest.TestCase):
         self.assertIn("healthcheck:", postgres)
         self.assertNotIn("ports:", postgres)
         self.assertNotIn("expose:", postgres)
+
+    def test_nats_core_user_acl_covers_every_core_consumer_and_subject(self) -> None:
+        script = (ROOT / "deploy/docker/nats-entrypoint.sh").read_text(encoding="utf-8")
+        user_block = script.split('user: "$normal_user"', 1)[1]
+        user_block = user_block.split('user: "$bootstrap_user"', 1)[0]
+        publish = re.search(r"publish: \{\s*allow: \[(.*?)\]", user_block, re.S)
+        subscribe = re.search(r"subscribe: \{\s*allow: \[(.*?)\]", user_block, re.S)
+        assert publish is not None and subscribe is not None
+        publish_allow = re.findall(r'"([^"]+)"', publish.group(1))
+        subscribe_allow = re.findall(r'"([^"]+)"', subscribe.group(1))
+
+        def matches(pattern: str, subject: str) -> bool:
+            have, want = pattern.split("."), subject.split(".")
+            for index, token in enumerate(have):
+                if token == ">":
+                    return len(want) > index
+                if index >= len(want) or token not in ("*", want[index]):
+                    return False
+            return len(have) == len(want)
+
+        source = ROOT / "services/aura-core/src/aura_core"
+        text = "\n".join(path.read_text(encoding="utf-8") for path in source.rglob("*.py"))
+        subjects = set(re.findall(r'"(aura\.[a-z_]+(?:\.[a-z_]+)*\.v1)"', text))
+        all_subjects = set(subjects)
+        durables = set(re.findall(r'durable(?::\s*str)?\s*=\s*"(aura-core-[a-z-]+)"', text))
+        durables -= {"aura-core-evaluation-runner", "aura-core-evaluation-cancellation"}
+        durables.discard("aura-core-json-event-consumer")
+        durables.discard("aura-core-identifier-worker")
+        self.assertTrue(
+            {"aura-core-research-worker", "aura-core-workflow-worker",
+             "aura-core-task-projection", "aura-core-briefing-worker"} <= durables
+        )
+        for durable in sorted(durables):
+            for prefix in ("INFO", "MSG.NEXT"):
+                self.assertIn(f"\\$JS.API.CONSUMER.{prefix}.AURA_RUNS.{durable}", publish_allow)
+            self.assertIn(f"\\$JS.ACK.AURA_RUNS.{durable}.>", publish_allow)
+            create = f"\\$JS.API.CONSUMER.CREATE.AURA_RUNS.{durable}."
+            filters = [e[len(create):] for e in publish_allow if e.startswith(create)]
+            self.assertEqual(1, len(filters), durable)
+            self.assertIn(filters[0], all_subjects, durable)
+        allowed_wildcards = {
+            "aura.runs.>",
+            "aura.approvals.>",
+            "aura.notifications.>",
+            "aura.artifacts.>",
+            "_INBOX.>",
+        }
+        for entry in publish_allow + subscribe_allow:
+            if entry.endswith(">") and entry not in allowed_wildcards:
+                self.assertRegex(entry, r"^\\\$JS\.ACK\.AURA_RUNS\.aura-core-[a-z-]+\.>$")
+        subjects = {
+            s for s in subjects
+            if not s.startswith("aura.evaluation.") and s != "aura.runs.evidence.v1"
+        }
+        for subject in sorted(subjects):
+            self.assertTrue(any(matches(a, subject) for a in publish_allow), f"publish {subject}")
+        for consumed in (
+            "aura.knowledge.research.execute.v1",
+            "aura.workflows.wake.v1",
+            "aura.execution.task_source_invalidated.v1",
+            "aura.automation.briefings.wake.v1",
+        ):
+            self.assertTrue(any(matches(a, consumed) for a in subscribe_allow), consumed)
 
     def test_garage_is_private_digest_qualified_and_core_only(self) -> None:
         garage = service_block(self.compose, "aura-garage", "aura-garage-config")
@@ -1774,17 +1837,75 @@ class ComposeTopologyTests(unittest.TestCase):
         self.assertIn("metadata.st_mode & 0o077", script)
         self.assertNotIn('chmod 600 "$path"', script)
 
+    def test_local_http_launcher_supports_windows_python_and_drive_paths(self) -> None:
+        script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
+
+        self.assertNotIn("python3 -", script)
+        self.assertIn("command -v py", script)
+        self.assertIn('IS_WINDOWS = os.name == "nt"', script)
+        self.assertIn('[A-Za-z]:["$bs"/]*)', script)
+        # POSIX guarantees stay unconditional outside Windows.
+        self.assertIn("not IS_WINDOWS and not hasattr(os, \"O_NOFOLLOW\")", script)
+        self.assertIn("not IS_WINDOWS and (metadata.st_mode & 0o077", script)
+
+    def test_local_http_absolute_path_accepts_windows_drive_paths(self) -> None:
+        script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
+        helper = script.split("die() {", 1)[1]
+        function = "absolute_path() {" + helper.split("absolute_path() {", 1)[1].split(
+            "\n}\n", 1
+        )[0] + "\n}\n"
+        shell = (
+            "ROOT=/repo\n"
+            + function
+            + "absolute_path 'C:\\secrets\\pw'; printf '|'\n"
+            + "absolute_path 'D:/secrets/pw'; printf '|'\n"
+            + "absolute_path /abs/pw; printf '|'\n"
+            + "absolute_path rel/pw\n"
+        )
+        # Feed the script on stdin: Windows argv quoting would mangle the quotes.
+        result = subprocess.run(
+            ["bash", "-s"], input=shell.encode(), check=True, capture_output=True
+        )
+        self.assertEqual(
+            "C:/secrets/pw|D:/secrets/pw|/abs/pw|/repo/rel/pw", result.stdout.decode()
+        )
+
+    def test_local_http_artifacts_garage_bootstrap_uses_named_volumes(self) -> None:
+        local_http = (ROOT / "deploy/compose/local-http.yaml").read_text(encoding="utf-8")
+        block = local_http.split("  aura-artifacts-garage-bootstrap:\n", 1)[1].split(
+            "\n\n", 1
+        )[0]
+        self.assertIn("volumes: !override", block)
+        self.assertIn("local_http_core_garage_data:/var/lib/garage:ro", block)
+        self.assertIn("local_http_core_garage_config:/run/garage-config:ro", block)
+        self.assertNotIn("AURA_STATE_ROOT", block)
+
+    def test_windows_relay_fallback_is_loopback_only(self) -> None:
+        relay = (ROOT / "deploy/compose/ollama-relay.py").read_text(encoding="utf-8")
+        script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
+        self.assertIn('("127.0.0.1", args.listen_port)', relay)
+        self.assertNotIn("0.0.0.0", relay)
+        self.assertIn("start_windows_relay", script)
+        self.assertIn("ollama-relay.py", script)
+
+    def test_gitattributes_keeps_container_executed_files_lf(self) -> None:
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+        for rule in ("*.sh text eol=lf", "deploy/** text eol=lf", "*.Dockerfile text eol=lf"):
+            self.assertIn(rule, attributes)
+
+    @unittest.skipIf(os.name == "nt", "asserts POSIX modes and symlinks")
     def test_local_owner_password_file_preserves_existing_and_rejects_symlink(self) -> None:
         script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
         helper = script.split("die() {", 1)[1].split("\nwrite_local_environment()", 1)[0]
         shell = (
-            "ROOT=" + str(ROOT) + "\n"
+            "ROOT='" + ROOT.as_posix() + "'\n"
             "ENV_FILE=/dev/null\n"
             "LOCAL_ENV_FILE=/dev/null\n"
             "die() { printf '%s\\n' \"$1\" >&2; exit 1; }\n"
             "configured_value() { local key=$1 value; value=${!key-}; printf '%s' \"$value\"; }\n"
-            "absolute_path() { case $1 in /*) printf '%s' \"$1\" ;; "
-            '*) printf \'%s/%s\' "$ROOT" "$1" ;; esac; }\n'
+            + "absolute_path() {"
+            + helper.split("absolute_path() {", 1)[1].split("\nvalidate_relay_port()", 1)[0]
+            + "\n"
             + "ensure_owner_password() {"
             + helper.split("ensure_owner_password() {", 1)[1].split("\n}\n", 1)[0]
             + "\n}\nensure_owner_password\n"
@@ -1794,10 +1915,10 @@ class ComposeTopologyTests(unittest.TestCase):
             environment = os.environ.copy()
             environment["AUTHENTIK_OWNER_PASSWORD_FILE"] = str(path)
             return subprocess.run(
-                ["bash", "-c", shell],
+                ["bash", "-s"],
+                input=shell.encode(),
                 check=False,
                 capture_output=True,
-                text=True,
                 env=environment,
             )
 

@@ -1,3 +1,9 @@
 dist
 node_modules
 coverage
+storybook-static
+test-results
+playwright-report
+pnpm-lock.yaml
+# Generator output is compared byte-for-byte by `check-generated`.
+libs/platform/*/src/lib/generated/

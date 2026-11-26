@@ -1,0 +1,29 @@
+# Fast local hooks (GOVE-3). Install once: `uv run pre-commit install`.
+# Only cheap checks run here; the full verify runs in CI (tooling/ci/verify_all.py).
+# Every hook is `local` and runs tools already in the uv dev group or on PATH: nothing is
+# downloaded from a hook repository.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run ruff format --check --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: architecture
+        name: architecture checks
+        entry: uv run python tooling/architecture/check.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: node scripts/gitleaks.mjs staged
+        language: system
+        pass_filenames: false
+        always_run: true

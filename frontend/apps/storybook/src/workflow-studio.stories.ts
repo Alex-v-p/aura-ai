@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { applicationConfig } from '@storybook/angular';
 import type { Meta, StoryObj } from '@storybook/angular';
 import { provideRouter, withDisabledInitialNavigation } from '@angular/router';
-import { WorkflowStudioComponent, WorkflowStore } from '../../../libs/aura/automation/workflows/src';
+import { WorkflowStudioComponent, WorkflowStore } from '@aura/aura/automation/workflows';
 
 const now = '2026-10-28T09:00:00.000Z';
 const workflow = { id: 'workflow-story', displayName: 'Prepare owner update', status: 'active' as const, latestRevisionId: 'revision-story', version: 4, createdAt: now, updatedAt: now, retiredAt: null };

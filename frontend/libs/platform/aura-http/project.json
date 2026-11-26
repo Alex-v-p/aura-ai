@@ -1,0 +1,16 @@
+{
+  "name": "aura-http",
+  "projectType": "library",
+  "sourceRoot": "libs/platform/aura-http/src",
+  "tags": ["scope:aura", "type:data-access"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": { "command": "vitest run --config vitest.workspace.ts libs/platform/aura-http" }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": { "command": "eslint libs/platform/aura-http" }
+    }
+  }
+}
