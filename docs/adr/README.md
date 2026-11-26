@@ -20,6 +20,7 @@ Authority follows the repository documentation policy: the owner and the current
 | [0017](0017-governed-production-run-evidence.md) | Owner-enabled full production run evidence on a separate governed channel | Core evidence export, Observatory storage and inspection |
 | [0018](0018-governed-web-research-providers.md) | Isolated web-research providers, bounded durable research, generated text artifacts, and federated task projection | Core research, provider deployables, artifacts, Task Center |
 | [0019](0019-claude-code-development-workflow.md) | Claude Code development workflow replaces the Codex agent system; `.claude/`, `CLAUDE.md`, `.worktreeinclude` and `scripts/` top-level paths | Repository governance, agent tooling, development process |
+| [0021](0021-observatory-insights-usage-cost-and-quality.md) | Observatory insights: health summary, estimated usage and cost with a price table, failed runs, run logs, sanitized error summaries, and a read-only quality rollup | Observatory API, Core `input_tokens` measurement |
 
 ## Review expectation
 

@@ -33,6 +33,7 @@ from aura_observatory.composition import (
     build_ingest_service,
 )
 from aura_observatory.evaluation_api import register_evaluation_routes
+from aura_observatory.insights import ObservatoryInsightsService, load_price_table
 from aura_observatory.ingest import IngestPayloadError, InvalidCredential, TelemetryIngestService
 from aura_observatory.otlp import OtlpPayloadError, metrics_to_observations, traces_to_observations
 from aura_observatory.query import (
@@ -366,6 +367,10 @@ def create_app(
             app.state.query = build_query_service(resolved)
     else:
         app.state.query = ObservatoryQueryService(query_store)  # type: ignore[arg-type]
+    app.state.insights = ObservatoryInsightsService(
+        app.state.query,
+        load_price_table(resolved.model_price_table_file, resolved.model_price_table_json),
+    )
 
     if run_evidence_repository is not None:
         evidence_repository = run_evidence_repository
@@ -723,6 +728,78 @@ def create_app(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="invalid workflow monitoring query") from exc
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    # ADR-0021 owner-facing insights.  Every response is bounded,
+    # metadata-only and no-store; error text comes only from a fixed catalogue.
+    @app.get("/api/v1/insights/health")
+    async def insights_health(
+        request: Request,
+        utc_offset_minutes: str | None = Query(default=None, alias="utc_offset_minutes"),
+    ) -> JSONResponse:
+        await owner_session(request)
+        try:
+            result = await app.state.insights.health_summary(
+                utc_offset_minutes=_parse_bounded_int(
+                    utc_offset_minutes, default=0, minimum=-840, maximum=840
+                )
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid request") from exc
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/v1/insights/usage")
+    async def insights_usage(
+        request: Request,
+        from_time: str | None = Query(default=None, alias="from"),
+        to_time: str | None = Query(default=None, alias="to"),
+    ) -> JSONResponse:
+        await owner_session(request)
+        try:
+            result = await app.state.insights.usage(
+                _parse_utc_z(from_time), _parse_utc_z(to_time)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid request") from exc
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/v1/insights/model-prices")
+    async def insights_model_prices(request: Request) -> JSONResponse:
+        await owner_session(request)
+        return JSONResponse(
+            await app.state.insights.price_table(), headers={"Cache-Control": "no-store"}
+        )
+
+    @app.get("/api/v1/insights/failures")
+    async def insights_failures(
+        request: Request,
+        from_time: str | None = Query(default=None, alias="from"),
+        to_time: str | None = Query(default=None, alias="to"),
+        limit: str | None = None,
+    ) -> JSONResponse:
+        await owner_session(request)
+        try:
+            result = await app.state.insights.failures(
+                _parse_utc_z(from_time),
+                _parse_utc_z(to_time),
+                limit=_parse_bounded_int(limit, default=20, minimum=1, maximum=50),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid request") from exc
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/v1/runs/{run_id}/log")
+    async def run_log(run_id: str, request: Request, limit: str | None = None) -> JSONResponse:
+        await owner_session(request)
+        try:
+            _validate_uuid(run_id, "run identifier")
+            result = await app.state.insights.run_log(
+                run_id, limit=_parse_bounded_int(limit, default=200, minimum=1, maximum=500)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid request") from exc
+        if result is None:
+            raise HTTPException(status_code=404, detail="run not found")
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/health/history")

@@ -248,6 +248,7 @@ _METRICS: Mapping[str, frozenset[str]] = {
         {
             "errors",
             "inference_duration_ms",
+            "input_tokens",
             "output_tokens",
             "provider_errors",
             "title_generation_outcome",
