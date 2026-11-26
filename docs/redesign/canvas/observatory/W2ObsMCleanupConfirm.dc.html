@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory, Confirm cleanup</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.obs-app{min-height:860px;background:var(--canvas);display:flex;flex-direction:column;position:relative}
+.obs-head{display:flex;align-items:center;gap:28px;height:64px;padding:0 32px;border-bottom:1px solid var(--border);background:var(--surface)}
+.obs-brand{display:flex;align-items:center;gap:10px;color:var(--text)}
+.obs-brand .brand-mark svg{width:16px;height:16px}
+.obs-brand b{display:block;font-size:16px;line-height:1.2}
+.obs-brand .sub{display:block;font-size:12px;color:var(--text-muted);line-height:1.2}
+.obs-tabs{display:flex;gap:2px;align-self:stretch}
+.obs-tab{display:inline-flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:500;color:var(--text-muted);border-bottom:2px solid transparent}
+.obs-tab svg{width:16px;height:16px}
+.obs-tab.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.obs-tab:focus-visible,.obs-bnav a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.obs-tab .count,.obs-bnav .count{font-size:11px;font-weight:700;background:var(--danger-surface);color:var(--danger-text);border-radius:999px;padding:0 7px;line-height:18px}
+.obs-meta{margin-left:auto;display:flex;align-items:center;gap:12px}
+.obs-bnav{display:none}
+.tip{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text-muted);cursor:pointer;list-style:none}
+.tip svg{width:15px;height:15px}
+details.tipd > summary{list-style:none}
+details.tipd > summary::-webkit-details-marker{display:none}
+.tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
+.tipbox li{margin:4px 0}
+.obs-acct{width:44px;height:44px;border:0;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font:inherit}
+.obs-acct:focus-visible{outline:2px solid var(--focus);outline-offset:0}
+@container (max-width: 760px){
+ .obs-head{padding:0 16px;gap:12px;height:56px}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub{display:none}
+ .w2m-dlg:not(.static){top:auto!important;bottom:0;left:0;right:0;transform:none;width:auto;max-width:none;border-radius:var(--r-xl) var(--r-xl) 0 0}
+ .obs-meta{gap:8px}
+ .obs-head:has(.w2oh-badge) .w2oh-aw{display:none}
+ .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
+ .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
+ .obs-bnav a.on{color:var(--accent-text)}
+ .obs-bnav svg{width:22px;height:22px}
+ .obs-bnav .count{position:absolute;top:0;right:10px}
+ .obs-app{min-height:812px}
+}
+.w2m-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--accent-text);min-height:24px}
+.w2m-crumb svg{width:16px;height:16px}
+.w2m-sum{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.w2m-sum .t{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);padding:10px 12px}
+.w2m-sum .t b{display:block;font-size:20px;line-height:1.2;font-variant-numeric:tabular-nums}
+.w2m-sum .t span{font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.w2m-sum .t span i{width:8px;height:8px;border-radius:999px;display:inline-block}
+.w2m-ctrl{display:grid;grid-template-columns:minmax(0,1fr) 240px auto;gap:12px;align-items:end;background:var(--surface-subtle);border-radius:var(--r-md);padding:14px 16px}
+.w2m-ctrl .field label{font-size:13px}
+.w2m-inwrap{position:relative}
+.w2m-inwrap svg{position:absolute;left:12px;top:12px;width:16px;height:16px;color:var(--text-muted)}
+.w2m-inwrap .input{padding-left:36px}
+.w2m-sel{height:32px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:13px;padding:0 8px;max-width:150px}
+.w2m-prow{display:grid;grid-template-columns:36px minmax(0,1.5fr) minmax(0,1.2fr) 130px 140px 78px;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid var(--border);min-height:64px;color:var(--text)}
+.w2m-prow:first-child{border-top:0}
+.w2m-prow .t{font-weight:600;font-size:14px}
+.w2m-prow .id{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.w2m-prow .m{font-size:13px;color:var(--text-muted)}
+.w2m-prow.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.w2m-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.w2m-clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.w2m-split{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:24px;align-items:start}
+.w2m-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.w2m-ph{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
+.w2m-ph h2{font-size:20px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.w2m-ps{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:12px}
+.w2m-ps:last-child{border-bottom:0}
+.w2m-ps h3{font-size:15px;font-weight:650}
+.w2m-stats{display:flex;gap:28px;flex-wrap:wrap}
+.w2m-stats div b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.w2m-stats div span{font-size:12px;color:var(--text-muted)}
+.w2m-bars{display:flex;align-items:flex-end;gap:4px;height:96px;padding:6px 6px 0;background:var(--surface-subtle);border-radius:var(--r-sm);border-bottom:2px solid var(--control-border)}
+.w2m-bars span{flex:1;min-width:3px;background:var(--accent);border-radius:3px 3px 0 0;display:block}
+.w2m-bars span.bad{background:var(--danger)}
+.w2m-bars.tall{height:140px}
+.w2m-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);margin-top:4px}
+.w2m-deps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-dep{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);min-height:48px}
+.w2m-dep:hover{background:var(--surface-subtle)}
+.w2m-dep .t{font-size:14px;font-weight:600}
+.w2m-dep .id{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}
+.w2m-win{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface-subtle);border-radius:var(--r-md);padding:12px 16px}
+.w2m-win .lbl{font-size:13px;font-weight:600}
+.w2m-applied{font-size:13px;color:var(--text-muted)}
+.w2m-tile .lbl{font-size:13px;font-weight:600;color:var(--text-muted)}
+.w2m-tile .val{font-size:26px;font-weight:700;margin-top:4px;line-height:1.2;font-variant-numeric:tabular-nums}
+.w2m-tile .val small{font-size:14px;font-weight:600;color:var(--text-muted)}
+.w2m-lat .m{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
+.w2m-lat .m p:first-child{font-size:12px;color:var(--text-muted)}
+.w2m-lat .m p:last-child{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+.w2m-gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle)}
+.w2m-only-m{display:none !important}
+.w2m-sumbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.w2m-sumbar .bits{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.w2m-sumbar .bits span{color:var(--text-muted)}
+.w2m-sumbar .bits b{color:var(--text);font-weight:600}
+.w2m-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
+.w2m-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.w2m-dim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:5}
+.dark .w2m-dim{background:rgb(0 0 0 / .62)}
+.w2m-under{filter:saturate(.9)}
+.w2m-dlg{position:absolute;z-index:6;left:50%;transform:translateX(-50%);width:480px;max-width:calc(100% - 32px);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.w2m-dlg.form{width:600px}
+.w2m-dlg.static{position:relative;left:auto;transform:none;margin:0 auto;z-index:auto}
+.w2m-dlg.static:not(.form){max-width:480px}
+.w2m-dlg.static.form{max-width:600px}
+.w2m-dh{padding:20px 24px 0;display:flex;align-items:flex-start;gap:12px}
+.w2m-dh h2{font-size:18px;font-weight:700;line-height:1.3}
+.w2m-db{padding:14px 24px 20px;display:flex;flex-direction:column;gap:14px;font-size:14px}
+.w2m-df{padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.w2m-sheet{position:absolute;z-index:6;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--surface-raised);border-left:1px solid var(--border);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.w2m-sheet .w2m-db{overflow:auto;flex:1}
+.w2m-radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);min-height:44px;cursor:pointer}
+.w2m-radio.on{border-color:var(--accent);background:var(--accent-subtle)}
+.w2m-radio input{margin-top:3px;accent-color:var(--accent)}
+.w2m-radio b{display:block;font-size:14px}
+.w2m-radio span{font-size:13px;color:var(--text-muted)}
+.w2m-check{display:flex;gap:10px;align-items:center;min-height:36px;font-size:14px}
+.w2m-check input{width:18px;height:18px;accent-color:var(--accent)}
+.w2m-life{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--text-muted)}
+.w2m-life span{padding:2px 8px;border-radius:999px;background:var(--surface-sunken)}
+.w2m-life span.done{background:var(--success-surface);color:var(--success-text)}
+.w2m-life span.now{background:var(--accent);color:var(--on-accent);font-weight:700}
+.w2m-life svg{width:12px;height:12px}
+.w2m-pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-pnl{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.w2m-pnl h3{font-size:15px;font-weight:650}
+.w2m-line{width:100%;height:120px;display:block;background:var(--surface-subtle);border-radius:var(--r-sm);border-bottom:2px solid var(--control-border)}
+.w2m-line polyline{fill:none;stroke:var(--accent);stroke-width:2.5}
+.w2m-line polygon{fill:var(--accent);fill-opacity:.16;stroke:none}
+.w2m-tblsm td,.w2m-tblsm th{padding:8px 12px;font-size:13px}
+.w2m-danger{border:1px solid var(--danger);border-radius:var(--r-md);background:var(--surface);padding:20px}
+.btn.w2m-dout{background:var(--surface);color:var(--danger-text);border-color:var(--danger)}
+.w2m-typed{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-weight:600;background:var(--surface-sunken);padding:1px 6px;border-radius:4px}
+.w2m-addr{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;background:var(--surface-sunken);font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted)}
+.w2m-stack{display:flex;flex-direction:column;gap:0}
+.w2m-variant{position:relative;overflow:hidden;border-bottom:8px solid var(--surface-sunken)}
+.w2m-vlabel{position:absolute;top:12px;left:12px;z-index:9;font-size:12px;font-weight:700;letter-spacing:.04em;background:var(--text);color:var(--canvas);border-radius:6px;padding:3px 8px}
+.w2m-busy{display:inline-block;width:14px;height:14px;border-radius:999px;border:2px solid currentColor;border-right-color:transparent}
+.w2m-doc{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:36px;background:var(--canvas)}
+.w2m-doc h1{font-size:32px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.w2m-doc > section > h2{font-size:20px;font-weight:700;margin-bottom:4px}
+.w2m-doc > section > p.sub{font-size:14px;color:var(--text-muted);margin-bottom:16px}
+.w2m-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+.w2m-cell{display:flex;flex-direction:column;gap:8px}
+.w2m-lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em;text-transform:uppercase}
+.w2m-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-th{background:var(--canvas);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0;position:relative;overflow:hidden}
+.w2m-tl{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.06em;text-transform:uppercase}
+.w2m-flow td:first-child{font-weight:600;width:40%}
+.w2m-flow code,.w2m-doc code{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px}
+@container (max-width: 760px){
+ .w2m-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .w2m-ctrl{grid-template-columns:minmax(0,1fr)}
+ .w2m-prow{grid-template-columns:36px minmax(0,1fr) auto;gap:4px 12px}
+ .w2m-prow .w2m-c-m{grid-column:2 / 4}
+ .w2m-prow .w2m-c-v{grid-column:2}
+ .w2m-prow .w2m-c-s{grid-column:3;grid-row:1}
+ .w2m-prow .w2m-c-a{grid-column:3}
+ .w2m-split{grid-template-columns:minmax(0,1fr)}
+ .w2m-split > .w2m-listcol{display:none}
+ .w2m-deps,.w2m-pgrid{grid-template-columns:minmax(0,1fr)}
+ .w2m-ph,.w2m-ps{padding:16px}
+ .w2m-only-m{display:flex !important}
+ .w2m-sheet{width:100%}
+ .w2m-win .chips{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
+ .w2m-hub-tabs{display:none !important}
+ .tbl-box.w2m-cardify{display:none}
+ .obs-app .btn,.obs-app .chip,.obs-app .w2m-sel{min-height:44px}
+}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="obs-app">
+<header class="obs-head">
+  <a class="obs-brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span><span><b><span class="w2oh-aw">Aura </span>Observatory</b><span class="sub">How Aura is doing</span></span></a>
+  <nav class="obs-tabs" aria-label="Observatory">
+    <a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a>
+    <a class="obs-tab" href="#" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a>
+    <a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a>
+    <a class="obs-tab on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a>
+  </nav>
+  <div class="obs-meta">
+    <span class="pill ok upd">Working</span>
+    <span class="small muted upd">Updated 2 min ago</span>
+    <button class="btn secondary sm" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg><span class="hide-m">Refresh</span></button>
+    <button class="obs-acct" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu"><span class="avatar" aria-hidden="true">O</span></button>
+  </div>
+</header>
+<div style="position: relative; flex: 1">
+<div class="w2m-dim"></div>
+<div style="position: relative; z-index: 6; padding: 40px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; max-width: 1200px; margin: 0 auto">
+
+  <div class="col" style="gap: 8px">
+    <span class="w2m-vlabel" style="position: static; align-self: flex-start">A · DELETE OLDER RECORDS</span>
+    <div class="w2m-dlg static" role="alertdialog" aria-modal="true" aria-labelledby="cc1" aria-describedby="cc1d" style="width: 100%">
+      <div class="w2m-dh"><div class="ico bad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></div><div class="grow"><h2 id="cc1">Delete records from before 1 Oct 2026?</h2></div></div>
+      <div class="w2m-db" id="cc1d">
+        <p>Everything recorded before <b>1 Oct 2026, 00:00</b> your time (30 Sep, 22:00 UTC) is deleted for good. Up to 48,210 stored records can be affected.</p>
+        <p class="small muted">Kept: the list of parts and releases, settings, sign-ins and the cleanup log.</p>
+        <div class="field">
+          <label for="cc1i">Type <span class="w2m-typed">DELETE</span> to confirm</label>
+          <input id="cc1i" class="input" autocomplete="off" value="DEL">
+        </div>
+      </div>
+      <div class="w2m-df"><button class="btn secondary focus" type="button">Cancel</button><button class="btn danger" type="button" disabled style="opacity: .5; cursor: not-allowed" aria-describedby="cc1h">Delete records</button></div>
+      <p id="cc1h" class="sr-only">Type DELETE first</p>
+    </div>
+    <p class="small" style="color: #fff">Cancel has focus when the dialog opens. The delete button turns on only when the typed word matches.</p>
+  </div>
+
+  <div class="col" style="gap: 8px">
+    <span class="w2m-vlabel" style="position: static; align-self: flex-start">B · DELETE EVERYTHING</span>
+    <div class="w2m-dlg static" role="alertdialog" aria-modal="true" aria-labelledby="cc2" aria-describedby="cc2d" style="width: 100%">
+      <div class="w2m-dh"><div class="ico bad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg></div><div class="grow"><h2 id="cc2">Delete all 48,210 records?</h2></div></div>
+      <div class="w2m-db" id="cc2d">
+        <p>Every run, step, measurement and alert is deleted for good. Health, Problems and Activity charts start empty again.</p>
+        <p class="small muted">Kept: the list of parts and releases, settings, sign-ins, the cleanup log and quality check data.</p>
+        <div class="field">
+          <label for="cc2i">Type <span class="w2m-typed">DELETE EVERYTHING</span> to confirm</label>
+          <input id="cc2i" class="input" autocomplete="off" value="DELETE EVERYTHING">
+        </div>
+      </div>
+      <div class="w2m-df"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete everything</button></div>
+    </div>
+    <p class="small" style="color: #fff">Typed word matches, so the button is on.</p>
+  </div>
+
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

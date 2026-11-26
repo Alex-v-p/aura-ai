@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inline cards and not found</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2i-split{display:flex;flex:1 1 auto;min-height:0;align-items:stretch;position:relative}
+.w2i-split > .page{flex:1 1 auto;min-width:0;padding:28px 24px 48px}
+.w2i-h{display:flex;flex-direction:column;gap:16px}
+.aura .tabs{overflow-y:hidden}
+.w2i-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 7px;border-radius:999px;background:var(--surface-sunken);color:var(--text-muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.aura a.tab{color:var(--text-muted)}
+.aura a.tab.on{color:var(--text)}
+.tab.on .w2i-n{background:var(--accent-subtle);color:var(--accent-text)}
+.w2i-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2i-day{font-size:13px;font-weight:650;color:var(--text-muted);margin:4px 0 -4px}
+.w2i-row{align-items:center}
+.w2i-row .w2i-rl{display:flex;flex-direction:column;color:var(--text);min-width:0;flex:1 1 auto}
+.w2i-row .w2i-rl:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.w2i-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2i-row.sel{background:var(--accent-subtle)}
+.w2i-row.sel{box-shadow:inset 3px 0 0 var(--accent)}
+.w2i-row.read .t{font-weight:500;color:var(--text-muted)}
+.w2i-unread{width:8px;height:8px;flex:0 0 8px;border-radius:999px;background:var(--accent)}
+.w2i-gap{width:8px;flex:0 0 8px}
+.w2i-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--text-muted)}
+.w2i-out{font-size:13px;color:var(--text-muted);white-space:nowrap}
+.w2i-out b{font-weight:600;color:var(--text)}
+.w2i-dl{font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--text-muted)}
+.w2i-dt{font-size:19px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.w2i-what{display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:var(--r-md);background:var(--surface-subtle);border:1px solid var(--border)}
+.w2i-quote{font-size:16px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.w2i-when{display:flex;align-items:center;gap:8px;font-size:14px}
+.w2i-when svg{width:16px;height:16px;color:var(--text-muted)}
+.w2i-acts{display:flex;gap:8px}
+.w2i-acts .btn{flex:1 1 0}
+.w2i-link{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.w2i-link svg{width:16px;height:16px}
+.details summary svg{width:16px;height:16px}
+.w2i-adv dl{grid-template-columns:110px minmax(0,1fr);font-size:13px}
+.w2i-adv dd{overflow-wrap:anywhere}
+.w2i-adv .mono{font-size:12px}
+.w2i-cp{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--text-muted);vertical-align:middle;cursor:pointer}
+.w2i-cp svg{width:14px;height:14px}
+.w2i-final{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-md);background:var(--surface-sunken);font-size:14px}
+.w2i-final svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px;color:var(--text-muted)}
+.w2i-steps{display:flex;flex-direction:column;gap:0;font-size:14px}
+.w2i-step{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:6px 0}
+.w2i-step i{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:12px;font-weight:700;background:var(--surface-sunken);color:var(--text-muted)}
+.w2i-step.done i{background:var(--success-surface);color:var(--success-text)}
+.w2i-step.now i{background:var(--warning-surface);color:var(--warning-text)}
+.w2i-step i svg{width:14px;height:14px}
+.w2i-step b{font-weight:600}
+.w2i-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:2}
+.dark .w2i-scrim{background:rgb(0 0 0 / .62)}
+.w2i-menu{position:absolute;z-index:3;min-width:236px;max-width:280px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.w2i-menu button,.w2i-menu a{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 12px;border:0;background:none;border-radius:var(--r-sm);font:inherit;font-size:14px;font-weight:500;color:var(--text);text-align:left;cursor:pointer}
+.w2i-menu button:hover,.w2i-menu .hv{background:var(--surface-subtle)}
+.w2i-menu svg{width:16px;height:16px;color:var(--text-muted)}
+.w2i-menu hr{border:0;border-top:1px solid var(--border);margin:6px 0}
+.w2i-menu .note{font-size:12px;color:var(--text-muted);padding:4px 12px 6px}
+.w2i-lift{position:relative;z-index:3;background:var(--surface)}
+.w2i-toastwrap{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:4}
+.w2i-sheetback{display:none}
+.w2i-mstat{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+@container (max-width: 760px){
+ .w2i-split > .page{padding:20px 16px 88px}
+ .w2i-row.sel{background:transparent;box-shadow:none}
+ .w2i-row > .pill,.w2i-row > .w2i-out,.w2i-row > .btn{display:none}
+ .w2i-mstat{display:flex}
+ .w2i-tabs-m{margin:0 -16px;padding:0 16px;mask-image:linear-gradient(90deg,#000 85%,transparent)}
+ .w2i-sheet .drawer{display:flex;width:auto;flex:1 1 auto;border-left:0}
+ .w2i-sheet .w2i-split > .page,.w2i-sheet .mbar{display:none}
+ .w2i-sheet .app{min-height:812px}
+ .w2i-sheet .drawer-h{padding:10px 8px}
+ .w2i-sheet .drawer-b{padding:16px 16px 32px}
+ .w2i-sheet .w2i-sheetback{display:inline-flex}
+ .w2i-sheet .w2i-xclose{display:none}
+ .w2i-sheet .w2i-acts{position:sticky;bottom:0}
+ .w2i-sheet .w2i-acts .btn{height:44px}
+}
+
+.w2i-sb{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:40px}
+.w2i-sb > header h1{font-size:32px;font-weight:700;letter-spacing:-.01em}
+.w2i-grp{display:flex;flex-direction:column;gap:18px}
+.w2i-grp > h2{font-size:20px;font-weight:650;display:flex;align-items:center;gap:10px}
+.w2i-grp > h2 .mono{font-size:13px;color:var(--text-muted);font-weight:500}
+.w2i-grp > p{color:var(--text-muted);font-size:14px;max-width:80ch;margin-top:-10px}
+.w2i-cell{display:flex;flex-direction:column;gap:8px}
+.w2i-cl{font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--text-muted)}
+.w2i-cl span{font-weight:500;letter-spacing:0;text-transform:none}
+.w2i-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.w2i-c{border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--canvas);position:relative;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.w2i-c > .w2i-th{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-muted);margin-bottom:-4px}
+.w2i-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);display:flex;flex-direction:column;overflow:hidden}
+.w2i-panel .drawer-b{gap:14px}
+.w2i-hh{display:flex;flex-direction:column;gap:12px}
+.w2i-hh h1{font-size:24px;font-weight:700}
+.w2i-skr{display:flex;align-items:center;gap:14px;padding:14px 16px;border-top:1px solid var(--border)}
+.w2i-skr:first-child{border-top:0}
+.w2i-skr .sk.ic{width:36px;height:36px;flex:0 0 36px;border-radius:10px}
+.w2i-side{background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--r-md);padding:8px;display:flex;flex-direction:column;gap:2px}
+.w2i-dotonly{margin-left:auto;width:9px;height:9px;border-radius:999px;background:var(--accent)}
+.w2i-mb{display:flex;align-items:center;gap:6px;background:var(--canvas);border:1px solid var(--border);border-radius:var(--r-md);padding:6px 10px}
+.w2i-mb .dot.only{min-width:9px;width:9px;height:9px;padding:0;top:6px;right:6px}
+.w2i-bub{background:var(--surface-subtle);border-radius:var(--r-lg);padding:12px 14px;font-size:14px;max-width:92%}
+.w2i-ac{border:1px solid var(--border);border-left:3px solid var(--warning);border-radius:var(--r-md);background:var(--surface);padding:14px;display:flex;flex-direction:column;gap:10px}
+.w2i-ac.ok{border-left-color:var(--success)}
+.w2i-ac.mute{border-left-color:var(--control-border)}
+.w2i-runstep{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);font-size:14px}
+.w2i-runstep svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px}
+.w2i-prog{height:6px;border-radius:999px;background:var(--surface-sunken);overflow:hidden}
+.w2i-prog span{display:block;height:100%;background:var(--accent);border-radius:999px}
+</style>
+</helmet>
+<div class="{{cls}}" style="min-height: 3440px">
+<div class="w2i-sb">
+  <header>
+    <p class="muted small">Inbox · states</p>
+    <h1>Inline cards and not found</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">The waiting-for-approval card inside a chat or workflow run, and the not-found panels for requests and updates. Light and dark side by side.</p>
+  </header>
+  <section class="w2i-grp">
+    <h2>Waiting-for-approval card in a chat or workflow run <span class="mono">INBOX-12</span></h2>
+    <p>Today's inline card (INBOX-11) uses the same words.</p>
+    <div class="w2i-cell">
+      <p class="w2i-cl">SUCCESS · IN A CHAT</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-bub">Got it. I'll set a reminder to order the timber. I need your OK first:</div><div class="w2i-ac "><div class="row between" style="gap: 8px"><span class="small" style="font-weight: 650">Add a reminder: “Order timber for the shed”</span><span class="pill warn">Needs you</span></div><p class="small muted">Saturday 28 November, 10:00 · expires in 23 hours</p><div class="row wrap" style="gap: 8px"><button class="btn primary sm" type="button">Approve</button><button class="btn secondary sm" type="button">Decline</button><a class="small" href="#">See details</a></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-bub">Got it. I'll set a reminder to order the timber. I need your OK first:</div><div class="w2i-ac "><div class="row between" style="gap: 8px"><span class="small" style="font-weight: 650">Add a reminder: “Order timber for the shed”</span><span class="pill warn">Needs you</span></div><p class="small muted">Saturday 28 November, 10:00 · expires in 23 hours</p><div class="row wrap" style="gap: 8px"><button class="btn primary sm" type="button">Approve</button><button class="btn secondary sm" type="button">Decline</button><a class="small" href="#">See details</a></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">SUCCESS · DECIDED</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-ac ok"><div class="row between" style="gap: 8px"><span class="small" style="font-weight: 650">Add a reminder: “Order timber for the shed”</span><span class="pill ok">Approved</span></div><p class="small muted">Reminder added for Saturday 28 November, 10:00.</p><a class="small" href="#">See details</a></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-ac ok"><div class="row between" style="gap: 8px"><span class="small" style="font-weight: 650">Add a reminder: “Order timber for the shed”</span><span class="pill ok">Approved</span></div><p class="small muted">Reminder added for Saturday 28 November, 10:00.</p><a class="small" href="#">See details</a></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">SUCCESS · IN A WORKFLOW RUN</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-runstep" style="border-left: 3px solid var(--warning)"><span style="color: var(--warning-text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><div class="grow col" style="gap: 4px"><b>Step 2 · Waiting for your OK</b><span class="small muted">The run pauses here until you decide.</span><div class="row wrap" style="gap: 8px; margin-top: 4px"><span class="pill warn">Needs you</span><a class="small" href="#">Open in Inbox</a></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-runstep" style="border-left: 3px solid var(--warning)"><span style="color: var(--warning-text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><div class="grow col" style="gap: 4px"><b>Step 2 · Waiting for your OK</b><span class="small muted">The run pauses here until you decide.</span><div class="row wrap" style="gap: 8px; margin-top: 4px"><span class="pill warn">Needs you</span><a class="small" href="#">Open in Inbox</a></div></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">ERROR · EXPIRED</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-ac mute"><div class="row between" style="gap: 8px"><span class="small" style="font-weight: 650">Add a reminder: “Order timber for the shed”</span><span class="pill warn">Expired</span></div><p class="small muted">This request expired. Aura didn't add the reminder. Ask again if you still want it.</p></div><div class="w2i-runstep"><span class="muted"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div class="grow col" style="gap: 4px"><b>Step 2 · Approval expired</b><span class="small muted">The run stopped here. Nothing after step 1 happened.</span></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-ac mute"><div class="row between" style="gap: 8px"><span class="small" style="font-weight: 650">Add a reminder: “Order timber for the shed”</span><span class="pill warn">Expired</span></div><p class="small muted">This request expired. Aura didn't add the reminder. Ask again if you still want it.</p></div><div class="w2i-runstep"><span class="muted"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div class="grow col" style="gap: 4px"><b>Step 2 · Approval expired</b><span class="small muted">The run stopped here. Nothing after step 1 happened.</span></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">NO PERMISSION</p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-ac mute"><div class="row between" style="gap: 8px"><span class="small" style="font-weight: 650">Add a reminder: “Order timber for the shed”</span><span class="pill neutral">Waiting for the owner</span></div><p class="small muted">The account owner needs to approve this before Aura goes ahead.</p></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-ac mute"><div class="row between" style="gap: 8px"><span class="small" style="font-weight: 650">Add a reminder: “Order timber for the shed”</span><span class="pill neutral">Waiting for the owner</span></div><p class="small muted">The account owner needs to approve this before Aura goes ahead.</p></div></div>
+      </div>
+    </div>
+  </section><section class="w2i-grp">
+    <h2>Request or update not found <span class="mono">INBOX-21</span></h2>
+    <p>Full screen: W2InboxNotFound.</p>
+    <div class="w2i-cell">
+      <p class="w2i-cl">LOADING <span>· skeleton first</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><p class="sr-only" role="status">Loading request…</p><div class="sk" style="width: 90px; height: 22px; border-radius: 999px"></div><div class="sk" style="width: 85%; height: 18px"></div><div class="sk" style="width: 60%"></div><div class="sk" style="height: 96px; border-radius: 12px"></div><div class="sk" style="width: 70%"></div><div class="row"><div class="sk" style="flex: 1; height: 38px"></div><div class="sk" style="flex: 1; height: 38px"></div></div><p class="small muted">Loading request…</p></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><p class="sr-only" role="status">Loading request…</p><div class="sk" style="width: 90px; height: 22px; border-radius: 999px"></div><div class="sk" style="width: 85%; height: 18px"></div><div class="sk" style="width: 60%"></div><div class="sk" style="height: 96px; border-radius: 12px"></div><div class="sk" style="width: 70%"></div><div class="row"><div class="sk" style="flex: 1; height: 38px"></div><div class="sk" style="flex: 1; height: 38px"></div></div><p class="small muted">Loading request…</p></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">ERROR · REQUEST <span>· 404</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><div class="empty"><div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8.5 8.5l5 5M13.5 8.5l-5 5"/></svg></div><h3>We can't find this request</h3><p>It may have been deleted, or the link is wrong.</p><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to Needs you</button></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><div class="empty"><div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8.5 8.5l5 5M13.5 8.5l-5 5"/></svg></div><h3>We can't find this request</h3><p>It may have been deleted, or the link is wrong.</p><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to Needs you</button></div></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">ERROR · UPDATE <span>· 404</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">UPDATE</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><div class="empty"><div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8.5 8.5l5 5M13.5 8.5l-5 5"/></svg></div><h3>We can't find this update</h3><p>It may have been deleted, or the link is wrong.</p><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to Updates</button></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">UPDATE</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><div class="empty"><div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8.5 8.5l5 5M13.5 8.5l-5 5"/></svg></div><h3>We can't find this update</h3><p>It may have been deleted, or the link is wrong.</p><button class="btn secondary sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to Updates</button></div></div></div></div>
+      </div>
+    </div><div class="w2i-cell">
+      <p class="w2i-cl">NO PERMISSION <span>· 403 shows permission copy instead</span></p>
+      <div class="w2i-pair">
+        <div class="aura w2i-c"><p class="w2i-th">LIGHT</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><div class="empty"><div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>You don't have access to this request</h3><p>It belongs to another account.</p></div></div></div></div>
+        <div class="aura dark w2i-c"><p class="w2i-th">DARK</p><div class="w2i-panel"><div class="drawer-h"><span class="w2i-dl">REQUEST</span><button class="more" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="drawer-b"><div class="empty"><div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>You don't have access to this request</h3><p>It belongs to another account.</p></div></div></div></div>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":3440}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasks list states 2</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.tk{display:flex;flex:1 1 auto;min-height:0;align-items:stretch}
+.tk > .page{flex:1 1 auto;min-width:0;padding:28px 32px 48px;gap:20px}
+.tk .drawer{width:400px;flex:0 0 400px}
+.tk-h{display:flex;flex-direction:column;gap:16px}
+.tk-h .tabs{overflow-y:hidden}
+.tk-h .tab .cnt{font-size:12px;font-weight:700;background:var(--accent-subtle);color:var(--accent-text);border-radius:999px;padding:0 7px;line-height:20px}
+.tk-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tk-tools .chip .n{font-variant-numeric:tabular-nums;font-weight:700}
+.tk-badge{min-width:20px;height:20px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.tk-grp{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.03em;padding:14px 16px 6px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.tk-grp:first-child{border-top:0}
+.tk-li{align-items:center}
+.tk-li .grow{min-width:0}
+.aura .tk-title{display:block;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tk-line.bad{color:var(--danger-text)}
+.tk-st{display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:132px;flex:0 0 132px}
+.tk-act{display:flex;align-items:center;gap:4px;flex:0 0 auto;justify-content:flex-end;min-width:118px}
+.tk-li.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.tk-pbar{display:flex;align-items:center;gap:8px;width:100%}
+.tk-bar{height:6px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;flex:1 1 auto}
+.tk-bar i{display:block;height:100%;background:var(--info);border-radius:999px}
+.tk-bar.wait i{background:var(--warning)}
+.dlabel{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.02em}
+.tk-tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.tk-tl li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;position:relative;padding-bottom:14px}
+.tk-tl li::before{content:'';position:absolute;left:11px;top:26px;bottom:2px;width:2px;background:var(--border)}
+.tk-tl li.d::before{background:var(--success)}
+.tk-tl li:last-child::before{display:none}
+.tk-tl li:last-child{padding-bottom:0}
+.tk-tl .st{font-size:14px;font-weight:600}
+.tk-tl .sm{font-size:13px;color:var(--text-muted)}
+.tk-tl li.todo .st{color:var(--text-muted);font-weight:500}
+.tk-m{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;border:2px solid var(--border);background:var(--surface);color:var(--text-muted)}
+.tk-m svg{width:13px;height:13px}
+.tk-m.done{background:var(--success-surface);border-color:var(--success);color:var(--success-text)}
+.tk-m.now{border-color:var(--info);background:var(--info-surface)}
+.tk-m.now::after{content:'';width:8px;height:8px;border-radius:999px;background:var(--info)}
+.tk-m.fail{background:var(--danger-surface);border-color:var(--danger);color:var(--danger-text)}
+.tk-m.stop{background:var(--surface-sunken);border-color:var(--control-border);color:var(--text-muted)}
+.tk-collapse{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--accent-text);padding:0;cursor:pointer;text-align:left}
+.tk-back{display:none}
+.tk-fix{border:1px solid var(--border);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-subtle);display:flex;flex-direction:column;gap:8px;font-size:14px}
+.tk-fix ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.tk-idrow{display:flex;align-items:flex-start;gap:6px}
+.tk-idrow .mono{overflow-wrap:anywhere;word-break:break-all;font-size:12px;color:var(--text)}
+.tk-copy{width:28px;height:28px;flex:0 0 28px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.tk-copy svg{width:14px;height:14px}
+.tk-frame{position:relative}
+.tk-frame + .tk-frame{border-top:6px solid var(--surface-sunken)}
+.tk-flabel{position:absolute;top:12px;right:16px;z-index:5;background:var(--text);color:var(--canvas);font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px}
+.tk-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:2}
+.dark .tk-scrim{background:rgb(0 0 0 / .62)}
+.tk-pop{position:absolute;z-index:3;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md)}
+.tk-menu{padding:6px;width:220px;display:flex;flex-direction:column}
+.tk-mi{display:flex;gap:10px;align-items:center;width:100%;min-height:40px;padding:0 12px;border:0;background:none;font:inherit;font-size:14px;color:var(--text);border-radius:8px;text-align:left;cursor:pointer}
+.tk-mi svg{width:16px;height:16px;color:var(--text-muted)}
+.tk-mi:hover,.tk-mi.hl{background:var(--surface-subtle)}
+.tk-mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.tk-mi[disabled]{color:var(--text-muted);cursor:not-allowed}
+.tk-msep{height:1px;background:var(--border);margin:6px 4px}
+.tk-panel{width:380px;padding:18px;display:flex;flex-direction:column;gap:16px}
+.tk-panel fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.tk-panel legend{font-size:14px;font-weight:600;padding:0;margin-bottom:8px}
+.tk-radio{display:flex;flex-wrap:wrap;gap:8px}
+.tk-radio label{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:999px;font-size:13px;font-weight:500;cursor:pointer;background:var(--surface)}
+.tk-radio label.on{border-color:var(--text);background:var(--text);color:var(--canvas)}
+.tk-radio input{accent-color:var(--accent);margin:0}
+.tk-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tk-dlg{z-index:3;left:50%;top:150px;transform:translateX(-50%);width:480px;border-radius:var(--r-xl);padding:24px;display:flex;flex-direction:column;gap:16px}
+.tk-dlg h2{font-size:18px;font-weight:700}
+.tk-sheet-grab{display:none}
+@container (max-width: 760px){
+ .tk > .page{padding:20px 16px 88px}
+ .tk-li{flex-wrap:wrap;align-items:flex-start}
+ .tk-li > .grow{flex:1 1 calc(100% - 50px)}
+ .tk-st{flex:1 1 0;min-width:0;width:auto;flex-direction:row;align-items:center;margin-left:50px}
+ .tk-act{min-width:0;align-self:center;margin-left:auto}
+ .tk-st .tk-pbar{flex:1 1 auto;width:auto;min-width:64px}
+ .tk-bar{min-width:48px}
+ .tk-tools .tk-hint{display:none}
+ .tk.det > .page{display:none}
+ .tk.det .drawer{display:flex;width:100%;flex:1 1 auto;border-left:0;background:var(--canvas)}
+ .tk.det .drawer-h{padding:12px 16px}
+ .tk.det .drawer-b{padding:16px 16px 32px}
+ .tk-back{display:inline-flex}
+ .tk-close{display:none}
+ .tk-pop.tk-menu,.tk-pop.tk-panel{left:0 !important;right:0 !important;top:auto !important;bottom:0 !important;width:auto;border-radius:20px 20px 0 0;padding-bottom:24px}
+ .tk-sheet-grab{display:block;width:40px;height:4px;border-radius:999px;background:var(--border);margin:4px auto 8px}
+ .tk-mi{min-height:48px}
+ .tk-flabel{top:64px}
+ .tk-act button[aria-label^="Stop "]{display:none}
+ .tk-dlg{width:auto;left:0;right:0;top:auto;bottom:0;transform:none;border-radius:var(--r-xl) var(--r-xl) 0 0;padding-bottom:32px}
+ .tk-dates{grid-template-columns:1fr}
+ .tk-ov{max-height:812px;overflow:hidden}
+}
+
+.tk-sb{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:44px}
+.tk-sec{display:flex;flex-direction:column;gap:20px}
+.tk-sec > .hd{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px}
+.tk-sec > .hd h2{font-size:22px;font-weight:700}
+.tk-sec > .hd .rid{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-muted)}
+.tk-cell{display:flex;flex-direction:column;gap:10px}
+.tk-cell > .lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.tk-cell > .note{font-size:13px;color:var(--text-muted);max-width:90ch}
+.tk-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.tk-pair.phone{grid-template-columns:375px 375px;justify-content:start}
+.aura.tk-side{container-type:normal;background:var(--canvas);border:1px solid var(--border);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;position:relative;color:var(--text);min-width:0}
+.aura.tk-side.ph{container-type:inline-size;padding:0;overflow:hidden;width:375px}
+.tk-side .tk-pop{position:static;transform:none;box-shadow:var(--shadow-md)}
+.tk-side .tk-dlg{width:100%}
+.tk-side .tk{width:100%}
+.tk-side .tk .drawer{flex:1 1 100%;border:0;border-radius:0}
+.tk-side .drawer{flex:0 0 auto;width:100%;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.tk-side .tk-tools + p{display:none}
+.tk-menus{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.tk-menus .tk-menu{width:230px}
+.tk-tag{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.03em}
+.tk-na{font-size:13px;color:var(--text-muted);border:1px dashed var(--border);border-radius:12px;padding:12px 14px}
+.tk-side .tk-st{width:112px;flex-basis:112px}
+.tk-side .tk-act{min-width:0}
+.tk-map td,.tk-map th{font-size:13px;padding:9px 12px}
+</style>
+</helmet>
+<div class="aura">
+<div class="tk-sb">
+  <div>
+    <p class="muted small">Inbox › Tasks · states</p>
+    <h1 style="font-size: 32px; font-weight: 700">Tasks list states, part 2</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">Try again from the list and failed rows, in light and dark. Part 1: W2TaskStatesList. Copy is final.</p>
+  </div>
+  <section class="tk-sec">
+    <div class="hd"><h2>Try again from the list</h2><span class="rid">TASK-08</span><span class="small muted">inline on /tasks</span></div>
+    <div class="tk-cell">
+      <p class="lbl">BEFORE · FAILED, TRYING AGAIN HELPS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare e-bike insurance">Compare e-bike insurance</a><p class="s tk-line bad"><span class="sr-only">Research: </span>Couldn't finish: the websites took too long to answer. Trying again usually works.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn secondary sm" type="button" aria-label="Try again: Compare e-bike insurance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Compare e-bike insurance" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare e-bike insurance">Compare e-bike insurance</a><p class="s tk-line bad"><span class="sr-only">Research: </span>Couldn't finish: the websites took too long to answer. Trying again usually works.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn secondary sm" type="button" aria-label="Try again: Compare e-bike insurance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Compare e-bike insurance" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">A failure that passes by itself (sites too slow), so Try again is a normal button on the row.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">LOADING · ROW BACK TO RUNNING</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare e-bike insurance">Compare e-bike insurance</a><p class="s tk-line"><span class="sr-only">Research: </span>Starting again · step 1 of 5</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Compare e-bike insurance progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><i style="width: 0%"></i></div><span class="tiny muted num">0%</span></div></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Compare e-bike insurance" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare e-bike insurance">Compare e-bike insurance</a><p class="s tk-line"><span class="sr-only">Research: </span>Starting again · step 1 of 5</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Compare e-bike insurance progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><i style="width: 0%"></i></div><span class="tiny muted num">0%</span></div></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Compare e-bike insurance" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">Decision: no confirm for Try again. It repeats work that already failed and cannot cause anything new; anything risky inside a workflow still asks in Needs you. The row moves to Running at once.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · RETRY REFUSED</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare e-bike insurance">Compare e-bike insurance</a><p class="s tk-line bad"><span class="sr-only">Research: </span>Couldn't finish: the websites took too long to answer. Trying again usually works.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn secondary sm" type="button" aria-label="Try again: Compare e-bike insurance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Compare e-bike insurance" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>Couldn't try again</b>This research can't be repeated any more because its question was deleted. Start a new one in Library › Research.</div></div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare e-bike insurance">Compare e-bike insurance</a><p class="s tk-line bad"><span class="sr-only">Research: </span>Couldn't finish: the websites took too long to answer. Trying again usually works.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn secondary sm" type="button" aria-label="Try again: Compare e-bike insurance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Compare e-bike insurance" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>Couldn't try again</b>This research can't be repeated any more because its question was deleted. Start a new one in Library › Research.</div></div></div></div>
+      </div>
+      <p class="note">Shown under the row it belongs to. The row stays Failed. When the outcome is unclear: "We're not sure it started again. Refresh to check before trying again."</p>
+    </div><div class="tk-cell">
+      <p class="lbl">SUCCESS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="toast" role="status" style="align-self: flex-start">Trying again: Compare e-bike insurance. <a href="#">See task</a></div></div>
+        <div class="aura dark tk-side"><div class="toast" role="status" style="align-self: flex-start">Trying again: Compare e-bike insurance. <a href="#">See task</a></div></div>
+      </div>
+      <p class="note">Toast for 5s. See task opens the detail drawer.</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Failed task in the list</h2><span class="rid">TASK-09</span><span class="small muted">/tasks (failed)</span></div>
+    <div class="tk-cell">
+      <p class="lbl">ERROR · REASON + NEXT STEP</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line bad"><span class="sr-only">File: </span>Couldn't finish: the file is password-protected. Upload a copy without a password.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Scan bike receipt.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare e-bike insurance">Compare e-bike insurance</a><p class="s tk-line bad"><span class="sr-only">Research: </span>Couldn't finish: the websites took too long to answer. Trying again usually works.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn secondary sm" type="button" aria-label="Try again: Compare e-bike insurance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Compare e-bike insurance" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line bad"><span class="sr-only">File: </span>Couldn't finish: the file is password-protected. Upload a copy without a password.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Scan bike receipt.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare e-bike insurance">Compare e-bike insurance</a><p class="s tk-line bad"><span class="sr-only">Research: </span>Couldn't finish: the websites took too long to answer. Trying again usually works.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn secondary sm" type="button" aria-label="Try again: Compare e-bike insurance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Compare e-bike insurance" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">The line always starts with "Couldn't finish:" plus the reason in plain words and the next step. When the fix happens somewhere else (a password-protected file), the reason names the fix and Try again is a quiet ghost button; the row menu offers Upload a new copy first. When trying again helps (sites too slow), Try again is a normal button.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">LONG · REASON CLAMPS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Friday wrap-up">Friday wrap-up</a><p class="s tk-line bad"><span class="sr-only">Workflow: </span>Couldn't finish: the calendar connection expired while Aura was reading this week's events, and the summary step had nothing to work with. Reconnect your calendar in Settings › Connections, then try again.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Friday wrap-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Friday wrap-up" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Friday wrap-up">Friday wrap-up</a><p class="s tk-line bad"><span class="sr-only">Workflow: </span>Couldn't finish: the calendar connection expired while Aura was reading this week's events, and the summary step had nothing to work with. Reconnect your calendar in Settings › Connections, then try again.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Friday wrap-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Friday wrap-up" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">Two lines, then an ellipsis. The fix (reconnect the calendar) happens elsewhere, so Try again stays ghost. The full reason and the steps are in the detail (TASK-09 / W2TaskFailed).</p>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1916}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
