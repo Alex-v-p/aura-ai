@@ -14,6 +14,7 @@
 - 17:20 — weekly 1% (post-reset). In flight: P0, P0.1, P0.2 sessions + stack agent; estimate for those ~15%.
 - 17:23 — weekly 1%, 5-hour 4% (watchdog; below 80%, normal)
 - 17:38 — weekly 2%, 5-hour 6% (watchdog; normal)
+- 17:51 — weekly 3%, 5-hour 8% (check-in). Real cost so far (P0+P0.1+stack+reviews): ~2%. Next: S0 stack+seed and S8 Observatory data, estimate ~6% together.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
