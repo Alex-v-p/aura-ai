@@ -42,18 +42,31 @@ async def start_login(request: Request, return_to: str = "/") -> Response:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except IdentityConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return RedirectResponse(result.authorization_url, status_code=302)
+    binding = app_state(request).settings.login_binding_cookie
+    response = RedirectResponse(result.authorization_url, status_code=302)
+    response.set_cookie(
+        binding.name,
+        result.browser_binding,
+        max_age=binding.max_age,
+        secure=binding.secure,
+        httponly=binding.httponly,
+        samesite=binding.samesite,
+        path=binding.path,
+    )
+    return response
 
 
 @router.get("/callback")
 async def complete_login(request: Request, code: str, state: str) -> Response:
     settings = app_state(request).settings
     cookie = settings.session_cookie
+    binding = settings.login_binding_cookie
     try:
         result = await app_state(request).login.complete(
             code,
             state,
             request.cookies.get(cookie.name),
+            request.cookies.get(binding.name),
         )
     except InvalidLoginState as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -69,6 +82,13 @@ async def complete_login(request: Request, code: str, state: str) -> Response:
         httponly=cookie.httponly,
         samesite=cookie.samesite,
         path=cookie.path,
+    )
+    response.delete_cookie(
+        binding.name,
+        path=binding.path,
+        secure=binding.secure,
+        httponly=binding.httponly,
+        samesite=binding.samesite,
     )
     return response
 

@@ -69,12 +69,22 @@ async def exchange_code(
     expected_nonce: str,
     audience: str,
     owner_subject: str,
+    code_verifier: str | None = None,
 ) -> ValidatedIdentity:
     """Exchange and cryptographically validate an OIDC authorization code.
 
     Authlib performs JWT signature/JWKS validation; discovery and token exchange
     remain here so the API does not depend on an Authentik service name or API.
+    ``code_verifier`` is the PKCE (RFC 7636) secret matching the S256
+    ``code_challenge`` sent in the authorization request.
     """
+    token_request = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect_uri,
+    }
+    if code_verifier is not None:
+        token_request["code_verifier"] = code_verifier
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             discovery_response = await client.get(
@@ -84,11 +94,7 @@ async def exchange_code(
             discovery = discovery_response.json()
             token_response = await client.post(
                 discovery["token_endpoint"],
-                data={
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": redirect_uri,
-                },
+                data=token_request,
                 auth=(client_id, client_secret),
             )
             token_response.raise_for_status()
@@ -147,7 +153,7 @@ class OidcClient:
         self.audience = audience
         self.owner_subject = owner_subject
 
-    async def authorization_url(self, *, state: str, nonce: str) -> str:
+    async def authorization_url(self, *, state: str, nonce: str, code_challenge: str) -> str:
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 response = await client.get(
@@ -167,12 +173,16 @@ class OidcClient:
                 "scope": "openid profile",
                 "state": state,
                 "nonce": nonce,
+                "code_challenge": code_challenge,
+                "code_challenge_method": "S256",
             }
         )
         separator = "&" if "?" in endpoint else "?"
         return f"{endpoint}{separator}{query}"
 
-    async def exchange(self, *, code: str, expected_nonce: str) -> ValidatedIdentity:
+    async def exchange(
+        self, *, code: str, expected_nonce: str, code_verifier: str
+    ) -> ValidatedIdentity:
         return await exchange_code(
             issuer=self.issuer,
             client_id=self.client_id,
@@ -182,4 +192,5 @@ class OidcClient:
             expected_nonce=expected_nonce,
             audience=self.audience,
             owner_subject=self.owner_subject,
+            code_verifier=code_verifier,
         )
