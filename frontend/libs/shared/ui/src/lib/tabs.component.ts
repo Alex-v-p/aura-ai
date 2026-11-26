@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
 export interface AuraTab {
@@ -25,23 +26,32 @@ export interface AuraTab {
 @Component({
   selector: 'aura-tabs',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive],
+  imports: [NgTemplateOutlet, RouterLink, RouterLinkActive],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (isRouteMode) {
       <nav class="tabs" [attr.aria-label]="label">
         @for (tab of tabs; track tab.id) {
-          <a class="tab" [routerLink]="tab.route" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: !!tab.exact }" ariaCurrentWhenActive="page" [attr.title]="tab.hint || null" [attr.aria-disabled]="tab.disabled ? 'true' : null" [class.is-disabled]="tab.disabled">
-            <span>{{ tab.label }}</span>
-            @if (tab.count !== undefined && tab.count !== null) { <span class="tab-count" aria-hidden="true">{{ tab.count > 99 ? '99+' : tab.count }}</span><span class="sr-only">, {{ tab.count }}</span> }
-            @if (tab.hint) { <span class="sr-only">, {{ tab.hint }}</span> }
-          </a>
+          @if (tab.disabled) {
+            <span class="tab is-disabled" aria-disabled="true" [attr.title]="tab.hint || null">
+              <ng-container *ngTemplateOutlet="routeTabBody; context: { $implicit: tab }"></ng-container>
+            </span>
+          } @else {
+            <a class="tab" [routerLink]="tab.route" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: !!tab.exact }" ariaCurrentWhenActive="page" [attr.title]="tab.hint || null">
+              <ng-container *ngTemplateOutlet="routeTabBody; context: { $implicit: tab }"></ng-container>
+            </a>
+          }
         }
       </nav>
+      <ng-template #routeTabBody let-tab>
+        <span>{{ tab.label }}</span>
+        @if (tab.count !== undefined && tab.count !== null) { <span class="tab-count" aria-hidden="true">{{ tab.count > 99 ? '99+' : tab.count }}</span><span class="sr-only">, {{ tab.count }}</span> }
+        @if (tab.hint) { <span class="sr-only">, {{ tab.hint }}</span> }
+      </ng-template>
     } @else {
       <div class="tabs" role="tablist" [attr.aria-label]="label" (keydown)="handleKeydown($event)">
         @for (tab of tabs; track tab.id) {
-          <button class="tab" type="button" role="tab" [id]="tabId(tab.id)" [attr.aria-selected]="tab.id === activeId" [attr.aria-controls]="panelId + '-' + tab.id" [attr.tabindex]="tab.id === activeId ? 0 : -1" [attr.title]="tab.hint || null" [disabled]="tab.disabled" [class.is-active]="tab.id === activeId" (click)="select(tab.id)">
+          <button class="tab" type="button" role="tab" [id]="tabId(tab.id)" [attr.aria-selected]="tab.id === activeId" [attr.aria-controls]="panelId + '-' + tab.id" [attr.tabindex]="tab.id === focusableId ? 0 : -1" [attr.title]="tab.hint || null" [disabled]="tab.disabled" [class.is-active]="tab.id === activeId" (click)="select(tab.id)">
             <span>{{ tab.label }}</span>
             @if (tab.count !== undefined && tab.count !== null) { <span class="tab-count" aria-hidden="true">{{ tab.count > 99 ? '99+' : tab.count }}</span><span class="sr-only">, {{ tab.count }}</span> }
           </button>
@@ -73,6 +83,12 @@ export class TabsComponent {
 
   get isRouteMode(): boolean { return this.tabs.length > 0 && this.tabs.every((tab) => !!tab.route); }
 
+  /** Tab that takes Tab-key focus: the active tab when it is enabled, else the first enabled tab. */
+  get focusableId(): string {
+    const enabled = this.tabs.filter((tab) => !tab.disabled);
+    return (enabled.find((tab) => tab.id === this.activeId) ?? enabled[0])?.id ?? '';
+  }
+
   tabId(id: string): string { return `${this.panelId}-tab-${id}`; }
 
   select(id: string): void { if (this.tabs.some((tab) => tab.id === id && !tab.disabled)) this.activeChange.emit(id); }
@@ -80,7 +96,7 @@ export class TabsComponent {
   handleKeydown(event: KeyboardEvent): void {
     const enabled = this.tabs.filter((tab) => !tab.disabled);
     if (!enabled.length) return;
-    const currentIndex = Math.max(0, enabled.findIndex((tab) => tab.id === this.activeId));
+    const currentIndex = Math.max(0, enabled.findIndex((tab) => tab.id === this.focusableId));
     let nextIndex = currentIndex;
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % enabled.length;
     else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + enabled.length) % enabled.length;

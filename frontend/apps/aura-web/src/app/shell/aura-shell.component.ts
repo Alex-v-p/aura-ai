@@ -13,9 +13,10 @@ import {
   type ShellDestination,
 } from './shell-navigation';
 
-export interface ShellConversationSummary { readonly id: string; readonly title: string; readonly active: boolean; readonly status?: string; readonly archived?: boolean; readonly agentProfileId?: string; readonly modelId?: string; readonly latestRunStatus?: string; }
-export interface ShellConversationFilters { readonly q?: string; readonly agentProfileId?: string; readonly modelId?: string; readonly runStatus?: string; readonly archiveState: 'active' | 'archived' | 'all'; readonly activityFrom?: string; readonly activityTo?: string; }
-export type ShellConversationAction = { readonly id: string; readonly action: 'rename' | 'archive' | 'restore' | 'inspect'; readonly title?: string; readonly focusId?: string };
+export interface ShellConversationSummary { readonly id: string; readonly title: string; readonly active: boolean; readonly status?: string; readonly archived?: boolean; }
+
+/** Where focus goes once the phone drawer has closed: the menu button (dismissed) or the page (navigated). */
+type DrawerFocusTarget = 'menu' | 'main';
 
 const MOBILE_QUERY = '(max-width: 760px)';
 
@@ -36,6 +37,7 @@ const MOBILE_QUERY = '(max-width: 760px)';
 })
 export class AuraShellComponent implements OnChanges, OnDestroy {
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly approvals = inject(ApprovalStore);
   readonly notifications = inject(NotificationStore);
   readonly theme = inject(AuraThemeService);
@@ -49,7 +51,6 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
   @Input() accessDenied = false;
   @Input() mobileOpen = false;
   @Output() readonly newConversation = new EventEmitter<void>();
-  @Output() readonly conversationSelected = new EventEmitter<string>();
   @Output() readonly mobileOpenChange = new EventEmitter<boolean>();
   @Output() readonly signOut = new EventEmitter<void>();
   @ViewChild('menuButton', { read: ElementRef }) private readonly menuButton?: ElementRef<HTMLButtonElement>;
@@ -67,7 +68,8 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
     { value: 'dark', label: 'Dark', icon: 'moon' },
   ];
 
-  private restoreFocusOnClose = false;
+  private focusTargetOnClose: DrawerFocusTarget | null = null;
+  private focusTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly mediaQuery = typeof window === 'undefined' || !window.matchMedia ? null : window.matchMedia(MOBILE_QUERY);
   private readonly mediaListener = (event: MediaQueryListEvent): void => {
     this.isMobile.set(event.matches);
@@ -77,7 +79,7 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
     if (!(event instanceof NavigationEnd)) return;
     this.currentUrl.set(event.urlAfterRedirects);
     this.rememberTab(event.urlAfterRedirects);
-    if (this.mobileOpen) this.closeDrawer(false);
+    if (this.mobileOpen) this.closeDrawer('main');
   });
 
   constructor() {
@@ -92,6 +94,8 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
     this.approvals.stop();
     this.mediaQuery?.removeEventListener?.('change', this.mediaListener);
     this.routeSubscription.unsubscribe();
+    if (this.focusTimer) clearTimeout(this.focusTimer);
+    this.focusTimer = null;
   }
 
   get displayName(): string { return this.accountName.trim() || 'Owner'; }
@@ -124,30 +128,42 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
 
   openDrawer(): void { this.mobileOpenChange.emit(true); }
 
-  closeDrawer(restoreFocus = true): void {
-    // Focus returns to the menu button once the parent closes the drawer and the top bar is no longer inert.
-    this.restoreFocusOnClose = restoreFocus;
+  /**
+   * Asks the parent to close the drawer. Once it has closed (and the top bar and page are no longer
+   * inert), focus moves to the menu button after Escape, x or the scrim, or to the page after a
+   * navigation or new chat, so it never falls to <body> or stays in the hidden drawer.
+   */
+  closeDrawer(focusTarget: DrawerFocusTarget = 'menu'): void {
+    this.focusTargetOnClose = focusTarget;
     this.mobileOpenChange.emit(false);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['mobileOpen'] && !this.mobileOpen && this.restoreFocusOnClose) {
-      this.restoreFocusOnClose = false;
-      setTimeout(() => this.menuButton?.nativeElement.focus(), 0);
+    if (changes['mobileOpen'] && !this.mobileOpen && this.focusTargetOnClose) {
+      const target = this.focusTargetOnClose;
+      this.focusTargetOnClose = null;
+      if (this.focusTimer) clearTimeout(this.focusTimer);
+      this.focusTimer = setTimeout(() => {
+        this.focusTimer = null;
+        const element = target === 'main' ? this.host.nativeElement.querySelector<HTMLElement>('#main-content') : this.menuButton?.nativeElement;
+        element?.focus();
+      }, 0);
     }
   }
 
   startNewChat(): void {
     this.newConversation.emit();
-    if (this.mobileOpen) this.closeDrawer(false);
+    if (this.mobileOpen) this.closeDrawer('main');
   }
-
-  selectChat(id: string): void { this.conversationSelected.emit(id); }
 
   setTheme(preference: ThemePreference): void { this.theme.setPreference(preference); }
 
-  @HostListener('document:keydown.escape')
-  handleEscape(): void { if (this.drawerOpen) this.closeDrawer(); }
+  /** Escape closes the drawer, unless something inside it (the account menu) already handled the key. */
+  @HostListener('document:keydown.escape', ['$event'])
+  handleEscape(event: Event): void {
+    if (event.defaultPrevented || !this.drawerOpen) return;
+    this.closeDrawer('menu');
+  }
 
   private rememberTab(url: string): void {
     const destination = destinationForUrl(url);
