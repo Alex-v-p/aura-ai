@@ -1,0 +1,16 @@
+# Code owners for the protected paths (keep in step with tooling/architecture/protected-paths.yaml).
+# With "Require review from Code Owners" on dev and main (an owner setting, see ADR-0020), a change
+# to these paths cannot merge without the owner's review. The protected-change-approved label is
+# only applied after that review.
+
+/contracts/                        @Alex-v-p
+/evaluations/golden-results/       @Alex-v-p
+/evaluations/**/baselines/         @Alex-v-p
+/evaluations/**/*baseline*.yaml    @Alex-v-p
+/evaluations/**/*threshold*.yaml   @Alex-v-p
+/tooling/architecture/             @Alex-v-p
+/tooling/ci/                       @Alex-v-p
+/.github/                          @Alex-v-p
+/.claude/                          @Alex-v-p
+CLAUDE.md                          @Alex-v-p
+/docs/adr/                         @Alex-v-p

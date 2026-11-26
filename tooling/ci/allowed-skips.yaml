@@ -1,0 +1,19 @@
+# Skips that `verify_all.py --fail-on-skip` tolerates. Any other pytest skip fails the run.
+#
+# Each entry needs `why` and at least one of:
+#   test:   fnmatch pattern on "<junit classname>::<test name>",
+#           e.g. "services.aura-core.tests.system.test_production_adapters::test_valkey_*"
+#   reason: regular expression searched in the skip reason
+# When both are given, both must match. Keep entries narrow; never allow PostgreSQL skips here:
+# CI provisions a database for every DB-gated variable and AURA_REQUIRE_DB=1 makes those an error.
+allowed:
+  - reason: "(?i)valkey|AURA_TEST_VALKEY_URL"
+    why: CI has no Valkey service yet (CI-3 defers Redis/NATS/ClickHouse).
+  - reason: "(?i)\\bNATS\\b|JetStream|AURA_TEST_NATS_URL"
+    why: CI has no NATS JetStream service yet (CI-3 defers it).
+  - reason: "(?i)clickhouse"
+    why: CI has no ClickHouse service yet (CI-3 defers it).
+  - reason: "^Docker is unavailable$|^Docker Compose is unavailable$"
+    why: deploy tests that need a Docker daemon; the python job has none.
+  - reason: "^pinned probe image is not available locally$"
+    why: deploy tests skip when the pinned probe image is not pulled; CI does not pull images.

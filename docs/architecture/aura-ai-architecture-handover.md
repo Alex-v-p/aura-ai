@@ -2560,6 +2560,9 @@ The reserved ADR range `0001`–`0011` remains reserved by the handover. The acc
 - [ADR-0015 — Authentik BFF sessions, SOPS/age, and isolated extensions](../adr/0015-authentik-bff-secrets-extensions.md).
 - [ADR-0016 — API/realtime, generated clients, PWA, and voice protocols](../adr/0016-api-realtime-pwa-and-voice-protocols.md).
 - [ADR-0017 — Governed production run evidence](../adr/0017-governed-production-run-evidence.md).
+- [ADR-0018 — Governed web research providers and durable research boundaries](../adr/0018-governed-web-research-providers.md).
+- [ADR-0019 — Claude Code development workflow replaces the Codex agent system](../adr/0019-claude-code-development-workflow.md).
+- [ADR-0020 — Continuous integration](../adr/0020-continuous-integration.md).
 
 ## 21. Intentionally unresolved decisions
 

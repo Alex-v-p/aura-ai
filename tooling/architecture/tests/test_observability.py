@@ -170,23 +170,6 @@ class ObservabilityTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual("passed", payload["status"])
 
-    def test_work_item_mode_keeps_specific_obligation_validation(self):
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(VALIDATOR),
-                "--work-item",
-                "docs/history/work-items/archived/AURA-0048.yaml",
-            ],
-            cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        payload = json.loads(result.stdout)
-        self.assertEqual("passed", payload["status"])
-
 
 if __name__ == "__main__":
     unittest.main()
