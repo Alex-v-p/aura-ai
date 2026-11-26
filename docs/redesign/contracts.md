@@ -1,6 +1,5 @@
 # Redesign contracts
 
-<<<<<<< HEAD
 Shapes that redesign slices hand to each other. Each slice owns only its own section.
 
 ## Observatory API (owned by S8)
@@ -69,9 +68,6 @@ Default is the last 30 days (maximum 92); `bucket` is `day` (default, UTC midnig
 | `series[]` | per suite and model: `{suiteId, suiteVersion, modelId, passRate, latestPassRate, previousPassRate, trend ✱: better\|steady\|worse\|unknown, passed, failed, inconclusive, points[]: {bucketStart, passed, failed, inconclusive, passRate}}`, `worse` first. `trend` compares the last two buckets with a 0.05 tolerance. |
 | `gotWorse[]` ✱ | regressed decisions: `{regressionId, createdAt, experimentId, baselineId, baselineVersion, variantId, modelId, regressedMetricCount, worst: {metric, metricClass, direction, baselineValue, candidateValue, difference, relativeChange}, exampleResultIds[] (max 5)}`. Before/after = `worst.baselineValue` → `worst.candidateValue`. Example cases → `GET /api/v1/evaluation/results/{result_id}` for each `exampleResultIds` entry. The full decision is at the existing `/api/v1/evaluation/regressions/{regression_id}`. |
 | `scannedScores`, `partial`, `window`, `bucket` | at most 5,000 newest scores and 50 in-window regressions are used; `partial: true` means some were cut |
-=======
-Shared interfaces between the overnight redesign slices. Each section has one owning slice; edit
-only your own section.
 
 ## Frontend API layer (owned by S-FE)
 
@@ -165,4 +161,3 @@ Wire format only; validation, cursors and reconnect policy stay in each feature 
 - `readSseStream(body, onBlock, signal?)` resolves to `{ ended, rest }`. `ended` is false when aborted, and `rest` holds a truncated final block.
 - `splitSseBlocks(buffer)` and `parseSseBlock(block)` give `{ id?, event?, data: string | null }`, following the SSE spec.
 - `backoffDelay(attempt, base = 250, max = 8000)` and `abortableDelay(ms, signal?)`.
->>>>>>> slice/frontend-tooling-api
