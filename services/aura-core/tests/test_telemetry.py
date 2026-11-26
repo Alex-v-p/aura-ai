@@ -1425,7 +1425,20 @@ async def test_production_worker_execution_emits_a_unique_real_root_span() -> No
 
 @pytest.mark.asyncio
 async def test_coordinator_records_actual_execution_boundaries() -> None:
-    provider = FakeChatModel(("four", " chars"))
+    seen: list[list[str]] = []
+
+    class RecordingChatModel(FakeChatModel):
+        def stream_chat(self, model_id: str, messages: Sequence[Any]) -> Any:
+            seen.append([message.content for message in messages])
+            return super().stream_chat(model_id, messages)
+
+        def stream_chat_with_tools(
+            self, model_id: str, messages: Sequence[Any], tools: Sequence[object]
+        ) -> Any:
+            seen.append([message.content for message in messages])
+            return super().stream_chat_with_tools(model_id, messages, tools)
+
+    provider = RecordingChatModel(("four", " chars"))
     store = ConversationStore()
     models = await provider.list_models()
     _, _, run = await store.create(
@@ -1452,7 +1465,9 @@ async def test_coordinator_records_actual_execution_boundaries() -> None:
     # Input usage is a count-only estimate of the compiled provider messages.
     input_usage = next(item for item in measurements if item.metric == "input_tokens")
     assert input_usage.component_id == "aura.runtime.model_inference"
-    assert input_usage.value >= 1
+    assert seen, "provider was not invoked"
+    input_characters = sum(len(content) for content in seen[0])
+    assert input_usage.value == (input_characters + 3) // 4
     assert dict(input_usage.dimensions)["token_estimator"] == "chars_div_4_ceil"
     assert "question" not in repr(input_usage)
     duration = next(item for item in measurements if item.metric == "run_duration_ms")

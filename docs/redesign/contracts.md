@@ -35,10 +35,10 @@ Query: `utc_offset_minutes` (−840…840, default 0) sets where "today" starts.
 
 | Field | Meaning |
 | --- | --- |
-| `days[]` | `{day: "YYYY-MM-DD", inputTokens, outputTokens, cost, models[]: {model, pricing, inputTokens, outputTokens, modelCalls, cost}}` |
+| `days[]` | `{day: "YYYY-MM-DD", inputTokens, outputTokens, cost, knownCost, costComplete, models[]: {model, pricing, inputTokens, outputTokens, modelCalls, cost}}`. `cost` is `null` when any model that day is unpriced (`costComplete: false`); `knownCost` is the priced plus local share. |
 | `models[]` | totals per model, largest first: `{model, pricing, inputTokens, outputTokens, outputWordsEstimate ✱, modelCalls, cost}` |
-| `totals` | `{inputTokens, outputTokens, outputWordsEstimate ✱, cost, costComplete, unpricedModels[]}` |
-| `pricing` | `priced` (from the price table), `local` (unlisted local Ollama model, cost 0: show "local"), `unpriced` (cost `null`: show "no price set") |
+| `totals` | `{inputTokens, outputTokens, outputWordsEstimate ✱, cost, knownCost, costComplete, unpricedModels[]}`. `cost` is `null` unless every model is priced or local; show `knownCost` as "at least …" in that case. |
+| `pricing` | `priced` (from the price table), `local` (unlisted model on a local provider such as Ollama, cost 0: show "local"), `unpriced` (no price and not a known local provider, cost `null`: show "no price set") |
 | `currency`, `window`, `estimator`, `partial` | |
 
 `GET /api/v1/insights/model-prices` (`getModelPriceTable`): `{currency, unit: "per_million_estimated_tokens", source: default|configured, localDefault, models[]: {model, inputPerMillion, outputPerMillion}}`. Read-only. Prices are set by the operator through `AURA_OBSERVATORY_MODEL_PRICE_TABLE_FILE` or `AURA_OBSERVATORY_MODEL_PRICE_TABLE_JSON`.
@@ -54,17 +54,17 @@ Query: `utc_offset_minutes` (−840…840, default 0) sets where "today" starts.
 | Field | Meaning |
 | --- | --- |
 | `status`, `traceId` | run header |
-| `failure` | `{errorClass, errorSummary, componentId, operation, at}` for the first error, or `null`. Use for "What happened". |
+| `failure` | `{errorClass, errorSummary, componentId, operation, at}` for the first error, or `null`. Use for "What happened". `status`, `traceId` and `failure` come from the whole run, even when `events` is cut by `limit`. |
 | `events[]` | in time order: `{observationId, at, level: info\|warning\|error, kind: metric\|span, componentId, operation, measurement: {name, value, unit}, outcome, errorClass, errorSummary, dependency, spanId, parentSpanId}` |
 | `eventCount`, `limit`, `partial` | `partial: true` means more events exist than `limit` |
 
 ### Quality tab: `GET /api/v1/evaluation/quality?from&to&bucket` (`getQualityRollup`, schema `QualityRollup`)
 
-Default is the last 30 days (maximum 92); `bucket` is `day` (default) or `week`. Read-only: it never changes suites, baselines or thresholds.
+Default is the last 30 days (maximum 92); `bucket` is `day` (default, UTC midnight) or `week` (ISO week, Monday 00:00 UTC). The first point can start before `from`. Read-only: it never changes suites, baselines or thresholds.
 
 | Field | Meaning |
 | --- | --- |
 | `overall` | `{passRate, passed, failed, inconclusive}`. Pass rate counts pass and fail only. |
 | `series[]` | per suite and model: `{suiteId, suiteVersion, modelId, passRate, latestPassRate, previousPassRate, trend ✱: better\|steady\|worse\|unknown, passed, failed, inconclusive, points[]: {bucketStart, passed, failed, inconclusive, passRate}}`, `worse` first. `trend` compares the last two buckets with a 0.05 tolerance. |
 | `gotWorse[]` ✱ | regressed decisions: `{regressionId, createdAt, experimentId, baselineId, baselineVersion, variantId, modelId, regressedMetricCount, worst: {metric, metricClass, direction, baselineValue, candidateValue, difference, relativeChange}, exampleResultIds[] (max 5)}`. Before/after = `worst.baselineValue` → `worst.candidateValue`. Example cases → `GET /api/v1/evaluation/results/{result_id}` for each `exampleResultIds` entry. The full decision is at the existing `/api/v1/evaluation/regressions/{regression_id}`. |
-| `scannedScores`, `partial`, `window`, `bucket` | at most 5,000 newest scores are scanned; `partial: true` means older scores were cut |
+| `scannedScores`, `partial`, `window`, `bucket` | at most 5,000 newest scores and 50 in-window regressions are used; `partial: true` means some were cut |

@@ -24,6 +24,7 @@ QUALITY_PAGE_SIZE = 200
 QUALITY_MAX_SCORE_PAGES = 25
 QUALITY_MAX_SERIES = 50
 QUALITY_MAX_REGRESSIONS = 50
+QUALITY_MAX_REGRESSION_PAGES = 5
 QUALITY_EXAMPLE_RESULTS = 5
 TREND_TOLERANCE = 0.05
 
@@ -71,8 +72,27 @@ def quality_window(
     return lower, upper
 
 
-def _bucket_start(when: datetime, lower: datetime, size: timedelta) -> datetime:
-    return lower + size * int((when - lower) / size)
+def _bucket_start(when: datetime, bucket: str) -> datetime:
+    """Align to the UTC calendar: midnight for days, Monday midnight for weeks."""
+
+    day = datetime(when.year, when.month, when.day, tzinfo=UTC)
+    if bucket == "week":
+        return day - timedelta(days=day.weekday())
+    return day
+
+
+def _suite_reference(provenance: Mapping[str, object]) -> tuple[str | None, str | None]:
+    """Read the suite reference in either stored spelling.
+
+    The public evaluation transport uses ``{resourceId, resourceVersion}``;
+    the production ClickHouse score projection returns the runner spelling
+    ``{id, version}`` (see ``_stored_runner_execution_provenance``).
+    """
+
+    suite = _mapping(provenance.get("suite"))
+    identifier = suite.get("resourceId", suite.get("id"))
+    version = suite.get("resourceVersion", suite.get("version"))
+    return _identifier(identifier), _identifier(version)
 
 
 def _pass_rate(passed: int, failed: int) -> float | None:
@@ -105,7 +125,6 @@ def build_quality_rollup(
 ) -> dict[str, object]:
     if bucket not in QUALITY_BUCKETS:
         raise ValueError("bucket is invalid")
-    size = QUALITY_BUCKETS[bucket]
     cells: dict[tuple[str, str | None, str], dict[datetime, list[int]]] = defaultdict(
         lambda: defaultdict(lambda: [0, 0, 0])
     )
@@ -115,14 +134,13 @@ def build_quality_rollup(
         if when is None or not lower <= when < upper:
             continue
         provenance = _mapping(score.get("provenance"))
-        suite = _mapping(provenance.get("suite"))
-        suite_id = _identifier(suite.get("resourceId"))
+        suite_id, suite_version = _suite_reference(provenance)
         if suite_id is None:
             continue
         model_id = _identifier(_mapping(provenance.get("model")).get("modelId")) or "unknown"
-        key = (suite_id, _identifier(suite.get("resourceVersion")), model_id)
+        key = (suite_id, suite_version, model_id)
         versions[key] = key[1]
-        counts = cells[key][_bucket_start(when, lower, size)]
+        counts = cells[key][_bucket_start(when, bucket)]
         outcome = score.get("outcome")
         if outcome == "pass":
             counts[0] += 1
@@ -255,17 +273,31 @@ async def collect_quality_rollup(
             break
         if page_index == QUALITY_MAX_SCORE_PAGES - 1:
             truncated = True
-    regressions_page = await evaluation.experiment_service.list_resources(
-        "regressions",
-        cursor=None,
-        limit=QUALITY_MAX_REGRESSIONS,
-        filters={"experiment": None, "baseline": None, "decision": "regressed"},
-    )
-    regressions = [
-        _mapping(item)
-        for item in cast(Sequence[object], regressions_page.get("items") or [])
-        if (when := _time(_mapping(item).get("createdAt"))) is not None and lower <= when < upper
-    ]
+    # Filter by window first, then keep up to the bound: older regressions
+    # must not crowd out the ones inside the requested window.
+    regressions: list[Mapping[str, object]] = []
+    regression_cursor: str | None = None
+    for page_index in range(QUALITY_MAX_REGRESSION_PAGES):
+        regressions_page = await evaluation.experiment_service.list_resources(
+            "regressions",
+            cursor=regression_cursor,
+            limit=QUALITY_PAGE_SIZE,
+            filters={"experiment": None, "baseline": None, "decision": "regressed"},
+        )
+        for item in cast(Sequence[object], regressions_page.get("items") or []):
+            entry = _mapping(item)
+            when = _time(entry.get("createdAt"))
+            if when is not None and lower <= when < upper:
+                regressions.append(entry)
+        regression_cursor = cast(str | None, regressions_page.get("nextCursor"))
+        if regression_cursor is None or len(regressions) >= QUALITY_MAX_REGRESSIONS:
+            break
+        if page_index == QUALITY_MAX_REGRESSION_PAGES - 1:
+            truncated = True
+    regressions.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
+    if len(regressions) > QUALITY_MAX_REGRESSIONS:
+        truncated = True
+    regressions = regressions[:QUALITY_MAX_REGRESSIONS]
     return build_quality_rollup(
         scores, regressions, lower=lower, upper=upper, bucket=bucket, truncated=truncated
     )

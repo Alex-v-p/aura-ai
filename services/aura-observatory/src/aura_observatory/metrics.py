@@ -817,6 +817,7 @@ class ObservatoryMetrics:
             "run_log",
             "health_summary",
             "quality",
+            "model_prices",
         },
         "outcome": {
             "succeeded",
