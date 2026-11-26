@@ -66,6 +66,10 @@ class Settings(BaseSettings):
         ),
     )
     collector_endpoint: str = "http://observatory-collector:4318"
+    # ADR-0021 owner price table: JSON {currency, models: {model: {inputPerMillion,
+    # outputPerMillion}}}.  Unlisted local (Ollama) models cost 0 and are labelled local.
+    model_price_table_file: Path | None = None
+    model_price_table_json: str = ""
     telemetry_otlp_enabled: bool = False
     telemetry_otlp_endpoint: str = ""
     telemetry_otlp_queue_capacity: int = Field(default=32, ge=1, le=1024)
