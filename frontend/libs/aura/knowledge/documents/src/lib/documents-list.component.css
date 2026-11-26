@@ -1,0 +1,77 @@
+:host { display: block; min-width: 0; }
+.files { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.files p { margin: 0; }
+
+.sec-h h2 { font: var(--text-section); margin: 0; }
+.count { color: var(--text-muted); font: var(--text-meta); margin-left: var(--space-1); }
+
+.small { font-size: .875rem; }
+.tiny { font-size: .75rem; }
+.muted { color: var(--text-muted); }
+.nw { white-space: nowrap; }
+.grow { flex: 1 1 auto; }
+
+/* Search box + chips */
+.tools { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
+.sbox { align-items: center; background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--r-sm); box-sizing: border-box; color: var(--text-muted); display: flex; flex: 0 1 320px; gap: var(--space-2); height: var(--control-height); min-width: 0; padding: 0 var(--space-1) 0 var(--space-3); }
+.sbox:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sbox input { background: transparent; border: 0; color: var(--text); flex: 1 1 auto; font: inherit; font-size: .875rem; height: 100%; min-width: 0; outline: none; padding: 0; width: 100%; }
+.sbox input::placeholder { color: var(--text-muted); }
+.sbox input::-webkit-search-cancel-button { appearance: none; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+
+.hint { align-items: center; display: flex; gap: var(--space-2); }
+.hint aura-icon { flex: 0 0 auto; }
+
+/* Banners */
+.banner-text { margin: 0 0 var(--space-2); }
+
+/* Empty state extras */
+.empty-note { flex-basis: 100%; text-align: center; }
+
+/* Table */
+.fname { align-items: center; display: flex; gap: 10px; min-width: 0; }
+.fname-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.name-cell { min-width: 12rem; }
+.file-link { color: var(--text); text-decoration: none; }
+.file-link b { font-weight: 600; overflow-wrap: anywhere; }
+.file-link:hover b { text-decoration: underline; }
+.row-hint { overflow-wrap: anywhere; }
+.status-cell { align-items: flex-start; display: flex; flex-direction: column; gap: var(--space-2); }
+.row-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.row-error { color: var(--danger-text); }
+
+tr.sel td { background: var(--accent-subtle); }
+tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+tr.dim td { opacity: .6; }
+
+.ftype { align-items: center; background: var(--surface-sunken); border-radius: var(--r-sm); color: var(--text-muted); display: flex; flex: 0 0 30px; font-size: 10px; font-weight: 800; height: 30px; justify-content: center; letter-spacing: .02em; width: 30px; }
+.ftype.tone-pdf { background: var(--danger-surface); color: var(--danger-text); }
+.ftype.tone-doc { background: var(--info-surface); color: var(--info-text); }
+.ftype.tone-md { background: var(--accent-subtle); color: var(--accent-text); }
+
+.more { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-3); }
+
+/* Search results */
+.res-h { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: space-between; }
+.list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); list-style: none; margin: 0; min-width: 0; overflow: hidden; padding: 0; }
+.list li + li { border-top: 1px solid var(--border); }
+.res { align-items: flex-start; color: var(--text); display: flex; gap: var(--space-3); padding: 14px var(--space-4); text-decoration: none; }
+.res:hover { background: var(--surface-subtle); }
+.res:focus-visible { outline-offset: -2px; }
+.res-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.res-top { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); justify-content: space-between; }
+.res-name { font-weight: 600; overflow-wrap: anywhere; }
+.loc { color: var(--text-muted); font-size: .75rem; font-weight: 600; }
+.ex { -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); display: -webkit-box; font-size: .875rem; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.q { background: var(--warning-surface); border-radius: 3px; color: var(--warning-text); font-weight: 700; padding: 0 2px; }
+
+@media (max-width: 760px) {
+  .sbox { flex: 1 1 100%; }
+  .col-hide { display: none; }
+  .name-cell { min-width: 9rem; }
+}
+@media (forced-colors: active) {
+  .q { background: Mark; color: MarkText; }
+  tr.sel td:first-child { border-left: 3px solid Highlight; }
+}

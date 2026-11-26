@@ -14,6 +14,7 @@ import {
 } from '@aura/aura-api-client';
 import { ApiError, AuraHttpTransport } from '@aura/aura-http';
 import {
+  DOCUMENT_PAGE_SIZE,
   DOCUMENT_PREVIEW_MAX_CHARS,
   documentSearchRequest,
   type DocumentApi,
@@ -55,7 +56,7 @@ export class AuraDocumentsApi implements DocumentApi {
     await this.ensureSession();
     return this.client.execute('listDocuments', {
       ...emptyInput(),
-      query: { limit: 30, ...(cursor ? { cursor } : {}) },
+      query: { limit: DOCUMENT_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
     });
   }
 
