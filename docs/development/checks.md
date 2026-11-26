@@ -55,12 +55,24 @@ uv run python tooling/architecture/check.py --base origin/dev --json
 
 Exit code 0 when every check passed or was skipped, 1 when one failed, 2 on a usage error. `--base` is the ref the diff-based checks (protected paths, generated-client sync) compare against. Without it they use `CHECK_BASE`, then `origin/dev`, then `HEAD~1`: when your branch was cut from a feature branch, pass `--base <feature branch>` or set `CHECK_BASE` so the diff covers only your work. `--strict-base` (CI) fails instead of falling back. See [`tooling/architecture/README.md`](../../tooling/architecture/README.md) for its default. Individual validators stay runnable as `uv run python tooling/architecture/validate-<name>.py`; see [`architecture-enforcement.md`](architecture-enforcement.md).
 
+### Branches cut from a feature branch
+
+The default base is `origin/dev`. A slice branch cut from a feature branch (for example `feature/overnight-redesign`) would then also report everything the feature branch changed. Point the base-ref checks at the branch you were cut from instead, either per command or for the whole shell:
+
+```powershell
+uv run python tooling/architecture/check.py --base feature/overnight-redesign
+$env:CHECK_BASE = "feature/overnight-redesign"   # PowerShell; Git Bash: export CHECK_BASE=feature/overnight-redesign
+uv run python tooling/ci/check_changed.py
+```
+
+`CHECK_BASE` is read by `check.py`, every base-ref validator and `tooling/ci/check_changed.py` (and so `node scripts/check-changed.mjs`). An explicit `--base` wins over it. Unset it (`Remove-Item Env:CHECK_BASE`) when you go back to a branch cut from `dev`.
+
 ## Protected paths
 
 Protected: the contracts (`contracts/**`), the evaluation golden results, baselines and thresholds, and the rules themselves: `tooling/architecture/**`, `tooling/ci/**`, `.github/**`, `.claude/**`, every `CLAUDE.md` and `docs/adr/**`. A branch that touches them fails `validate-protected-paths.py` unless the change is acknowledged:
 
 - **In CI, only** the PR label `protected-change-approved`, applied after the code-owner review that `.github/CODEOWNERS` requires. CI turns it into `AURA_PROTECTED_CHANGE_ACK`. Commit trailers are ignored in CI.
-- **Locally**, also a commit trailer naming the paths it covers: `Protected-Change-Ack: tooling/ci/**, .github/** -- <why this change is intended>`. A trailer covers only the paths its globs match; one without ` -- <reason>` counts for nothing. You can also set `AURA_PROTECTED_CHANGE_ACK` to test the check.
+- **Locally**, also a commit trailer naming the paths it covers: `Protected-Change-Ack: tooling/ci/**, .github/** -- <why this change is intended>`. A trailer covers only the paths its globs match; one without ` -- <reason>` counts for nothing, and catch-all globs (`**`, `*/**`, `**/*`) are ignored: each glob must start with a real directory or end in a real file name. You can also set `AURA_PROTECTED_CHANGE_ACK` to test the check.
 
 No acknowledgement is needed to tighten a ratchet (lower `size-ratchet.yaml` ceilings, drop `dependency-rules.yaml` exceptions or add rules, drop `tooling/ci/allowed-skips.yaml` entries) or to add a new contract version directory (`contracts/<family>/.../vN/`). Loosening any of them needs one.
 
