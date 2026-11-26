@@ -4,7 +4,8 @@
 >
 > **Decision:** [ADR-0018](../adr/0018-governed-web-research-providers.md)
 >
-> **Scope:** Implementation contract for `AURA-0141` through `AURA-0148`.
+> **Scope:** Implementation contract for the research, artifacts and Task
+> Center delivery (archived work items [`AURA-0141`](../history/work-items/archived/AURA-0141.yaml) through [`AURA-0148`](../history/work-items/archived/AURA-0148.yaml)).
 > This document does not itself create product code, wire contracts,
 > migrations, deployables, or evaluation baselines.
 
@@ -450,7 +451,7 @@ session loss, owner/household/workspace change, account switch, or explicit
 Discard clears them synchronously; reload or browser closure may lose them and
 the UI must not claim durable draft storage.
 
-## Public contract intent for AURA-0141
+## Public contract intent
 
 The contract ticket must make additive changes and regenerate transport-only
 clients. Exact OpenAPI names follow existing repository conventions, but the
@@ -681,31 +682,37 @@ observations.
 | `research_deletion_truth@1` | deletion and citation fixture → `DeletionTruthScoreV1` | immediate unreadability, no resurrection, and truthful pending/failed/unknown/deleted state |
 | `task_projection_consistency@1` | invalidation/snapshot/rebuild histories → `ProjectionConsistencyScoreV1` | live and rebuild snapshots converge exactly; no stale regression or cross-owner row |
 
-These thresholds are release gates created by AURA-0148. They may be raised by
+These thresholds are release gates created by the acceptance work
+([`AURA-0148`](../history/work-items/archived/AURA-0148.yaml)). They may be raised by
 an approved baseline promotion but never lowered or bypassed to make a change
 pass.
 
 ## Delivery decomposition
 
-Each work item must be schema-valid before implementation, stay inside its
+> **Historical.** This decomposition was delivered under the earlier
+> work-item process ([history](../history/work-item-process.md)); each id
+> links its archived record. New work on these areas follows
+> [orchestration](../workflows/orchestration.md).
+
+Each work item had to be schema-valid before implementation, stay inside its
 paths, produce structured handoffs, and receive the listed blocking reviews.
 Contract changes precede all consumers. Multiple writing zones within a ticket
 use isolated workers and Integration Maintainer reconciliation.
 
 | Work item | Primary ownership and deliverable | Dependencies | Required validation and review |
 |---|---|---|---|
-| `AURA-0141` | Contract Steward: additive OpenAPI, event schemas, web citations, research/artifact/task resources, regenerated clients | `AURA-0140` | Compatibility and generated-sync tests; General, Architecture, Security/Privacy |
-| `AURA-0142` | Core Worker: artifacts domain, PostgreSQL migration, Garage port/adapter, preview/download/delete use cases | `AURA-0141` | Unit/integration/migration/storage-fault tests; General, Architecture, Security/Privacy, Observability |
-| `AURA-0143` | Core Worker: execution-owned Task Center projection, source public snapshot adapters, rebuild/backfill, routed commands and API | `AURA-0141` | Projection/rebuild/race/architecture tests; General, Architecture, Security/Privacy, Observability |
-| `AURA-0144` | Core and Platform Workers: SearXNG, static and browser provider clients/services, sandboxed deployment, capability switches and health | `AURA-0140`, `AURA-0141` | Network/sandbox/SSRF/resource tests; General, Architecture, Security/Privacy, Observability; Integration Maintainer |
-| `AURA-0145` | Core Worker: durable research coordinator, checkpoints, budgets, evidence/citations, cancellation, research/evidence deletion, artifact production | `AURA-0142`–`AURA-0144` | Lifecycle/recovery/citation/budget/deletion tests, exact queue/cancellation/budget/fallback instrumentation boundary tests, and module evaluations; General, Architecture, Security/Privacy, Observability, Test/Evaluation |
-| `AURA-0146` | Core Worker: admission-only `web.research@1`, stable activity reference, client-subscription semantics, exactly-once completion append and notification | `AURA-0145` | Tool ceiling/run-lifecycle, Quick/Auto boundary, conversation race, delivery and privacy tests; General, Architecture, Security/Privacy, Observability |
-| `AURA-0147` | Frontend Worker: Knowledge/Research, Knowledge/Artifacts, Activity/Tasks routes, inline Advanced settings, stable transcript activity, responsive recovery/deletion UX | `AURA-0141`–`AURA-0146` | Lint/unit/type/generated-client/E2E/accessibility/live-region/draft-clearing/theme/zoom tests; General, Security/Privacy, Aura UX/UI |
-| `AURA-0148` | Test/Evaluation Engineer and Integration Maintainer: independent security, resilience, quality, privacy and full-stack acceptance; aggregate integration | `AURA-0142`–`AURA-0147` | All work-item checks, evaluation thresholds, repository validators; every applicable blocking reviewer |
+| [`AURA-0141`](../history/work-items/archived/AURA-0141.yaml) | Contract Steward: additive OpenAPI, event schemas, web citations, research/artifact/task resources, regenerated clients | [`AURA-0140`](../history/work-items/archived/AURA-0140.yaml) | Compatibility and generated-sync tests; General, Architecture, Security/Privacy |
+| [`AURA-0142`](../history/work-items/archived/AURA-0142.yaml) | Core Worker: artifacts domain, PostgreSQL migration, Garage port/adapter, preview/download/delete use cases | [`AURA-0141`](../history/work-items/archived/AURA-0141.yaml) | Unit/integration/migration/storage-fault tests; General, Architecture, Security/Privacy, Observability |
+| [`AURA-0143`](../history/work-items/archived/AURA-0143.yaml) | Core Worker: execution-owned Task Center projection, source public snapshot adapters, rebuild/backfill, routed commands and API | [`AURA-0141`](../history/work-items/archived/AURA-0141.yaml) | Projection/rebuild/race/architecture tests; General, Architecture, Security/Privacy, Observability |
+| [`AURA-0144`](../history/work-items/archived/AURA-0144.yaml) | Core and Platform Workers: SearXNG, static and browser provider clients/services, sandboxed deployment, capability switches and health | [`AURA-0140`](../history/work-items/archived/AURA-0140.yaml), [`AURA-0141`](../history/work-items/archived/AURA-0141.yaml) | Network/sandbox/SSRF/resource tests; General, Architecture, Security/Privacy, Observability; Integration Maintainer |
+| [`AURA-0145`](../history/work-items/archived/AURA-0145.yaml) | Core Worker: durable research coordinator, checkpoints, budgets, evidence/citations, cancellation, research/evidence deletion, artifact production | [`AURA-0142`](../history/work-items/archived/AURA-0142.yaml)–[`AURA-0144`](../history/work-items/archived/AURA-0144.yaml) | Lifecycle/recovery/citation/budget/deletion tests, exact queue/cancellation/budget/fallback instrumentation boundary tests, and module evaluations; General, Architecture, Security/Privacy, Observability, Test/Evaluation |
+| [`AURA-0146`](../history/work-items/archived/AURA-0146.yaml) | Core Worker: admission-only `web.research@1`, stable activity reference, client-subscription semantics, exactly-once completion append and notification | [`AURA-0145`](../history/work-items/archived/AURA-0145.yaml) | Tool ceiling/run-lifecycle, Quick/Auto boundary, conversation race, delivery and privacy tests; General, Architecture, Security/Privacy, Observability |
+| [`AURA-0147`](../history/work-items/archived/AURA-0147.yaml) | Frontend Worker: Knowledge/Research, Knowledge/Artifacts, Activity/Tasks routes, inline Advanced settings, stable transcript activity, responsive recovery/deletion UX | [`AURA-0141`](../history/work-items/archived/AURA-0141.yaml)–[`AURA-0146`](../history/work-items/archived/AURA-0146.yaml) | Lint/unit/type/generated-client/E2E/accessibility/live-region/draft-clearing/theme/zoom tests; General, Security/Privacy, Aura UX/UI |
+| [`AURA-0148`](../history/work-items/archived/AURA-0148.yaml) | Test/Evaluation Engineer and Integration Maintainer: independent security, resilience, quality, privacy and full-stack acceptance; aggregate integration | [`AURA-0142`](../history/work-items/archived/AURA-0142.yaml)–[`AURA-0147`](../history/work-items/archived/AURA-0147.yaml) | All work-item checks, evaluation thresholds, repository validators; every applicable blocking reviewer |
 
-`AURA-0142`, `AURA-0143`, and `AURA-0144` may run in parallel only after
-`AURA-0141` is reviewed and integrated. `AURA-0145`, `AURA-0146`, and
-`AURA-0147` follow dependency order. A reviewer reports findings and never
+[`AURA-0142`](../history/work-items/archived/AURA-0142.yaml), [`AURA-0143`](../history/work-items/archived/AURA-0143.yaml), and [`AURA-0144`](../history/work-items/archived/AURA-0144.yaml) may run in parallel only after
+[`AURA-0141`](../history/work-items/archived/AURA-0141.yaml) is reviewed and integrated. [`AURA-0145`](../history/work-items/archived/AURA-0145.yaml), [`AURA-0146`](../history/work-items/archived/AURA-0146.yaml), and
+[`AURA-0147`](../history/work-items/archived/AURA-0147.yaml) follow dependency order. A reviewer reports findings and never
 repairs the reviewed implementation; the same reviewer verifies corrections.
 
 ## Rollout and rollback
