@@ -618,10 +618,11 @@ def build_briefings(
     for index, (name, local_time, agent_name) in enumerate(BRIEFINGS):
         schedule_id = demo_uuid("briefing-schedule", index)
         _, revision_id = agents[agent_name]
+        # Display-only history: these schedules cannot run on a demo stack (no connected
+        # calendar; the demo agents grant tools, briefings need a zero-call tool policy), so
+        # they are written paused, exactly as POST .../pause leaves a schedule, and the
+        # scheduler never picks them up. Their past occurrences and results still render.
         hour, minute, _ = (int(part) for part in local_time.split(":"))
-        next_due = now.replace(hour=hour, minute=minute, second=0, microsecond=0) + timedelta(
-            days=1
-        )
         statements.append(
             insert(
                 "briefing_schedules",
@@ -629,7 +630,7 @@ def build_briefings(
                 principal_issuer=owner.issuer,
                 principal_subject=owner.subject,
                 display_name=name,
-                status="active",
+                status="paused",
                 version=1,
                 local_time=local_time,
                 time_zone="Europe/London",
@@ -643,7 +644,7 @@ def build_briefings(
                     "modelPolicyRevisionId": policy["model"],
                     "toolPolicyRevisionId": policy["tool"],
                 },
-                next_due_at=_ts(next_due),
+                next_due_at=None,
                 created_at=_ts(now - timedelta(days=8)),
                 updated_at=_ts(now - timedelta(days=8)),
             )

@@ -205,6 +205,66 @@ def seed_personas(api: AuraApi, result: ApiSeedResult) -> None:
         result.persona_revisions[name] = created["currentRevision"]["id"]
 
 
+# Each demo agent may search memories and the document library.
+AGENT_TOOL_GRANTS = (("memory.search", 1), ("document.search", 1))
+AGENT_MEMORY_POLICY = {
+    "sharedUserRead": True,
+    "currentAgentRead": True,
+    "sharedUserPromotion": False,
+    "fallbackRelevanceThreshold": 0.5,
+    "maxMemories": 4,
+    "contextBudgetFraction": 0.1,
+    "recallMode": "automatic",
+    "automaticRecallThreshold": 0.6,
+}
+
+
+def legacy_sql_agent_id(name: str) -> str:
+    """Profile id the earlier SQL seed wrote for a demo agent (retired on rerun)."""
+
+    return demo_uuid("agent", name)
+
+
+def seed_agents(api: AuraApi, result: ApiSeedResult) -> None:
+    """Create the demo agents through POST /api/v1/agents and retire the SQL-written ones.
+
+    The service writes the profile, revision, memory policy and tool policy together, so
+    chat resolves every policy revision. The fixed Idempotency-Key makes a rerun replay
+    the original create. Agents an earlier seed inserted with SQL (fixed ids) had no
+    resolvable tool policy and broke chat; they are disabled, never deleted, so old
+    conversations keep their references.
+    """
+
+    legacy = {legacy_sql_agent_id(name): name for name, *_ in AGENTS}
+    for item in api.get("/api/v1/agents").get("items", []):
+        name = legacy.get(item.get("id"))
+        if name is not None and item.get("status") == "active":
+            api.call(
+                "PATCH",
+                f"/api/v1/agents/{item['id']}",
+                {"status": "disabled", "expectedVersion": item["version"]},
+                headers=_key("agent-retire-sql", name, item["version"]),
+            )
+            result.notes.append(f"retired the SQL-seeded agent {name}")
+    for name, purpose, instructions, persona in AGENTS:
+        created = api.post(
+            "/api/v1/agents",
+            {
+                "displayName": name,
+                "purpose": purpose,
+                "instructions": instructions,
+                "personaRevisionId": result.persona_revisions[persona],
+                "initialToolGrants": [
+                    {"toolId": tool, "toolVersion": version} for tool, version in AGENT_TOOL_GRANTS
+                ],
+                "initialMemoryPolicy": AGENT_MEMORY_POLICY,
+            },
+            headers=_key("agent-api", name),
+        )
+        result.agent_ids[name] = created["id"]
+        result.agent_revisions[name] = created["currentRevision"]["id"]
+
+
 def seed_memories(api: AuraApi, result: ApiSeedResult) -> None:
     anchor = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)  # fixed so reruns replay exactly
     for index, (kind, content, confidence, importance, half_life, pinned) in enumerate(MEMORIES):

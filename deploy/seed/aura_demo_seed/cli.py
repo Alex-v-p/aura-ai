@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import api_seed, artifacts_seed, identity, observatory_seed, sql_agents, sql_history
+from . import api_seed, artifacts_seed, identity, observatory_seed, sql_history
 from .client import AuraApi, SeedHttpError, read_secret, sign_in
 from .stack import (
     AURA_ORIGIN,
@@ -57,11 +57,8 @@ def run(stack: Stack, steps: set[str]) -> int:
     log("signed in as the local owner")
     result = api_seed.ApiSeedResult()
     api_seed.seed_personas(api, result)
-    agents = sql_agents.seed_agents(stack, result.persona_revisions)
-    for name, agent in agents.items():
-        result.agent_ids[name] = agent.profile_id
-        result.agent_revisions[name] = agent.revision_id
-    log(f"{len(agents)} agents and {len(result.persona_revisions)} personas ready")
+    api_seed.seed_agents(api, result)
+    log(f"{len(result.agent_ids)} agents and {len(result.persona_revisions)} personas ready")
     if "api" in steps:
         api_seed.seed_memories(api, result)
         api_seed.seed_documents(api, result)
@@ -69,6 +66,7 @@ def run(stack: Stack, steps: set[str]) -> int:
         try:
             api_seed.seed_workflows(api, result)
         except SeedHttpError as error:
+            # The workflow API needs Core migration 0034.
             log(f"workflows skipped: HTTP {error.status} from the workflow API")
         for note in result.notes:
             log(note)
@@ -83,7 +81,10 @@ def run(stack: Stack, steps: set[str]) -> int:
         persona_for_agent = {
             name: result.persona_revisions[persona] for name, _, _, persona in api_seed.AGENTS
         }
-        pairs = {name: (agent.profile_id, agent.revision_id) for name, agent in agents.items()}
+        pairs = {
+            name: (profile_id, result.agent_revisions[name])
+            for name, profile_id in result.agent_ids.items()
+        }
         sql_history.seed_history(stack, pairs, persona_for_agent, documents)
         owner = sql_history.load_owner(stack)
         artifacts_seed.seed_artifacts(stack, owner)

@@ -149,6 +149,23 @@ class DeterminismTests(unittest.TestCase):
         self.assertTrue(any("insert into messages" in line for line in first))
         self.assertTrue(any("insert into runs" in line for line in first))
 
+    def test_seeded_briefing_schedules_are_paused_and_never_due(self) -> None:
+        policy = {
+            "model": demo_uuid("m"),
+            "prompt": demo_uuid("p"),
+            "tool": demo_uuid("t"),
+            "briefing": demo_uuid("b"),
+        }
+        statements = sql_history.build_briefings(OWNER, agents(), policy, NOW)
+        schedules = [line for line in statements if "insert into briefing_schedules" in line]
+        self.assertEqual(len(sql_history.BRIEFINGS), len(schedules))
+        for line in schedules:
+            self.assertIn("'paused'", line)
+            self.assertNotIn("'active'", line)
+            # next_due_at is NULL, as POST .../pause leaves it, so the scheduler skips them.
+            self.assertRegex(line, r"next_due_at[^)]*\)\s*values")
+            self.assertIn("NULL", line)
+
     def test_memory_candidates_use_one_job_per_run(self) -> None:
         statements = sql_history.build_memory_candidates(OWNER, agents(), NOW)
         runs = re.findall(
@@ -207,6 +224,102 @@ class ContentTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("stdin=script", stack_source)
+
+
+class FakeApi:
+    """Records calls; serves a fixed agent list and echoes creates like the real API."""
+
+    def __init__(self, agents: list[dict[str, object]]) -> None:
+        self.agents = agents
+        self.calls: list[tuple[str, str, object, dict[str, str]]] = []
+
+    def get(self, path: str, **_: object) -> object:
+        self.calls.append(("GET", path, None, {}))
+        return {"items": self.agents}
+
+    def call(self, method: str, path: str, body: object = None, *, headers=None, **_: object):
+        self.calls.append((method, path, body, headers or {}))
+        return {"id": path.rsplit("/", 1)[-1], "status": "disabled"}
+
+    def post(self, path: str, body: object = None, *, headers=None, **_: object):
+        self.calls.append(("POST", path, body, headers or {}))
+        name = body["displayName"]  # type: ignore[index]
+        return {"id": f"agent-{name}", "currentRevision": {"id": f"revision-{name}"}}
+
+
+class AgentSeedTests(unittest.TestCase):
+    def _result(self) -> api_seed.ApiSeedResult:
+        result = api_seed.ApiSeedResult()
+        for name, *_ in api_seed.PERSONAS:
+            result.persona_revisions[name] = f"persona-{name}"
+        return result
+
+    def test_agents_are_created_through_the_api_with_policies(self) -> None:
+        api = FakeApi([])
+        result = self._result()
+        api_seed.seed_agents(api, result)
+        posts = [c for c in api.calls if c[0] == "POST"]
+        self.assertEqual(len(api_seed.AGENTS), len(posts))
+        for (_, path, body, headers), (name, purpose, instructions, persona) in zip(
+            posts, api_seed.AGENTS, strict=True
+        ):
+            self.assertEqual("/api/v1/agents", path)
+            self.assertEqual(name, body["displayName"])
+            self.assertEqual(purpose, body["purpose"])
+            self.assertEqual(instructions, body["instructions"])
+            self.assertEqual(f"persona-{persona}", body["personaRevisionId"])
+            self.assertEqual(
+                [
+                    {"toolId": "memory.search", "toolVersion": 1},
+                    {"toolId": "document.search", "toolVersion": 1},
+                ],
+                body["initialToolGrants"],
+            )
+            self.assertEqual(api_seed.AGENT_MEMORY_POLICY, body["initialMemoryPolicy"])
+            self.assertEqual(demo_uuid("idem", "agent-api", name), headers["Idempotency-Key"])
+            self.assertEqual(f"agent-{name}", result.agent_ids[name])
+            self.assertEqual(f"revision-{name}", result.agent_revisions[name])
+
+    def test_rerun_uses_the_same_idempotency_keys(self) -> None:
+        keys = []
+        for _ in range(2):
+            api = FakeApi([])
+            api_seed.seed_agents(api, self._result())
+            keys.append([c[3]["Idempotency-Key"] for c in api.calls if c[0] == "POST"])
+        self.assertEqual(keys[0], keys[1])
+
+    def test_sql_seeded_agents_are_disabled_not_deleted(self) -> None:
+        name = api_seed.AGENTS[0][0]
+        legacy_id = api_seed.legacy_sql_agent_id(name)
+        api = FakeApi(
+            [
+                {"id": legacy_id, "status": "active", "version": 3},
+                {"id": "someone-elses-agent", "status": "active", "version": 1},
+                {
+                    "id": api_seed.legacy_sql_agent_id(api_seed.AGENTS[1][0]),
+                    "status": "disabled",
+                    "version": 2,
+                },
+            ]
+        )
+        api_seed.seed_agents(api, self._result())
+        patches = [c for c in api.calls if c[0] == "PATCH"]
+        self.assertEqual(1, len(patches))
+        self.assertEqual(f"/api/v1/agents/{legacy_id}", patches[0][1])
+        self.assertEqual({"status": "disabled", "expectedVersion": 3}, patches[0][2])
+        self.assertFalse(any(c[0] == "DELETE" for c in api.calls))
+
+    def test_no_sql_agent_path_remains(self) -> None:
+        package = Path(__file__).resolve().parent / "aura_demo_seed"
+        self.assertFalse((package / "sql_agents.py").exists())
+        agent_tables = re.compile(
+            r"insert\(\s*\"(agent_profiles|agent_revisions|memory_policy_revisions|"
+            r"tool_policy_revisions|tool_policy_grants)\"|"
+            r"update agent_profiles|into (agent_profiles|agent_revisions)\b"
+        )
+        for source in package.glob("*.py"):
+            text = source.read_text(encoding="utf-8")
+            self.assertIsNone(agent_tables.search(text), source.name)
 
 
 if __name__ == "__main__":
