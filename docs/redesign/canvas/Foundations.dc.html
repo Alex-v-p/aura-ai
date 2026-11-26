@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Foundations</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.sw{display:flex;flex-direction:column;gap:6px}
+.sw .c{height:56px;border-radius:10px;border:1px solid rgba(128,128,128,.25)}
+.sw b{font-size:13px}
+.sw span{font-size:12px;font-family:'JetBrains Mono',monospace}
+.themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.themes > div{border-radius:16px;padding:24px;border:1px solid var(--border)}
+.swg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+</style>
+</helmet>
+<div class="aura" style="min-height: 2200px">
+<div style="max-width: 1200px; margin: 0 auto; padding: 48px 40px; display: flex; flex-direction: column; gap: 40px">
+  <div>
+    <p class="muted small">Start here</p>
+    <h1 style="font-size: 32px; font-weight: 700; letter-spacing: -0.01em">Foundations</h1>
+    <p class="muted" style="max-width: 70ch; margin-top: 6px">The current Aura tokens, tidied up. Same palette, same names, a few new roles (sunken surface, accent text, warning and info colors that were missing in code). The Observatory uses the same values under its own <span class="mono">--obs-</span> prefix.</p>
+  </div>
+
+  <div class="col" style="gap: 16px">
+    <h2 style="font-size: 20px; font-weight: 650">Color roles</h2>
+    <div class="themes">
+      <div class="aura" style="background: var(--canvas)">
+        <p style="font-weight: 650; margin-bottom: 16px">Light</p>
+        <div class="swg">
+          <div class="sw"><div class="c" style="background: #FCF9FA"></div><b>canvas</b><span>#FCF9FA</span></div>
+          <div class="sw"><div class="c" style="background: #FFFFFF"></div><b>surface</b><span>#FFFFFF</span></div>
+          <div class="sw"><div class="c" style="background: #F7F1F3"></div><b>surface-subtle</b><span>#F7F1F3</span></div>
+          <div class="sw"><div class="c" style="background: #F2EAED"></div><b>surface-sunken</b><span>#F2EAED</span></div>
+          <div class="sw"><div class="c" style="background: #2A2225"></div><b>text</b><span>#2A2225</span></div>
+          <div class="sw"><div class="c" style="background: #6F6267"></div><b>text-muted</b><span>#6F6267</span></div>
+          <div class="sw"><div class="c" style="background: #E4DADE"></div><b>border</b><span>#E4DADE</span></div>
+          <div class="sw"><div class="c" style="background: #8A747D"></div><b>control-border</b><span>#8A747D</span></div>
+          <div class="sw"><div class="c" style="background: #A84F70"></div><b>accent</b><span>#A84F70</span></div>
+          <div class="sw"><div class="c" style="background: #8E3F5E"></div><b>accent-hover / text</b><span>#8E3F5E</span></div>
+          <div class="sw"><div class="c" style="background: #F8DDE6"></div><b>accent-subtle</b><span>#F8DDE6</span></div>
+          <div class="sw"><div class="c" style="background: #326FA8"></div><b>focus / info</b><span>#326FA8</span></div>
+          <div class="sw"><div class="c" style="background: #287A52"></div><b>success</b><span>#287A52</span></div>
+          <div class="sw"><div class="c" style="background: #956A16"></div><b>warning</b><span>#956A16</span></div>
+          <div class="sw"><div class="c" style="background: #B33A4A"></div><b>danger</b><span>#B33A4A</span></div>
+          <div class="sw"><div class="c" style="background: #EAF6EF"></div><b>success-surface</b><span>#EAF6EF</span></div>
+        </div>
+      </div>
+      <div class="aura dark" style="background: var(--canvas)">
+        <p style="font-weight: 650; margin-bottom: 16px">Dark</p>
+        <div class="swg">
+          <div class="sw"><div class="c" style="background: #121012"></div><b>canvas</b><span>#121012</span></div>
+          <div class="sw"><div class="c" style="background: #191619"></div><b>surface</b><span>#191619</span></div>
+          <div class="sw"><div class="c" style="background: #211D20"></div><b>surface-subtle</b><span>#211D20</span></div>
+          <div class="sw"><div class="c" style="background: #0E0C0E"></div><b>surface-sunken</b><span>#0E0C0E</span></div>
+          <div class="sw"><div class="c" style="background: #F7F0F3"></div><b>text</b><span>#F7F0F3</span></div>
+          <div class="sw"><div class="c" style="background: #B9ABB1"></div><b>text-muted</b><span>#B9ABB1</span></div>
+          <div class="sw"><div class="c" style="background: #3A3237"></div><b>border</b><span>#3A3237</span></div>
+          <div class="sw"><div class="c" style="background: #7B6F76"></div><b>control-border</b><span>#7B6F76</span></div>
+          <div class="sw"><div class="c" style="background: #E4A3B9"></div><b>accent</b><span>#E4A3B9</span></div>
+          <div class="sw"><div class="c" style="background: #F0B6C8"></div><b>accent-hover / text</b><span>#F0B6C8</span></div>
+          <div class="sw"><div class="c" style="background: #432735"></div><b>accent-subtle</b><span>#432735</span></div>
+          <div class="sw"><div class="c" style="background: #8FC4F2"></div><b>focus / info</b><span>#8FC4F2</span></div>
+          <div class="sw"><div class="c" style="background: #78D6A2"></div><b>success</b><span>#78D6A2</span></div>
+          <div class="sw"><div class="c" style="background: #E4BE68"></div><b>warning</b><span>#E4BE68</span></div>
+          <div class="sw"><div class="c" style="background: #F29AA5"></div><b>danger</b><span>#F29AA5</span></div>
+          <div class="sw"><div class="c" style="background: #1D3428"></div><b>success-surface</b><span>#1D3428</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="muted small">Rules: accent is for the one primary action, links, focus-adjacent selection and the current nav item. Status colors only with a word or icon next to them. Pink never means "error". Required control edges use control-border; border is for dividers only.</p>
+  </div>
+
+  <div class="grid2" style="gap: 32px">
+    <div class="col" style="gap: 14px">
+      <h2 style="font-size: 20px; font-weight: 650">Type: Figtree</h2>
+      <div class="card col" style="gap: 14px">
+        <div class="row between"><span style="font-size: 28px; font-weight: 700; line-height: 1.2">Page title</span><span class="mono muted">28 / 700</span></div>
+        <div class="row between"><span style="font-size: 20px; font-weight: 650">Section title</span><span class="mono muted">20 / 650</span></div>
+        <div class="row between"><span style="font-size: 16px; font-weight: 650">Card title</span><span class="mono muted">16 / 650</span></div>
+        <div class="row between"><span style="font-size: 15px">Body text, the default size for reading</span><span class="mono muted">15 / 400</span></div>
+        <div class="row between"><span style="font-size: 14px; font-weight: 600">Label and button</span><span class="mono muted">14 / 600</span></div>
+        <div class="row between"><span style="font-size: 13px" class="muted">Supporting text and metadata</span><span class="mono muted">13 / 400</span></div>
+        <div class="row between"><span style="font-size: 12px; font-weight: 600" class="muted">Nav section label</span><span class="mono muted">12 / 600</span></div>
+        <div class="row between"><span class="mono">run_7f3a · 1,204 tokens</span><span class="mono muted">Mono 13</span></div>
+      </div>
+      <p class="muted small">Line height 1.5 body, 1.2 headings. At most four sizes per screen. Numbers use tabular figures. Self-host Figtree (OFL) and JetBrains Mono (OFL) as woff2 under the app's assets; fallback is the system sans.</p>
+    </div>
+    <div class="col" style="gap: 14px">
+      <h2 style="font-size: 20px; font-weight: 650">Space, shape, depth</h2>
+      <div class="card col" style="gap: 12px">
+        <p class="small muted">Spacing scale (4px base)</p>
+        <div class="row" style="align-items: flex-end; gap: 10px">
+          <div class="col" style="gap: 4px; align-items: center"><div style="width: 4px; height: 4px; background: var(--accent)"></div><span class="tiny mono">4</span></div>
+          <div class="col" style="gap: 4px; align-items: center"><div style="width: 8px; height: 8px; background: var(--accent)"></div><span class="tiny mono">8</span></div>
+          <div class="col" style="gap: 4px; align-items: center"><div style="width: 12px; height: 12px; background: var(--accent)"></div><span class="tiny mono">12</span></div>
+          <div class="col" style="gap: 4px; align-items: center"><div style="width: 16px; height: 16px; background: var(--accent)"></div><span class="tiny mono">16</span></div>
+          <div class="col" style="gap: 4px; align-items: center"><div style="width: 24px; height: 24px; background: var(--accent)"></div><span class="tiny mono">24</span></div>
+          <div class="col" style="gap: 4px; align-items: center"><div style="width: 32px; height: 32px; background: var(--accent)"></div><span class="tiny mono">32</span></div>
+          <div class="col" style="gap: 4px; align-items: center"><div style="width: 48px; height: 48px; background: var(--accent)"></div><span class="tiny mono">48</span></div>
+          <div class="col" style="gap: 4px; align-items: center"><div style="width: 64px; height: 64px; background: var(--accent)"></div><span class="tiny mono">64</span></div>
+        </div>
+        <p class="small muted" style="margin-top: 8px">Radius: 8 controls · 12 cards and menus · 16 composer and panels · 24 dialogs</p>
+        <div class="row" style="gap: 12px">
+          <div style="width: 72px; height: 48px; border: 1px solid var(--control-border); border-radius: 8px"></div>
+          <div style="width: 72px; height: 48px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface)"></div>
+          <div style="width: 72px; height: 48px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface)"></div>
+          <div style="width: 72px; height: 48px; border-radius: 24px; background: var(--surface-raised); box-shadow: var(--shadow-md)"></div>
+        </div>
+        <p class="small muted">Depth: flat page · bordered card · floating menu or dialog with shadow-md. Borders, not shadows, for cards. No cards inside cards.</p>
+        <p class="small muted">Layout: sidebar 248px · top bar 56px · content max 1120px (1280 for tables) · gutters 40 desktop, 16 phone · page breakpoint 760px.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="col" style="gap: 16px">
+    <h2 style="font-size: 20px; font-weight: 650">Components</h2>
+    <div class="themes">
+      <div class="aura" style="background: var(--canvas)">
+        <div class="col" style="gap: 18px">
+          <div class="row wrap"><button class="btn primary">Start research</button><button class="btn secondary">Cancel</button><button class="btn ghost">More options</button><button class="btn danger">Delete 3 files</button></div>
+          <div class="row wrap"><button class="btn primary focus">Focused</button><button class="btn primary" disabled="" style="opacity: .45">Disabled</button><button class="btn secondary sm">Small</button></div>
+          <div class="chips"><button class="chip on">All</button><button class="chip">Needs you</button><button class="chip">Running</button><button class="chip">Done</button></div>
+          <div class="row wrap"><span class="pill ok">Done</span><span class="pill info">Running</span><span class="pill warn">Needs you</span><span class="pill bad">Failed</span><span class="pill neutral">Draft</span><span class="new">NEW</span></div>
+          <div class="field"><label for="f1">Name</label><input id="f1" class="input" value="Weekly market scan"><span class="help">Shown in your list and in notifications.</span></div>
+          <div class="field"><label for="f2">Email address</label><input id="f2" class="input" value="owner@" style="border-color: var(--danger)"><span class="small" style="color: var(--danger-text)">Add the part after @, for example owner@example.com.</span></div>
+          <div class="tabs"><button class="tab on">Overview</button><button class="tab">Runs</button><button class="tab">Settings</button></div>
+          <div class="banner warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg><div><b>Calendar needs to reconnect</b>Your reminders still work. Reconnect to see new events.</div></div>
+          <div class="toast">Archived "Trip ideas". <a href="#">Undo</a></div>
+        </div>
+      </div>
+      <div class="aura dark" style="background: var(--canvas)">
+        <div class="col" style="gap: 18px">
+          <div class="row wrap"><button class="btn primary">Start research</button><button class="btn secondary">Cancel</button><button class="btn ghost">More options</button><button class="btn danger">Delete 3 files</button></div>
+          <div class="row wrap"><button class="btn primary focus">Focused</button><button class="btn primary" disabled="" style="opacity: .45">Disabled</button><button class="btn secondary sm">Small</button></div>
+          <div class="chips"><button class="chip on">All</button><button class="chip">Needs you</button><button class="chip">Running</button><button class="chip">Done</button></div>
+          <div class="row wrap"><span class="pill ok">Done</span><span class="pill info">Running</span><span class="pill warn">Needs you</span><span class="pill bad">Failed</span><span class="pill neutral">Draft</span><span class="new">NEW</span></div>
+          <div class="field"><label for="f3">Name</label><input id="f3" class="input" value="Weekly market scan"><span class="help">Shown in your list and in notifications.</span></div>
+          <div class="field"><label for="f4">Email address</label><input id="f4" class="input" value="owner@" style="border-color: var(--danger)"><span class="small" style="color: var(--danger-text)">Add the part after @, for example owner@example.com.</span></div>
+          <div class="tabs"><button class="tab on">Overview</button><button class="tab">Runs</button><button class="tab">Settings</button></div>
+          <div class="banner warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg><div><b>Calendar needs to reconnect</b>Your reminders still work. Reconnect to see new events.</div></div>
+          <div class="toast">Archived "Trip ideas". <a href="#">Undo</a></div>
+        </div>
+      </div>
+    </div>
+    <div class="grid3">
+      <div class="card"><h3>Icons</h3><p class="small muted" style="margin-top: 6px">Lucide, 1.8 stroke, 18px in nav, 16px in buttons, 20px in the top bar. Replace the current emoji-like glyphs (☰ ✦ ＋ •••) with Lucide; keep ✦ only inside the brand mark.</p></div>
+      <div class="card"><h3>Motion</h3><p class="small muted" style="margin-top: 6px">150–200ms ease-out for hover, open and close. No looping animation except the "thinking" dots in a reply. Respect reduced motion.</p></div>
+      <div class="card"><h3>Copy</h3><p class="small muted" style="margin-top: 6px">Buttons say what happens ("Start research", "Archive 3"). Never "Submit", "OK", "Execute". Dates "26 Nov, 14:05". Errors say what happened and what to do.</p></div>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2200}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
