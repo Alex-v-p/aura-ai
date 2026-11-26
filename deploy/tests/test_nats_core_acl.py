@@ -223,12 +223,11 @@ def _topic_wrappers() -> dict[str, tuple[str, int, bool]]:
         if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
     ]
     wrappers: dict[str, tuple[str, int, bool]] = {}
+    candidates: dict[str, set[tuple[str, int, bool]]] = {}
     changed = True
     while changed:
         changed = False
         for function, params in functions:
-            if function.name in wrappers:
-                continue
             for node in ast.walk(function):
                 if not isinstance(node, ast.Call):
                     continue
@@ -241,10 +240,22 @@ def _topic_wrappers() -> dict[str, tuple[str, int, bool]]:
                     continue
                 if isinstance(topic, ast.Name) and topic.id in params:
                     is_method = bool(params) and params[0] in {"self", "cls"}
-                    wrappers[function.name] = (topic.id, params.index(topic.id), is_method)
-                    changed = True
+                    signature = (topic.id, params.index(topic.id), is_method)
+                    seen = candidates.setdefault(function.name, set())
+                    if signature not in seen:
+                        seen.add(signature)
+                        changed = True
+                    wrappers.setdefault(function.name, signature)
                     break
+    # Wrappers are matched at call sites by bare name. Same-named wrappers that take the
+    # topic in different positions would be read at the wrong argument, so they must agree.
+    AMBIGUOUS_WRAPPERS.update(
+        {name: sorted(found) for name, found in candidates.items() if len(found) > 1}
+    )
     return wrappers
+
+
+AMBIGUOUS_WRAPPERS: dict[str, list[tuple[str, int, bool]]] = {}
 
 
 def outbox_topics() -> tuple[dict[str, set[str]], list[str]]:
@@ -389,6 +400,30 @@ def test_wrapper_detection_follows_any_parameter_name_and_wrappers_of_wrappers(
     topics, unresolved = outbox_topics()
     assert set(topics) == {"aura.synthetic.events.v1", "aura.synthetic.direct.v1"}
     assert len(unresolved) == 1 and "subject.lower()" in unresolved[0]
+
+
+def test_same_named_outbox_wrappers_take_the_topic_in_the_same_position() -> None:
+    _topic_wrappers()
+    assert not AMBIGUOUS_WRAPPERS, (
+        "same-named outbox wrappers take the topic at different positions; rename one so "
+        f"callers are read correctly: {AMBIGUOUS_WRAPPERS}"
+    )
+
+
+def test_ambiguous_wrapper_names_are_detected(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = (
+        "def make(command_id, topic):\n"
+        "    return OutboxCommand(command_id, topic, None)\n"
+        "class Other:\n"
+        "    def make(self, topic, command_id):\n"
+        "        return OutboxCommand(command_id, topic, None)\n"
+    )
+    fake = ROOT / "services/aura-core/src/aura_core/_synthetic.py"
+    monkeypatch.setattr(__import__(__name__), "_trees", lambda: [(fake, ast.parse(source))])
+    monkeypatch.setattr(__import__(__name__), "AMBIGUOUS_WRAPPERS", {})
+    _topic_wrappers()
+    module = __import__(__name__)
+    assert set(module.AMBIGUOUS_WRAPPERS) == {"make"}
 
 
 def test_scan_finds_the_known_outbox_topics() -> None:
