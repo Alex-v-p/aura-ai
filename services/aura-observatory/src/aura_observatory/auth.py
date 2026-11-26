@@ -8,6 +8,7 @@ in a URL.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -45,6 +46,27 @@ class LoginState:
     nonce: str
     return_to: str
     expires_at: datetime
+    # PKCE (RFC 7636) secret sent with the token request, and the SHA-256 of
+    # the short-lived browser-binding cookie set by the login redirect
+    # (BUGS-5).  States written before these existed carry empty strings and
+    # are rejected by ``consume_login_state``.
+    code_verifier: str = ""
+    browser_binding_hash: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class LoginStart:
+    """Authorization redirect plus the browser-binding value for its cookie."""
+
+    url: str
+    browser_binding: str
+
+
+# Sliding idle refresh is written at most once per interval, and only onto a
+# session key that still exists, so a request racing ``revoke`` can never
+# recreate a logged-out session (BUGS-6).
+SESSION_IDLE_TIMEOUT = timedelta(hours=8)
+SESSION_REFRESH_INTERVAL = timedelta(minutes=5)
 
 
 _MAX_RETURN_TO_LENGTH = 2048
@@ -178,6 +200,10 @@ class SessionBackend(Protocol):
 
     async def get(self, session_id: str) -> Session | None: ...
 
+    async def refresh(self, session_id: str, session: Session, ttl_seconds: int) -> bool:
+        """Overwrite an existing session only; return False when it is gone."""
+        ...
+
     async def delete(self, session_id: str) -> None: ...
 
 
@@ -199,6 +225,14 @@ class MemorySessionBackend:
 
     async def get(self, session_id: str) -> Session | None:
         return self._sessions.get(_digest(session_id))
+
+    async def refresh(self, session_id: str, session: Session, ttl_seconds: int) -> bool:
+        del ttl_seconds
+        key = _digest(session_id)
+        if key not in self._sessions:
+            return False
+        self._sessions[key] = session
+        return True
 
     async def delete(self, session_id: str) -> None:
         self._sessions.pop(_digest(session_id), None)
@@ -227,6 +261,18 @@ class RedisSessionBackend:
         self.namespace = namespace
 
     async def put(self, session_id: str, session: Session, ttl_seconds: int) -> None:
+        await self.client.setex(self._key(session_id), ttl_seconds, self._serialize(session))
+
+    async def refresh(self, session_id: str, session: Session, ttl_seconds: int) -> bool:
+        # SET ... XX is atomic in Valkey: it never recreates a key that a
+        # concurrent ``revoke`` has already deleted.
+        result = await self.client.set(
+            self._key(session_id), self._serialize(session), ex=ttl_seconds, xx=True
+        )
+        return bool(result)
+
+    @staticmethod
+    def _serialize(session: Session) -> str:
         payload = {
             "issuer": session.principal.issuer,
             "subject": session.principal.subject,
@@ -236,7 +282,7 @@ class RedisSessionBackend:
             "absolute": session.absolute_expires_at.isoformat(),
             "provider_tokens": dict(session.provider_tokens) if session.provider_tokens else None,
         }
-        await self.client.setex(self._key(session_id), ttl_seconds, json.dumps(payload))
+        return json.dumps(payload)
 
     async def get(self, session_id: str) -> Session | None:
         value = await self.client.get(self._key(session_id))
@@ -277,6 +323,8 @@ class RedisLoginStateBackend:
             "nonce": value.nonce,
             "return_to": value.return_to,
             "expires": value.expires_at.isoformat(),
+            "code_verifier": value.code_verifier,
+            "browser_binding_hash": value.browser_binding_hash,
         }
         await self.client.setex(
             f"{self.namespace}:oidc:{_digest(state)}", ttl_seconds, json.dumps(payload)
@@ -291,7 +339,11 @@ class RedisLoginStateBackend:
             value = value.decode("utf-8")
         data = json.loads(value)
         result = LoginState(
-            data["nonce"], data["return_to"], datetime.fromisoformat(data["expires"])
+            data["nonce"],
+            data["return_to"],
+            datetime.fromisoformat(data["expires"]),
+            _optional_text(data.get("code_verifier")),
+            _optional_text(data.get("browser_binding_hash")),
         )
         return result if result.expires_at > datetime.now(UTC) else None
 
@@ -309,25 +361,40 @@ class ObservatoryAuth:
         self.sessions = sessions
         self.login_states = login_states
 
-    async def begin_login(self, return_to: str = "/") -> tuple[str, str]:
+    async def begin_login(
+        self,
+        return_to: str = "/",
+        *,
+        browser_binding: str | None = None,
+        code_verifier: str | None = None,
+    ) -> tuple[str, str]:
+        """Store a single-use login state bound to a browser and a PKCE verifier."""
+
         return_to = sanitize_return_to(return_to)
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
+        binding = browser_binding or secrets.token_urlsafe(32)
         await self.login_states.put(
             state,
             LoginState(
                 nonce,
                 return_to,
                 datetime.now(UTC) + timedelta(seconds=self.settings.login_state_ttl_seconds),
+                code_verifier or secrets.token_urlsafe(64),
+                _digest(binding),
             ),
             self.settings.login_state_ttl_seconds,
         )
         return state, nonce
 
-    async def authorization_url(self, return_to: str = "/") -> str:
-        """Create an OIDC authorization URL without exposing provider state."""
+    async def start_login(self, return_to: str = "/") -> LoginStart:
+        """Create an OIDC S256 authorization URL plus its browser-binding value."""
 
-        state, nonce = await self.begin_login(return_to)
+        browser_binding = secrets.token_urlsafe(32)
+        code_verifier = secrets.token_urlsafe(64)
+        state, nonce = await self.begin_login(
+            return_to, browser_binding=browser_binding, code_verifier=code_verifier
+        )
         discovery = await self._discovery()
         endpoint = discovery.get("authorization_endpoint")
         if not isinstance(endpoint, str):
@@ -340,12 +407,36 @@ class ObservatoryAuth:
                 "scope": "openid profile",
                 "state": state,
                 "nonce": nonce,
+                "code_challenge": pkce_challenge(code_verifier),
+                "code_challenge_method": "S256",
             }
         )
-        return f"{endpoint}?{query}"
+        return LoginStart(f"{endpoint}?{query}", browser_binding)
+
+    async def authorization_url(self, return_to: str = "/") -> str:
+        """Create an OIDC authorization URL without exposing provider state."""
+
+        return (await self.start_login(return_to)).url
+
+    async def consume_login_state(
+        self, state: str, browser_binding: str | None
+    ) -> LoginState | None:
+        """Consume a login state; reject it unless this browser started the login."""
+
+        login_state = await self.login_states.consume(state)
+        if login_state is None:
+            return None
+        if (
+            not browser_binding
+            or not login_state.browser_binding_hash
+            or not login_state.code_verifier
+            or not hmac.compare_digest(_digest(browser_binding), login_state.browser_binding_hash)
+        ):
+            return None
+        return login_state
 
     async def authenticate_code(
-        self, code: str, nonce: str
+        self, code: str, nonce: str, code_verifier: str | None = None
     ) -> tuple[dict[str, str], Mapping[str, object]]:
         """Exchange and validate an OIDC code behind the auth boundary."""
 
@@ -354,17 +445,17 @@ class ObservatoryAuth:
         jwks_uri = discovery.get("jwks_uri")
         if not isinstance(token_endpoint, str) or not isinstance(jwks_uri, str):
             raise ValueError("OIDC discovery is missing token or JWKS endpoint")
+        token_request = {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": self.settings.oidc_redirect_uri,
+            "client_id": self.settings.oidc_client_id,
+            "client_secret": self.settings.oidc_client_secret,
+        }
+        if code_verifier is not None:
+            token_request["code_verifier"] = code_verifier
         async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-            response = await client.post(
-                token_endpoint,
-                data={
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": self.settings.oidc_redirect_uri,
-                    "client_id": self.settings.oidc_client_id,
-                    "client_secret": self.settings.oidc_client_secret,
-                },
-            )
+            response = await client.post(token_endpoint, data=token_request)
             response.raise_for_status()
             raw_payload: object = response.json()
             if not isinstance(raw_payload, dict):
@@ -442,7 +533,7 @@ class ObservatoryAuth:
         session = Session(
             principal,
             secrets.token_urlsafe(32),
-            now + timedelta(hours=8),
+            now + SESSION_IDLE_TIMEOUT,
             now + timedelta(seconds=self.settings.session_ttl_seconds),
             provider_tokens,
         )
@@ -459,8 +550,8 @@ class ObservatoryAuth:
             if session is not None:
                 await self.sessions.delete(session_id)
             return None
-        refreshed = min(now + timedelta(hours=8), session.absolute_expires_at)
-        if refreshed != session.idle_expires_at:
+        refreshed = min(now + SESSION_IDLE_TIMEOUT, session.absolute_expires_at)
+        if refreshed - session.idle_expires_at >= SESSION_REFRESH_INTERVAL:
             session = Session(
                 session.principal,
                 session.csrf_token,
@@ -468,11 +559,14 @@ class ObservatoryAuth:
                 session.absolute_expires_at,
                 session.provider_tokens,
             )
-            await self.sessions.put(
+            # Conditional write: if ``revoke`` deleted the key between the read
+            # above and this refresh, it stays revoked and the request fails.
+            if not await self.sessions.refresh(
                 session_id,
                 session,
                 max(1, int((session.absolute_expires_at - now).total_seconds())),
-            )
+            ):
+                return None
         return session
 
     async def revoke(self, session_id: str | None) -> None:
@@ -492,11 +586,23 @@ class ObservatoryAuth:
             raise PermissionError("invalid Observatory CSRF token")
 
 
+def pkce_challenge(code_verifier: str) -> str:
+    """Return the RFC 7636 S256 code challenge for a verifier."""
+
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _optional_text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 __all__ = [
+    "LoginStart",
     "LoginState",
     "MemoryLoginStateBackend",
     "MemorySessionBackend",
@@ -504,6 +610,9 @@ __all__ = [
     "Principal",
     "RedisLoginStateBackend",
     "RedisSessionBackend",
+    "SESSION_IDLE_TIMEOUT",
+    "SESSION_REFRESH_INTERVAL",
     "Session",
+    "pkce_challenge",
     "sanitize_return_to",
 ]
