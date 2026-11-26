@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from enum import Enum
-from typing import Any, cast
+from typing import cast
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
@@ -24,12 +23,7 @@ from aura_core.bootstrap.workflow_uow import (
     WorkflowLifecycleCursorNotFound,
 )
 from aura_core.domains.automation.workflows.public import (
-    AgentRunStep,
     InputField,
-    OwnerApprovalStep,
-    OwnerNotificationStep,
-    Selector,
-    WaitUntilStep,
     WorkflowAuthoritySnapshot,
     WorkflowCreateDraftCommand,
     WorkflowDeletionScope,
@@ -37,14 +31,13 @@ from aura_core.domains.automation.workflows.public import (
     WorkflowNotFound,
     WorkflowRevision,
     WorkflowStep,
-    WorkflowStepKind,
     WorkflowTraceContext,
     WorkflowTransitionError,
     WorkflowValidationError,
-    WorkflowValueType,
     WorkflowVersionConflict,
 )
 from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
+from aura_core.entrypoints.api.routes import workflow_payloads as payloads
 from aura_core.entrypoints.api.routes.dependencies import (
     StreamSessionGuard,
     require_csrf,
@@ -103,331 +96,6 @@ def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-def _json_safe(value: object) -> object:
-    if isinstance(value, UUID):
-        return str(value)
-    if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, datetime):
-        return value.astimezone(UTC).isoformat()
-    if isinstance(value, Mapping):
-        mapping = cast(Mapping[object, object], value)
-        return {str(key): _json_safe(item) for key, item in mapping.items()}
-    if isinstance(value, (tuple, list)):
-        return [_json_safe(item) for item in cast(Sequence[object], value)]
-    return value
-
-
-def _camel(value: object) -> object:
-    rendered = _json_safe(value)
-    if isinstance(rendered, Mapping):
-        mapping = cast(Mapping[object, object], rendered)
-        result: dict[str, object] = {}
-        for raw_key, item in mapping.items():
-            key = str(raw_key)
-            parts = key.split("_")
-            result[parts[0] + "".join(part.title() for part in parts[1:])] = _camel(item)
-        return result
-    if isinstance(rendered, list):
-        return [_camel(item) for item in cast(list[object], rendered)]
-    return rendered
-
-
-def _public(value: object) -> dict[str, object]:
-    if isinstance(value, dict):
-        source = cast(dict[str, object], value)
-    elif callable(getattr(value, "as_dict", None)):
-        source = cast(dict[str, object], cast(Any, value).as_dict())
-    else:
-        source = {
-            name: getattr(value, name)
-            for name in dir(value)
-            if not name.startswith("_") and name in {
-                "id", "workflow_id", "revision_id", "status", "version", "current_ordinal",
-                "terminal_outcome", "admitted_at", "deadline", "input_values", "replay_count",
-                "valid", "issues", "validated_version", "display_name",
-                "latest_revision_id", "created_at", "updated_at", "retired_at", "revision_number",
-                "published_at", "limits", "input_fields", "steps", "workflow_revision_id",
-                "terminal_at", "completed_effects", "checkpoints", "result",
-            }
-        }
-    source.pop("issuer", None)
-    source.pop("subject", None)
-    return cast(dict[str, object], _camel(source))
-
-
-def _workflow_fields(source: Mapping[str, object]) -> list[dict[str, object]]:
-    """Normalize Core's value-type spelling to the public workflow contract."""
-
-    fields: list[dict[str, object]] = []
-    for raw in cast(Sequence[object], source.get("inputFields", [])):
-        if not isinstance(raw, Mapping):
-            continue
-        raw_mapping = cast(Mapping[object, object], raw)
-        field: dict[str, object] = {
-            str(key): item for key, item in raw_mapping.items()
-        }
-        if "type" in field and "valueType" not in field:
-            field["valueType"] = field.pop("type")
-        fields.append(field)
-    return fields
-
-
-def _draft_public(value: object) -> dict[str, object]:
-    source = _public(value)
-    return {
-        key: source[key]
-        for key in (
-            "id", "workflowId", "displayName", "inputFields", "steps", "version",
-            "createdAt", "updatedAt",
-        )
-        if key in source
-    } | {
-        "inputFields": _workflow_fields(source),
-        "createdAt": source.get("createdAt"),
-        "updatedAt": source.get("updatedAt"),
-    }
-
-
-def _revision_public(value: object) -> dict[str, object]:
-    source = _public(value)
-    return {
-        key: source[key]
-        for key in (
-            "id", "workflowId", "revision", "displayName", "inputFields", "steps",
-            "limits", "status", "version", "publishedAt", "retiredAt",
-        )
-        if key in source
-    } | {"inputFields": _workflow_fields(source)}
-
-
-def _step_state_public(value: Mapping[str, object]) -> dict[str, object]:
-    """Map the domain's closed step snapshot to the OpenAPI step state."""
-
-    # Domain snapshots deliberately use private/Python spellings.  The HTTP
-    # envelope is assembled here so no runtime payload can leak across the
-    # boundary and the response remains an exact closed contract shape.
-    capabilities = value.get("recoveryCapabilities", value.get("recovery_capabilities", ()))
-    if not isinstance(capabilities, (tuple, list)):
-        capabilities = ()
-    result: dict[str, object] = {
-        "ordinal": value.get("ordinal"),
-        "kind": value.get("kind"),
-        "status": value.get("status"),
-        "effectOutcome": value.get("effectOutcome", value.get("effect_outcome")),
-        "recoveryCapabilities": list(cast(Sequence[object], capabilities)),
-        "replayUsed": bool(value.get("replayUsed", value.get("replay_used", False))),
-        "result": value.get("result", value.get("output")),
-        "startedAt": value.get("startedAt", value.get("started_at")),
-        "settledAt": value.get("settledAt", value.get("settled_at")),
-    }
-    execution_id = value.get(
-        "stepExecutionId", value.get("execution_id", value.get("executionId"))
-    )
-    if execution_id is not None:
-        result["stepExecutionId"] = execution_id
-    return cast(dict[str, object], _camel(result))
-
-
-def _instance_summary_public(value: object) -> dict[str, object]:
-    source = _public(value)
-    admitted = source.get("admittedAt")
-    updated = source.get("updatedAt") or admitted
-    return {
-        "id": source.get("id"),
-        "workflowId": source.get("workflowId"),
-        "revisionId": source.get("revisionId"),
-        "status": source.get("status"),
-        "terminalOutcome": source.get("terminalOutcome"),
-        "currentStepOrdinal": source.get(
-            "currentStepOrdinal", source.get("currentOrdinal")
-        ),
-        "completedEffects": _completed_effects_public(source),
-        "version": source.get("version"),
-        "admittedAt": admitted,
-        "deadlineAt": source.get("deadlineAt", source.get("deadline")),
-        "updatedAt": updated,
-        "terminalAt": source.get("terminalAt"),
-    }
-
-
-def _instance_public(value: object) -> dict[str, object]:
-    source = _public(value)
-    steps_raw = source.get("steps", [])
-    steps = [
-        _step_state_public(cast(Mapping[str, object], step))
-        for step in cast(Sequence[object], steps_raw)
-        if isinstance(step, Mapping)
-    ]
-    admitted = source.get("admittedAt")
-    return {
-        "id": source.get("id"),
-        "workflowId": source.get("workflowId"),
-        "revisionId": source.get("revisionId"),
-        "input": source.get("input", source.get("inputValues", {})),
-        "status": source.get("status"),
-        "terminalOutcome": source.get("terminalOutcome"),
-        "currentStepOrdinal": source.get(
-            "currentStepOrdinal", source.get("currentOrdinal")
-        ),
-        "steps": steps,
-        "completedEffects": _completed_effects_public(source),
-        "checkpoints": source.get("checkpoints", []),
-        "result": source.get("result"),
-        "version": source.get("version"),
-        "admittedAt": admitted,
-        "deadlineAt": source.get("deadlineAt", source.get("deadline")),
-        "updatedAt": source.get("updatedAt") or admitted,
-        "terminalAt": source.get("terminalAt"),
-    }
-
-
-def _completed_effects_public(source: Mapping[str, object]) -> list[dict[str, object]]:
-    raw = source.get("completedEffects", [])
-    if not isinstance(raw, (tuple, list)):
-        return []
-    steps = source.get("steps", [])
-    step_kinds: dict[object, object] = {}
-    if isinstance(steps, (tuple, list)):
-        for raw_step in cast(Sequence[object], steps):
-            step = raw_step
-            if not isinstance(step, Mapping):
-                continue
-            step_mapping = cast(Mapping[object, object], step)
-            ordinal = step_mapping.get("ordinal")
-            if ordinal is not None:
-                step_kinds[ordinal] = step_mapping.get("kind")
-    result: list[dict[str, object]] = []
-    for raw_item in cast(Sequence[object], raw):
-        item = raw_item
-        if not isinstance(item, Mapping):
-            continue
-        mapping = cast(Mapping[object, object], item)
-        ordinal = mapping.get("stepOrdinal", mapping.get("step_ordinal"))
-        kind = mapping.get("stepKind", mapping.get("step_kind")) or step_kinds.get(ordinal)
-        result.append({"stepOrdinal": ordinal, "stepKind": kind})
-    return result
-
-
-def _definition_public(value: object) -> dict[str, object]:
-    source = _public(value)
-    return {
-        key: source[key]
-        for key in (
-            "id", "displayName", "status", "latestRevisionId", "version",
-            "createdAt", "updatedAt", "retiredAt",
-        )
-        if key in source
-    }
-
-
-def _validation_public(value: object) -> dict[str, object]:
-    source = _public(value)
-    issues: list[object] = []
-    for issue in cast(Sequence[object], source.get("issues", [])):
-        if isinstance(issue, Mapping):
-            issues.append(dict(cast(Mapping[object, object], issue)))
-        else:
-            issues.append({"code": "invalid_value", "path": "/"})
-    return {
-        "valid": bool(source.get("valid", False)),
-        "issues": issues,
-        "validatedVersion": source.get("validatedVersion", 1),
-    }
-
-
-def _event_public(value: Mapping[str, object]) -> dict[str, object]:
-    """Keep SSE output to the closed metadata-only lifecycle envelope."""
-    # Repository adapters may use their storage-oriented lineage names.  The
-    # transport normalizes those aliases, then selects exactly one closed
-    # OpenAPI lifecycle variant.  A union of all variant properties is not
-    # safe here: the schemas deliberately use ``additionalProperties: false``
-    # to prevent instance/step metadata from crossing the stream boundary.
-    aliases = {
-        "workflowRevisionId": "revisionId",
-        "workflowInstanceId": "instanceId",
-        "status": "instanceStatus",
-    }
-    canonical: dict[str, object] = {}
-    for raw_key, item in value.items():
-        key = aliases.get(str(raw_key), str(raw_key))
-        if key not in canonical:
-            canonical[key] = item
-    event_type = canonical.get("eventType")
-    variant_fields: dict[str, set[str]] = {
-        "workflow.revision.published": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "version", "occurredAt",
-        },
-        "workflow.revision.retired": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "version", "occurredAt",
-        },
-        "workflow.definition.retired": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "version", "occurredAt",
-        },
-        "workflow.instance.admitted": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "instanceId", "instanceStatus", "terminalOutcome", "currentStepOrdinal",
-            "version", "occurredAt",
-        },
-        "workflow.instance.status_changed": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "instanceId", "instanceStatus", "terminalOutcome", "currentStepOrdinal",
-            "version", "occurredAt",
-        },
-        "workflow.instance.terminal": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "instanceId", "instanceStatus", "terminalOutcome", "currentStepOrdinal",
-            "version", "occurredAt",
-        },
-        "workflow.step.status_changed": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "instanceId", "stepExecutionId", "stepOrdinal", "stepKind", "stepStatus",
-            "effectOutcome", "recoveryCapabilities", "instanceVersion", "occurredAt",
-        },
-        "workflow.step.reconciled": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "instanceId", "stepExecutionId", "stepOrdinal", "stepKind", "stepStatus",
-            "effectOutcome", "recoveryCapabilities", "instanceVersion", "occurredAt",
-        },
-        "workflow.retention.deleted": {
-            "schemaVersion", "eventId", "eventType", "workflowId", "revisionId",
-            "instanceId", "deletionScope", "tombstoneRetained", "version", "occurredAt",
-        },
-        "heartbeat": {"schemaVersion", "eventType", "occurredAt"},
-    }
-    allowed = variant_fields.get(str(event_type), {"schemaVersion", "eventType", "occurredAt"})
-    if event_type == "workflow.definition.retired":
-        canonical["revisionId"] = None
-    return _public({key: item for key, item in canonical.items() if key in allowed})
-
-
-def _page_items(page: object) -> tuple[object, ...]:
-    raw: object = getattr(page, "items", None)
-    if raw is None and isinstance(page, (tuple, list)):
-        raw = cast(Sequence[object], page)
-    if not isinstance(raw, Iterable):
-        return ()
-    return tuple(cast(Iterable[object], raw))
-
-
-def _next_cursor(page: object) -> object:
-    return getattr(page, "next_cursor", None)
-
-
-def _selector(value: object) -> Selector:
-    if not isinstance(value, dict):
-        raise WorkflowValidationError("workflow selector must be an object")
-    selector = cast(dict[str, object], value)
-    source = str(selector.get("source"))
-    field = str(selector.get("field"))
-    ordinal = selector.get("stepOrdinal", selector.get("step_ordinal"))
-    ordinal_value = int(str(ordinal)) if ordinal is not None else None
-    return Selector(source, field, ordinal_value)
-
-
 def _revision(
     body: CreateWorkflowRequest, *, workflow_id: UUID, issuer: str, subject: str,
     revision_id: UUID | None = None,
@@ -444,32 +112,11 @@ def _workflow_parts(
 ) -> tuple[tuple[InputField, ...], tuple[WorkflowStep, ...]]:
     """Parse the owner-supplied definition; malformed input is a public validation error."""
     try:
-        return _parse_workflow_parts(body)
+        return payloads.parse_workflow_parts(body.input_fields, body.steps)
     except WorkflowValidationError:
         raise
     except (KeyError, TypeError, ValueError) as exc:
         raise WorkflowValidationError("workflow definition is invalid") from exc
-
-
-def _parse_workflow_parts(
-    body: CreateWorkflowRequest,
-) -> tuple[tuple[InputField, ...], tuple[WorkflowStep, ...]]:
-    fields = tuple(
-        InputField(str(item["name"]), WorkflowValueType(str(item.get("valueType", item.get("value_type")))))
-        for item in body.input_fields
-    )
-    steps: list[WorkflowStep] = []
-    for raw in body.steps:
-        kind = WorkflowStepKind(str(raw.get("kind")))
-        if kind is WorkflowStepKind.AGENT_RUN:
-            steps.append(AgentRunStep(str(raw["agentRevisionId"]), str(raw["instructions"]), _selector(raw["input"])))
-        elif kind is WorkflowStepKind.OWNER_APPROVAL:
-            steps.append(OwnerApprovalStep())
-        elif kind is WorkflowStepKind.OWNER_NOTIFICATION:
-            steps.append(OwnerNotificationStep(_selector(raw["content"])))
-        elif kind is WorkflowStepKind.WAIT_UNTIL:
-            steps.append(WaitUntilStep(_selector(raw["dueAt"])))
-    return fields, tuple(steps)
 
 
 _ERROR_RULES = (
@@ -516,8 +163,8 @@ async def list_workflows(request: Request, response: Response, session: Session 
         )
     except Exception as exc:
         raise _error(exc) from exc
-    items = _page_items(page)
-    return {"items": [_definition_public(item) for item in items], "nextCursor": _next_cursor(page)}
+    items = payloads.page_items(page)
+    return {"items": [payloads.definition_public(item) for item in items], "nextCursor": payloads.next_cursor(page)}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -544,7 +191,7 @@ async def create_workflow(
         item = result.revision
     except Exception as exc:
         raise _error(exc) from exc
-    return _draft_public(item)
+    return payloads.draft_public(item)
 
 
 @router.get("/stream")
@@ -583,7 +230,7 @@ async def stream_workflow_events(
                     if event_id is None:
                         continue
                     replay_cursor = UUID(str(event_id))
-                    payload = _event_public(event)
+                    payload = payloads.event_public(event)
                     yield f"id: {event_id}\nevent: {payload.get('eventType', 'workflow.lifecycle')}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
                     await asyncio.sleep(0)
                 woke = await state.workflow_lifecycle.wait(15.0)
@@ -608,7 +255,7 @@ async def stream_workflow_events(
 async def get_workflow(request: Request, workflow_id: UUID, response: Response, session: Session = Depends(require_session)) -> dict[str, object]:
     _no_store(response)
     try:
-        return _definition_public(await _service(request).get_definition(*_owner(session), workflow_id))
+        return payloads.definition_public(await _service(request).get_definition(*_owner(session), workflow_id))
     except Exception as exc:
         raise _error(exc) from exc
 
@@ -627,7 +274,7 @@ async def clone_workflow_draft(
             idempotency_key=str(idempotency_key),
             trace_context=_trace_context(request),
         )
-        return _draft_public(item)
+        return payloads.draft_public(item)
     except Exception as exc:
         raise _error(exc) from exc
 
@@ -639,7 +286,7 @@ async def get_workflow_draft(
 ) -> dict[str, object]:
     _no_store(response)
     try:
-        return _draft_public(await _service(request).get_revision_in_workflow(
+        return payloads.draft_public(await _service(request).get_revision_in_workflow(
             *_owner(session), workflow_id, draft_id
         ))
     except Exception as exc:
@@ -661,7 +308,7 @@ async def update_workflow_draft(
             issuer=issuer, subject=subject, idempotency_key=str(idempotency_key),
             trace_context=_trace_context(request),
         )
-        return _draft_public(updated)
+        return payloads.draft_public(updated)
     except Exception as exc:
         raise _error(exc) from exc
 
@@ -680,7 +327,7 @@ async def validate_workflow_draft(
             idempotency_key=str(idempotency_key),
             trace_context=_trace_context(request),
         )
-        return _validation_public(result)
+        return payloads.validation_public(result)
     except Exception as exc:
         raise _error(exc) from exc
 
@@ -694,7 +341,7 @@ async def publish_workflow_draft(
     _no_store(response)
     try:
         await _service(request).get_revision_in_workflow(*_owner(session), workflow_id, draft_id)
-        return _revision_public(await _service(request).publish(
+        return payloads.revision_public(await _service(request).publish(
             draft_id, expected_version=body.expected_version, issuer=session.principal.issuer,
             subject=session.principal.subject,
             idempotency_key=str(idempotency_key),
@@ -711,7 +358,7 @@ async def get_workflow_revision(
 ) -> dict[str, object]:
     _no_store(response)
     try:
-        return _revision_public(await _service(request).get_revision_in_workflow(
+        return payloads.revision_public(await _service(request).get_revision_in_workflow(
             *_owner(session), workflow_id, revision_id
         ))
     except Exception as exc:
@@ -727,7 +374,7 @@ async def retire_workflow(request: Request, workflow_id: UUID, body: WorkflowCom
             idempotency_key=str(idempotency_key),
             trace_context=_trace_context(request),
         )
-        return _definition_public(await _service(request).get_definition(*_owner(session), workflow_id))
+        return payloads.definition_public(await _service(request).get_definition(*_owner(session), workflow_id))
     except Exception as exc:
         raise _error(exc) from exc
 
@@ -737,7 +384,7 @@ async def retire_revision(request: Request, workflow_id: UUID, revision_id: UUID
     _no_store(response)
     try:
         await _service(request).get_revision_in_workflow(*_owner(session), workflow_id, revision_id)
-        return _revision_public(await _service(request).retire_revision(
+        return payloads.revision_public(await _service(request).retire_revision(
             *_owner(session), revision_id, expected_version=body.expected_version,
             idempotency_key=str(idempotency_key),
             trace_context=_trace_context(request),
@@ -766,7 +413,7 @@ async def start_workflow(request: Request, workflow_id: UUID, body: StartWorkflo
         state = await _service(request).get_state_in_workflow(
             issuer, subject, workflow_id, item.id
         )
-        return _instance_public(state)
+        return payloads.instance_public(state)
     except Exception as exc:
         raise _error(exc) from exc
 
@@ -784,8 +431,8 @@ async def list_workflow_instances(
         page = await _service(request).list_instances_in_workflow(
             *_owner(session), workflow_id, limit=limit, cursor=cursor,
         )
-        items = _page_items(page)
-        return {"items": [_instance_summary_public(item) for item in items], "nextCursor": _next_cursor(page)}
+        items = payloads.page_items(page)
+        return {"items": [payloads.instance_summary_public(item) for item in items], "nextCursor": payloads.next_cursor(page)}
     except Exception as exc:
         raise _error(exc) from exc
 
@@ -794,7 +441,7 @@ async def list_workflow_instances(
 async def get_instance(request: Request, workflow_id: UUID, instance_id: UUID, response: Response, session: Session = Depends(require_session)) -> dict[str, object]:
     _no_store(response)
     try:
-        return _instance_public(await _service(request).get_state_in_workflow(
+        return payloads.instance_public(await _service(request).get_state_in_workflow(
             *_owner(session), workflow_id, instance_id
         ))
     except Exception as exc:
@@ -811,7 +458,7 @@ async def cancel_instance(request: Request, workflow_id: UUID, instance_id: UUID
             idempotency_key=str(idempotency_key),
             trace_context=_trace_context(request),
         )
-        return _instance_public(getattr(result, "instance", result))
+        return payloads.instance_public(getattr(result, "instance", result))
     except Exception as exc:
         raise _error(exc) from exc
 
@@ -846,28 +493,9 @@ async def resolve_instance(request: Request, workflow_id: UUID, instance_id: UUI
             )
         else:
             raise WorkflowValidationError("unsupported workflow resolution action")
-        return _instance_public(getattr(result, "instance", result))
+        return payloads.instance_public(getattr(result, "instance", result))
     except Exception as exc:
         raise _error(exc) from exc
-
-
-def _deletion_receipt(scope: WorkflowDeletionScope, receipt: object) -> dict[str, object]:
-    contract_scope = {
-        WorkflowDeletionScope.TERMINAL_INSTANCE: "terminal_instance_state",
-        WorkflowDeletionScope.INSTANCE_HISTORY: "terminal_instance_history",
-        WorkflowDeletionScope.INSTANCE_RESULT: "terminal_instance_result",
-        WorkflowDeletionScope.INSTANCE_CHECKPOINTS: "terminal_instance_checkpoints",
-    }.get(scope, scope.value)
-    deleted = getattr(receipt, "deleted", None)
-    deleted_at = getattr(receipt, "deleted_at", None)
-    if not isinstance(deleted, bool) or not isinstance(deleted_at, datetime):
-        raise WorkflowValidationError("workflow deletion returned an invalid receipt")
-    return {
-        "scope": contract_scope,
-        "deleted": deleted,
-        "tombstoneRetained": True,
-        "deletedAt": deleted_at.astimezone(UTC).isoformat(),
-    }
 
 
 async def _delete_workflow_resource(
@@ -876,13 +504,7 @@ async def _delete_workflow_resource(
 ) -> dict[str, object]:
     service = _service(request)
     issuer, subject = _owner(session)
-    expected_scope = {
-        WorkflowDeletionScope.TERMINAL_INSTANCE: "terminal_instance_state",
-        WorkflowDeletionScope.INSTANCE_HISTORY: "terminal_instance_history",
-        WorkflowDeletionScope.INSTANCE_RESULT: "terminal_instance_result",
-        WorkflowDeletionScope.INSTANCE_CHECKPOINTS: "terminal_instance_checkpoints",
-    }.get(scope, scope.value)
-    if body.scope != expected_scope:
+    if body.scope != payloads.deletion_contract_scope(scope):
         raise WorkflowValidationError("workflow deletion scope is invalid")
     receipt = await service.delete_receipt(
         issuer, subject, workflow_id, target_id, scope=scope,
@@ -890,7 +512,7 @@ async def _delete_workflow_resource(
         idempotency_key=str(idempotency_key),
         trace_context=_trace_context(request),
     )
-    return _deletion_receipt(scope, receipt)
+    return payloads.deletion_receipt(scope, receipt)
 
 
 @router.post("/{workflow_id:uuid}/drafts/{draft_id:uuid}/deletions")
@@ -982,5 +604,9 @@ async def delete_workflow_instance_checkpoints(
     except Exception as exc:
         raise _error(exc) from exc
 
+
+# Re-exported for boundary tests that exercise these mappers directly.
+_event_public = payloads.event_public
+_deletion_receipt = payloads.deletion_receipt
 
 __all__ = ["router"]
