@@ -14,6 +14,7 @@ from typing import Any, Protocol, cast
 from uuid import UUID, uuid4, uuid5
 
 from aura_core.bootstrap.conversation_uow import SqlConversationStore
+from aura_core.bootstrap.outbox_subjects import CORE_STREAM_SUBJECTS
 from aura_core.bootstrap.research_providers import build_research_provider_clients
 from aura_core.bootstrap.research_uow import research_coordinator, research_service
 from aura_core.bootstrap.task_uow import task_projection_service
@@ -85,10 +86,6 @@ from aura_core.entrypoints.worker.tasks import TaskProjectionWorker
 from aura_core.platform.auth import Settings
 from aura_core.platform.database.engine import make_engine, session_factory
 from aura_core.platform.outbox import (
-    APPROVAL_EVENT_TOPIC,
-    ATTACHMENT_EVENT_TOPIC,
-    BRIEFING_EVENT_SUBJECT,
-    BRIEFING_WAKE_SUBJECT,
     RUN_RESUME_TOPIC,
     WORKFLOW_WAKE_TOPIC,
     OutboxCommand,
@@ -1082,7 +1079,6 @@ async def run_forever(settings: Settings | None = None) -> None:
     memory_topic = str(getattr(memory_public, "MEMORY_PROCESSING_TOPIC", "aura.memory.process.v1"))
     document_process_topic = "aura.knowledge.documents.process.v1"
     document_delete_topic = "aura.knowledge.documents.delete.v1"
-    document_event_topic = "aura.knowledge.documents.events.v1"
     research_execute_topic = RESEARCH_EXECUTE_TOPIC
     memory_consumer = NatsIdentifierConsumer(
         config.nats_url,
@@ -1133,20 +1129,7 @@ async def run_forever(settings: Settings | None = None) -> None:
     briefing_consumer = NatsBriefingConsumer(config.nats_url, metrics=metrics)
     event_transport = NatsOutbox(
         config.nats_url,
-        additional_subjects=(
-            memory_topic,
-            APPROVAL_EVENT_TOPIC,
-            RUN_RESUME_TOPIC,
-            document_process_topic,
-            document_delete_topic,
-            research_execute_topic,
-            document_event_topic,
-            ATTACHMENT_EVENT_TOPIC,
-            BRIEFING_EVENT_SUBJECT,
-            BRIEFING_WAKE_SUBJECT,
-            WORKFLOW_WAKE_TOPIC,
-            TASK_SOURCE_INVALIDATED_TOPIC,
-        ),
+        additional_subjects=CORE_STREAM_SUBJECTS,
         metrics=metrics,
     )
     memory_processor: MemoryJobProcessor | None = None
