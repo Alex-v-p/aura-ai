@@ -6,9 +6,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 from time import monotonic
 from uuid import UUID, uuid4
 
@@ -29,6 +27,13 @@ from aura_core.entrypoints.api.routes.dependencies import (
     StreamSessionGuard,
     require_csrf,
     require_session,
+)
+from aura_core.entrypoints.api.routes.notification_sse import (
+    event_frame,
+    heartbeat_frame,
+    record_connection,
+    record_replay_failure,
+    record_replay_success,
 )
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
@@ -189,21 +194,7 @@ async def stream_notification_events(
 
     connection_started = monotonic()
     trace_id = uuid4().hex
-    state.metrics.increment(
-        "aura.automation.notification_delivery",
-        "notification_sse_connection_count",
-        outcome="ok",
-    )
-    state.metrics.record_span(
-        "aura.automation.notification_delivery",
-        "notification.sse.connect",
-        (monotonic() - connection_started) * 1000,
-        trace_id=trace_id,
-        span_id=new_span_id(),
-        parent_span_id=None,
-        dependency="sse_client",
-        outcome="ok",
-    )
+    record_connection(state, trace_id, connection_started)
 
     guard = StreamSessionGuard(request, session)
 
@@ -214,46 +205,12 @@ async def stream_notification_events(
             try:
                 events = await state.notification_service.replay(issuer, subject, after=cursor)
             except Exception:
-                duration = (monotonic() - replay_started) * 1000
-                state.metrics.increment(
-                    "aura.automation.notification_delivery",
-                    "notification_failure_count",
-                    dependency="postgresql",
-                    outcome="error",
-                    error_class="persistence",
-                )
-                state.metrics.record_span(
-                    "aura.automation.notification_delivery",
-                    "notification.sse.replay",
-                    duration,
-                    trace_id=trace_id,
-                    span_id=new_span_id(),
-                    parent_span_id=None,
-                    dependency="postgresql",
-                    outcome="error",
-                    error_class="persistence",
-                )
+                record_replay_failure(state, trace_id, replay_started)
                 raise
-            if events:
-                state.metrics.observe(
-                    "aura.automation.notification_delivery",
-                    "notification_sse_replay_count",
-                    float(len(events)),
-                    outcome="ok",
-                )
-            state.metrics.record_span(
-                "aura.automation.notification_delivery",
-                "notification.sse.replay",
-                (monotonic() - replay_started) * 1000,
-                trace_id=trace_id,
-                span_id=new_span_id(),
-                parent_span_id=None,
-                dependency="postgresql",
-                outcome="ok",
-            )
+            record_replay_success(state, trace_id, replay_started, len(events))
             for event in events:
                 cursor = event.id
-                yield f"id: {event.id}\nevent: {event.payload()['eventType']}\ndata: {json.dumps(event.payload(), separators=(',', ':'))}\n\n"
+                yield event_frame(event)
                 await asyncio.sleep(0)
             # NATS is only an optimization wakeup; PostgreSQL replay remains
             # authoritative, so a missed or duplicate wakeup cannot lose or
@@ -265,7 +222,7 @@ async def stream_notification_events(
             if not await guard.still_valid():
                 return
             if not woke:
-                yield f"event: heartbeat\ndata: {json.dumps({'schemaVersion': 1, 'eventType': 'heartbeat', 'occurredAt': datetime.now(UTC).isoformat()}, separators=(',', ':'))}\n\n"
+                yield heartbeat_frame()
                 if not await guard.still_valid():
                     return
 

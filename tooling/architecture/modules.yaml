@@ -1046,6 +1046,9 @@ modules:
   dependencies:
   - aura-core.domains.interaction.agents.adapters.postgres
   - aura-core.domains.interaction.agents.adapters.sql-store
+  - aura-core.domains.interaction.agents.persistence
+  - aura-core.domains.interaction.agents.public
+  - aura-core.domains.interaction.personas.public
 - id: aura-core.domains.interaction.conversations
   root: services/aura-core/src/aura_core/domains/interaction/conversations
   kind: package
@@ -1066,7 +1069,13 @@ modules:
   public_api: services/aura-core/src/aura_core/entrypoints/api/routes/conversations.py
   python_modules:
   - aura_core.entrypoints.api.routes
-  dependencies: []
+  dependencies:
+  - aura-core.domains.automation.workflows
+  - aura-core.domains.interaction.conversations.public
+  - aura-core.entrypoints.api.routes.conversations
+  - aura-core.entrypoints.api.state
+  - aura-core.platform.auth
+  - aura-core.platform.telemetry
 - id: aura-core.entrypoints.worker
   root: services/aura-core/src/aura_core/entrypoints/worker
   kind: package
@@ -1601,6 +1610,7 @@ modules:
   dependencies:
   - aura-core.domains.governance.audit.public
   - aura-core.domains.governance.identity.public
+  - aura-core.domains.interaction.agents.adapters
   - aura-core.domains.interaction.agents.persistence
   - aura-core.domains.interaction.agents.public
   - aura-core.domains.interaction.personas.public
@@ -1846,6 +1856,7 @@ modules:
   - aura_core.entrypoints.api.routes.briefings
   dependencies:
   - aura-core.domains.automation.briefings
+  - aura-core.entrypoints.api.errors
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
@@ -1858,6 +1869,8 @@ modules:
   dependencies:
   - aura-core.bootstrap.workflow-uow
   - aura-core.domains.automation.workflows
+  - aura-core.entrypoints.api.errors
+  - aura-core.entrypoints.api.routes
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
@@ -1869,6 +1882,7 @@ modules:
   - aura_core.entrypoints.api.routes.auth
   dependencies:
   - aura-core.domains.governance.identity.application
+  - aura-core.entrypoints.api.errors
   - aura-core.entrypoints.api.routes.conversations
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.platform.auth
@@ -1938,6 +1952,7 @@ modules:
   - aura_core.entrypoints.api.routes.memories
   dependencies:
   - aura-core.domains.knowledge.memory.public
+  - aura-core.entrypoints.api.errors
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
@@ -1975,6 +1990,7 @@ modules:
   - aura-core.domains.execution.runs.events
   - aura-core.domains.execution.runs.public
   - aura-core.domains.interaction.conversations.public
+  - aura-core.entrypoints.api.routes
   - aura-core.entrypoints.api.routes.conversations
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.platform.auth
@@ -2067,6 +2083,7 @@ modules:
   - aura_core.entrypoints.api.routes.reminders
   dependencies:
   - aura-core.domains.automation.reminders
+  - aura-core.entrypoints.api.errors
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
@@ -2078,6 +2095,8 @@ modules:
   - aura_core.entrypoints.api.routes.notifications
   dependencies:
   - aura-core.domains.automation.notifications
+  - aura-core.entrypoints.api.errors
+  - aura-core.entrypoints.api.routes
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
@@ -2090,6 +2109,7 @@ modules:
   - aura_core.entrypoints.api.routes.approvals
   dependencies:
   - aura-core.domains.governance.approvals
+  - aura-core.entrypoints.api.errors
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
@@ -2753,6 +2773,7 @@ modules:
   python_modules:
   - aura_core.domains.artifacts.generated.public
   dependencies:
+  - aura-core.domains.artifacts.generated
   - aura-core.domains.artifacts.generated.ports
 - id: aura-core.domains.artifacts.generated.repository
   root: services/aura-core/src/aura_core/domains/artifacts/generated/repository.py
@@ -2899,6 +2920,7 @@ modules:
   dependencies:
   - aura-core.domains.execution.tasks.contracts
   - aura-core.domains.execution.tasks.service
+  - aura-core.entrypoints.api.errors
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.platform.auth
 - id: aura-core.entrypoints.worker.tasks
