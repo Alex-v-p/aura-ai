@@ -1,5 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ReminderStore } from '@aura/aura/automation/reminders';
+import { InboxHubTabs } from '@aura/aura/governance/approvals';
 import { AuraNotificationsApi } from './notifications-api';
 import { appendNotificationPage, loadUnreadProjection, NotificationMutationGuard, reconcileAcknowledged, type NotificationCollection, type NotificationRecord, type NotificationsApi, type NotificationStream, type NotificationStatus, type NotificationView, type NotificationApiError } from './notification-models';
 
@@ -34,6 +35,12 @@ export class NotificationStore {
   readonly filter = signal<'all' | NotificationStatus>('delivered');
   readonly unreadCount = computed(() => this.collection().unacknowledgedCount);
   readonly resetEpoch = signal(0);
+  /** Unread updates for the Inbox "Updates" tab: null until the unread projection has loaded. */
+  readonly unreadTabCount = computed<number | null>(() => this.unreadCollection()?.unacknowledgedCount ?? null);
+
+  constructor() {
+    inject(InboxHubTabs).connectUnreadCount(this.unreadTabCount);
+  }
   private stream: NotificationStream | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
