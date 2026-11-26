@@ -43,7 +43,7 @@ ceilings:
     services/aura-core/src/aura_core/entrypoints/api/routes/reminders.py: 501
     services/aura-core/src/aura_core/entrypoints/api/routes/runs.py: 913
     services/aura-core/src/aura_core/entrypoints/api/routes/workflows.py: 956
-    services/aura-core/src/aura_core/entrypoints/api/state.py: 1094
+    services/aura-core/src/aura_core/entrypoints/api/state.py: 1090
     services/aura-core/src/aura_core/entrypoints/worker/app.py: 1582
     services/aura-core/src/aura_core/platform/outbox/nats.py: 1261
     services/aura-core/src/aura_core/platform/run_evidence.py: 1383
@@ -81,7 +81,7 @@ ceilings:
     services/aura-core/src/aura_core/entrypoints/api/routes/runs.py::regenerate_run: 101
     services/aura-core/src/aura_core/entrypoints/api/routes/runs.py::stream_run_events: 267
     services/aura-core/src/aura_core/entrypoints/api/routes/runs.py::stream_run_events.generate: 108
-    services/aura-core/src/aura_core/entrypoints/api/state.py::AppState.__init__: 437
+    services/aura-core/src/aura_core/entrypoints/api/state.py::AppState.__init__: 435
     services/aura-core/src/aura_core/entrypoints/api/state.py::AppState._dispatch_outbox: 245
     services/aura-core/src/aura_core/entrypoints/worker/app.py::_resume_approval: 137
     services/aura-core/src/aura_core/entrypoints/worker/app.py::emit_memory_activity: 172
