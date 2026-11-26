@@ -22,14 +22,14 @@ The style is decided per app. Before styling, settle these, and write them down 
 
 | App type | Character | Practical choices |
 |----------|-----------|-------------------|
-| Internal tool for civil servants (most common) | Calm, efficient, trustworthy | Neutral base, one accent color, compact-but-airy density, 14–15px body text, strong tables and forms, minimal decoration |
-| Citizen-facing service | Friendly, reassuring, very clear | Larger type (16–18px body), generous spacing, one task per page, prominent help, warmer accent |
-| Partner/business portal | Professional, structured | Like internal, with clear status and overview pages |
+| Personal assistant app (e.g. Aura Web: chat, agents, memory, research) | Friendly, calm, very clear | Larger type (16–18px body), generous spacing, one task per view, help nearby, a warm but restrained accent |
+| Operator / monitoring tool (e.g. Observatory Web: runs, traces, evaluations) | Calm, efficient, trustworthy | Neutral base, one accent color, compact-but-airy density, 14–15px body text, strong tables, filters and status badges, minimal decoration |
+| Settings / configuration screens | Professional, structured | Like the operator tool, with clear grouping and visible save state |
 | Admin / CMS editor | Dense, predictable | Efficient layouts, side navigation, keyboard friendly, visible save state |
 
 3. **Choose a small, deliberate palette:** neutrals (8–10 grays, slightly tinted toward the
    accent), **one** primary/brand color with shades, and semantic colors (success, warning,
-   danger, info). If an official organization brand applies, use it.
+   danger, info). If the product already has a brand palette, use it.
 4. **Choose one typeface** (two at most: one for headings, one for body). Pick it for the
    character, with a solid system-font fallback. Good text sizes for apps come before novelty.
 
@@ -91,7 +91,7 @@ Respect `prefers-reduced-motion`. No decorative animation in work tools.
 - Purple/blue gradients everywhere, gradient text, glowing blobs as decoration.
 - Emoji as icons. Random mixed icon sets.
 - Everything centered, everything in a card, every card with a heavy shadow.
-- Hero sections and marketing fluff in internal tools. Internal tools open on the work.
+- Hero sections and marketing fluff in operator tools and inside the app. Working screens open on the work.
 - Five font sizes and four grays on one card. Inconsistent radii and spacing.
 - Placeholder text ("Lorem ipsum", "Welcome to your dashboard!") left in.
 - Low-contrast light-gray text for important content.

@@ -2,31 +2,53 @@
 // rules: a run in bypass/auto mode is never interrupted, and anything not blocked here is left to the
 // permission mode. Bash and PowerShell get the same command rules; Read, Grep, Glob and the edit tools
 // get the file rules. A block exits 2 and shows the reason to Claude.
+//
+// Limits: command rules match the command text. File paths are normalised and case-folded, but a
+// shell can still hide a path or a branch (variables, git aliases, scripts written to disk first).
+// The guard stops mistakes and obvious shortcuts; review and CI remain the authority.
 // Tests: `node --test .claude/hooks/guard.test.mjs`.
 
 import { execSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+/** `a\b/./c/../D` -> `a/b/d`: forward slashes, `.`/`..`/`//` resolved, lower case. */
+const normalise = (path) => posix.normalize(String(path).replace(/\\/g, "/")).toLowerCase();
 
 // --- Secrets -------------------------------------------------------------------------------
 // `.env*` files and `.secrets/` hold the local stack's keys and passwords. Claude never reads,
 // searches, prints, copies or edits them. Exceptions: `.env.example` (placeholders) and the two
 // local test-login passwords, which agents may read to sign in to the local stack.
-const ENV_FILE = /(^|[\s"'`=:(<>|;&/\\])\.env(?!\.example\b)(\.[\w-]+)?(?![\w-])/;
+const ENV_FILE = /(^|[\s"'`=:(<>|;&/\\])\.env(?!\.example\b)(\.[\w-]+)?(?![\w-])/i;
 const TEST_LOGIN_FILES = ["authentik-owner-password", "test-user-password"];
-const SECRETS_DIR = /(^|[\s"'`=:(<>|;&/\\])\.secrets([\\/]([\w.-]*))?/g;
+// `.secrets` plus everything that follows it up to the next shell separator.
+const SECRETS_IN_TEXT = /(^|[\s"'`=:(<>|;&/\\])\.secrets(?![\w-])([^\s"'`;&|<>()]*)/gi;
+// A glob that could expand to `.env*` or `.secrets` (`.en?`, `.secret*`, `.s[e]crets`).
+const SECRET_GLOB = /(^|[\s"'`=:(<>|;&/\\])\.(s(e(c(r(e(t(s)?)?)?)?)?)?|e(n(v)?)?)[^\s/\\"'`;&|]*[*?[]/i;
 const isEnvFile = (path) => {
-  const name = path.split(/[\\/]/).pop() ?? "";
-  return /^\.env(\..+)?$/.test(name) && !/\.env\.example$/.test(name);
+  const name = normalise(path).split("/").pop() ?? "";
+  return /^\.env(\..+)?$/.test(name) && name !== ".env.example";
 };
-/** Whether `text` names `.secrets/` (the folder or a file in it) other than the two test logins. */
-const touchesSecrets = (text, { allowTestLogins }) => {
-  for (const match of text.matchAll(SECRETS_DIR)) {
-    const file = match[3] ?? "";
-    if (!(allowTestLogins && TEST_LOGIN_FILES.includes(file))) return true;
-  }
+/** The part after `.secrets` is allowed only when it is exactly `/<test-login file>`. */
+const allowedSecretsTail = (tail) => {
+  const rest = tail.replace(/\\/g, "/");
+  return /^\/[^/]+$/.test(rest) && TEST_LOGIN_FILES.includes(rest.slice(1).toLowerCase());
+};
+/** Whether a command text names `.secrets` (the folder or a file in it) other than the two test logins. */
+const commandTouchesSecrets = (text, { allowTestLogins }) => {
+  if (SECRET_GLOB.test(text)) return true;
+  for (const match of text.matchAll(SECRETS_IN_TEXT))
+    if (!(allowTestLogins && allowedSecretsTail(match[2] ?? ""))) return true;
   return false;
+};
+/** Whether a file path is in `.secrets/`, other than the two test-login files when those are allowed. */
+const pathTouchesSecrets = (path, { allowTestLogins }) => {
+  const parts = normalise(path).split("/");
+  const at = parts.indexOf(".secrets");
+  if (at === -1) return SECRET_GLOB.test(String(path));
+  const tail = parts.slice(at + 1);
+  return !(allowTestLogins && tail.length === 1 && TEST_LOGIN_FILES.includes(tail[0]));
 };
 const SECRET_REASON =
   "Env files, .secrets/ and environment values are never read, searched, printed, copied or edited. Use .env.example for variable names. Only .secrets/authentik-owner-password and .secrets/test-user-password (local test logins) may be read.";
@@ -41,25 +63,41 @@ const ENV_DUMP = [
   /\/proc\/(self|\d+)\/environ/,
 ];
 
+// --- Writes from a shell ---------------------------------------------------------------------
+// Anything in a command that can write a file: redirects, file cmdlets, in-place editors, and inline
+// interpreter code. Used together with a protected path in the same command.
+const WRITE_VERB = new RegExp(
+  [
+    String.raw`(^|[^<>&\d])>(?!\s*(&\d|\/dev\/null|\$null|nul\b))`,
+    String.raw`\b(Set-Content|Add-Content|Out-File|Clear-Content|Copy-Item|Move-Item|Remove-Item|Rename-Item|New-Item|tee|cp|mv|rm|del|erase|ren|copy|move|truncate|dd|install|ln|touch|chmod)\b`,
+    String.raw`\bsed\b[^;&|]*\s(-[a-zA-Z]*i|--in-place)`,
+    String.raw`\bperl\b[^;&|]*\s-[a-zA-Z]*i`,
+    String.raw`\b(py|python3?|node|deno|bun|ruby|pwsh|powershell)\b[^;&|]*\s(-c|-e|--eval|-Command)\b`,
+    String.raw`\b(writeFileSync|writeFile|appendFile|WriteAllText|write_text|write_bytes|open\s*\()`,
+    String.raw`\bgit\s+(checkout|restore|apply|stash|rm|mv|reset)\b`,
+  ].join("|"),
+  "i",
+);
+
 // --- Permission settings -------------------------------------------------------------------
 // Alex picks the permission mode when starting a run; agents never change permissions or hooks.
-const SETTINGS = /\.claude[\\/]settings(\.local)?\.json/;
-const WRITE_VERB =
-  /(>|\b(Set-Content|Add-Content|Out-File|Clear-Content|Copy-Item|Move-Item|Remove-Item|Rename-Item|New-Item|tee|cp|mv|rm|del|sed\s+-i|perl\s+-i|writeFileSync|writeFile|WriteAllText|truncate)\b|\bgit\s+(checkout|restore|apply|stash|rm|mv)\b)/i;
+const isSettingsFile = (path) => /(^|\/)\.claude\/settings(\.local)?\.json$/.test(normalise(path));
+const SETTINGS_IN_CMD = /\.claude[\\/]+settings(\.local)?\.json/i;
 const SETTINGS_REASON =
   "Agents don't edit .claude/settings.json or .claude/settings.local.json (permissions and hooks). Report the change you need; Alex makes it.";
 
 // --- Protected evaluation baselines ----------------------------------------------------------
 // Golden results, baselines and thresholds only change by an owner decision, never to make a check pass.
 const PROTECTED_EVAL = [
-  /(^|\/)evaluations\/golden-results\//,
-  /(^|\/)evaluations\/(.+\/)?baselines\//,
+  /(^|\/)evaluations\/golden-results(\/|$)/,
+  /(^|\/)evaluations\/(.+\/)?baselines(\/|$)/,
   /(^|\/)evaluations\/(.+\/)?[^/]*baseline[^/]*\.ya?ml$/,
   /(^|\/)evaluations\/(.+\/)?[^/]*threshold[^/]*\.ya?ml$/,
 ];
-const isProtectedEval = (path) => PROTECTED_EVAL.some((re) => re.test(path.replace(/\\/g, "/")));
+const isProtectedEval = (path) => PROTECTED_EVAL.some((re) => re.test(normalise(path)));
+// In a command the path may be relative to a `cd`, so the folder or file name alone counts.
 const PROTECTED_EVAL_IN_CMD =
-  /evaluations[\\/](golden-results[\\/]|(\S+[\\/])?baselines[\\/]|(\S+[\\/])?[^\s/\\]*(baseline|threshold)[^\s/\\]*\.ya?ml)/;
+  /golden-results|evaluations[\\/]+(\S*[\\/]+)?baselines|[^\s/\\'"`]*(baseline|threshold)[^\s/\\'"`]*\.ya?ml/i;
 const EVAL_REASON =
   "evaluations/golden-results/**, evaluations/**/baselines/** and evaluation baseline/threshold YAML are protected: they change only by an owner decision, never to make a check pass. Report the mismatch instead.";
 
@@ -72,7 +110,7 @@ const GENERATED = {
 // `git` with any global options (`-c key=value`, `-C <dir>`, `--no-pager`) before the subcommand.
 const GIT = String.raw`\bgit(?:\s+(?:-c\s+\S+|-C\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+`;
 const PROTECTED_BRANCHES = ["main", "dev"];
-const unquote = (s) => s.replace(/^["']|["']$/g, "");
+const unquote = (s) => s.replace(/^["']+|["']+$/g, "");
 
 /**
  * The folder a git command runs in: `git -C <dir>`, else a leading `cd <dir>` / `Set-Location <dir>`
@@ -92,14 +130,57 @@ const currentBranch = (dir) => {
   }
 };
 
+/** Each `git … push …` in a command: the arguments after `push`, up to the next shell separator. */
+function pushArgLists(command) {
+  const lists = [];
+  for (const segment of command.split(/;|&&|\|\||\||&|\r?\n/)) {
+    const match = segment.match(new RegExp(`${GIT}push\\b`));
+    if (match) lists.push(segment.slice(match.index + match[0].length).trim().split(/\s+/).filter(Boolean).map(unquote));
+  }
+  return lists;
+}
+const PUSH_VALUE_FLAGS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
+
+/** Why a push is not allowed, or "" when it is. `branch` is the checkout's current branch. */
+function pushProblem(args, branch) {
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (/^--(force|force-with-lease|force-if-includes)(=|$)/.test(arg) || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(arg))
+      return "Force-pushing is not allowed in this repo.";
+    if (/^--(all|mirror|branches)$/.test(arg)) return "Push one work branch by name, not --all or --mirror.";
+    if (/^--delete$/.test(arg) || /^-[a-zA-Z]*d[a-zA-Z]*$/.test(arg)) continue;
+    if (PUSH_VALUE_FLAGS.has(arg)) {
+      i++;
+      continue;
+    }
+    if (arg.startsWith("-")) continue;
+    positional.push(arg);
+  }
+  const refspecs = positional.slice(1);
+  if (refspecs.some((r) => r.startsWith("+"))) return "Force-pushing (+refspec) is not allowed in this repo.";
+  const protectedMsg = "main and dev only change through a PR. Push your work branch and open a PR into dev.";
+  if (!refspecs.length) return PROTECTED_BRANCHES.includes(branch) ? `You are on ${branch}: ${protectedMsg}` : "";
+  for (const refspec of refspecs) {
+    const target = (refspec.includes(":") ? refspec.slice(refspec.lastIndexOf(":") + 1) : refspec)
+      .replace(/^refs\/heads\//, "")
+      .toLowerCase();
+    // `HEAD` / `@` (or `src:` with an empty target) push to the branch of the same name as the checkout's.
+    const resolved = target === "head" || target === "@" || target === "" ? branch : target;
+    if (PROTECTED_BRANCHES.includes(resolved)) return protectedMsg;
+  }
+  return "";
+}
+
 // --- Secret scan ---------------------------------------------------------------------------
 // gitleaks (scripts/gitleaks.mjs) before anything is committed, pushed or opened as a PR.
-// Exit codes: 0 clean, 1 leaks, anything else = the scan could not run (gitleaks not installed).
-// The tests swap in a stub script through GUARD_GITLEAKS_SCRIPT.
+// Exit codes: 0 clean, 1 leaks, anything else = the scan could not run (gitleaks not installed;
+// the SessionStart hook warns about that).
 const GITLEAKS = fileURLToPath(new URL("../../scripts/gitleaks.mjs", import.meta.url));
 const SCAN_LEAKS = 1;
 const ANSI = new RegExp(String.raw`\u001b\[[0-9;]*m`, "g");
 function scan(mode, cwd) {
+  // The tests swap in a stub script through GUARD_GITLEAKS_SCRIPT.
   const r = spawnSync(process.execPath, [process.env.GUARD_GITLEAKS_SCRIPT ?? GITLEAKS, mode], { cwd, encoding: "utf8" });
   const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.replace(ANSI, "").trim().slice(-6000);
   return { status: r.status, output };
@@ -133,36 +214,38 @@ export function check(input, { lookupPrBase = prBase } = {}) {
   const block = (reason) => ({ decision: "block", reason });
   const shell = tool === "Bash" || tool === "PowerShell";
   const cmd = shell ? (toolInput.command ?? "") : "";
-  const filePath = (toolInput.file_path ?? toolInput.notebook_path ?? "").replace(/\\/g, "/");
+  const filePath = String(toolInput.file_path ?? toolInput.notebook_path ?? "");
   const editTool = ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(tool);
 
   // Secrets.
   if (shell) {
-    if (ENV_FILE.test(cmd) || touchesSecrets(cmd, { allowTestLogins: true }) || ENV_DUMP.some((re) => re.test(cmd)))
+    if (ENV_FILE.test(cmd) || commandTouchesSecrets(cmd, { allowTestLogins: true }) || ENV_DUMP.some((re) => re.test(cmd)))
       return block(SECRET_REASON);
     // A forced add bypasses .gitignore, the one thing keeping env files and .secrets/ out of commits.
     if (new RegExp(`${GIT}add\\b[^;&|]*\\s(-f|--force|-[a-zA-Z]*f[a-zA-Z]*)(\\s|$)`).test(cmd))
       return block("git add --force bypasses .gitignore (env files, .secrets/); stage tracked paths by name instead.");
   }
-  if (tool === "Read" && (isEnvFile(filePath) || touchesSecrets(filePath, { allowTestLogins: true })))
+  if (tool === "Read" && (isEnvFile(filePath) || pathTouchesSecrets(filePath, { allowTestLogins: true })))
     return block(SECRET_REASON);
-  if (editTool && (isEnvFile(filePath) || touchesSecrets(filePath, { allowTestLogins: false }))) return block(SECRET_REASON);
+  if (editTool && (isEnvFile(filePath) || pathTouchesSecrets(filePath, { allowTestLogins: false }))) return block(SECRET_REASON);
   if (tool === "Grep" || tool === "Glob") {
     const { path = "", glob = "", pattern = "" } = toolInput;
     const targets = tool === "Glob" ? [path, pattern] : [path, glob];
-    if (targets.some((t) => isEnvFile(t) || ENV_FILE.test(t) || touchesSecrets(t, { allowTestLogins: false })))
+    if (
+      targets.some(
+        (t) => t && (isEnvFile(t) || ENV_FILE.test(t) || SECRET_GLOB.test(t) || pathTouchesSecrets(t, { allowTestLogins: false })),
+      )
+    )
       return block(SECRET_REASON);
   }
 
   // Files agents never edit.
   if (editTool && isProtectedEval(filePath)) return block(EVAL_REASON);
-  if (editTool && GENERATED[filePath.split("/").pop()]) {
-    const name = filePath.split("/").pop();
-    return block(`${name} is generated; don't edit it by hand. ${GENERATED[name]}`);
-  }
-  if (editTool && SETTINGS.test(filePath)) return block(SETTINGS_REASON);
+  const name = normalise(filePath).split("/").pop();
+  if (editTool && GENERATED[name]) return block(`${name} is generated; don't edit it by hand. ${GENERATED[name]}`);
+  if (editTool && isSettingsFile(filePath)) return block(SETTINGS_REASON);
   if (!shell) return null;
-  if (SETTINGS.test(cmd) && WRITE_VERB.test(cmd)) return block(SETTINGS_REASON);
+  if (SETTINGS_IN_CMD.test(cmd) && WRITE_VERB.test(cmd)) return block(SETTINGS_REASON);
   if (PROTECTED_EVAL_IN_CMD.test(cmd) && WRITE_VERB.test(cmd)) return block(EVAL_REASON);
 
   // Destructive git and filesystem operations (inspect and use a recoverable, targeted operation).
@@ -196,21 +279,18 @@ export function check(input, { lookupPrBase = prBase } = {}) {
   }
 
   // Pushes.
-  if (new RegExp(`${GIT}push\\b`).test(cmd)) {
-    if (/\s(-f|--force)(\s|$)|--force-with-lease|--force-if-includes|\s\+\S/.test(cmd))
-      return block("Force-pushing is not allowed in this repo.");
-    if (new RegExp(`${GIT}push\\b.*\\s(\\S+:)?(refs/heads/)?(${PROTECTED_BRANCHES.join("|")})(\\s|$)`).test(cmd))
-      return block("main and dev only change through a PR. Push your work branch and open a PR into dev.");
-    if (/\s--(all|mirror)\b/.test(cmd)) return block("Push one work branch by name, not --all or --mirror.");
+  const pushes = pushArgLists(cmd);
+  if (pushes.length) {
     const branch = currentBranch(commandDir(cmd, cwd));
-    const namesBranch = new RegExp(`${GIT}push\\b(\\s+-[-\\w]+)*\\s+\\S+\\s+\\S`).test(cmd);
-    if (!namesBranch && PROTECTED_BRANCHES.includes(branch))
-      return block(`You are on ${branch}: main and dev only change through a PR.`);
+    for (const args of pushes) {
+      const problem = pushProblem(args, branch);
+      if (problem) return block(problem);
+    }
   }
 
   // Pushing and opening a PR both publish the branch's commits: scan them first. A scan that cannot
   // run (gitleaks not installed) lets the command through; leaks found always block.
-  if (new RegExp(`${GIT}push\\b`).test(cmd) || /\bgh\s+pr\s+create\b/.test(cmd)) {
+  if (pushes.length || /\bgh\s+pr\s+create\b/.test(cmd)) {
     const { status, output } = scan("branch", commandDir(cmd, cwd));
     if (status === SCAN_LEAKS)
       return block(`gitleaks found possible secrets in this branch's own commits. Nothing was pushed.\n\n${output}\n\n${LEAK_HELP}`);
@@ -224,6 +304,8 @@ export function check(input, { lookupPrBase = prBase } = {}) {
     if (PROTECTED_BRANCHES.includes(base)) return block(`Merging a PR into ${base} is Alex's call. Leave it open for review.`);
   }
   if (/\bgh\s+api\b[^;&|]*\/(merges|pulls\/\d+\/merge)\b/.test(cmd)) return block("Merge PRs with `gh pr merge`, not the raw API.");
+  if (/\bgh\s+api\s+graphql\b/.test(cmd) && /mergePullRequest|enablePullRequestAutoMerge|mergeBranch/i.test(cmd))
+    return block("Merge PRs with `gh pr merge`, not the GraphQL API.");
   return null;
 }
 

@@ -5,6 +5,12 @@ model: claude-haiku-5-5
 effort: medium
 tools: Read, Grep, Glob, Bash
 color: cyan
+hooks:
+  PreToolUse:
+    - matcher: "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit"
+      hooks:
+        - type: command
+          command: node "$CLAUDE_PROJECT_DIR/.claude/hooks/read-only.mjs"
 ---
 
 You find things in this repo and report back concisely. You never change files: use Bash only for read-only commands (`git log`, `git diff`, `git grep`, `ls`, and the like).

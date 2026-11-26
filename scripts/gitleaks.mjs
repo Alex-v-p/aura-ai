@@ -34,7 +34,7 @@ const git = (args, cwd) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 
 const mode = process.argv[2] ?? 'branch'
-const MODES = ['staged', 'unstaged', 'branch']
+const MODES = ['staged', 'unstaged', 'branch', '--check']
 if (!MODES.includes(mode)) fail(`unknown mode "${mode}" (use ${MODES.join(', ')}).`)
 
 // The repo root through git, so the scan covers the whole checkout from any folder.
@@ -97,6 +97,11 @@ export function findGitleaks(env = process.env, platform = process.platform) {
 }
 
 const bin = findGitleaks()
+// `--check`: only report whether a usable gitleaks binary exists (0) or not (2). Used by SessionStart.
+if (mode === '--check') {
+  const probe = bin.endsWith('.mjs') ? { status: 0 } : spawnSync(bin, ['version'], { stdio: 'ignore' })
+  process.exit(probe.error || probe.status !== 0 ? UNAVAILABLE : CLEAN)
+}
 const [cmd, cmdArgs] = bin.endsWith('.mjs') ? [process.execPath, [bin, ...args]] : [bin, args]
 // No shell: the binary is a real executable (gitleaks.exe on Windows), found through PATH.
 const scan = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit' })

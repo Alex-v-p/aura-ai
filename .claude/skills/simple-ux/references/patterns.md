@@ -98,7 +98,7 @@ Log the technical details for developers (console/server logs, a copyable refere
 
 1. **List** everything the feature can do.
 2. **Find the 80% path**: the most common way it's used. Make that path a few clicks with defaults.
-3. **Template/preset** the next most common variants ("Use a template: Standard permit / Event permit").
+3. **Template/preset** the next most common variants ("Use a template: Quick answer / Deep research").
 4. **Disclose** the remaining options one level down, grouped and explained.
 5. **Automate** decisions that have an obvious right answer.
 6. **Verify** that every item from step 1 is still reachable.

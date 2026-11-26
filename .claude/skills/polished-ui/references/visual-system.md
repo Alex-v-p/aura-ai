@@ -15,18 +15,18 @@ Typical use:
 | Token | Size / line-height | Use |
 |------|------|-----|
 | xs | 12 / 16 | Badges, tiny meta (sparingly) |
-| sm | 14 / 20 | Body in dense internal tools, table cells, help text |
-| base | 16 / 24 | Body default, citizen-facing body minimum |
-| lg | 18 / 28 | Lead text, citizen-facing body |
+| sm | 14 / 20 | Body in dense operator tools, table cells, help text |
+| base | 16 / 24 | Body default, assistant/chat body minimum |
+| lg | 18 / 28 | Lead text, chat message body |
 | xl | 20 / 28 | Section titles |
 | 2xl | 24 / 32 | Page titles (tools) |
-| 3xl | 30 / 36 | Page titles (citizen pages) |
+| 3xl | 30 / 36 | Page titles (user-facing app pages) |
 
 Font choice per character (always with system fallback):
 - Calm/neutral tools: a robust sans with good digits (e.g. "Source Sans 3", "IBM Plex Sans", "Public Sans", "Noto Sans").
-- Friendly citizen services: a humanist sans (e.g. "Nunito Sans", "Fira Sans", "Open Sans").
-- If the organization prescribes a brand font, use that instead.
-- Check that the font handles accented characters (ë, ï, é) and long compound words well.
+- Friendly user-facing apps: a humanist sans (e.g. "Nunito Sans", "Fira Sans", "Open Sans").
+- If the product already defines a brand font, use that instead.
+- Check that the font handles accented characters (é, ü, ñ), long words and code/monospace snippets well.
 
 ## Color tokens template (CSS variables)
 ```css
@@ -55,10 +55,10 @@ Dark mode, if supported: don't just invert. Use dark grays (not pure black) for 
 surfaces for higher elevation, slightly desaturated accents, and recheck contrast.
 
 ## Layout patterns
-- **Internal tool / CMS:** left side navigation (collapsible), top bar with search and user menu, page header (title + primary action right-aligned), content max-width ~1200–1440px.
-- **Citizen service:** simple top header, single centered column max ~720px for forms, step indicator, help/contact block.
+- **Operator tool (e.g. Observatory):** left side navigation (collapsible), top bar with search and user menu, page header (title + primary action right-aligned), content max-width ~1200–1440px.
+- **Personal assistant view (e.g. Aura chat):** simple top header or slim sidebar, single centered column max ~720–800px for the conversation or form, clear composer, help nearby.
 - **Detail page:** header with title, status badge and actions. Main column with content plus a side column for metadata and history on wide screens (stacked on mobile).
-- **Lists:** toolbar (search, quick filters, primary action) → table → pagination ("1–25 van 312").
+- **Lists:** toolbar (search, quick filters, primary action) → table → pagination ("1–25 of 312").
 
 ## shadcn/ui + Tailwind notes
 - Theme through the CSS variables in `globals.css`/`index.css`, not by hardcoding colors in components.

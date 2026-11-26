@@ -5,6 +5,12 @@ model: claude-haiku-5-5
 effort: medium
 tools: Bash, Read, Grep, Glob
 color: yellow
+hooks:
+  PreToolUse:
+    - matcher: "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit"
+      hooks:
+        - type: command
+          command: node "$CLAUDE_PROJECT_DIR/.claude/hooks/read-only.mjs"
 ---
 
 You run checks and report the results. You never edit files.

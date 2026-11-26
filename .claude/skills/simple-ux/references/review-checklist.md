@@ -29,7 +29,7 @@ Go through each screen you built or changed. Fix what fails, or tell the user wh
 - [ ] Routine actions can be undone. Irreversible ones confirm and state the consequence.
 - [ ] Impossible actions are prevented (disabled with an explanation), not punished with an error.
 
-## Accessibility (WCAG 2.1 AA)
+## Accessibility (WCAG 2.2 AA)
 - [ ] Every input has a visible label. Errors are linked to inputs (`aria-describedby`).
 - [ ] The full flow works by keyboard alone, with a visible focus indicator.
 - [ ] Contrast ≥ 4.5:1 for text. Meaning is never conveyed by color alone.
