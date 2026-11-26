@@ -50,7 +50,7 @@ As soon as a slice reports (don't wait for the others), launch a `reviewer` on i
 
 ## 5. Merge and ship
 
-1. Merge each reviewed slice into the feature branch, one at a time, in dependency order: `git merge --no-ff <slice branch>`, then `node scripts/check-changed.mjs` against `HEAD~1` plus `uv run python tooling/architecture/validate-import-boundaries.py`, `validate-service-isolation.py` and `validate-frontend-boundaries.py`. Fix a break before the next merge; return semantic conflicts to the slice owner.
+1. Merge each reviewed slice into the feature branch, one at a time, in dependency order: `git merge --no-ff <slice branch>`, then `node scripts/check-changed.mjs` against `HEAD~1` plus `uv run python tooling/architecture/check.py --base HEAD~1`. Fix a break before the next merge; return semantic conflicts to the slice owner.
 2. Apply what the agents listed as "Needed outside my scope", then rerun the checks.
 3. For real UI features: one `ux-evaluator` per affected app, in parallel, each on its own worktree's dev server. Then use the feature in the browser yourself. After renames or contract changes: one `drift-checker`.
 4. Push the feature branch and open the PR into `dev` (`create-pr`). The full verify runs in CI; fix failures from `gh pr checks` / `gh run view <id> --log-failed`. Never merge the PR, never push `main` or `dev`, never force-push.
