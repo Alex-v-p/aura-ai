@@ -1,22 +1,8 @@
-export class CalendarSessionHydrator {
-  private token = '';
-  private pending: Promise<void> | null = null;
-  private epoch = 0;
+import { CsrfSession } from '@aura/aura-http';
 
-  constructor(private readonly loadToken: () => Promise<string>, private readonly sessionChanged: () => Error) {}
-
-  clearSession(): void { this.epoch += 1; this.token = ''; this.pending = null; }
-  currentToken(): string { return this.token; }
-
-  async ensure(): Promise<void> {
-    if (this.token) return;
-    if (this.pending) return this.pending;
-    const epoch = this.epoch;
-    const pending = this.loadToken().then((token) => {
-      if (epoch !== this.epoch) throw this.sessionChanged();
-      this.token = token;
-    });
-    this.pending = pending;
-    try { await pending; } finally { if (this.pending === pending) this.pending = null; }
-  }
-}
+/**
+ * Caches the session CSRF token for the calendar API. Behaviour lives in the shared
+ * `CsrfSession`: concurrent loads are deduplicated, a load in flight when the session is
+ * cleared rejects with `sessionChanged()`, and a failed load is retried on the next `ensure()`.
+ */
+export class CalendarSessionHydrator extends CsrfSession {}
