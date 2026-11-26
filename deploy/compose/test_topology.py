@@ -7,6 +7,7 @@ import re
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -15,6 +16,19 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / "deploy/tests"))
+
+import garage_bootstrap_harness as garage  # noqa: E402
+
+
+def images_env() -> dict[str, str]:
+    """Pinned third-party image references (deploy/images.env)."""
+    entries: dict[str, str] = {}
+    for line in (ROOT / "deploy/images.env").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            entries[key] = value
+    return entries
 
 
 def service_block(compose: str, name: str, next_name: str) -> str:
@@ -766,7 +780,10 @@ class ComposeTopologyTests(unittest.TestCase):
     def test_core_postgres_uses_pgvector_postgresql_17_without_new_exposure(self) -> None:
         postgres = service_block(self.compose, "aura-core-postgres", "aura-nats")
 
-        self.assertIn("image: ${AURA_CORE_POSTGRES_IMAGE:-pgvector/pgvector:pg17}", postgres)
+        self.assertIn(
+            "image: ${AURA_CORE_POSTGRES_IMAGE:-" + images_env()["AURA_CORE_POSTGRES_IMAGE"] + "}",
+            postgres,
+        )
         self.assertIn("aura-core-database-password", postgres)
         self.assertIn(
             "${AURA_STATE_ROOT:?encrypted state root is required}/"
@@ -842,254 +859,604 @@ class ComposeTopologyTests(unittest.TestCase):
             self.assertTrue(any(matches(a, consumed) for a in subscribe_allow), consumed)
 
     def test_garage_is_private_digest_qualified_and_core_only(self) -> None:
-        garage = service_block(self.compose, "aura-garage", "aura-garage-config")
-        config = service_block(self.compose, "aura-garage-config", "aura-garage-bootstrap")
-        bootstrap = service_block(
-            self.compose, "aura-garage-bootstrap", "observatory-garage-bootstrap"
-        )
-        api = service_block(self.compose, "aura-core-api", "aura-core-worker")
-        observatory_api = service_block(
-            self.compose, "observatory-api", "observatory-worker"
-        )
-        worker = service_block(
-            self.compose, "aura-core-worker", "aura-core-migrate"
-        )
+        # Each property is asserted on its own parsed service. The previous
+        # text-slice version cut "observatory-garage-bootstrap" up to
+        # "aura-evaluation-runner-garage-bootstrap", which silently included
+        # the two run-evidence bootstraps in between, so its "no read grant"
+        # assertion saw the run-evidence API's legitimate read/write grant.
+        services = garage.compose_services()
+        images = images_env()
+        garage_service = services["aura-garage"]
+        config = services["aura-garage-config"]
+        config_text = service_block(self.compose, "aura-garage-config", "aura-garage-bootstrap")
+        bootstrap = services["aura-garage-bootstrap"]
+        observatory_bootstrap = services["observatory-garage-bootstrap"]
+        evaluation_runner_bootstrap = services["aura-evaluation-runner-garage-bootstrap"]
+        observatory_api_bootstrap = services["observatory-api-garage-bootstrap"]
+        api = services["aura-core-api"]
+        worker = services["aura-core-worker"]
+        observatory_api = services["observatory-api"]
+        observatory_worker = services["observatory-worker"]
         environment = (ROOT / ".env.example").read_text(encoding="utf-8")
-        runner = (ROOT / "deploy/compose/run-full-stack-e2e.sh").read_text(
-            encoding="utf-8"
-        )
+        runner = (ROOT / "deploy/compose/run-full-stack-e2e.sh").read_text(encoding="utf-8")
         observatory_runner = (ROOT / "deploy/compose/run-observatory-full-stack-e2e.sh").read_text(
             encoding="utf-8"
         )
+        library = garage.LIB.read_text(encoding="utf-8")
 
-        self.assertIn(
-            "image: ${AURA_GARAGE_IMAGE:-dxflrs/garage:v2.1.0@sha256:"
-            "4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a}",
-            garage,
+        garage_image = "${AURA_GARAGE_IMAGE:-" + images["AURA_GARAGE_IMAGE"] + "}"
+        self.assertEqual(
+            images["AURA_GARAGE_IMAGE"],
+            "dxflrs/garage:v2.1.0@sha256:"
+            "4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a",
         )
-        self.assertIn("rpc_secret", config)
-        self.assertIn("AURA_GARAGE_IMAGE must use a sha256 digest", config)
-        self.assertIn(
-            "AURA_GARAGE_IMAGE=dxflrs/garage:v2.1.0@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a",
-            environment,
-        )
+        self.assertEqual(garage_image, garage_service["image"])
+        self.assertIn("rpc_secret", config_text)
+        self.assertIn("AURA_GARAGE_IMAGE must use a sha256 digest", config_text)
+        self.assertIn(f"AURA_GARAGE_IMAGE={images['AURA_GARAGE_IMAGE']}", environment)
         self.assertIn("printf 'GK000000000000000000000000\\n'", runner)
         self.assertIn(
             'write_fixture_secret observatory-garage-access-key "$(random_access_key)"',
             observatory_runner,
         )
-        self.assertIn("entrypoint: [/garage]", garage)
-        self.assertIn("command: [--config, /run/garage-config/garage.toml, server]", garage)
+        self.assertEqual(["/garage"], garage_service["entrypoint"])
+        self.assertEqual(
+            ["--config", "/run/garage-config/garage.toml", "server"], garage_service["command"]
+        )
+        self.assertEqual(
+            ["CMD", "/garage", "--config", "/run/garage-config/garage.toml", "status"],
+            garage_service["healthcheck"]["test"],
+        )
+        self.assertNotIn("/bin/sh", repr(garage_service))
+        self.assertEqual(
+            "${AURA_GARAGE_CONFIG_IMAGE:-" + images["AURA_GARAGE_CONFIG_IMAGE"] + "}",
+            config["image"],
+        )
+        self.assertEqual("none", config["network_mode"])
+        self.assertIn("/run/secrets/aura-garage-rpc-secret", config_text)
+
+        self.assertEqual(
+            "deploy/docker/garage-bootstrap.Dockerfile", bootstrap["build"]["dockerfile"]
+        )
+        self.assertEqual(garage_image, bootstrap["build"]["args"]["GARAGE_IMAGE"])
+        self.assertEqual("assign", bootstrap["environment"]["GARAGE_BOOTSTRAP_LAYOUT"])
+        self.assertIn("node id 2>/dev/null | cut -d@ -f1", library)
         self.assertIn(
-            "test: [CMD, /garage, --config, /run/garage-config/garage.toml, status]",
-            garage,
+            "${AURA_STATE_ROOT:?encrypted state root is required}/aura-garage:/var/lib/garage:ro",
+            bootstrap["volumes"],
         )
-        self.assertNotIn("/bin/sh", garage)
-        self.assertIn(
-            "image: ${AURA_GARAGE_CONFIG_IMAGE:-busybox:1.37.0@sha256:"
-            "bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e}",
-            config,
+        self.assertEqual(["aura-garage-access-key", "aura-garage-secret-key"], bootstrap["secrets"])
+        self.assertNotIn("observatory-garage-access-key", repr(bootstrap))
+        self.assertNotIn("observatory-garage-secret-key", repr(bootstrap))
+        self.assertIn("aura-object-storage", garage_service["networks"])
+        self.assertEqual(["aura-object-storage"], bootstrap["networks"])
+
+        self.assertIn("observatory-object-storage", garage_service["networks"])
+        self.assertEqual(
+            ["observatory-garage-access-key", "observatory-garage-secret-key"],
+            observatory_bootstrap["secrets"],
         )
-        self.assertIn("network_mode: none", config)
-        self.assertIn("/run/secrets/aura-garage-rpc-secret", config)
-        self.assertIn("garage-bootstrap.Dockerfile", bootstrap)
-        self.assertIn("GARAGE_IMAGE:", bootstrap)
-        self.assertIn("node id 2>/dev/null | cut -d@ -f1", bootstrap)
-        self.assertIn("/var/lib/garage:ro", bootstrap)
-        self.assertNotIn("observatory-garage-access-key", bootstrap)
-        self.assertNotIn("observatory-garage-secret-key", bootstrap)
-        self.assertIn("aura-object-storage", garage)
-        self.assertIn("aura-object-storage", bootstrap)
-        observatory_bootstrap = service_block(
-            self.compose,
-            "observatory-garage-bootstrap",
-            "aura-evaluation-runner-garage-bootstrap",
+        observatory_environment = observatory_bootstrap["environment"]
+        self.assertEqual(
+            "AURA_OBSERVATORY_GARAGE_BUCKET", observatory_environment["GARAGE_BOOTSTRAP_BUCKET_VAR"]
         )
-        evaluation_runner_bootstrap = service_block(
-            self.compose,
-            "aura-evaluation-runner-garage-bootstrap",
-            "observatory-api-garage-bootstrap",
+        self.assertEqual(
+            "AURA_GARAGE_BUCKET", observatory_environment["GARAGE_BOOTSTRAP_DISTINCT_BUCKET_VARS"]
         )
-        observatory_api_bootstrap = service_block(
-            self.compose,
-            "observatory-api-garage-bootstrap",
-            "observatory-judge-garage-bootstrap",
+        self.assertEqual(
+            "${AURA_GARAGE_BUCKET:-aura-documents}", observatory_environment["AURA_GARAGE_BUCKET"]
         )
-        observatory_worker = service_block(
-            self.compose, "observatory-worker", "observatory-migrate"
+        self.assertEqual(["observatory-object-storage"], observatory_bootstrap["networks"])
+        self.assertEqual("write-only", observatory_environment["GARAGE_BOOTSTRAP_GRANT"])
+        observatory_run = garage.run_bootstrap("observatory-garage-bootstrap")
+        self.assertEqual(0, observatory_run.returncode, observatory_run.stderr)
+        self.assertEqual("W", observatory_run.final_flags)
+        allows = [line for line in observatory_run.operations if line.startswith("bucket allow ")]
+        self.assertEqual(1, len(allows))
+        self.assertTrue(allows[0].startswith("bucket allow --write --key "))
+        self.assertFalse(any("--read" in line for line in allows))
+        self.assertTrue(
+            any(line.startswith("bucket deny --read --key") for line in observatory_run.operations)
         )
-        self.assertIn("observatory-object-storage", garage)
-        self.assertIn("observatory-garage-access-key", observatory_bootstrap)
-        self.assertIn("observatory-garage-secret-key", observatory_bootstrap)
-        self.assertIn("AURA_OBSERVATORY_GARAGE_BUCKET", observatory_bootstrap)
-        self.assertIn("networks: [observatory-object-storage]", observatory_bootstrap)
-        self.assertIn("bucket allow --write --key", observatory_bootstrap)
-        self.assertNotIn("bucket allow --read", observatory_bootstrap)
-        self.assertIn("bucket deny --read --key", observatory_bootstrap)
-        self.assertIn("bucket deny --owner --key", observatory_bootstrap)
-        self.assertIn("bucket info", observatory_bootstrap)
-        self.assertIn("permission verification failed closed", observatory_bootstrap)
-        self.assertIn("extract_permission_flags()", observatory_bootstrap)
-        self.assertIn('permission_flags}" != "W"', observatory_bootstrap)
-        self.assertNotIn("has_read_grant=", observatory_bootstrap)
-        self.assertNotIn("has_owner_grant=", observatory_bootstrap)
-        self.assertNotIn("has_write_grant=", observatory_bootstrap)
-        self.assertIn("AURA_GARAGE_BUCKET:", observatory_bootstrap)
-        self.assertIn('if [ -z "$${AURA_GARAGE_BUCKET}" ]', observatory_bootstrap)
-        self.assertIn('[ -n "$${AURA_GARAGE_BUCKET}" ]', observatory_bootstrap)
-        self.assertIn("extract_authorized_buckets()", observatory_bootstrap)
-        self.assertIn("==== BUCKETS FOR THIS KEY ====", observatory_bootstrap)
-        self.assertIn("Permissions", observatory_bootstrap)
-        self.assertIn("Global aliases", observatory_bootstrap)
-        self.assertIn("Local aliases", observatory_bootstrap)
-        self.assertIn("length(fields[2]) != 16", observatory_bootstrap)
-        self.assertIn("unexpected preexisting bucket grant", observatory_bootstrap)
-        self.assertIn("grant verification failed closed", observatory_bootstrap)
-        self.assertIn(
-            "aura-garage-bootstrap: {condition: service_completed_successfully}",
-            observatory_bootstrap,
+        self.assertTrue(
+            any(line.startswith("bucket deny --owner --key") for line in observatory_run.operations)
         )
-        self.assertIn("observatory-garage-access-key", observatory_worker)
-        self.assertIn("observatory-garage-secret-key", observatory_worker)
-        self.assertIn("observatory-object-storage", observatory_worker)
-        self.assertIn(
-            "aura-evaluation-runner-garage-access-key", evaluation_runner_bootstrap
+        self.assertEqual(
+            {"condition": "service_completed_successfully"},
+            observatory_bootstrap["depends_on"]["aura-garage-bootstrap"],
         )
-        self.assertIn(
-            "aura-evaluation-runner-garage-secret-key", evaluation_runner_bootstrap
+        for fragment in (
+            "extract_authorized_buckets()",
+            "extract_permission_flags()",
+            "==== BUCKETS FOR THIS KEY ====",
+            "Global aliases",
+            "Local aliases",
+            "length(fields[2]) != 16",
+            "unexpected preexisting bucket grant",
+            "grant verification failed closed",
+            "permission verification failed closed",
+        ):
+            self.assertIn(fragment, library)
+        for legacy_probe in ("has_read_grant=", "has_owner_grant=", "has_write_grant="):
+            self.assertNotIn(legacy_probe, library)
+
+        self.assertIn("observatory-garage-access-key", observatory_worker["secrets"])
+        self.assertIn("observatory-garage-secret-key", observatory_worker["secrets"])
+        self.assertIn("observatory-object-storage", observatory_worker["networks"])
+        self.assertEqual(
+            [
+                "aura-evaluation-runner-garage-access-key",
+                "aura-evaluation-runner-garage-secret-key",
+            ],
+            evaluation_runner_bootstrap["secrets"],
         )
-        self.assertNotIn("observatory-garage-access-key", evaluation_runner_bootstrap)
-        self.assertNotIn("observatory-api-garage-access-key", evaluation_runner_bootstrap)
-        self.assertIn("bucket allow --read --write --key", evaluation_runner_bootstrap)
-        self.assertIn("bucket deny --owner --key", evaluation_runner_bootstrap)
-        self.assertIn('permissions}" != "RW"', evaluation_runner_bootstrap)
-        self.assertIn(
-            "observatory-garage-bootstrap: {condition: service_completed_successfully}",
-            evaluation_runner_bootstrap,
+        self.assertEqual(
+            "read-write", evaluation_runner_bootstrap["environment"]["GARAGE_BOOTSTRAP_GRANT"]
         )
-        self.assertIn("observatory-api-garage-access-key", observatory_api_bootstrap)
-        self.assertIn("observatory-api-garage-secret-key", observatory_api_bootstrap)
-        self.assertIn("bucket allow --write --key", observatory_api_bootstrap)
-        self.assertIn("bucket deny --read --key", observatory_api_bootstrap)
-        self.assertIn("bucket deny --owner --key", observatory_api_bootstrap)
-        self.assertIn('permission_flags}" != "W"', observatory_api_bootstrap)
-        self.assertIn("observatory-api-garage-access-key", observatory_api)
-        self.assertIn("observatory-api-garage-secret-key", observatory_api)
-        self.assertIn("observatory-object-storage", observatory_api)
-        self.assertIn(
-            "observatory-api-garage-bootstrap: {condition: service_completed_successfully}",
-            observatory_api,
+        self.assertEqual(
+            {"condition": "service_completed_successfully"},
+            evaluation_runner_bootstrap["depends_on"]["observatory-garage-bootstrap"],
         )
-        self.assertIn("aura-garage-bootstrap: {condition: service_completed_successfully}", api)
-        self.assertIn("aura-garage-bootstrap: {condition: service_completed_successfully}", worker)
-        self.assertIn("AURA_OBJECT_STORAGE_ENDPOINT: http://aura-garage:3900", api)
-        self.assertIn("AURA_OBJECT_STORAGE_ENDPOINT: http://aura-garage:3900", worker)
-        self.assertIn("aura-garage-access-key", api)
-        self.assertIn("aura-garage-secret-key", api)
-        self.assertNotIn("ports:", garage)
-        self.assertNotIn("aura-frontend", garage)
+        self.assertEqual(
+            ["observatory-api-garage-access-key", "observatory-api-garage-secret-key"],
+            observatory_api_bootstrap["secrets"],
+        )
+        self.assertEqual(
+            "write-only", observatory_api_bootstrap["environment"]["GARAGE_BOOTSTRAP_GRANT"]
+        )
+        self.assertIn("observatory-api-garage-access-key", observatory_api["secrets"])
+        self.assertIn("observatory-api-garage-secret-key", observatory_api["secrets"])
+        self.assertIn("observatory-object-storage", observatory_api["networks"])
+        self.assertEqual(
+            {"condition": "service_completed_successfully"},
+            observatory_api["depends_on"]["observatory-api-garage-bootstrap"],
+        )
+        for core_service in (api, worker):
+            self.assertEqual(
+                {"condition": "service_completed_successfully"},
+                core_service["depends_on"]["aura-garage-bootstrap"],
+            )
+            self.assertEqual(
+                "http://aura-garage:3900",
+                core_service["environment"]["AURA_OBJECT_STORAGE_ENDPOINT"],
+            )
+        self.assertIn("aura-garage-access-key", api["secrets"])
+        self.assertIn("aura-garage-secret-key", api["secrets"])
+        self.assertNotIn("ports", garage_service)
+        self.assertNotIn("aura-frontend", garage_service["networks"])
         self.assertIn("  aura-object-storage:\n    internal: true", self.compose)
 
-    def test_observatory_garage_bootstrap_rendered_command_is_shell_valid(self) -> None:
-        document = yaml.safe_load(self.compose)
-        command = document["services"]["observatory-garage-bootstrap"]["command"][0]
-        # Compose converts $$ escapes to literal shell dollars before invoking
-        # the service entrypoint. Validate the folded command after that
-        # interpolation step so multiline YAML cannot hide shell syntax errors.
-        rendered = command.replace("$$", "$")
-        result = subprocess.run(
-            ["/bin/sh", "-n"],
-            input=rendered,
-            text=True,
-            capture_output=True,
-            check=False,
+    # Grant contract per identity: (key secret prefix, grant mode, bucket
+    # variable, bucket mode, distinct bucket variables).
+    GARAGE_BOOTSTRAP_CONTRACT = {
+        "aura-garage-bootstrap": (
+            "aura-garage",
+            "read-write",
+            "AURA_GARAGE_BUCKET",
+            "create",
+            "",
+        ),
+        "aura-artifacts-garage-bootstrap": (
+            "aura-artifact",
+            "read-write",
+            "AURA_ARTIFACT_STORAGE_BUCKET",
+            "create",
+            "AURA_GARAGE_BUCKET AURA_OBSERVATORY_GARAGE_BUCKET "
+            "AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET",
+        ),
+        "observatory-garage-bootstrap": (
+            "observatory-garage",
+            "write-only",
+            "AURA_OBSERVATORY_GARAGE_BUCKET",
+            "create",
+            "AURA_GARAGE_BUCKET",
+        ),
+        "observatory-run-evidence-garage-bootstrap": (
+            "observatory-run-evidence-worker",
+            "write-only",
+            "AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET",
+            "create",
+            "AURA_GARAGE_BUCKET AURA_OBSERVATORY_GARAGE_BUCKET",
+        ),
+        "observatory-run-evidence-api-garage-bootstrap": (
+            "observatory-run-evidence-api",
+            "read-write",
+            "AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET",
+            "existing",
+            "",
+        ),
+        "aura-evaluation-runner-garage-bootstrap": (
+            "aura-evaluation-runner-garage",
+            "read-write",
+            "AURA_OBSERVATORY_GARAGE_BUCKET",
+            "create",
+            "AURA_GARAGE_BUCKET",
+        ),
+        "observatory-api-garage-bootstrap": (
+            "observatory-api-garage",
+            "write-only",
+            "AURA_OBSERVATORY_GARAGE_BUCKET",
+            "existing",
+            "",
+        ),
+        "observatory-judge-garage-bootstrap": (
+            "observatory-judge-garage",
+            "read-only",
+            "AURA_OBSERVATORY_GARAGE_BUCKET",
+            "existing",
+            "",
+        ),
+    }
+
+    def test_every_garage_bootstrap_runs_the_shared_script_with_its_own_identity(self) -> None:
+        services = garage.compose_services()
+        bootstraps = {name for name in services if name.endswith("garage-bootstrap")}
+        self.assertEqual(set(self.GARAGE_BOOTSTRAP_CONTRACT), bootstraps)
+        self.assertEqual(set(garage.BOOTSTRAP_SERVICES), bootstraps)
+        garage_image = "${AURA_GARAGE_IMAGE:-" + images_env()["AURA_GARAGE_IMAGE"] + "}"
+        for name, (
+            key,
+            grant,
+            bucket_var,
+            mode,
+            distinct,
+        ) in self.GARAGE_BOOTSTRAP_CONTRACT.items():
+            service = services[name]
+            environment = service["environment"]
+            with self.subTest(service=name):
+                self.assertEqual(
+                    "deploy/docker/garage-bootstrap.Dockerfile", service["build"]["dockerfile"]
+                )
+                self.assertNotIn("entrypoint", service)
+                self.assertNotIn("command", service)
+                self.assertNotIn("ports", service)
+                self.assertEqual("no", service["restart"])
+                self.assertEqual(garage_image, environment["AURA_GARAGE_IMAGE"])
+                self.assertEqual([f"{key}-access-key", f"{key}-secret-key"], service["secrets"])
+                self.assertEqual(
+                    f"/run/secrets/{key}-access-key",
+                    environment["GARAGE_BOOTSTRAP_ACCESS_KEY_FILE"],
+                )
+                self.assertEqual(
+                    f"/run/secrets/{key}-secret-key",
+                    environment["GARAGE_BOOTSTRAP_SECRET_KEY_FILE"],
+                )
+                self.assertEqual(grant, environment["GARAGE_BOOTSTRAP_GRANT"])
+                self.assertEqual(bucket_var, environment["GARAGE_BOOTSTRAP_BUCKET_VAR"])
+                self.assertIn(bucket_var, environment)
+                self.assertEqual(mode, environment["GARAGE_BOOTSTRAP_BUCKET_MODE"])
+                self.assertEqual(
+                    distinct, environment.get("GARAGE_BOOTSTRAP_DISTINCT_BUCKET_VARS", "")
+                )
+                for variable in distinct.split():
+                    self.assertIn(variable, environment)
+                self.assertEqual(
+                    "assign" if name == "aura-garage-bootstrap" else None,
+                    environment.get("GARAGE_BOOTSTRAP_LAYOUT"),
+                )
+                for volume in service["volumes"]:
+                    self.assertTrue(volume.endswith(":ro"), volume)
+
+    def test_garage_bootstrap_image_runs_exactly_the_shared_library(self) -> None:
+        entrypoint = garage.ENTRYPOINT.read_text(encoding="utf-8")
+        dockerfile = garage.DOCKERFILE.read_text(encoding="utf-8")
+        # The test harness reproduces these three statements, so any other
+        # logic in the entrypoint would escape the behavioral tests.
+        statements = [
+            line for line in entrypoint.splitlines() if line.strip() and not line.startswith("#")
+        ]
+        self.assertEqual(
+            ["set -eu", '. "${0%/*}/garage-bootstrap-lib.sh"', "garage_bootstrap_main"], statements
         )
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(
+            "COPY --chmod=0444 deploy/docker/garage-bootstrap-lib.sh "
+            "/opt/aura/garage-bootstrap/garage-bootstrap-lib.sh",
+            dockerfile,
+        )
+        self.assertIn(
+            "COPY --chmod=0555 deploy/docker/garage-bootstrap.sh "
+            "/opt/aura/garage-bootstrap/garage-bootstrap.sh",
+            dockerfile,
+        )
+        self.assertIn('ENTRYPOINT ["/opt/aura/garage-bootstrap/garage-bootstrap.sh"]', dockerfile)
+        for script in (garage.LIB, garage.ENTRYPOINT):
+            result = subprocess.run(
+                [garage.SH, "-n", script.as_posix()], text=True, capture_output=True, check=False
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+        library = garage.LIB.read_text(encoding="utf-8")
+        self.assertNotIn("set -x", library)
+        self.assertNotIn('echo "${access_key}"', library)
+        self.assertNotIn('echo "${secret_key}"', library)
+        self.assertIn("unset access_key secret_key", library)
+
+    def test_every_garage_bootstrap_grants_exactly_its_mode(self) -> None:
+        for name, (
+            _key,
+            grant,
+            _bucket_var,
+            mode,
+            _distinct,
+        ) in self.GARAGE_BOOTSTRAP_CONTRACT.items():
+            for key_exists in (False, True):
+                with self.subTest(service=name, key_exists=key_exists):
+                    run = garage.run_bootstrap(name, key_exists=key_exists)
+                    self.assertEqual(0, run.returncode, run.stderr)
+                    self.assertEqual("", run.stdout)
+                    self.assertEqual(garage.EXPECTED_FLAGS[grant], run.final_flags)
+                    allows = [line for line in run.operations if line.startswith("bucket allow ")]
+                    denies = [
+                        line.split(" --key ")[0]
+                        for line in run.operations
+                        if line.startswith("bucket deny ")
+                    ]
+                    expected_allow = {
+                        "read-write": "bucket allow --read --write --key ",
+                        "write-only": "bucket allow --write --key ",
+                        "read-only": "bucket allow --read --key ",
+                    }[grant]
+                    expected_denies = {
+                        "read-write": ["bucket deny --owner"],
+                        "write-only": ["bucket deny --read", "bucket deny --owner"],
+                        "read-only": ["bucket deny --write", "bucket deny --owner"],
+                    }[grant]
+                    self.assertEqual(1, len(allows))
+                    self.assertTrue(allows[0].startswith(expected_allow), allows[0])
+                    self.assertEqual(expected_denies, denies)
+                    allow_index = run.operations.index(allows[0])
+                    self.assertTrue(
+                        all(
+                            run.operations.index(line) > allow_index
+                            for line in run.operations
+                            if line.startswith("bucket deny ")
+                        )
+                    )
+                    # Verification re-reads both views after the grant.
+                    self.assertTrue(run.operations[-2].startswith("bucket info "))
+                    self.assertTrue(run.operations[-1].startswith("key info "))
+                    self.assertEqual(
+                        name == "aura-garage-bootstrap",
+                        any(line.startswith("layout ") for line in run.operations),
+                    )
+                    self.assertEqual(
+                        not key_exists,
+                        any(line.startswith("key import ") for line in run.operations),
+                    )
+                    self.assertEqual(
+                        mode == "create",
+                        any(line.startswith("bucket create ") for line in run.operations),
+                    )
+
+    def test_every_garage_bootstrap_fails_closed_without_leaking_credentials(self) -> None:
+        access_key = "GKabcdef0123456789abcdef01"  # gitleaks:allow
+        secret_key = "0123456789abcdef" * 4  # gitleaks:allow
+        for name, (
+            _key,
+            grant,
+            _bucket_var,
+            mode,
+            _distinct,
+        ) in self.GARAGE_BOOTSTRAP_CONTRACT.items():
+            stages = ["key import", "bucket allow"]
+            stages += {
+                "read-write": ["bucket deny --owner"],
+                "write-only": ["bucket deny --read", "bucket deny --owner"],
+                "read-only": ["bucket deny --write", "bucket deny --owner"],
+            }[grant]
+            if mode == "create":
+                stages.append("bucket create")
+            for stage in stages:
+                with self.subTest(service=name, stage=stage):
+                    run = garage.run_bootstrap(
+                        name, access_key=access_key, secret_key=secret_key, fail=stage
+                    )
+                    self.assertEqual(78, run.returncode, run.stderr)
+                    self.assertEqual("", run.stdout)
+                    self.assertEqual(1, len(run.stderr.splitlines()), run.stderr)
+                    self.assertTrue(run.stderr.endswith("failed closed\n"), run.stderr)
+                    self.assertNotIn(access_key, run.stderr)
+                    self.assertNotIn(secret_key, run.stderr)
+                    self.assertTrue(run.operations[-1].startswith(stage), run.operations)
+
+    def test_garage_bootstrap_rejects_unexpected_and_unparseable_grants(self) -> None:
+        unrelated = "RW  fedcba9876543210  unrelated-bucket"
+        for name in self.GARAGE_BOOTSTRAP_CONTRACT:
+            for rows, message in (
+                (unrelated, "unexpected preexisting bucket grant"),
+                ("RW  not-a-garage-id  aura-documents", "grant table could not be parsed safely"),
+                ("unexpected-unparsed-row", "grant table could not be parsed safely"),
+            ):
+                with self.subTest(service=name, rows=rows):
+                    run = garage.run_bootstrap(name, key_exists=True, extra_rows=rows)
+                    self.assertEqual(78, run.returncode)
+                    self.assertIn(message, run.stderr)
+                    self.assertFalse(
+                        any(line.startswith("bucket allow ") for line in run.operations)
+                    )
+        # A grant on a bucket that must stay distinct is refused even when it
+        # is the bucket another identity legitimately owns.
+        for name, (
+            _key,
+            _grant,
+            _bucket_var,
+            _mode,
+            distinct,
+        ) in self.GARAGE_BOOTSTRAP_CONTRACT.items():
+            environment = garage.service_environment(name)
+            for variable in distinct.split():
+                with self.subTest(service=name, distinct=variable):
+                    run = garage.run_bootstrap(
+                        name,
+                        key_exists=True,
+                        extra_rows=f"RW  fedcba9876543210  {environment[variable]}",
+                    )
+                    self.assertEqual(78, run.returncode)
+                    self.assertIn("unexpected preexisting bucket grant", run.stderr)
+
+    def test_garage_bootstrap_verifies_compact_permission_flags(self) -> None:
+        # A pre-existing owner (or other) permission that a deny fails to
+        # remove must not pass verification.
+        for name, (
+            _key,
+            grant,
+            _bucket_var,
+            _mode,
+            _distinct,
+        ) in self.GARAGE_BOOTSTRAP_CONTRACT.items():
+            expected = garage.EXPECTED_FLAGS[grant]
+            with self.subTest(service=name):
+                run = garage.run_bootstrap(
+                    name, key_exists=True, bucket_exists=True, initial_flags="RWO", ignore_deny=True
+                )
+                self.assertEqual(78, run.returncode)
+                self.assertIn(
+                    f"permission verification failed closed (expected {expected})", run.stderr
+                )
+
+    def test_garage_bootstrap_rejects_bad_configuration_before_touching_garage(self) -> None:
+        cases: list[tuple[str, dict[str, str], int, str]] = [
+            (
+                "aura-garage-bootstrap",
+                {"AURA_GARAGE_IMAGE": "dxflrs/garage:v2.1.0"},
+                64,
+                "AURA_GARAGE_IMAGE must use a sha256 digest",
+            ),
+            (
+                "aura-garage-bootstrap",
+                {"AURA_GARAGE_BUCKET": ""},
+                78,
+                "Core Garage bucket is required",
+            ),
+            (
+                "observatory-garage-bootstrap",
+                {"AURA_GARAGE_BUCKET": ""},
+                78,
+                "must be configured and distinct",
+            ),
+            (
+                "observatory-garage-bootstrap",
+                {"AURA_GARAGE_BUCKET": "aura-observatory-evaluation"},
+                78,
+                "must be configured and distinct",
+            ),
+            (
+                "observatory-run-evidence-garage-bootstrap",
+                {"AURA_OBSERVATORY_GARAGE_BUCKET": "aura-observatory-run-evidence"},
+                78,
+                "must be configured and distinct",
+            ),
+            (
+                "aura-artifacts-garage-bootstrap",
+                {"AURA_ARTIFACT_STORAGE_BUCKET": "aura-documents"},
+                78,
+                "bucket must be exactly aura-artifacts",
+            ),
+            (
+                "aura-artifacts-garage-bootstrap",
+                {"AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET": "aura-artifacts"},
+                78,
+                "must be configured and distinct",
+            ),
+            (
+                "observatory-api-garage-bootstrap",
+                {"GARAGE_BOOTSTRAP_ACCESS_KEY_FILE": "/nonexistent"},
+                78,
+                "Observatory API Garage identity is incomplete",
+            ),
+            (
+                "observatory-judge-garage-bootstrap",
+                {"GARAGE_BOOTSTRAP_GRANT": "owner"},
+                78,
+                "grant mode",
+            ),
+            (
+                "observatory-judge-garage-bootstrap",
+                {"GARAGE_BOOTSTRAP_BUCKET_VAR": "bad name"},
+                78,
+                "invalid variable name",
+            ),
+        ]
+        for name, env, code, message in cases:
+            with self.subTest(service=name, env=env):
+                run = garage.run_bootstrap(name, env=env)
+                self.assertEqual(code, run.returncode, run.stderr)
+                self.assertIn(message, run.stderr)
+                self.assertEqual([], run.operations)
+
+    def test_garage_bootstrap_existing_mode_never_creates_the_bucket(self) -> None:
+        for name, (
+            _key,
+            _grant,
+            _bucket_var,
+            mode,
+            _distinct,
+        ) in self.GARAGE_BOOTSTRAP_CONTRACT.items():
+            if mode != "existing":
+                continue
+            with self.subTest(service=name):
+                run = garage.run_bootstrap(name, bucket_exists=False)
+                self.assertEqual(78, run.returncode)
+                self.assertIn("bucket is unavailable", run.stderr)
+                self.assertFalse(any(line.startswith("bucket create") for line in run.operations))
+                self.assertFalse(any(line.startswith("bucket allow") for line in run.operations))
+
+    def test_core_garage_bootstrap_requires_a_node_identity(self) -> None:
+        run = garage.run_bootstrap("aura-garage-bootstrap", env={"FAKE_NO_NODE_ID": "1"})
+        self.assertEqual(1, run.returncode)
+        self.assertEqual("Garage node identity unavailable\n", run.stderr)
+        self.assertFalse(any(line.startswith("layout assign") for line in run.operations))
 
     def test_observatory_garage_bootstrap_reuses_core_layout_and_keeps_grants_fail_closed(
         self,
     ) -> None:
-        document = yaml.safe_load(self.compose)
-        service = document["services"]["observatory-garage-bootstrap"]
-        command = service["command"][0]
-
+        service = garage.compose_services()["observatory-garage-bootstrap"]
         self.assertEqual(
             service["depends_on"]["aura-garage-bootstrap"]["condition"],
             "service_completed_successfully",
         )
+        self.assertNotIn("GARAGE_BOOTSTRAP_LAYOUT", service["environment"])
+        run = garage.run_bootstrap("observatory-garage-bootstrap")
+        self.assertEqual(0, run.returncode, run.stderr)
         for forbidden in ("node id", "layout show", "layout assign", "layout apply"):
-            self.assertNotIn(forbidden, command)
-
+            self.assertFalse(any(line.startswith(forbidden) for line in run.operations))
         self.assertEqual(
             service["secrets"],
             ["observatory-garage-access-key", "observatory-garage-secret-key"],
         )
-        self.assertIn("AURA_OBSERVATORY_GARAGE_BUCKET", command)
-        for verification in (
-            "key info",
-            "bucket info",
-            "bucket allow --write --key",
-            "bucket deny --read --key",
-            "bucket deny --owner --key",
-            "permission verification failed closed",
-            "grant verification failed closed",
-        ):
-            self.assertIn(verification, command)
 
     def test_observatory_garage_rendered_command_reaches_grant_and_verification(self) -> None:
-        document = yaml.safe_load(self.compose)
-        command = document["services"]["observatory-garage-bootstrap"]["command"][0]
-        rendered = command.replace("$$", "$")
-        self.assertNotIn("#", rendered)
-        for statement in (
-            "bucket deny --read --key",
-            "bucket deny --owner --key",
-            "bucket allow --write --key",
-            "bucket info",
-            "key info",
-        ):
-            self.assertIn(statement, rendered)
+        library = garage.LIB.read_text(encoding="utf-8")
+        self.assertNotIn(">/dev/null 2>&1 || true", library)
         self.assertLess(
-            rendered.index("bucket allow --write --key"),
-            rendered.index("bucket deny --read --key"),
-        )
-        self.assertNotIn(
-            "bucket deny --read --key \"${access_key}\" "
-            "\"${AURA_OBSERVATORY_GARAGE_BUCKET}\" >/dev/null 2>&1 || true",
-            rendered,
-        )
-        self.assertNotIn(
-            "bucket deny --owner --key \"${access_key}\" "
-            "\"${AURA_OBSERVATORY_GARAGE_BUCKET}\" >/dev/null 2>&1 || true",
-            rendered,
+            library.index("bucket allow ${allow_flags} --key"),
+            library.index('bucket deny "${deny_flag}" --key'),
         )
         self.assertLess(
-            rendered.index("bucket allow --write --key"),
-            rendered.index("permission verification failed closed"),
+            library.index("bucket allow ${allow_flags} --key"),
+            library.index("permission verification failed closed"),
         )
 
         with tempfile.TemporaryDirectory(prefix="aura-garage-bootstrap-") as directory:
             root = Path(directory)
-            fake_garage = root / "garage"
             access_key = "GK111111111111111111111111"
             log = root / "garage.log"
             key_info_count = root / "key-info-count"
             bucket_info_count = root / "bucket-info-count"
             key_info_count.write_text("0", encoding="utf-8")
             bucket_info_count.write_text("0", encoding="utf-8")
-            fake_garage.write_text(
+            fake_garage = (
                 "#!/bin/sh\n"
-                "printf '%s\\n' \"$*\" >> \"$GARAGE_TEST_LOG\"\n"
-                "case \"$*\" in\n"
+                'printf \'%s\\n\' "$*" >> "$GARAGE_TEST_LOG"\n'
+                'case "$*" in\n'
                 "  *' status') exit 0 ;;\n"
                 "  *' node id') printf 'node@local\\n'; exit 0 ;;\n"
                 "  *' layout show') printf 'node\\nCurrent cluster layout version: "
                 "1\\n'; exit 0 ;;\n"
                 "  *' key info'*)\n"
-                "    count=$(cat \"$GARAGE_TEST_KEY_INFO_COUNT\")\n"
+                '    count=$(cat "$GARAGE_TEST_KEY_INFO_COUNT")\n'
                 "    count=$((count + 1))\n"
-                "    printf '%s' \"$count\" > \"$GARAGE_TEST_KEY_INFO_COUNT\"\n"
-                "    if [ \"$count\" -eq 1 ]; then\n"
+                '    printf \'%s\' "$count" > "$GARAGE_TEST_KEY_INFO_COUNT"\n'
+                '    if [ "$count" -eq 1 ]; then\n'
                 "      printf 'Key name: fixture\\n==== BUCKETS FOR THIS KEY ====\\n"
                 "Permissions  ID  Global aliases  Local aliases\\n'\n"
                 "    else\n"
@@ -1099,54 +1466,31 @@ class ComposeTopologyTests(unittest.TestCase):
                 "    fi\n"
                 "    exit 0 ;;\n"
                 "  *' bucket info'*)\n"
-                "    count=$(cat \"$GARAGE_TEST_BUCKET_INFO_COUNT\")\n"
+                '    count=$(cat "$GARAGE_TEST_BUCKET_INFO_COUNT")\n'
                 "    count=$((count + 1))\n"
-                "    printf '%s' \"$count\" > \"$GARAGE_TEST_BUCKET_INFO_COUNT\"\n"
+                '    printf \'%s\' "$count" > "$GARAGE_TEST_BUCKET_INFO_COUNT"\n'
                 "    if [ \"$count\" -gt 1 ]; then printf 'W  7f4d8e7b11112222  %s\\n\\n' "
-                "\"$GARAGE_TEST_ACCESS_KEY\"; fi\n"
+                '"$GARAGE_TEST_ACCESS_KEY"; fi\n'
                 "    exit 0 ;;\n"
                 "  *' bucket allow '*) exit 0 ;;\n"
                 "  *' bucket deny '*)\n"
-                "    if [ \"${GARAGE_TEST_FAIL_DENY:-0}\" -eq 1 ]; then exit 1; fi\n"
+                '    if [ "${GARAGE_TEST_FAIL_DENY:-0}" -eq 1 ]; then exit 1; fi\n'
                 "    exit 0 ;;\n"
                 "  *' key import '*) exit 0 ;;\n"
                 "esac\n"
-                "exit 0\n",
-                encoding="utf-8",
+                "exit 0\n"
             )
-            fake_garage.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
-            access_file = root / "access-key"
-            secret_file = root / "secret-key"
-            config_file = root / "garage.toml"
-            access_file.write_text(access_key + "\n", encoding="utf-8")
-            secret_file.write_text("secret\n", encoding="utf-8")
-            config_file.write_text("config\n", encoding="utf-8")
-            rendered = rendered.replace(
-                "/garage --config", f"{fake_garage} --config"
-            )
-            rendered = rendered.replace(
-                "/run/secrets/observatory-garage-access-key", str(access_file)
-            )
-            rendered = rendered.replace(
-                "/run/secrets/observatory-garage-secret-key", str(secret_file)
-            )
-            rendered = rendered.replace("/run/garage-config/garage.toml", str(config_file))
-            result = subprocess.run(
-                ["/bin/sh", "-ec", rendered],
-                env={
-                    **os.environ,
-                    "AURA_GARAGE_IMAGE": "garage:test@sha256:" + "a" * 64,
-                    "AURA_GARAGE_BUCKET": "aura-documents",
-                    "AURA_OBSERVATORY_GARAGE_BUCKET": "aura-observatory-evaluation",
-                    "GARAGE_TEST_LOG": str(log),
-                    "GARAGE_TEST_KEY_INFO_COUNT": str(key_info_count),
-                    "GARAGE_TEST_BUCKET_INFO_COUNT": str(bucket_info_count),
-                    "GARAGE_TEST_ACCESS_KEY": access_key,
-                },
-                text=True,
-                capture_output=True,
-                check=False,
-                timeout=10,
+            test_env = {
+                "GARAGE_TEST_LOG": log.as_posix(),
+                "GARAGE_TEST_KEY_INFO_COUNT": key_info_count.as_posix(),
+                "GARAGE_TEST_BUCKET_INFO_COUNT": bucket_info_count.as_posix(),
+                "GARAGE_TEST_ACCESS_KEY": access_key,
+            }
+            result = garage.run_bootstrap(
+                "observatory-garage-bootstrap",
+                access_key=access_key,
+                env=test_env,
+                fake_garage=fake_garage,
             )
             self.assertEqual(0, result.returncode, result.stderr)
             operations = log.read_text(encoding="utf-8").splitlines()
@@ -1174,23 +1518,11 @@ class ComposeTopologyTests(unittest.TestCase):
             log.write_text("", encoding="utf-8")
             key_info_count.write_text("0", encoding="utf-8")
             bucket_info_count.write_text("0", encoding="utf-8")
-            failed_deny = subprocess.run(
-                ["/bin/sh", "-ec", rendered],
-                env={
-                    **os.environ,
-                    "AURA_GARAGE_IMAGE": "garage:test@sha256:" + "a" * 64,
-                    "AURA_GARAGE_BUCKET": "aura-documents",
-                    "AURA_OBSERVATORY_GARAGE_BUCKET": "aura-observatory-evaluation",
-                    "GARAGE_TEST_LOG": str(log),
-                    "GARAGE_TEST_KEY_INFO_COUNT": str(key_info_count),
-                    "GARAGE_TEST_BUCKET_INFO_COUNT": str(bucket_info_count),
-                    "GARAGE_TEST_ACCESS_KEY": access_key,
-                    "GARAGE_TEST_FAIL_DENY": "1",
-                },
-                text=True,
-                capture_output=True,
-                check=False,
-                timeout=10,
+            failed_deny = garage.run_bootstrap(
+                "observatory-garage-bootstrap",
+                access_key=access_key,
+                env={**test_env, "GARAGE_TEST_FAIL_DENY": "1"},
+                fake_garage=fake_garage,
             )
             self.assertEqual(78, failed_deny.returncode)
             failed_operations = log.read_text(encoding="utf-8").splitlines()
@@ -1201,16 +1533,6 @@ class ComposeTopologyTests(unittest.TestCase):
             self.assertEqual(1, sum("key info" in line for line in failed_operations))
 
     def test_observatory_garage_parser_matches_pinned_bucket_table(self) -> None:
-        document = yaml.safe_load(self.compose)
-        command = document["services"]["observatory-garage-bootstrap"]["command"][0]
-        rendered = command.replace("$$", "$")
-        match = re.search(
-            r"extract_authorized_buckets\(\) \{.*?\| awk .*? '(?P<program>.*?)'; \};",
-            rendered,
-            flags=re.DOTALL,
-        )
-        self.assertIsNotNone(match)
-        assert match is not None
         expected = "aura-observatory-evaluation"
         fresh_fixture = (
             "Key name: fixture\n"
@@ -1219,113 +1541,54 @@ class ComposeTopologyTests(unittest.TestCase):
             "Permissions  ID  Global aliases  Local aliases\n"
         )
         target_fixture = fresh_fixture + " W  7f4d8e7b11112222  aura-observatory-evaluation\n"
-        result = subprocess.run(
-            ["awk", "-v", f"expected={expected}", match.group("program")],
-            input=fresh_fixture,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("", result.stdout.strip())
-
-        target = subprocess.run(
-            ["awk", "-v", f"expected={expected}", match.group("program")],
-            input=target_fixture,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(0, target.returncode, target.stderr)
-        self.assertEqual(expected, target.stdout.strip())
-
-        combined = subprocess.run(
-            ["awk", "-v", f"expected={expected}", match.group("program")],
-            input=(
-                target_fixture
-                + " W  1234567890abcdef  unrelated-bucket\n"
+        self.assertEqual([], garage.parse_key_info(fresh_fixture, expected))
+        self.assertEqual([expected], garage.parse_key_info(target_fixture, expected))
+        self.assertEqual(
+            [expected, "unrelated-bucket"],
+            garage.parse_key_info(
+                target_fixture + " W  1234567890abcdef  unrelated-bucket\n", expected
             ),
-            text=True,
-            capture_output=True,
-            check=False,
         )
-        self.assertEqual(0, combined.returncode, combined.stderr)
-        self.assertEqual([expected, "unrelated-bucket"], combined.stdout.splitlines())
-
-        unexpected_fixture = fresh_fixture + " W  1234567890abcdef  unrelated-bucket\n"
-        unexpected = subprocess.run(
-            ["awk", "-v", f"expected={expected}", match.group("program")],
-            input=unexpected_fixture,
-            text=True,
-            capture_output=True,
-            check=False,
+        self.assertEqual(
+            ["unrelated-bucket"],
+            garage.parse_key_info(
+                fresh_fixture + " W  1234567890abcdef  unrelated-bucket\n", expected
+            ),
         )
-        self.assertEqual(0, unexpected.returncode, unexpected.stderr)
-        self.assertEqual("unrelated-bucket", unexpected.stdout.strip())
+        # Rows that cannot be parsed are reported, never skipped.
+        self.assertEqual(
+            [garage.PARSE_ERROR],
+            garage.parse_key_info(fresh_fixture + " W  not-hex  unrelated-bucket\n", expected),
+        )
 
     def test_observatory_garage_bootstrap_rejects_missing_core_bucket(self) -> None:
-        document = yaml.safe_load(self.compose)
-        command = document["services"]["observatory-garage-bootstrap"]["command"][0]
-        rendered = command.replace("$$", "$")
-        guard_match = re.search(
-            r'if \[ -z "\$\{AURA_GARAGE_BUCKET\}" \].*?fi;',
-            rendered,
-        )
-        self.assertIsNotNone(guard_match)
-        assert guard_match is not None
-        self.assertIn('[ -n "${AURA_GARAGE_BUCKET}" ]', rendered)
-        result = subprocess.run(
-            ["/bin/sh", "-c", guard_match.group(0)],
-            env={
-                **os.environ,
-                "AURA_GARAGE_BUCKET": "",
-                "AURA_OBSERVATORY_GARAGE_BUCKET": "aura-observatory-evaluation",
-            },
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(78, result.returncode)
+        run = garage.run_bootstrap("observatory-garage-bootstrap", env={"AURA_GARAGE_BUCKET": ""})
+        self.assertEqual(78, run.returncode)
+        self.assertEqual([], run.operations)
 
     def test_observatory_garage_permission_flags_require_exact_write_row(self) -> None:
-        document = yaml.safe_load(self.compose)
-        command = document["services"]["observatory-garage-bootstrap"]["command"][0]
-        rendered = command.replace("$$", "$")
-        match = re.search(
-            r"extract_permission_flags\(\) \{.*?\| awk .*? '(?P<program>.*?)'; \};",
-            rendered,
-            flags=re.DOTALL,
-        )
-        self.assertIsNotNone(match)
-        assert match is not None
         access_key = "GK111111111111111111111111"
         for flags in ("W", "R", "RW", "WO", "RWO"):
-            result = subprocess.run(
-                ["awk", "-v", f"key={access_key}", match.group("program")],
-                input=f"{flags}  7f4d8e7b11112222  {access_key}\n",
-                text=True,
-                capture_output=True,
-                check=False,
+            result = garage.permission_flags(
+                f"{flags}  7f4d8e7b11112222  {access_key}\n", access_key
             )
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertEqual(flags, result.stdout.strip())
-            verification = subprocess.run(
-                ["/bin/sh", "-c", 'if [ "$1" != "W" ]; then exit 78; fi', "sh", flags],
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-            self.assertEqual(0 if flags == "W" else 78, verification.returncode)
-
-        missing = subprocess.run(
-            ["awk", "-v", f"key={access_key}", match.group("program")],
-            input="Permissions  ID  Global aliases  Local aliases\n",
-            text=True,
-            capture_output=True,
-            check=False,
+        missing = garage.permission_flags(
+            "Permissions  ID  Global aliases  Local aliases\n", access_key
         )
         self.assertNotEqual(0, missing.returncode)
         self.assertEqual("", missing.stdout.strip())
+        # Only the exact compact flag passes; extra R or O fails closed.
+        for flags in ("R", "RW", "WO", "RWO"):
+            run = garage.run_bootstrap(
+                "observatory-garage-bootstrap",
+                key_exists=True,
+                bucket_exists=True,
+                initial_flags=flags,
+                ignore_deny=True,
+            )
+            self.assertEqual(78, run.returncode, flags)
 
     def test_document_parser_isolated_from_credentials_and_general_egress(self) -> None:
         parser = service_block(self.compose, "aura-document-parser", "aura-garage")
@@ -1423,6 +1686,8 @@ class ComposeTopologyTests(unittest.TestCase):
                 "aura-core-worker",
                 "aura-garage",
                 "aura-garage-bootstrap",
+                # Generated-artifact identity (AURA-0142), private to Core.
+                "aura-artifacts-garage-bootstrap",
             },
             "observatory-object-storage": {
                 "aura-garage",
@@ -1569,6 +1834,159 @@ class ComposeTopologyTests(unittest.TestCase):
             )
             return json.loads(result.stdout)
 
+    VALKEY_SERVICES = (
+        ("compose.yaml", "aura-valkey", "aura-valkey-password"),
+        ("compose.yaml", "observatory-session", "observatory-session-password"),
+        ("deploy/compose/local-identity.yaml", "authentik-valkey", "authentik-valkey-password"),
+    )
+
+    def test_valkey_passwords_never_reach_argv(self) -> None:
+        for path, name, secret in self.VALKEY_SERVICES:
+            document = yaml.safe_load((ROOT / path).read_text(encoding="utf-8"))
+            service = document["services"][name]
+            with self.subTest(service=name):
+                command = " ".join(service["command"])
+                probe = " ".join(service["healthcheck"]["test"])
+                self.assertEqual(
+                    f"/run/secrets/{secret}", service["environment"]["VALKEY_PASSWORD_FILE"]
+                )
+                self.assertEqual([secret], service["secrets"])
+                for text in (command, probe):
+                    self.assertNotIn("--requirepass", text)
+                    self.assertNotIn("valkey-cli -a", text)
+                    self.assertNotIn("VALKEY_PASSWORD=", text)
+                self.assertIn("exec valkey-server /run/valkey/valkey.conf ", command)
+                self.assertIn("REDISCLI_AUTH=", probe)
+                self.assertIn(
+                    "/run/valkey:rw,noexec,nosuid,nodev,size=64k,mode=0700", service["tmpfs"]
+                )
+                password = 'pa"ss\\word with spaces'
+                result = self._run_valkey_start(service, password)
+                self.assertEqual(0, result["code"], result["stderr"])
+                self.assertNotIn("pa", result["argv"])
+                self.assertIn("/valkey.conf\n", result["argv"])
+                self.assertEqual('requirepass "pa\\"ss\\\\word with spaces"\n', result["config"])
+                rejected = self._run_valkey_start(service, "line1\nline2")
+                self.assertEqual(78, rejected["code"])
+                self.assertEqual("", rejected["config"])
+                self.assertEqual("", rejected["argv"])
+
+    def _run_valkey_start(self, service: dict, password: str) -> dict:
+        command = service["command"][0].replace("$$", "$")
+        with tempfile.TemporaryDirectory(prefix="aura-valkey-start-") as directory:
+            root = Path(directory)
+            (root / "run").mkdir()
+            argv_file = root / "argv"
+            fake = root / "valkey-server"
+            fake.write_text(
+                '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$FAKE_ARGV"\n', encoding="utf-8", newline="\n"
+            )
+            secret = root / "secret"
+            secret.write_text(password + "\n", encoding="utf-8", newline="\n")
+            command = command.replace("/run/valkey/", (root / "run").as_posix() + "/")
+            command = command.replace(
+                "exec valkey-server", f'exec "{Path(garage.SH).as_posix()}" "{fake.as_posix()}"'
+            )
+            # Run from a file: passing backslash-quote sequences through a
+            # Windows command line would mangle them before sh sees them.
+            script = root / "start.sh"
+            script.write_text(command + "\n", encoding="utf-8", newline="\n")
+            result = subprocess.run(
+                [garage.SH, "-e", script.as_posix()],
+                env={
+                    **os.environ,
+                    "VALKEY_PASSWORD_FILE": secret.as_posix(),
+                    "FAKE_ARGV": argv_file.as_posix(),
+                },
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=10,
+            )
+            config = root / "run" / "valkey.conf"
+            if config.exists() and os.name != "nt":
+                self.assertEqual(0o600, config.stat().st_mode & 0o777)
+            return {
+                "code": result.returncode,
+                "stderr": result.stderr,
+                "argv": argv_file.read_text(encoding="utf-8") if argv_file.exists() else "",
+                "config": config.read_text(encoding="utf-8") if config.exists() else "",
+            }
+
+    PROCESS_PROBES = {
+        "aura-core-scheduler": (
+            "aura-scheduler.Dockerfile",
+            [
+                b"/app/.venv/bin/python",
+                b"-c",
+                b"from aura_core.entrypoints.scheduler.app import main; main()",
+            ],
+        ),
+        "aura-evaluation-runner": (
+            "aura-evaluation-runner.Dockerfile",
+            [b"/app/.venv/bin/python", b"-m", b"aura_core.entrypoints.evaluation_runner.main"],
+        ),
+        "observatory-worker": (
+            "aura-observatory.Dockerfile",
+            [b"/app/.venv/bin/python", b"-m", b"aura_observatory.entrypoints.worker"],
+        ),
+        "aura-core-worker": (
+            "aura-worker.Dockerfile",
+            [
+                b"/app/.venv/bin/python",
+                b"-c",
+                b"from aura_core.entrypoints.worker.app import main; main()",
+            ],
+        ),
+    }
+
+    def test_long_running_backends_have_real_process_liveness_probes(self) -> None:
+        services = garage.compose_services()
+        for name, (dockerfile_name, target) in self.PROCESS_PROBES.items():
+            with self.subTest(service=name):
+                test = services[name]["healthcheck"]["test"]
+                self.assertEqual(["CMD", "/app/.venv/bin/python", "-c"], test[:3])
+                self.assertEqual(4, len(test))
+                probe = test[3]
+                self.assertNotIn("import aura_", probe)
+                compile(probe, f"<{name}-healthcheck>", "exec")
+                # The probe looks for exactly what the image's CMD runs.
+                dockerfile = (ROOT / "deploy/docker" / dockerfile_name).read_text(encoding="utf-8")
+                self.assertIn(target[-1].decode(), dockerfile)
+                self_probe = [b"/app/.venv/bin/python", b"-c", probe.encode()]
+                wrong = [*target[:-1], b"aura_core.entrypoints.other"]
+                self.assertEqual(0, self._run_probe(probe, [self_probe, target]))
+                self.assertNotEqual(0, self._run_probe(probe, [self_probe]))
+                self.assertNotEqual(0, self._run_probe(probe, [self_probe, wrong]))
+                if name == "aura-core-worker":
+                    # uv's own argv ends with the same code; only the Python
+                    # child it starts counts as alive.
+                    uv_parent = [b"uv", b"run", b"python", *target[1:]]
+                    self.assertNotEqual(0, self._run_probe(probe, [uv_parent]))
+                    child = [b"python", *target[1:]]
+                    self.assertEqual(0, self._run_probe(probe, [uv_parent, child]))
+
+    def _run_probe(self, probe: str, processes: list[list[bytes]]) -> int:
+        with tempfile.TemporaryDirectory(prefix="aura-proc-") as directory:
+            proc = Path(directory) / "proc"
+            proc.mkdir()
+            (proc / "self").mkdir()
+            for index, argv in enumerate(processes, start=100):
+                (proc / str(index)).mkdir()
+                (proc / str(index) / "cmdline").write_bytes(b"\0".join(argv) + b"\0")
+            isolated = probe.replace('"/proc', f'"{proc.as_posix()}')
+            return subprocess.run(
+                [sys.executable, "-c", isolated], capture_output=True, check=False, timeout=10
+            ).returncode
+
+    def test_nats_healthcheck_probes_its_monitoring_endpoint(self) -> None:
+        nats = garage.compose_services()["aura-nats"]
+        entrypoint = (ROOT / "deploy/docker/nats-entrypoint.sh").read_text(encoding="utf-8")
+        self.assertIn("http_port: 8222", entrypoint)
+        self.assertEqual("CMD-SHELL", nats["healthcheck"]["test"][0])
+        self.assertIn("http://127.0.0.1:8222/healthz", nats["healthcheck"]["test"][1])
+        self.assertNotIn("ports", nats)
+
     def test_local_http_observatory_postgres_healthcheck_has_no_nul(self) -> None:
         rendered = self._render_local_http_compose_config()
         test = rendered["services"]["observatory-postgres"]["healthcheck"]["test"]
@@ -1593,7 +2011,9 @@ class ComposeTopologyTests(unittest.TestCase):
 
     def test_core_postgres_image_is_inherited_by_local_and_e2e_overlays(self) -> None:
         postgres = service_block(self.compose, "aura-core-postgres", "aura-nats")
-        expected_image = "image: ${AURA_CORE_POSTGRES_IMAGE:-pgvector/pgvector:pg17}"
+        expected_image = (
+            "image: ${AURA_CORE_POSTGRES_IMAGE:-" + images_env()["AURA_CORE_POSTGRES_IMAGE"] + "}"
+        )
 
         self.assertIn(expected_image, postgres)
         for path in (
@@ -1630,7 +2050,7 @@ class ComposeTopologyTests(unittest.TestCase):
         digest = "sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c"
 
         self.assertIn(digest, identity)
-        self.assertIn(f"AUTHENTIK_IMAGE=ghcr.io/goauthentik/server@{digest}", environment)
+        self.assertIn(f"AUTHENTIK_IMAGE=ghcr.io/goauthentik/server:2026.5.7@{digest}", environment)
         self.assertIn('case "$${AUTHENTIK_IMAGE}" in *@sha256:*)', identity)
 
     def test_local_http_is_explicit_loopback_only_identity_mode(self) -> None:
@@ -1784,7 +2204,12 @@ class ComposeTopologyTests(unittest.TestCase):
 
     def test_local_http_documents_urls_stop_and_explicit_disposable_reset(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        docs_readme = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+        # The stack guide moved from docs/README.md to the local-stack runbook (DX-D-8);
+        # docs/README.md must still point to it.
+        docs_readme = (ROOT / "docs/runbooks/local-stack.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "runbooks/local-stack.md", (ROOT / "docs/README.md").read_text(encoding="utf-8")
+        )
         for document in (readme, docs_readme):
             self.assertIn("./deploy/compose/local-http.sh up", document)
             self.assertIn("./deploy/compose/local-http.sh down", document)

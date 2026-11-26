@@ -24,6 +24,17 @@ PRIVATE_NETWORKS = {
     "aura-research-static-fetcher": "aura-research-static-private",
     "aura-research-browser-fetcher": "aura-research-browser-private",
 }
+PROVIDER_BASE_IMAGE_ARGS = {
+    "aura-research-searxng": ("deploy/docker/research-searxng.Dockerfile", "SEARXNG_IMAGE"),
+    "aura-research-static-fetcher": (
+        "deploy/docker/research-static-fetcher.Dockerfile",
+        "RESEARCH_PYTHON_IMAGE",
+    ),
+    "aura-research-browser-fetcher": (
+        "deploy/docker/research-browser-fetcher.Dockerfile",
+        "PLAYWRIGHT_PYTHON_IMAGE",
+    ),
+}
 STATIC_SRC = ROOT / "services/aura-research-static-fetcher/src"
 BROWSER_SRC = ROOT / "services/aura-research-browser-fetcher/src"
 CORE_SRC = ROOT / "services/aura-core/src"
@@ -92,11 +103,322 @@ def test_seccomp_allowlist_excludes_namespace_mount_and_kernel_escape_syscalls()
     )
 
 
+SECCOMP_PROFILES = {
+    "aura-research-searxng": "deploy/research/provider-seccomp.json",
+    "aura-research-static-fetcher": "deploy/research/provider-seccomp.json",
+    "aura-research-browser-fetcher": "deploy/research/browser-provider-seccomp.json",
+}
+# Syscalls observed under SCMP_ACT_TRAP while runc + tini + CPython 3.14
+# started uvicorn, served loopback HTTP, ran httpx (sync and async), ssl,
+# getaddrinfo, subprocess (egress probe) and, for SearXNG, the entrypoint's
+# sh/kill/wait handling plus spawn/forkserver workers (ADR-0022,
+# 2026-11-26). Removing any one of them made the traced run fail.
+RUNTIME_REQUIRED_SYSCALLS = frozenset(
+    {
+        "accept4",
+        "access",
+        "arch_prctl",
+        "bind",
+        "brk",
+        "chdir",
+        "chmod",
+        "clock_nanosleep",
+        "close",
+        "close_range",
+        "connect",
+        "dup2",
+        "epoll_create1",
+        "epoll_ctl",
+        "epoll_wait",
+        "execve",
+        "exit",
+        "exit_group",
+        "fadvise64",
+        "fcntl",
+        "fstat",
+        "fstatfs",
+        "futex",
+        "getcwd",
+        "getdents64",
+        "getegid",
+        "geteuid",
+        "getgid",
+        "getpeername",
+        "getpgrp",
+        "getpid",
+        "getppid",
+        "getrandom",
+        "getsockname",
+        "getsockopt",
+        "gettid",
+        "getuid",
+        "ioctl",
+        "kill",
+        "link",
+        "listen",
+        "lseek",
+        "madvise",
+        "mkdir",
+        "mmap",
+        "mprotect",
+        "mremap",
+        "munmap",
+        "newfstatat",
+        "open",
+        "openat",
+        "pidfd_open",
+        "pipe2",
+        "poll",
+        "prctl",
+        "pread64",
+        "prlimit64",
+        "read",
+        "readlink",
+        "readlinkat",
+        "recvfrom",
+        "recvmsg",
+        "rseq",
+        "rt_sigaction",
+        "rt_sigprocmask",
+        "rt_sigreturn",
+        "rt_sigsuspend",
+        "rt_sigtimedwait",
+        "sched_getaffinity",
+        "sendmsg",
+        "sendto",
+        "set_robust_list",
+        "set_tid_address",
+        "setpgid",
+        "setsockopt",
+        "shutdown",
+        "socket",
+        "socketpair",
+        "statx",
+        "sysinfo",
+        "uname",
+        "unlink",
+        "vfork",
+        "wait4",
+        "write",
+    }
+)
+# Paths the traced runs could not reach: DNS (sendmmsg), tokio/libuv event
+# loops (epoll_pwait, eventfd2), signal and error handling, musl fork.
+ANALYSED_REQUIRED_SYSCALLS = frozenset(
+    {
+        "openat2",
+        "dup",
+        "dup3",
+        "epoll_pwait",
+        "eventfd2",
+        "sendmmsg",
+        "recvmmsg",
+        "tgkill",
+        "waitid",
+        "fork",
+        "nanosleep",
+        "ftruncate",
+        "unlinkat",
+        "renameat2",
+    }
+)
+# Chromium's namespace + seccomp-bpf sandbox (chromium_sandbox=True) and its
+# shared memory, profile lock and process-group handling.
+BROWSER_REQUIRED_SYSCALLS = frozenset(
+    {
+        "unshare",
+        "chroot",
+        "seccomp",
+        "memfd_create",
+        "fallocate",
+        "symlink",
+        "setsid",
+        "capget",
+        "capset",
+        "sched_getscheduler",
+        "timerfd_create",
+        "inotify_init1",
+    }
+)
+ALWAYS_FORBIDDEN_SYSCALLS = frozenset(
+    {
+        "mount",
+        "umount",
+        "umount2",
+        "pivot_root",
+        "setns",
+        "ptrace",
+        "reboot",
+        "kexec_load",
+        "kexec_file_load",
+        "open_by_handle_at",
+        "name_to_handle_at",
+        "init_module",
+        "finit_module",
+        "delete_module",
+        "bpf",
+        "perf_event_open",
+        "keyctl",
+        "add_key",
+        "request_key",
+        "userfaultfd",
+        "process_vm_readv",
+        "process_vm_writev",
+        "iopl",
+        "ioperm",
+        "swapon",
+        "swapoff",
+        "acct",
+        "syslog",
+        "settimeofday",
+        "clock_settime",
+        "clock_adjtime",
+        "adjtimex",
+        "quotactl",
+        "fsopen",
+        "fsmount",
+        "fsconfig",
+        "fspick",
+        "move_mount",
+        "open_tree",
+        "io_uring_setup",
+        "io_uring_enter",
+        "io_uring_register",
+        "sethostname",
+        "setdomainname",
+        "vhangup",
+        "kcmp",
+        "lookup_dcookie",
+        "uselib",
+        "personality",
+        "setuid",
+        "setgid",
+        "setresuid",
+        "setresgid",
+        "setgroups",
+    }
+)
+NAMESPACE_CLONE_FLAGS = 0x7E020000  # NEWNS|NEWCGROUP|NEWUTS|NEWIPC|NEWUSER|NEWPID|NEWNET
+
+
+def _profile(relative: str) -> dict[str, Any]:
+    value = json.loads((ROOT / relative).read_text(encoding="utf-8"))
+    assert isinstance(value, dict)
+    return cast(dict[str, Any], value)
+
+
+def _unconditional_allows(profile: dict[str, Any]) -> set[str]:
+    return {
+        name
+        for group in profile["syscalls"]
+        if group["action"] == "SCMP_ACT_ALLOW" and not group.get("args")
+        for name in group["names"]
+    }
+
+
+def _any_allows(profile: dict[str, Any]) -> set[str]:
+    """Every syscall an ALLOW rule names, with or without argument filters."""
+
+    return {
+        name
+        for group in profile["syscalls"]
+        if group["action"] == "SCMP_ACT_ALLOW"
+        for name in group["names"]
+    }
+
+
+def test_every_provider_service_applies_its_reviewed_seccomp_profile() -> None:
+    services = _services()
+    for name, relative in SECCOMP_PROFILES.items():
+        options = list(services[name]["security_opt"])
+        assert f"seccomp=./{relative}" in options
+        assert not any("unconfined" in option for option in options)
+        assert (ROOT / relative).is_file()
+
+
+@pytest.mark.parametrize("relative", sorted(set(SECCOMP_PROFILES.values())))
+def test_seccomp_profiles_deny_by_default_and_cover_runtime_syscalls(relative: str) -> None:
+    profile = _profile(relative)
+    assert profile["defaultAction"] in {
+        "SCMP_ACT_ERRNO",
+        "SCMP_ACT_KILL",
+        "SCMP_ACT_KILL_PROCESS",
+    }
+    assert set(profile["architectures"]) == {"SCMP_ARCH_X86_64", "SCMP_ARCH_AARCH64"}
+    actions = {group["action"] for group in profile["syscalls"]}
+    assert actions <= {"SCMP_ACT_ALLOW", "SCMP_ACT_ERRNO"}
+    allowed = _unconditional_allows(profile)
+    missing = (RUNTIME_REQUIRED_SYSCALLS | ANALYSED_REQUIRED_SYSCALLS) - allowed
+    assert not missing, sorted(missing)
+    # Forbidden calls must not appear in ANY allow rule, argument-filtered ones included.
+    reachable = _any_allows(profile)
+    assert not reachable & ALWAYS_FORBIDDEN_SYSCALLS, sorted(reachable & ALWAYS_FORBIDDEN_SYSCALLS)
+    # clone3 cannot be argument-filtered; ENOSYS makes glibc fall back to clone.
+    clone3 = [group for group in profile["syscalls"] if "clone3" in group["names"]]
+    assert clone3 == [{"names": ["clone3"], "action": "SCMP_ACT_ERRNO", "errnoRet": 38}]
+
+
+def test_non_browser_profile_cannot_create_namespaces() -> None:
+    profile = _profile("deploy/research/provider-seccomp.json")
+    allowed = _unconditional_allows(profile)
+    assert "unshare" not in allowed
+    assert "clone" not in allowed
+    assert not allowed & (BROWSER_REQUIRED_SYSCALLS - {"fallocate", "capget"})
+    clone_groups = [group for group in profile["syscalls"] if "clone" in group["names"]]
+    assert clone_groups == [
+        {
+            "names": ["clone"],
+            "action": "SCMP_ACT_ALLOW",
+            "args": [
+                {
+                    "index": 0,
+                    "value": NAMESPACE_CLONE_FLAGS,
+                    "valueTwo": 0,
+                    "op": "SCMP_CMP_MASKED_EQ",
+                }
+            ],
+        }
+    ]
+
+
+def test_browser_profile_adds_only_the_chromium_sandbox_surface() -> None:
+    base = _unconditional_allows(_profile("deploy/research/provider-seccomp.json"))
+    browser = _unconditional_allows(_profile("deploy/research/browser-provider-seccomp.json"))
+    assert base <= browser
+    assert BROWSER_REQUIRED_SYSCALLS <= browser
+    # User-namespace creation is the one escape-adjacent grant, justified by
+    # chromium_sandbox=True in the fetcher; mount/setns/ptrace stay denied.
+    assert {"clone", "unshare"} <= browser - base
+    browser_reachable = _any_allows(_profile("deploy/research/browser-provider-seccomp.json"))
+    assert not browser_reachable & ALWAYS_FORBIDDEN_SYSCALLS
+    fetcher = (
+        ROOT / "services/aura-research-browser-fetcher/src/aura_research_browser_fetcher/fetcher.py"
+    ).read_text(encoding="utf-8")
+    assert "chromium_sandbox=True" in fetcher
+    assert "--no-sandbox" not in fetcher
+
+
 def test_images_are_immutable_digest_references_and_fixture_has_no_secrets() -> None:
-    for service in _services().values():
-        image = str(service.get("image", ""))
-        if image:
-            assert "@sha256:" in image
+    # DEPL-9: provider images are built locally, so a digest on the local tag
+    # would only repeat the base-image digest and prove nothing about the
+    # built image. The integrity pin is the digest-pinned base image passed as
+    # a build arg and used by the Dockerfile FROM.
+    services = _services()
+    for name, (dockerfile, arg) in PROVIDER_BASE_IMAGE_ARGS.items():
+        service = services[name]
+        image = str(service["image"])
+        assert image.startswith("aura/research-")
+        assert "@sha256:" not in image
+        build = cast(dict[str, Any], service["build"])
+        assert build["dockerfile"] == dockerfile
+        build_args = cast(dict[str, str], build["args"])
+        assert "@sha256:" in build_args[arg]
+        source = (ROOT / dockerfile).read_text(encoding="utf-8")
+        assert f"FROM ${{{arg}}}" in source
+        default = next(
+            line.split("=", 1)[1] for line in source.splitlines() if line.startswith(f"ARG {arg}=")
+        )
+        assert "@sha256:" in default
     env = (ROOT / "deploy/compose/research-providers.env.example").read_text(encoding="utf-8")
     assert "BEGIN PRIVATE KEY" not in env
     assert "AURA_PROVIDER_ALLOW_UNSIGNED=true" not in env
@@ -212,8 +534,7 @@ def test_search_adapter_posts_query_body_without_query_string_or_access_logging(
 
 def test_browser_backend_streams_and_bounds_before_route_fulfilment() -> None:
     source = (
-        ROOT
-        / "services/aura-research-browser-fetcher/src/aura_research_browser_fetcher/fetcher.py"
+        ROOT / "services/aura-research-browser-fetcher/src/aura_research_browser_fetcher/fetcher.py"
     ).read_text(encoding="utf-8")
     assert "aiter_raw()" in source
     assert "_stream_bounded_body" in source
@@ -698,9 +1019,7 @@ async def test_core_rejects_provider_response_with_wrong_request_correlation() -
             )
         )
         document = next(
-            item["document"]
-            for item in fixture["cases"]
-            if item["caseId"] == "valid-fetch-result"
+            item["document"] for item in fixture["cases"] if item["caseId"] == "valid-fetch-result"
         )
         request = StaticFetchRequest.model_validate(
             {
@@ -753,6 +1072,7 @@ def test_provider_rejects_expired_and_replayed_envelopes(
     try:
         module = importlib.import_module(module_name)
         from aura_core.providers.research.signing import EnvelopeSigner
+
         fixture = json.loads(
             (ROOT / "contracts/providers/research/v1/conformance-fixtures.json").read_text(
                 encoding="utf-8"
