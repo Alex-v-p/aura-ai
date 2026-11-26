@@ -15,6 +15,7 @@ ALLOWED_TOP_LEVEL = {
     ".gitignore",
     ".editorconfig",
     ".env.example",
+    ".gitattributes",
     ".pre-commit-config.yaml",
     ".python-version",
     "AGENTS.md",
