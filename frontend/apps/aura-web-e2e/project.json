@@ -1,0 +1,21 @@
+{
+  "name": "aura-web-e2e",
+  "projectType": "application",
+  "sourceRoot": "apps/aura-web-e2e/src",
+  "tags": ["scope:aura-web", "type:e2e"],
+  "implicitDependencies": ["aura-web"],
+  "targets": {
+    "e2e": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "playwright test --config apps/aura-web-e2e/playwright.config.ts"
+      }
+    },
+    "e2e-a11y": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "playwright test --config apps/aura-web-e2e/storybook.config.ts"
+      }
+    }
+  }
+}
