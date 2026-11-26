@@ -20,7 +20,18 @@ modules:
   public_api: services/aura-observatory/src/aura_observatory/entrypoints/api/app.py
   python_modules:
   - aura_observatory
-  dependencies: []
+  dependencies:
+  - aura-observatory.calibration
+  - aura-observatory.contract
+  - aura-observatory.evaluation-definitions
+  - aura-observatory.evaluation-experiments
+  - aura-observatory.evaluation-live
+  - aura-observatory.evaluation-orchestration
+  - aura-observatory.evaluation-query
+  - aura-observatory.evaluation-storage
+  - aura-observatory.local-judges
+  - aura-observatory.ports
+  - aura-observatory.query
 - id: aura-observatory.contract
   root: services/aura-observatory/src/aura_observatory/contract.py
   kind: python
@@ -46,7 +57,8 @@ modules:
   public_api: services/aura-observatory/src/aura_observatory/metrics.py
   python_modules:
   - aura_observatory.metrics
-  dependencies: []
+  dependencies:
+  - aura-observatory.package
 - id: aura-observatory.query
   root: services/aura-observatory/src/aura_observatory/query.py
   kind: python
@@ -56,6 +68,7 @@ modules:
   dependencies:
   - aura-observatory.contract
   - aura-observatory.metrics
+  - aura-observatory.package
   - aura-observatory.ports
 - id: aura-observatory.settings
   root: services/aura-observatory/src/aura_observatory/settings.py
@@ -112,7 +125,11 @@ modules:
   public_api: services/aura-observatory/src/aura_observatory/adapters/__init__.py
   python_modules:
   - aura_observatory.adapters
-  dependencies: []
+  dependencies:
+  - aura-observatory.contract
+  - aura-observatory.metrics
+  - aura-observatory.ports
+  - aura-observatory.query
 - id: aura-observatory.adapters.memory
   root: services/aura-observatory/src/aura_observatory/adapters/memory.py
   kind: python
@@ -149,8 +166,9 @@ modules:
   python_modules:
   - aura_observatory.adapters.query
   dependencies:
+  - aura-observatory.adapters
   - aura-observatory.contract
-  - aura-observatory.metrics
+  - aura-observatory.package
   - aura-observatory.ports
   - aura-observatory.query
 - id: aura-observatory.evaluation-storage
@@ -183,15 +201,7 @@ modules:
   python_modules:
   - aura_observatory.evaluation_api
   dependencies:
-  - aura-observatory.calibration
-  - aura-observatory.evaluation-definitions
-  - aura-observatory.evaluation-experiments
-  - aura-observatory.evaluation-live
-  - aura-observatory.evaluation-orchestration
-  - aura-observatory.evaluation-query
-  - aura-observatory.evaluation-storage
-  - aura-observatory.local-judges
-  - aura-observatory.ports
+  - aura-observatory.package
 - id: aura-observatory.adapters.evaluation-query
   root: services/aura-observatory/src/aura_observatory/adapters/evaluation_query.py
   kind: provider
@@ -340,7 +350,11 @@ modules:
   public_api: services/aura-observatory/src/aura_observatory/entrypoints/api/app.py
   python_modules:
   - aura_observatory.entrypoints.api
-  dependencies: []
+  dependencies:
+  - aura-observatory.adapters.query
+  - aura-observatory.auth
+  - aura-observatory.query
+  - aura-observatory.settings
 - id: aura-observatory.entrypoints.api.app
   root: services/aura-observatory/src/aura_observatory/entrypoints/api/app.py
   kind: entrypoint
@@ -349,13 +363,13 @@ modules:
   - aura_observatory.entrypoints.api.app
   dependencies:
   - aura-observatory.adapters.memory
-  - aura-observatory.adapters.query
   - aura-observatory.auth
   - aura-observatory.composition
+  - aura-observatory.entrypoints.api
+  - aura-observatory.entrypoints.api.routes
   - aura-observatory.evaluation-api
   - aura-observatory.ingest
-  - aura-observatory.operations
-  - aura-observatory.otlp
+  - aura-observatory.package
   - aura-observatory.query
   - aura-observatory.run-evidence
   - aura-observatory.settings
@@ -2612,6 +2626,7 @@ modules:
   - aura-contract.evaluation-v1
   - aura-observatory.evaluation-definitions
   - aura-observatory.evaluation-storage
+  - aura-observatory.package
   - aura-observatory.ports
 - id: aura-observatory.evaluation-experiments
   root: services/aura-observatory/src/aura_observatory/evaluation_experiments.py
@@ -3067,3 +3082,18 @@ modules:
   python_modules:
   - aura_research_static_fetcher
   dependencies: []
+- id: aura-observatory.entrypoints.api.routes
+  root: services/aura-observatory/src/aura_observatory/entrypoints/api/routes
+  kind: entrypoint
+  public_api: services/aura-observatory/src/aura_observatory/entrypoints/api/routes/__init__.py
+  python_modules:
+  - aura_observatory.entrypoints.api.routes
+  dependencies:
+  - aura-observatory.auth
+  - aura-observatory.entrypoints.api
+  - aura-observatory.ingest
+  - aura-observatory.operations
+  - aura-observatory.otlp
+  - aura-observatory.query
+  - aura-observatory.run-evidence
+  - aura-observatory.settings

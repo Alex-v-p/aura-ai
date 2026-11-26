@@ -24,9 +24,9 @@ from aura_observatory.run_evidence import (
     RunEvidenceManifest,
     RunEvidenceRepository,
     ValidatedRunEvidence,
-    _decode_cursor,
-    _encode_cursor,
-    _record_component_span,
+    decode_run_cursor,
+    encode_run_cursor,
+    record_component_span,
 )
 
 _APPROVED_MEDIA = frozenset(
@@ -242,9 +242,9 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
                 try:
                     await self._object_store.put(item.run_id, item.evidence_id, item.canonical_bytes, media_type=cast(str, value["mediaType"]), digest=cast(str, value["digest"]))
                 except Exception:
-                    _record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_write", duration_ms=(monotonic() - object_started) * 1000.0, outcome="failure", dependency="garage", error_code="object_store_unavailable", trace_id=cast(str, value["traceId"]), parent_span_id=cast(str | None, value.get("parentSpanId")), run_id=item.run_id)
+                    record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_write", duration_ms=(monotonic() - object_started) * 1000.0, outcome="failure", dependency="garage", error_code="object_store_unavailable", trace_id=cast(str, value["traceId"]), parent_span_id=cast(str | None, value.get("parentSpanId")), run_id=item.run_id)
                     raise
-                _record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_write", duration_ms=(monotonic() - object_started) * 1000.0, outcome="success", dependency="garage", trace_id=cast(str, value["traceId"]), parent_span_id=cast(str | None, value.get("parentSpanId")), run_id=item.run_id)
+                record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_write", duration_ms=(monotonic() - object_started) * 1000.0, outcome="success", dependency="garage", trace_id=cast(str, value["traceId"]), parent_span_id=cast(str | None, value.get("parentSpanId")), run_id=item.run_id)
                 record = getattr(self._metrics, "record", None)
                 if callable(record):
                     try:
@@ -279,14 +279,14 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
                         (item.run_id, item.evidence_id),
                     )
             except Exception:
-                _record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - manifest_started) * 1000.0, outcome="failure", dependency="postgresql", error_code="manifest_store_unavailable", trace_id=cast(str, value["traceId"]), parent_span_id=cast(str | None, value.get("parentSpanId")), run_id=item.run_id)
+                record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - manifest_started) * 1000.0, outcome="failure", dependency="postgresql", error_code="manifest_store_unavailable", trace_id=cast(str, value["traceId"]), parent_span_id=cast(str | None, value.get("parentSpanId")), run_id=item.run_id)
                 if object_written:
                     try:
                         await self._object_store.delete(item.run_id, item.evidence_id)
                     except Exception:
                         await self._record_orphan(item)
                 raise
-            _record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - manifest_started) * 1000.0, outcome="success", dependency="postgresql", trace_id=cast(str, value["traceId"]), parent_span_id=cast(str | None, value.get("parentSpanId")), run_id=item.run_id)
+            record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - manifest_started) * 1000.0, outcome="success", dependency="postgresql", trace_id=cast(str, value["traceId"]), parent_span_id=cast(str | None, value.get("parentSpanId")), run_id=item.run_id)
             record = getattr(self._metrics, "record", None)
             if callable(record):
                 try:
@@ -364,7 +364,7 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
 
     async def manifests(self, run_id: str, *, cursor: str | None = None, limit: int = 1000) -> tuple[list[RunEvidenceManifest], str | None]:
         limit = max(1, min(1000, int(limit)))
-        decoded = _decode_cursor(cursor)
+        decoded = decode_run_cursor(cursor)
         async with self._connection_factory() as connection:
             if isinstance(decoded, tuple):
                 result = await connection.execute("""SELECT evidence_id,event_id,run_id,trace_id,span_id,parent_span_id,sequence,step_category,evidence_kind,capture_state,media_classification,media_type,digest,byte_count,captured_at,reason FROM observatory_run_evidence_manifests WHERE run_id = %s AND (sequence,captured_at,evidence_id) > (%s,%s,%s) ORDER BY sequence,captured_at,evidence_id LIMIT %s""", (run_id, decoded[0], decoded[1], decoded[2], limit + 1))
@@ -375,14 +375,14 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
         next_cursor = None
         if len(rows) > limit and values:
             last = values[-1]
-            next_cursor = _encode_cursor((last.sequence, last.captured_at, last.evidence_id))
+            next_cursor = encode_run_cursor((last.sequence, last.captured_at, last.evidence_id))
         return values, next_cursor
 
     async def inspection_page(self, run_id: str, *, cursor: str | None = None, limit: int = 1000) -> tuple[list[RunEvidenceManifest], str | None, Mapping[str, object]]:
         """Read page and run-wide summary from one repeatable-read snapshot."""
 
         limit = max(1, min(1000, int(limit)))
-        decoded = _decode_cursor(cursor)
+        decoded = decode_run_cursor(cursor)
         async with self._connection_factory() as connection:
             # psycopg starts a transaction implicitly on the first statement
             # when autocommit is disabled.  SET TRANSACTION must therefore be
@@ -399,7 +399,7 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
                 next_cursor = None
                 if len(rows) > limit and values:
                     last = values[-1]
-                    next_cursor = _encode_cursor((last.sequence, last.captured_at, last.evidence_id))
+                    next_cursor = encode_run_cursor((last.sequence, last.captured_at, last.evidence_id))
                 counts_result = await connection.execute(
                     "SELECT capture_state,COUNT(*) FROM observatory_run_evidence_manifests WHERE run_id=%s GROUP BY capture_state",
                     (run_id,),
@@ -516,9 +516,9 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
                 try:
                     await self._object_store.delete(run_id, evidence_id)
                 except Exception:
-                    _record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_delete", duration_ms=(monotonic() - object_started) * 1000.0, outcome="failure", dependency="garage", error_code="object_store_unavailable", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                    record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_delete", duration_ms=(monotonic() - object_started) * 1000.0, outcome="failure", dependency="garage", error_code="object_store_unavailable", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
                     raise
-                _record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_delete", duration_ms=(monotonic() - object_started) * 1000.0, outcome="success", dependency="garage", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_delete", duration_ms=(monotonic() - object_started) * 1000.0, outcome="success", dependency="garage", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
                 # Garage has acknowledged the delete.  Transition the
                 # manifest and advance the durable count in one transaction;
                 # recovery will only select manifests that remain captured.
@@ -548,7 +548,7 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
                 await failure_connection.execute("INSERT INTO observatory_run_evidence_events(event_id,run_id,occurred_at) VALUES (%s,%s,%s)", (str(uuid4()), run_id, failed_at))
             failure_trace = targets[0][1] if targets else None
             failure_parent = targets[0][2] if targets else None
-            _record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.deletion_finalize", duration_ms=(monotonic() - failure_started) * 1000.0, outcome="failure", dependency="postgresql", error_code="deletion_failed", trace_id=failure_trace, parent_span_id=failure_parent, run_id=run_id)
+            record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.deletion_finalize", duration_ms=(monotonic() - failure_started) * 1000.0, outcome="failure", dependency="postgresql", error_code="deletion_failed", trace_id=failure_trace, parent_span_id=failure_parent, run_id=run_id)
             return RunEvidenceDeletion(deletion_id, run_id, "failed", _iso(requested_at), None, deleted_count, "object_delete_failed")
         completed_at = datetime.now(UTC)
         finalize_started = monotonic()
@@ -559,7 +559,7 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
             await finalize_connection.execute("UPDATE observatory_run_evidence_deletions SET status='completed',completed_at=%s,deleted_evidence_count=%s,failure_code=NULL WHERE deletion_id=%s", (completed_at, deleted_count, deletion_id))
             await finalize_connection.execute("INSERT INTO observatory_run_evidence_audit(audit_id,run_id,operation,outcome,occurred_at) VALUES (%s,%s,'delete','completed',%s)", (str(uuid4()), run_id, completed_at))
             await finalize_connection.execute("INSERT INTO observatory_run_evidence_events(event_id,run_id,occurred_at) VALUES (%s,%s,%s)", (str(uuid4()), run_id, completed_at))
-        _record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.deletion_finalize", duration_ms=(monotonic() - finalize_started) * 1000.0, outcome="success", dependency="postgresql", trace_id=finalize_trace, parent_span_id=finalize_parent, run_id=run_id)
+        record_component_span(self._metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.deletion_finalize", duration_ms=(monotonic() - finalize_started) * 1000.0, outcome="success", dependency="postgresql", trace_id=finalize_trace, parent_span_id=finalize_parent, run_id=run_id)
         return RunEvidenceDeletion(deletion_id, run_id, "completed", _iso(requested_at), _iso(completed_at), deleted_count)
 
     async def events_after(self, last_event_id: str | None = None) -> list[dict[str, object]]:

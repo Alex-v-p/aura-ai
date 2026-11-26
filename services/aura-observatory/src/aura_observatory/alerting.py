@@ -13,7 +13,9 @@ from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
-from aura_observatory.saved_queries import SavedQueryError, _COMPONENT_ID, _SAFE_LABEL, _uuid, _version, canonical_definition, utc_now
+from aura_observatory.saved_queries import COMPONENT_ID_RE, SAFE_LABEL_RE, SavedQueryError, canonical_definition, utc_now
+from aura_observatory.saved_queries import validate_uuid as _uuid
+from aura_observatory.saved_queries import validate_version as _version
 from aura_observatory.ports import AnalyticsRequest
 
 _SEVERITIES = {"info", "warning", "error", "critical"}
@@ -35,7 +37,7 @@ class AlertError(ValueError): pass
 def _valid_group_value(name: str, value: str) -> bool:
     """Validate the exact safe value domain for one analytics facet."""
     if name == "component":
-        return _COMPONENT_ID.fullmatch(value) is not None
+        return COMPONENT_ID_RE.fullmatch(value) is not None
     if name == "service_role":
         return value in _GROUP_SERVICE_ROLES
     if name == "outcome":
@@ -44,7 +46,7 @@ def _valid_group_value(name: str, value: str) -> bool:
         return value in _GROUP_REGRESSION_OUTCOMES
     if value == "all" or len(value) > 128:
         return False
-    return _SAFE_LABEL.fullmatch(value) is not None and not any(token in value.lower() for token in ("prompt", "response", "memory", "document", "filename", "credential", "bearer", "token", "secret", "password", "endpoint", "owner", "identity", "content", "argument"))
+    return SAFE_LABEL_RE.fullmatch(value) is not None and not any(token in value.lower() for token in ("prompt", "response", "memory", "document", "filename", "credential", "bearer", "token", "secret", "password", "endpoint", "owner", "identity", "content", "argument"))
 
 
 class _AcknowledgementResult(dict[str, object]):
@@ -72,7 +74,7 @@ _WINDOW_SECONDS = {
 }
 
 
-def _timestamp(value: object, name: str) -> str:
+def validate_timestamp(value: object, name: str) -> str:
     if not isinstance(value, str): raise AlertError(f"{name} is invalid")
     try: dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc: raise AlertError(f"{name} is invalid") from exc
@@ -122,12 +124,12 @@ def _analytics_request(definition: Mapping[str, object], observed: datetime) -> 
     )
 
 
-def _reference(value: object, name: str, expected: str | None = None) -> dict[str, str]:
+def validate_reference(value: object, name: str, expected: str | None = None) -> dict[str, str]:
     if not isinstance(value, Mapping) or set(value) != {"resourceType", "resourceId", "resourceVersion"} or (expected and value.get("resourceType") != expected): raise AlertError(f"{name} is invalid")
     return {"resourceType": str(value["resourceType"]), "resourceId": _uuid(value["resourceId"], f"{name} id"), "resourceVersion": _version(value["resourceVersion"], f"{name} version")}
 
 
-def _evidence(value: object) -> list[dict[str, str]]:
+def validate_evidence(value: object) -> list[dict[str, str]]:
     if not isinstance(value, list) or len(value) > 128: raise AlertError("evidence is invalid")
     out = []
     allowed = {"run", "deployment", "experiment", "regression", "analytics_snapshot", "component_health"}
@@ -138,12 +140,12 @@ def _evidence(value: object) -> list[dict[str, str]]:
         # content-bearing additions cannot cross the reference port.
         if not isinstance(item, Mapping) or set(item) != {"resourceType", "resourceId", "resourceVersion", "observedAt"}:
             raise AlertError("evidence is invalid")
-        ref = _reference(
+        ref = validate_reference(
             {key: item[key] for key in ("resourceType", "resourceId", "resourceVersion")},
             "evidence",
         )
         if ref["resourceType"] not in allowed: raise AlertError("evidence resource is invalid")
-        out.append({**ref, "observedAt": _timestamp(item["observedAt"], "observedAt")})
+        out.append({**ref, "observedAt": validate_timestamp(item["observedAt"], "observedAt")})
     return out
 
 
@@ -178,7 +180,7 @@ class AlertService:
             if set(request) != {"name", "severity", "condition", "cadence", "state", "createdAt"} or not isinstance(request["name"], str) or not 1 <= len(request["name"]) <= 120 or request["severity"] not in _SEVERITIES or request["cadence"] not in {"one_minute", "five_minutes", "fifteen_minutes", "one_hour"} or request["state"] not in _RULE_STATES:
                 raise AlertError("alert rule request is invalid")
             condition = _condition(request["condition"])
-            created_at = _timestamp(request["createdAt"], "createdAt")
+            created_at = validate_timestamp(request["createdAt"], "createdAt")
         except Exception:
             self._record("observatory_alert_evaluation_count", {"outcome": "failure"}, started=validation_started, operation="validate", outcome="failure", dependency=None, error_code="validation")
             raise
@@ -524,7 +526,7 @@ class AlertService:
             if starts_dt <= observed_dt and (ends_dt is None or observed_dt < ends_dt):
                 active_suppressions.append(item)
         suppressed = any(_suppression_matches(item, rule, grouping_id, iid) for item in active_suppressions)
-        return {"instanceId": iid, "instanceVersion": "1.0.0", "rule": {"resourceType": "alert_rule", "resourceId": rule["ruleId"], "resourceVersion": rule["ruleVersion"]}, "groupingId": grouping_id, "groupingFacets": [{"name": name, "value": value} for name, value in facets], "severity": rule["severity"], "state": state, "evidenceState": evidence["state"], "observedValue": value if isinstance(value, (int, float)) else None, "unit": evidence["unit"], "sampleSize": int(evidence["sampleSize"]), "evidence": _evidence(evidence["evidence"]), "firstObservedAt": previous.get("firstObservedAt", observed) if isinstance(previous, Mapping) else observed, "lastObservedAt": observed, "occurrenceCount": int(previous.get("occurrenceCount", 0)) + 1 if isinstance(previous, Mapping) else 1, "suppressed": suppressed, "acknowledged": bool(previous.get("acknowledged", False)) if isinstance(previous, Mapping) else False}
+        return {"instanceId": iid, "instanceVersion": "1.0.0", "rule": {"resourceType": "alert_rule", "resourceId": rule["ruleId"], "resourceVersion": rule["ruleVersion"]}, "groupingId": grouping_id, "groupingFacets": [{"name": name, "value": value} for name, value in facets], "severity": rule["severity"], "state": state, "evidenceState": evidence["state"], "observedValue": value if isinstance(value, (int, float)) else None, "unit": evidence["unit"], "sampleSize": int(evidence["sampleSize"]), "evidence": validate_evidence(evidence["evidence"]), "firstObservedAt": previous.get("firstObservedAt", observed) if isinstance(previous, Mapping) else observed, "lastObservedAt": observed, "occurrenceCount": int(previous.get("occurrenceCount", 0)) + 1 if isinstance(previous, Mapping) else 1, "suppressed": suppressed, "acknowledged": bool(previous.get("acknowledged", False)) if isinstance(previous, Mapping) else False}
 
     async def acknowledge(self, instance_id: str, request: Mapping[str, object], *, command_id: str | None = None) -> dict[str, object]:
         validation_started = monotonic()
@@ -532,7 +534,7 @@ class AlertService:
             if set(request) != {"instanceVersion", "reason", "acknowledgedAt"} or request["reason"] not in {"investigating", "known_issue", "accepted_risk", "false_positive"}: raise AlertError("acknowledgement is invalid")
             normalized = dict(request)
             normalized["instanceVersion"] = _version(request["instanceVersion"], "instance version")
-            normalized["acknowledgedAt"] = _timestamp(request["acknowledgedAt"], "acknowledgedAt")
+            normalized["acknowledgedAt"] = validate_timestamp(request["acknowledgedAt"], "acknowledgedAt")
             normalized_id = _uuid(instance_id, "instance id")
         except Exception:
             self._record("observatory_alert_acknowledgement_count", {"outcome": "failure"}, started=validation_started, operation="validate", outcome="failure", dependency=None, error_code="validation")
@@ -578,13 +580,13 @@ class AlertService:
             target = request["target"]
             if not isinstance(target, Mapping) or set(target) != {"resourceType", "resourceId", "resourceVersion"}:
                 raise AlertError("suppression target is invalid")
-            starts_at = _timestamp(request["startsAt"], "startsAt")
-            ends_at = _timestamp(request["endsAt"], "endsAt") if request["endsAt"] is not None else None
+            starts_at = validate_timestamp(request["startsAt"], "startsAt")
+            ends_at = validate_timestamp(request["endsAt"], "endsAt") if request["endsAt"] is not None else None
             starts_dt = datetime.fromisoformat(starts_at.replace("Z", "+00:00"))
             ends_dt = datetime.fromisoformat(ends_at.replace("Z", "+00:00")) if ends_at else None
             if ends_dt is not None and ends_dt <= starts_dt:
                 raise AlertError("suppression interval is invalid")
-            target_reference = _reference(target, "suppression target", {"rule": "alert_rule", "group": "alert_group", "instance": "alert_instance"}[str(request["scope"])])
+            target_reference = validate_reference(target, "suppression target", {"rule": "alert_rule", "group": "alert_group", "instance": "alert_instance"}[str(request["scope"])])
         except Exception:
             self._record("observatory_alert_suppression_count", {"operation": "validate", "outcome": "failure"}, started=validation_started, operation="validate", outcome="failure", dependency=None, error_code="validation")
             raise
@@ -639,7 +641,7 @@ class AlertService:
         try:
             normalized_id = _uuid(suppression_id, "suppression id")
             normalized_version = _version(expected_version, "suppression version") if expected_version is not None else None
-            normalized_cleared_at = _timestamp(cleared_at, "clearedAt") if cleared_at is not None else None
+            normalized_cleared_at = validate_timestamp(cleared_at, "clearedAt") if cleared_at is not None else None
         except Exception:
             self._record("observatory_alert_suppression_count", {"operation": "validate", "outcome": "failure"}, started=validation_started, operation="validate", outcome="failure", dependency=None, error_code="validation")
             raise

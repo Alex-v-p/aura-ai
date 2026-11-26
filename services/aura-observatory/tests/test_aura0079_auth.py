@@ -35,7 +35,9 @@ def _settings(**overrides: object) -> Settings:
 async def test_login_state_is_single_use_and_return_to_is_local_only() -> None:
     auth = ObservatoryAuth(_settings(), MemorySessionBackend(), MemoryLoginStateBackend())
 
-    state, nonce = await auth.begin_login("https://evil.invalid/exfiltrate")
+    state, nonce = await auth.begin_login(
+        "https://evil.invalid/exfiltrate", browser_binding="test-browser-binding"
+    )
     stored = await auth.login_states.consume(state)
     assert stored is not None
     assert stored.return_to == "/"

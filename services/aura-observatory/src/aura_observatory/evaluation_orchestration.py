@@ -30,6 +30,13 @@ from aura_observatory.evaluation_definitions import (
     DefinitionStorageError,
     DefinitionValidationError,
 )
+from aura_observatory.evaluation_orchestration_ids import (
+    deterministic_attempt_id,
+    deterministic_cancel_id,
+    deterministic_job_id,
+    deterministic_uuid,
+    format_timestamp,
+)
 from aura_observatory.evaluation_storage import ArtifactStorageError
 from aura_observatory.ports import (
     EvaluationDispatchIntent,
@@ -408,7 +415,7 @@ class EvaluationAdmission:
             "suite_id",
             "evaluator_id",
         ):
-            _require_uuid(getattr(self, name), name)
+            require_uuid(getattr(self, name), name)
         for name in (
             "request_version",
             "dataset_version",
@@ -424,8 +431,8 @@ class EvaluationAdmission:
             "full_content",
         }:
             raise OrchestrationError("capture_classification_invalid")
-        _require_utc(self.deadline_at, "deadline_at")
-        _require_utc(self.created_at, "created_at")
+        require_utc(self.deadline_at, "deadline_at")
+        require_utc(self.created_at, "created_at")
         current = now or datetime.now(UTC)
         if self.deadline_at <= current:
             raise OrchestrationError("deadline_expired")
@@ -458,7 +465,9 @@ class EvaluationAdmission:
             "capture_classification",
         )
         deadline_value = typed_data.get("deadlineAt")
-        if not isinstance(deadline_value, str) or deadline_value != _timestamp(self.deadline_at):
+        if not isinstance(deadline_value, str) or deadline_value != format_timestamp(
+            self.deadline_at
+        ):
             raise OrchestrationError("deadline_binding_mismatch")
         limits = _mapping(typed_data.get("limits"), "limits")
         execution = _mapping(limits.get("execution"), "limits.execution")
@@ -537,12 +546,12 @@ class LocalWorkAdmission:
             self.source_attempt_id,
             self.idempotency_key,
         ):
-            _require_uuid(value, "local_work_identifier")
+            require_uuid(value, "local_work_identifier")
         if self.kind not in {"judge", "calibration"}:
             raise OrchestrationError("local_work_kind_invalid")
         if not re.fullmatch(r"[0-9a-f]{64}", self.fingerprint):
             raise OrchestrationError("local_work_fingerprint_invalid")
-        _require_utc(self.available_at, "local_work_available_at")
+        require_utc(self.available_at, "local_work_available_at")
         _walk_transport(self.payload)
         if set(self.payload) == set():
             raise OrchestrationError("local_work_payload_invalid")
@@ -608,10 +617,10 @@ class EvaluationSchedule:
             "suite_id",
             "evaluator_id",
         ):
-            _require_uuid(getattr(self, name), name)
+            require_uuid(getattr(self, name), name)
         for name in ("dataset_version", "suite_version", "evaluator_version"):
             _require_identifier(getattr(self, name), name)
-        _require_utc(self.next_run_at, "next_run_at")
+        require_utc(self.next_run_at, "next_run_at")
         if not 60 <= self.cadence_seconds <= MAX_CADENCE_SECONDS:
             raise OrchestrationError("schedule_cadence_invalid")
         if not 1 <= self.deadline_seconds <= MAX_CADENCE_SECONDS:
@@ -887,7 +896,7 @@ class EvaluationOrchestrationService:
     async def enqueue_admitted_local_work(self, job_id: str) -> int:
         """Materialize local work only from the persisted admitted job/definitions."""
 
-        _require_uuid(job_id, "job_id")
+        require_uuid(job_id, "job_id")
         producer = getattr(self.repository, "enqueue_admitted_local_work", None)
         if not callable(producer):
             return 0
@@ -968,7 +977,7 @@ class EvaluationOrchestrationService:
         request.validate(now=at)
         if request.max_attempts > self.max_attempts:
             raise OrchestrationError("max_attempts_exceeds_deployment")
-        job_id = _deterministic_job_id(request.idempotency_key)
+        job_id = deterministic_job_id(request.idempotency_key)
         job = await self.repository.admit(request, job_id)
         # The adapter derives local work from the committed job and exact
         # persisted definitions.  No caller-supplied kind, payload, or
@@ -1498,7 +1507,7 @@ class InMemoryEvaluationOrchestrationRepository:
             return True
 
     async def enqueue_admitted_local_work(self, *, job_id: str, now: datetime) -> int:
-        _require_uuid(job_id, "job_id")
+        require_uuid(job_id, "job_id")
         del now
         # In-memory jobs intentionally do not invent local-judge authority.
         # Tests or local composition may enqueue an already-derived admission
@@ -1564,10 +1573,10 @@ class InMemoryEvaluationOrchestrationRepository:
             )
             self.jobs[job_id] = job
             self._idempotency[request.idempotency_key] = (job_id, fingerprint)
-            attempt_id = _deterministic_attempt_id(job_id, 1)
+            attempt_id = deterministic_attempt_id(job_id, 1)
             attempt = EvaluationAttempt(attempt_id, job_id, 1, fingerprint, next_attempt_at=now)
             self.attempts[attempt_id] = attempt
-            envelope = _runner_envelope(job, attempt, now)
+            envelope = runner_envelope(job, attempt, now)
             event_id = str(envelope["messageId"])
             self.outbox[event_id] = EvaluationOutboxEntry(
                 event_id,
@@ -1726,8 +1735,8 @@ class InMemoryEvaluationOrchestrationRepository:
                         terminal_reason=reason,
                     )
             attempt = next(a for a in self.attempts.values() if a.job_id == job_id)
-            event_id = _deterministic_cancel_id(job_id, attempt.attempt_id)
-            envelope = _cancellation_envelope(job, attempt, event_id, reason, now)
+            event_id = deterministic_cancel_id(job_id, attempt.attempt_id)
+            envelope = cancellation_envelope(job, attempt, event_id, reason, now)
             entry = EvaluationOutboxEntry(
                 event_id,
                 "evaluation.runner.cancellation_requested",
@@ -1754,7 +1763,7 @@ class InMemoryEvaluationOrchestrationRepository:
         attempt = self.attempts.get(attempt_id)
         if job is None or attempt is None or attempt.job_id != job_id:
             raise OrchestrationError("unknown_attempt")
-        _validate_result_binding(job, attempt, envelope)
+        validate_result_binding(job, attempt, envelope)
         settled_deadline = False
         if received_at >= job.admission.deadline_at and job.state not in TERMINAL_STATES:
             self.jobs[job_id] = replace(job, state=JobState.DEADLINE, updated_at=received_at)
@@ -1812,7 +1821,7 @@ class InMemoryEvaluationOrchestrationRepository:
                     failure_code=str(data.get("failureCode")),
                 )
                 next_number = attempt.attempt_number + 1
-                next_attempt_id = _deterministic_attempt_id(job_id, next_number)
+                next_attempt_id = deterministic_attempt_id(job_id, next_number)
                 next_attempt = EvaluationAttempt(
                     next_attempt_id,
                     job_id,
@@ -1821,7 +1830,7 @@ class InMemoryEvaluationOrchestrationRepository:
                     next_attempt_at=received_at + timedelta(seconds=delay),
                 )
                 self.attempts[next_attempt_id] = next_attempt
-                next_envelope = _runner_envelope(job, next_attempt, received_at)
+                next_envelope = runner_envelope(job, next_attempt, received_at)
                 next_event_id = str(next_envelope["messageId"])
                 self.outbox[next_event_id] = EvaluationOutboxEntry(
                     next_event_id,
@@ -1921,10 +1930,10 @@ class InMemoryEvaluationOrchestrationRepository:
             ):
                 if materialized >= limit or not schedule.enabled or schedule.next_run_at > now:
                     continue
-                admission = _scheduled_admission(schedule, schedule.next_run_at)
-                job_id = _deterministic_job_id(admission.idempotency_key)
+                admission = scheduled_admission(schedule, schedule.next_run_at)
+                job_id = deterministic_job_id(admission.idempotency_key)
                 if job_id not in self.jobs:
-                    attempt_id = _deterministic_attempt_id(job_id, 1)
+                    attempt_id = deterministic_attempt_id(job_id, 1)
                     attempt = EvaluationAttempt(
                         attempt_id,
                         job_id,
@@ -1941,7 +1950,7 @@ class InMemoryEvaluationOrchestrationRepository:
                     )
                     self.jobs[job_id] = job
                     self.attempts[attempt_id] = attempt
-                    envelope = _runner_envelope(job, attempt, schedule.next_run_at)
+                    envelope = runner_envelope(job, attempt, schedule.next_run_at)
                     event_id = str(envelope["messageId"])
                     self.outbox[event_id] = EvaluationOutboxEntry(
                         event_id,
@@ -1956,9 +1965,9 @@ class InMemoryEvaluationOrchestrationRepository:
                 next_at = schedule.next_run_at + timedelta(seconds=schedule.cadence_seconds)
                 self.schedules[schedule_id] = replace(
                     schedule,
-                    occurrence_id=_deterministic_uuid(
+                    occurrence_id=deterministic_uuid(
                         "aura-observatory-schedule-occurrence",
-                        f"{schedule.schedule_id}:{_timestamp(next_at)}",
+                        f"{schedule.schedule_id}:{format_timestamp(next_at)}",
                     ),
                     next_run_at=next_at,
                 )
@@ -1970,7 +1979,7 @@ class InMemoryEvaluationOrchestrationRepository:
         return min(MAX_BACKOFF_SECONDS, 10 * (2 ** max(0, attempt_number - 1)))
 
 
-def _runner_envelope(
+def runner_envelope(
     job: EvaluationJob, attempt: EvaluationAttempt, now: datetime
 ) -> dict[str, object]:
     data = job.admission.envelope.get("data")
@@ -1981,9 +1990,9 @@ def _runner_envelope(
         # The initial attempt has a deterministic event identity.  A retry of
         # the admission transaction therefore republishes the exact same
         # message and lets JetStream deduplicate it.
-        "messageId": _deterministic_attempt_id(job.job_id, attempt.attempt_number),
+        "messageId": deterministic_attempt_id(job.job_id, attempt.attempt_number),
         "messageType": "evaluation.runner.requested",
-        "occurredAt": _timestamp(now),
+        "occurredAt": format_timestamp(now),
         "correlationId": job.job_id,
         # Causation points at the concrete runner request message.  Core
         # echoes this lineage on terminal results; the workflow correlation
@@ -1999,7 +2008,7 @@ def _runner_envelope(
     return validate_transport_envelope(envelope)
 
 
-def _scheduled_admission(
+def scheduled_admission(
     schedule: EvaluationSchedule, occurrence_at: datetime
 ) -> EvaluationAdmission:
     """Instantiate an authorized template without inventing runner authority."""
@@ -2017,9 +2026,9 @@ def _scheduled_admission(
         raise OrchestrationError(error.code) from None
     data = dict(validated)
     deadline_at = occurrence_at + timedelta(seconds=schedule.deadline_seconds)
-    data["deadlineAt"] = _timestamp(deadline_at)
-    occurrence_key = f"{schedule.schedule_id}:{_timestamp(occurrence_at)}"
-    request_id = _deterministic_uuid("aura-observatory-schedule-request", occurrence_key)
+    data["deadlineAt"] = format_timestamp(deadline_at)
+    occurrence_key = f"{schedule.schedule_id}:{format_timestamp(occurrence_at)}"
+    request_id = deterministic_uuid("aura-observatory-schedule-request", occurrence_key)
     idempotency_key = schedule.occurrence_id
     capture = _mapping(data["captureAuthorization"], "captureAuthorization")
     return EvaluationAdmission(
@@ -2040,14 +2049,14 @@ def _scheduled_admission(
     )
 
 
-def _cancellation_envelope(
+def cancellation_envelope(
     job: EvaluationJob, attempt: EvaluationAttempt, event_id: str, reason: str, now: datetime
 ) -> dict[str, object]:
     envelope = {
         "schemaVersion": 1,
         "messageId": event_id,
         "messageType": "evaluation.runner.cancellation_requested",
-        "occurredAt": _timestamp(now),
+        "occurredAt": format_timestamp(now),
         "correlationId": job.job_id,
         "causationId": attempt.attempt_id,
         "requestId": job.admission.request_id,
@@ -2058,7 +2067,7 @@ def _cancellation_envelope(
         "data": {
             "cancellationId": event_id,
             "reasonCode": reason,
-            "deadlineAt": _timestamp(job.admission.deadline_at),
+            "deadlineAt": format_timestamp(job.admission.deadline_at),
         },
     }
     return validate_transport_envelope(envelope)
@@ -2105,7 +2114,7 @@ def _reject_untrusted_keys(value: object) -> None:
         raise OrchestrationError("unsupported_field")
 
 
-def _validate_result_binding(
+def validate_result_binding(
     job: EvaluationJob, attempt: EvaluationAttempt, envelope: Mapping[str, object]
 ) -> None:
     """Require terminal results to preserve every stored request binding."""
@@ -2140,7 +2149,7 @@ def _validate_result_binding(
         raise OrchestrationError("provenance_mismatch")
 
 
-def _require_uuid(value: str, name: str) -> None:
+def require_uuid(value: str, name: str) -> None:
     try:
         UUID(value)
     except ValueError, AttributeError, TypeError:
@@ -2244,43 +2253,9 @@ def _require_identifier(value: str, name: str) -> None:
         raise OrchestrationError(f"{name}_invalid")
 
 
-def _require_utc(value: datetime, name: str) -> None:
+def require_utc(value: datetime, name: str) -> None:
     if value.tzinfo is None or value.utcoffset() != timedelta(0):
         raise OrchestrationError(f"{name}_invalid")
-
-
-def _timestamp(value: datetime) -> str:
-    return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def _deterministic_job_id(idempotency_key: str) -> str:
-    return str(
-        UUID(bytes=hashlib.sha256(f"aura-observatory-job:{idempotency_key}".encode()).digest()[:16])
-    )
-
-
-def _deterministic_attempt_id(job_id: str, number: int) -> str:
-    return str(
-        UUID(
-            bytes=hashlib.sha256(f"aura-observatory-attempt:{job_id}:{number}".encode()).digest()[
-                :16
-            ]
-        )
-    )
-
-
-def _deterministic_cancel_id(job_id: str, attempt_id: str) -> str:
-    return str(
-        UUID(
-            bytes=hashlib.sha256(
-                f"aura-observatory-cancel:{job_id}:{attempt_id}".encode()
-            ).digest()[:16]
-        )
-    )
-
-
-def _deterministic_uuid(namespace: str, value: str) -> str:
-    return str(UUID(bytes=hashlib.sha256(f"{namespace}:{value}".encode()).digest()[:16]))
 
 
 def _bounded_worker_id(value: str) -> str:
@@ -2311,5 +2286,16 @@ __all__ = [
     "LocalWorkAdmission",
     "LocalWorkItem",
     "OrchestrationError",
-    "_scheduled_admission",
+    "RETRYABLE_FAILURES",
+    "cancellation_envelope",
+    "deterministic_attempt_id",
+    "deterministic_cancel_id",
+    "deterministic_job_id",
+    "deterministic_uuid",
+    "format_timestamp",
+    "require_utc",
+    "require_uuid",
+    "runner_envelope",
+    "scheduled_admission",
+    "validate_result_binding",
 ]
