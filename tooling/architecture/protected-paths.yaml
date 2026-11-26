@@ -1,0 +1,9 @@
+# Paths whose changes need a visible human acknowledgement.
+# Read by validate-protected-paths.py; see README.md for the acknowledgement rule.
+# Never remove an entry to make a check pass.
+protected:
+  - contracts/**
+  - evaluations/golden-results/**
+  - evaluations/**/baselines/**
+  - evaluations/**/*baseline*.yaml
+  - evaluations/**/*threshold*.yaml
