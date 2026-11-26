@@ -116,6 +116,7 @@
 - 22:36 Docs/onboarding (reviewed in-slice) MERGED: getting-started (PowerShell + Git Bash), READMEs, checks map, .editorconfig, CONTRIBUTING, SECURITY, .gitattributes `* text=auto`. Owner actions for HANDOFF: GitHub private vulnerability reporting, LICENSE choice, branch protection for ci-ok, protected-paths label. Follow-up: observatory-web dev port clash. P0 session on standby for a UI area slice.
 - 22:51 Design DONE (0259b2f): 377/377 coverage rows designed, two canvases (Aura app https://claude.ai/artifact/MTYqU24monkcrQRkwXMAjZ, Observatory https://claude.ai/artifact/27WA7VqgVgcLR6vf3UnLaz), 24 consistency defects fixed, non-owner pages, backend-assumptions.md. Orchestrator grep found real Belgian place names still in docs/redesign/ (14 hits) → not merged; sent back for replacement with fictional names + a wider scan.
 - 22:59 Design place-name fix (48ed557) re-grepped clean by the orchestrator and MERGED. Replaced: Belgian/Dutch places, brands, people names, .nl domains. A haiku agent is visually checking the 39 before/ screenshots for private info before anything is pushed.
+- 23:00 Before-screenshots check: 39/39 clean except the "Europe/Brussels" timezone shown in 3. Decision: keep them — that timezone is already in 27 files on the public origin/dev (Alex's own repo choice), so it adds nothing new.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
