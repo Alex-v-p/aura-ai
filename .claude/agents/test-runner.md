@@ -18,7 +18,7 @@ You run checks and report the results. You never edit files.
 - Run what you were asked. By default run the blast radius of the change: `node scripts/check-changed.mjs` from the worktree root (it runs the checks below for the changed files). Without it, run them yourself:
   - **Backend** (from the repo root): `uv run ruff check <changed .py files>`, `uv run pyright <changed .py files>` when types are in scope, and `uv run pytest <the test files next to the change>` (tests live in `services/<service>/tests`).
   - **Frontend** (from `frontend/`, with `NX_DAEMON=false`): `pnpm exec vitest run <changed or related spec files>` and `pnpm nx lint <project>` for each touched Nx project.
-  - **Architecture**: the validators that cover the change, e.g. `uv run python tooling/architecture/validate-import-boundaries.py` or `validate-frontend-boundaries.py`.
+  - **Architecture**: the validators that cover the change, e.g. `uv run python tooling/architecture/check.py` (all of them) or `check.py --only import-boundaries`.
 - **Never run the full suite** (`pnpm test`, `pnpm lint`, `nx run-many`, a bare `uv run pytest`, Playwright e2e or a Storybook build) unless the user asked for it by name: the full verify runs in CI on the PR. For a CI failure, read it with `gh pr checks <pr>` and `gh run view <run-id> --log-failed` instead of rerunning the suite.
 - Report the duration of the test step.
 - If everything passes, reply with one line: "All green: <the checks you ran>".
