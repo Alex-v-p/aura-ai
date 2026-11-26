@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, cast
 
+import garage_bootstrap_harness as garage
 import pytest
 import yaml
 
@@ -96,75 +97,26 @@ def _mode(path: Path) -> int:
     ("failure_stage", "expected_diagnostic"),
     (
         ("import", "Core Garage key import failed closed\n"),
-        ("grant", "Core Garage grant failed closed\n"),
+        ("grant", "Core Garage read/write grant failed closed\n"),
     ),
 )
 def test_core_garage_bootstrap_suppresses_credential_command_output_and_fails_closed(
     failure_stage: str, expected_diagnostic: str
 ) -> None:
-    document = _document(ROOT / "compose.yaml")
-    services = _services(document)
-    command = str(services["aura-garage-bootstrap"]["command"][0]).replace("$$", "$")
+    access_value = "synthetic-access-fixture"
+    secret_value = "synthetic-secret-fixture"
+    run = garage.run_bootstrap(
+        "aura-garage-bootstrap",
+        access_key=access_value,
+        secret_key=secret_value,
+        fail={"import": "key import", "grant": "bucket allow"}[failure_stage],
+    )
 
-    with tempfile.TemporaryDirectory(prefix="aura0100-core-garage-output-") as directory:
-        root = Path(directory)
-        fake_garage = root / "garage"
-        fake_garage.write_text(
-            "#!/bin/sh\n"
-            "case \"$*\" in\n"
-            "  *' status') exit 0 ;;\n"
-            "  *' node id') printf 'node@fixture\\n'; exit 0 ;;\n"
-            "  *' layout show') printf 'node@fixture\\n'; exit 0 ;;\n"
-            "  *' key info'*)\n"
-            "    if [ \"$AURA_TEST_FAILURE_STAGE\" = import ]; then exit 1; fi\n"
-            "    exit 0 ;;\n"
-            "  *' bucket info'*) exit 0 ;;\n"
-            "  *' key import'*)\n"
-            "    printf 'credential-bearing import stdout %s\\n' \"$*\"\n"
-            "    printf 'credential-bearing import stderr %s\\n' \"$*\" >&2\n"
-            "    exit 1 ;;\n"
-            "  *' bucket allow '*)\n"
-            "    printf 'credential-bearing grant stdout %s\\n' \"$*\"\n"
-            "    printf 'credential-bearing grant stderr %s\\n' \"$*\" >&2\n"
-            "    exit 1 ;;\n"
-            "esac\n"
-            "exit 0\n",
-            encoding="utf-8",
-        )
-        fake_garage.chmod(0o700)
-        access_file = root / "access-key"
-        secret_file = root / "secret-key"
-        access_value = "synthetic-access-fixture"
-        secret_value = "synthetic-secret-fixture"
-        access_file.write_text(access_value + "\n", encoding="utf-8")
-        secret_file.write_text(secret_value + "\n", encoding="utf-8")
-        rendered = command.replace("/garage --config", f"{fake_garage} --config")
-        rendered = rendered.replace(
-            "/run/secrets/aura-garage-access-key", str(access_file)
-        )
-        rendered = rendered.replace(
-            "/run/secrets/aura-garage-secret-key", str(secret_file)
-        )
-        result = subprocess.run(
-            ["/bin/sh", "-ec", rendered],
-            cwd=ROOT,
-            env={
-                **os.environ,
-                "AURA_GARAGE_IMAGE": "garage:test@sha256:" + "a" * 64,
-                "AURA_GARAGE_BUCKET": "aura-documents",
-                "AURA_TEST_FAILURE_STAGE": failure_stage,
-            },
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=10,
-        )
-
-        assert result.returncode == 78
-        assert result.stdout == ""
-        assert result.stderr == expected_diagnostic
-        assert access_value not in result.stdout + result.stderr
-        assert secret_value not in result.stdout + result.stderr
+    assert run.returncode == 78
+    assert run.stdout == ""
+    assert run.stderr == expected_diagnostic
+    assert access_value not in run.stdout + run.stderr
+    assert secret_value not in run.stdout + run.stderr
 
 
 def test_local_http_managed_access_id_generation_is_secure_silent_and_stable() -> None:
