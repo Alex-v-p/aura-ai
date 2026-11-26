@@ -1,23 +1,31 @@
 # Documentation context routing
 
-> **Role:** Routing policy for contributors, coordinating agents, reviewers, and future work items. Begin with the [documentation index](README.md).
+> **Role:** what a Claude Code session or agent reads for which kind of task. Begin with the [documentation index](README.md).
 
-## Context-loading policy
+## Minimum context
 
-1. Do not read every file under `/docs` for every task.
-2. Do not load both canonical deep references for every task.
-3. Start with `docs/README.md`, the current request or work item, the relevant focused architecture summary, the relevant focused product summary, the [authoritative technology matrix](architecture/technology-stack.md) when implementation choices are involved, and only applicable ADRs or module documentation.
-4. Consult the full architecture handover only when changing service boundaries, domain or module ownership, a top-level repository area, cross-service communication, or the separation between Aura Core and Aura Observatory; interpreting an unresolved architectural issue; reviewing an architecture-wide change; or verifying a focused summary against its source.
-5. Consult the full feature catalogue only when locating or interpreting a feature ID, checking whether a capability is already envisioned, reviewing broad product scope, or updating product-vision documentation.
-6. Search a canonical file for the relevant heading, term, or feature ID before reading large unrelated sections.
-7. Expand to an entire canonical document only when cross-cutting interpretation genuinely requires it.
-8. Ordinary bounded tasks should normally use two to five relevant documents, not the whole documentation set.
-9. Give reviewers the work item, changed files, acceptance criteria, and relevant summaries rather than every project document.
-10. Coordinating agents should route documentation deliberately instead of forwarding all available context to every subagent.
+1. Always: the root [`CLAUDE.md`](../CLAUDE.md) (loaded automatically) and the nearest nested `CLAUDE.md` for the area you touch: [`services/CLAUDE.md`](../services/CLAUDE.md), [`frontend/CLAUDE.md`](../frontend/CLAUDE.md) or [`docs/CLAUDE.md`](CLAUDE.md).
+2. Then the task brief and only the documents its row below names. An ordinary bounded task needs two to five documents, not the whole `docs/` tree.
+3. Add the [technology matrix](architecture/technology-stack.md) when an implementation choice is involved, and only the ADRs that apply.
+4. Search a deep reference by section or term (for example handover `§11.4`, catalogue `MEM-`) before reading large unrelated parts. Read a whole deep reference only when cross-cutting interpretation genuinely needs it.
+5. Consult the full [architecture handover](architecture/aura-ai-architecture-handover.md) only when changing service boundaries, domain or module ownership, a top-level repository area, cross-service communication or the Core/Observatory separation; interpreting an unresolved architectural issue; reviewing an architecture-wide change; or checking a focused summary against its source.
+6. Consult the full [feature catalogue](specifications/aura-ai-envisioned-feature-catalogue.md) only to locate or interpret a feature ID, check whether a capability is already envisioned, review broad product scope, or update product-vision docs. It is context, never scope or priority.
+7. An orchestrating session routes context deliberately: each agent brief names the documents (and handover sections) that slice needs, rather than forwarding everything. Reviewers get the brief, the diff and the relevant summaries.
 
-The canonical handover and feature catalogue are deep references. Their presence in the repository does not make them mandatory reading for every task.
+## Process and tooling routing
 
-## Task-to-document routing
+| Work type | Read first | Consult on demand |
+|---|---|---|
+| Any session (how to work) | [Quick changes](workflows/quick-changes.md) (local) or [orchestration](workflows/orchestration.md) (long runs) | [ADR-0019](adr/0019-claude-code-development-workflow.md) |
+| First-time setup | [Getting started](development/getting-started.md) | [Local stack](runbooks/local-stack.md) |
+| Running checks or fixing CI | [Checks](development/checks.md) | [Architecture enforcement](development/architecture-enforcement.md), [ADR-0020](adr/0020-continuous-integration.md) |
+| Local stack, Compose, launcher, secrets, Ollama relay | [Local stack](runbooks/local-stack.md) | [ADR-0013](adr/0013-postgresql-nats-valkey-garage-consistency.md), [ADR-0015](adr/0015-authentik-bff-secrets-extensions.md), [ADR-0022](adr/0022-research-provider-seccomp-profiles.md) |
+| E2E or acceptance harnesses | [E2E runners](runbooks/e2e-runners.md) | [Observatory reliability](runbooks/observatory-reliability.md) |
+| UI or redesign work | The `ui-design` skill, [design foundation](design/README.md), [redesign summary](redesign/design-summary.md) | The focused `docs/design/` document for the surface; [redesign contracts](redesign/contracts.md) |
+| Documentation change | [`docs/CLAUDE.md`](CLAUDE.md), this page, [index](README.md) | The documents that link to the one you change |
+| Looking up an earlier change | [History](history/work-items/README.md) (read-only) | [Work-item process](history/work-item-process.md) |
+
+## Product and architecture routing
 
 | Work type | Read first | Consult on demand |
 |---|---|---|
@@ -91,40 +99,10 @@ Each prefix links to its section in the canonical envisioned feature catalogue.
 | [`OPS`](specifications/aura-ai-envisioned-feature-catalogue.md#23-deployment-infrastructure-and-operations) | Deployment and operations |
 | [`INT`](specifications/aura-ai-envisioned-feature-catalogue.md#24-envisioned-integration-targets) | Integration targets |
 
-## Context-packet convention
+## Constraints on instructions and agents
 
-Future work items may declare their documentation context explicitly:
+- Don't copy either deep reference into a `CLAUDE.md`, an agent definition or a skill, and don't configure one as an automatically loaded instruction file.
+- Don't tell agents to read all of `docs/`, and don't embed the full repository tree or feature catalogue in instructions.
+- Root `CLAUDE.md` stays a short set of non-negotiable rules pointing at [`docs/README.md`](README.md); nested `CLAUDE.md` files and agent definitions point at the smallest relevant summaries instead of repeating them.
 
-```yaml
-required_context:
-  - docs/README.md
-  - docs/architecture/module-boundaries.md
-  - docs/specifications/memory-and-knowledge.md
-
-optional_context:
-  - docs/architecture/aura-ai-architecture-handover.md
-  - docs/specifications/aura-ai-envisioned-feature-catalogue.md
-
-context_reason:
-  - The work affects scoped memory retrieval.
-```
-
-- `required_context` lists documents expected to be read before beginning the assignment.
-- `optional_context` lists deep references that may be searched or read selectively when needed. It does not mean “load the entire file.”
-- `context_reason` explains why each non-default document is relevant.
-
-This convention documents context selection only. It does not define or implement a work-item system.
-
-## Future instruction and agent constraints
-
-- Do not copy either canonical deep reference into `CLAUDE.md`.
-- Do not configure either canonical reference as an automatically loaded instruction file.
-- Do not tell every agent to read all files under `/docs`.
-- Do not embed the full repository tree in root instructions.
-- Do not embed the complete feature catalogue in an agent profile or skill.
-- Root instructions should eventually point to `docs/README.md` and contain only concise non-negotiable invariants.
-- Area-specific instructions should point to the smallest relevant summaries.
-- Work items should declare `required_context` and `optional_context`.
-- Agent profiles should not repeat documentation already available in focused summaries.
-
-No agent configuration, instructions, hooks, skills, rules, profiles, or work-item machinery are created by this policy.
+The earlier agent process declared context per work item (`required_context` and `optional_context` fields); that convention is archived with the [work-item process](history/work-item-process.md) and is not used for new work.

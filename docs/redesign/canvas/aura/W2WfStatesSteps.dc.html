@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Step editor states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.aura .tabs{overflow-y:hidden}
+.wf2-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.wf2-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;min-height:24px}
+.wf2-crumb svg{width:14px;height:14px}
+.aura .details summary svg{width:16px;height:16px;flex:0 0 16px}
+.wf2-opt > svg{width:18px;height:18px}
+.wf2-steps{display:flex;flex-direction:column;list-style:none;margin:0;padding:0}
+.wf2-step{display:grid;grid-template-columns:32px minmax(0,1fr);gap:14px;position:relative;padding-bottom:12px}
+.wf2-step::before{content:'';position:absolute;left:15px;top:34px;bottom:0;width:2px;background:var(--border)}
+.wf2-step:last-child::before{display:none}
+.wf2-n{width:32px;height:32px;border-radius:999px;background:var(--surface-sunken);color:var(--text);font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border)}
+.wf2-n svg{width:16px;height:16px}
+.wf2-n.ok{background:var(--success-surface);color:var(--success-text);border-color:transparent}
+.wf2-n.warn{background:var(--warning-surface);color:var(--warning-text);border-color:transparent}
+.wf2-n.bad{background:var(--danger-surface);color:var(--danger-text);border-color:transparent}
+.wf2-n.info{background:var(--info-surface);color:var(--info-text);border-color:transparent}
+.wf2-n.on{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.wf2-step .card{padding:16px 18px}
+.wf2-step .card.is-edit{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.wf2-step .card.is-err{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.wf2-kind{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text-muted)}
+.wf2-kind svg{width:14px;height:14px}
+.wf2-meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--text-muted);margin-top:10px}
+.wf2-meta b{color:var(--text);font-weight:600}
+.wf2-addstep{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;margin-left:46px;background:var(--surface)}
+.wf2-inrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:12px;align-items:end;padding:12px 0;border-top:1px solid var(--border)}
+.wf2-inrow:first-of-type{border-top:0}
+.wf2-run{padding:14px 0;border-top:1px solid var(--border)}
+.wf2-run:first-of-type{border-top:0;padding-top:4px}
+.wf2-ts{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-left:4px}
+.wf2-ts > div{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;font-size:13px;align-items:start}
+.wf2-ts svg{width:16px;height:16px;margin-top:2px}
+.wf2-ok{color:var(--success)}.wf2-bad{color:var(--danger)}.wf2-warn{color:var(--warning)}.wf2-mut{color:var(--text-muted)}.wf2-inf{color:var(--info)}
+.wf2-err{color:var(--danger-text);font-size:13px;font-weight:600;display:flex;gap:6px;align-items:flex-start}
+.wf2-err svg{width:16px;height:16px;flex:0 0 16px;margin-top:2px}
+.aura .input.is-err{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.aura .input.focus{outline:2px solid var(--focus);outline-offset:2px}
+.aura .input[disabled],.aura .btn[disabled],.aura .btn[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+.wf2-count{font-size:12px;color:var(--text-muted);text-align:right}
+.wf2-stage{position:relative}
+.wf2-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:5}
+.dark .wf2-scrim{background:rgb(0 0 0 / .62)}
+.wf2-dlg{position:absolute;z-index:6;left:50%;top:88px;transform:translateX(-50%);width:480px;max-width:calc(100% - 32px);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);display:flex;flex-direction:column;text-align:left}
+.wf2-dlg.form{width:600px}
+.wf2-dlg.static{position:static;transform:none;width:480px;max-width:100%}
+.wf2-dlg.static.form{width:600px}
+.wf2-dlg-h{padding:22px 24px 0;display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.wf2-dlg-h h2{font-size:20px;font-weight:700;line-height:1.3}
+.wf2-dlg-b{padding:12px 24px 6px;display:flex;flex-direction:column;gap:14px;font-size:14px}
+.wf2-dlg-f{padding:16px 24px 22px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.wf2-sheet{position:absolute;z-index:6;top:0;right:0;bottom:0;width:440px;background:var(--surface-raised);border-left:1px solid var(--border);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.wf2-band{padding:40px;background:rgb(20 14 17 / .48);border-radius:var(--r-lg)}
+.dark .wf2-band{background:rgb(0 0 0 / .62)}
+.wf2-menu{position:absolute;z-index:6;width:250px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.wf2-menu.static{position:static}
+.wf2-menu button{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;background:none;border-radius:6px;font:inherit;font-size:14px;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.wf2-menu button svg{width:16px;height:16px;flex:0 0 16px;color:var(--text-muted)}
+.wf2-menu button.hl{background:var(--surface-subtle);outline:2px solid var(--focus);outline-offset:-2px}
+.wf2-menu button[disabled]{color:var(--text-muted);cursor:not-allowed}
+.wf2-menu button .sub{margin-left:auto;font-size:12px;color:var(--text-muted)}
+.wf2-menu .sep{height:1px;background:var(--border);margin:4px 0}
+.wf2-menu .dng,.wf2-menu .dng svg{color:var(--danger-text)}
+.wf2-opt{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);font:inherit;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.wf2-opt:hover{border-color:var(--control-border)}
+.wf2-opt[disabled]{background:var(--surface-subtle);color:var(--text-muted);cursor:not-allowed}
+.wf2-opt b{display:block;font-size:14px}
+.wf2-opt span.s{display:block;font-size:13px;color:var(--text-muted)}
+.wf2-radio{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;align-items:start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface)}
+.wf2-radio input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--accent)}
+.wf2-radio.on{border-color:var(--accent);background:var(--accent-subtle)}
+.wf2-radio b{display:block;font-size:14px;color:var(--text)}
+.wf2-radio span{font-size:13px;color:var(--text-muted)}
+.wf2-lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em;text-transform:uppercase}
+.wf2-sum{display:flex;flex-direction:column;gap:0;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.wf2-sum > div{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:10px 12px;border-top:1px solid var(--border);font-size:14px;align-items:start}
+.wf2-sum > div:first-child{border-top:0}
+.wf2-sum .k{width:24px;height:24px;border-radius:999px;background:var(--surface-sunken);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.wf2-result{background:var(--surface-subtle);border-radius:var(--r-sm);padding:12px 14px;font-size:14px;color:var(--text)}
+.wf2-tl .wf2-step .card{padding:14px 16px}
+.wf2-toast-wrap{position:absolute;z-index:7;left:50%;bottom:28px;transform:translateX(-50%)}
+.wf2-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wf2-pnav{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.wf2-pnav .btn{min-height:44px}
+.wf2-dots{display:flex;gap:6px;justify-content:center}
+.wf2-dots span{width:8px;height:8px;border-radius:999px;background:var(--border)}
+.wf2-dots span.on{background:var(--accent)}
+.wf2-tip{position:absolute;z-index:6;background:var(--text);color:var(--canvas);font-size:13px;padding:8px 10px;border-radius:8px;box-shadow:var(--shadow-md);width:240px}
+@container (max-width: 760px){
+ .wf2-grid{grid-template-columns:minmax(0,1fr)}
+ .wf2-inrow{grid-template-columns:minmax(0,1fr)}
+ .wf2-addstep{margin-left:0}
+ .ph .actions{width:100%}
+ .ph .actions .btn.secondary.keep{display:inline-flex}
+ .wf2-step .card .btn{min-height:44px}
+ .wf2-dlg,.wf2-dlg.form{top:auto;bottom:0;left:0;right:0;transform:none;width:auto;max-width:none;border-radius:var(--r-xl) var(--r-xl) 0 0}
+ .wf2-dlg.static,.wf2-dlg.static.form{width:auto;max-width:100%;border-radius:var(--r-xl)}
+ .wf2-dlg-f .btn{flex:1 1 100%;min-height:44px}
+ .wf2-sheet{width:100%}
+}
+/* states + flows boards */
+.wf2-sb{max-width:1200px;margin:0 auto;padding:48px 40px;display:flex;flex-direction:column;gap:32px}
+.wf2-grp{display:flex;flex-direction:column;gap:18px}
+.wf2-grp > h2{font-size:22px;font-weight:700;padding-top:8px;border-top:2px solid var(--border)}
+.wf2-cell{display:flex;flex-direction:column;gap:8px}
+.wf2-cell > h3{font-size:15px;font-weight:650}
+.wf2-cell > p.n{font-size:13px;color:var(--text-muted);max-width:90ch}
+.wf2-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.wf2-pair > .aura{container-type:normal;border-radius:16px;padding:20px;border:1px solid var(--border);background:var(--canvas);display:flex;flex-direction:column;gap:12px;position:relative;min-width:0}
+.wf2-pair > .aura > .tag{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.wf2-flow td:first-child{width:36%;font-weight:600}
+.wf2-flow td{font-size:14px;vertical-align:top}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="wf2-sb">
+  <div>
+    <p class="muted small">Automations › Workflows · states</p>
+    <h1 style="font-size: 32px; font-weight: 700">Step editor states</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">Each step kind opened for editing, plus the add-step picker. Plain names replace "agent run", "owner approval", "owner notification" and "mapping".</p>
+  </div>
+  <section class="wf2-grp"><h2>Step editor: an assistant does a task (WF-05)</h2>
+    <div class="wf2-cell"><h3>Success: editing</h3><p class="n">Opened with Edit. One step is open at a time; Done folds it back to a card.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="a1">Assistant</label><select class="input" id="a1"><option>Home helper</option></select><p class="help">Need a different one? <a href="#">Create new assistant</a></p></div><div class="field"><label for="a2">What should it do?</label><textarea class="input" id="a2" rows="3">Group by work, home and money. Keep it under 200 words and end with three things for next week.</textarea></div><div class="field"><label for="a3">What it works from</label><select class="input" id="a3"><option>Your answer to "Notes for this week"</option></select></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-a1">Assistant</label><select class="input" id="d-a1"><option>Home helper</option></select><p class="help">Need a different one? <a href="#">Create new assistant</a></p></div><div class="field"><label for="d-a2">What should it do?</label><textarea class="input" id="d-a2" rows="3">Group by work, home and money. Keep it under 200 words and end with three things for next week.</textarea></div><div class="field"><label for="d-a3">What it works from</label><select class="input" id="d-a3"><option>Your answer to "Notes for this week"</option></select></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Empty: just added</h3><p class="n">A new step opens straight in edit mode with the first question already picked.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · New step</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="b1">Assistant</label><select class="input" id="b1"><option>Choose an assistant</option></select><p class="help">Need a different one? <a href="#">Create new assistant</a></p></div><div class="field"><label for="b2">What should it do?</label><textarea class="input" id="b2" rows="3" placeholder="For example: Summarise my week in under 200 words."></textarea></div><div class="field"><label for="b3">What it works from</label><select class="input" id="b3"><option>Your answer to "Notes for this week"</option></select></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · New step</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-b1">Assistant</label><select class="input" id="d-b1"><option>Choose an assistant</option></select><p class="help">Need a different one? <a href="#">Create new assistant</a></p></div><div class="field"><label for="d-b2">What should it do?</label><textarea class="input" id="d-b2" rows="3" placeholder="For example: Summarise my week in under 200 words."></textarea></div><div class="field"><label for="d-b3">What it works from</label><select class="input" id="d-b3"><option>Your answer to "Notes for this week"</option></select></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Loading: assistants</h3><p class="n">The picker waits; other fields can be filled.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field" aria-busy="true"><label for="c1">Assistant</label><select class="input" id="c1" disabled><option>Loading assistants…</option></select><span class="sr-only">Loading assistants…</span></div><div class="field"><label for="c2">What should it do?</label><textarea class="input" id="c2" rows="2">Group by work, home and money.</textarea></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field" aria-busy="true"><label for="d-c1">Assistant</label><select class="input" id="d-c1" disabled><option>Loading assistants…</option></select><span class="sr-only">Loading assistants…</span></div><div class="field"><label for="d-c2">What should it do?</label><textarea class="input" id="d-c2" rows="2">Group by work, home and money.</textarea></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Error</h3><p class="n">Field messages after Done or Save. If assistants can't load, the picker says so with Try again.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n bad" aria-hidden="true">1</span><div class="card is-err col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d1">Assistant</label><select class="input is-err" id="d1" aria-invalid="true"><option>Choose an assistant</option></select><p class="wf2-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>Choose an assistant.</p></div><div class="field"><label for="d2">What should it do?</label><textarea class="input is-err" id="d2" rows="2" aria-invalid="true"></textarea><p class="wf2-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>Tell the assistant what to do.</p></div><div class="field"><label for="d3">What it works from</label><select class="input is-err" id="d3" aria-invalid="true"><option>Choose what it works from</option></select><p class="wf2-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>Choose a question from Run inputs. "Notes for this week" was removed.</p></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="col grow" style="gap: 10px"><div><b>Assistants couldn't load</b>Your choice is kept.</div><div class="row wrap" style="gap: 8px"><button class="btn secondary sm" type="button">Try again</button></div></div></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n bad" aria-hidden="true">1</span><div class="card is-err col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-d1">Assistant</label><select class="input is-err" id="d-d1" aria-invalid="true"><option>Choose an assistant</option></select><p class="wf2-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>Choose an assistant.</p></div><div class="field"><label for="d-d2">What should it do?</label><textarea class="input is-err" id="d-d2" rows="2" aria-invalid="true"></textarea><p class="wf2-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>Tell the assistant what to do.</p></div><div class="field"><label for="d-d3">What it works from</label><select class="input is-err" id="d-d3" aria-invalid="true"><option>Choose what it works from</option></select><p class="wf2-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>Choose a question from Run inputs. "Notes for this week" was removed.</p></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div class="col grow" style="gap: 10px"><div><b>Assistants couldn't load</b>Your choice is kept.</div><div class="row wrap" style="gap: 8px"><button class="btn secondary sm" type="button">Try again</button></div></div></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Long instructions</h3><p class="n">The box grows to 10 lines, then scrolls. The counter turns amber near the 4,096 limit.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="e1">What should it do?</label><textarea class="input" id="e1" rows="8">Group everything by work, home and money. For work, list the meetings I had with clients by name and say what was agreed, then anything I still owe someone. For home, include the heat pump quotes (installer, price, what's included, earliest install date), the dentist, the garden shed plan and any repairs. For money, list bills paid and bills due in the next two weeks with amounts, and flag anything over €200. Keep the whole summary under 300 words, use short bullet points, no greetings, and end with exactly three things I should do next week, most urgent first…</textarea><p class="wf2-count" style="color: var(--warning-text)">3,812 / 4,096</p></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-e1">What should it do?</label><textarea class="input" id="d-e1" rows="8">Group everything by work, home and money. For work, list the meetings I had with clients by name and say what was agreed, then anything I still owe someone. For home, include the heat pump quotes (installer, price, what's included, earliest install date), the dentist, the garden shed plan and any repairs. For money, list bills paid and bills due in the next two weeks with amounts, and flag anything over €200. Keep the whole summary under 300 words, use short bullet points, no greetings, and end with exactly three things I should do next week, most urgent first…</textarea><p class="wf2-count" style="color: var(--warning-text)">3,812 / 4,096</p></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Disabled assistants in the picker</h3><p class="n">Picker open. Turned-off assistants show but can't be chosen; "Create new assistant" opens the Assistants form and comes back here with it picked.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field" style="position: relative"><label for="lb">Assistant</label><button class="input focus" id="lb" type="button" aria-haspopup="listbox" aria-expanded="true" style="text-align: left; display: flex; align-items: center; justify-content: space-between">Home helper<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="wf2-menu static" role="listbox" aria-label="Assistants" style="width: 100%">
+          <button role="option" aria-selected="true" type="button" class="hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Home helper<span class="sub">Everyday help</span></button>
+          <button role="option" aria-selected="false" type="button"><span style="width: 16px"></span>Research buddy<span class="sub">Finds and compares</span></button>
+          <button role="option" aria-selected="false" type="button"><span style="width: 16px"></span>Money coach<span class="sub">Bills and budgets</span></button>
+          <button role="option" aria-disabled="true" type="button" disabled><span style="width: 16px"></span>Writing coach<span class="sub">Turned off</span></button>
+          <div class="sep" role="separator"></div>
+          <a href="#" class="row" style="gap: 10px; min-height: 36px; padding: 0 10px; font-size: 14px; font-weight: 600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Create new assistant</a>
+        </div>
+        <p class="help">Turned-off assistants can't be picked. Turn them on in Assistants.</p></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">1</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg>An assistant does a task</span><h3 style="margin-top: 4px">Step 1 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field" style="position: relative"><label for="d-lb">Assistant</label><button class="input focus" id="d-lb" type="button" aria-haspopup="listbox" aria-expanded="true" style="text-align: left; display: flex; align-items: center; justify-content: space-between">Home helper<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="wf2-menu static" role="listbox" aria-label="Assistants" style="width: 100%">
+          <button role="option" aria-selected="true" type="button" class="hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Home helper<span class="sub">Everyday help</span></button>
+          <button role="option" aria-selected="false" type="button"><span style="width: 16px"></span>Research buddy<span class="sub">Finds and compares</span></button>
+          <button role="option" aria-selected="false" type="button"><span style="width: 16px"></span>Money coach<span class="sub">Bills and budgets</span></button>
+          <button role="option" aria-disabled="true" type="button" disabled><span style="width: 16px"></span>Writing coach<span class="sub">Turned off</span></button>
+          <div class="sep" role="separator"></div>
+          <a href="#" class="row" style="gap: 10px; min-height: 36px; padding: 0 10px; font-size: 14px; font-weight: 600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Create new assistant</a>
+        </div>
+        <p class="help">Turned-off assistants can't be picked. Turn them on in Assistants.</p></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+  </section>
+  <section class="wf2-grp"><h2>Step editors: ask me first, send me an update, wait until (WF-06)</h2>
+    <div class="wf2-cell"><h3>Ask me first · editing</h3><p class="n">Pauses the run until you answer in Inbox › Needs you.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">2</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Ask me first</span><h3 style="margin-top: 4px">Step 2 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="f1">Step name</label><input class="input" id="f1" value="Ask me to approve the summary"></div><div class="field"><label for="f2">What it shows you</label><select class="input" id="f2"><option>The summary from step 1</option></select><p class="help">If you decline, or don't answer in 7 days, the run stops here and later steps don't run.</p></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">2</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Ask me first</span><h3 style="margin-top: 4px">Step 2 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-f1">Step name</label><input class="input" id="d-f1" value="Ask me to approve the summary"></div><div class="field"><label for="d-f2">What it shows you</label><select class="input" id="d-f2"><option>The summary from step 1</option></select><p class="help">If you decline, or don't answer in 7 days, the run stops here and later steps don't run.</p></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Send me an update · editing</h3><p class="n">Posts to Inbox › Updates.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">4</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Send me an update</span><h3 style="margin-top: 4px">Step 4 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="g1">Step name</label><input class="input" id="g1" value="Post the summary to my Updates"></div><div class="field"><label for="g2">Message to send</label><select class="input" id="g2"><option>The summary from step 1</option></select><p class="help">Choose a question from Run inputs or what an earlier step made.</p></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">4</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Send me an update</span><h3 style="margin-top: 4px">Step 4 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-g1">Step name</label><input class="input" id="d-g1" value="Post the summary to my Updates"></div><div class="field"><label for="d-g2">Message to send</label><select class="input" id="d-g2"><option>The summary from step 1</option></select><p class="help">Choose a question from Run inputs or what an earlier step made.</p></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Wait until · editing</h3><p class="n">Only date-and-time answers (or an earlier wait) can be picked.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">3</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Wait until</span><h3 style="margin-top: 4px">Step 3 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="h1">Step name</label><input class="input" id="h1" value="Wait until the time I picked"></div><div class="field"><label for="h2">Wait until</label><select class="input" id="h2"><option>Your answer to "Send at"</option></select><p class="help">Up to 30 days after the run starts.</p></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">3</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Wait until</span><h3 style="margin-top: 4px">Step 3 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-h1">Step name</label><input class="input" id="d-h1" value="Wait until the time I picked"></div><div class="field"><label for="d-h2">Wait until</label><select class="input" id="d-h2"><option>Your answer to "Send at"</option></select><p class="help">Up to 30 days after the run starts.</p></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Empty: nothing picked yet</h3><p class="n">Placeholder tells you what to choose.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">4</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Send me an update</span><h3 style="margin-top: 4px">Step 4 · New step</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="i2">Message to send</label><select class="input" id="i2"><option>Choose what the message says</option></select></div>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n on" aria-hidden="true">4</span><div class="card is-edit col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Send me an update</span><h3 style="margin-top: 4px">Step 4 · New step</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-i2">Message to send</label><select class="input" id="d-i2"><option>Choose what the message says</option></select></div>
+      </div></li></ol></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Error: nothing to pick from</h3><p class="n">A wait needs a date-and-time question. The link adds one in Run inputs and returns here.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n bad" aria-hidden="true">3</span><div class="card is-err col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Wait until</span><h3 style="margin-top: 4px">Step 3 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="j2">Wait until</label><select class="input is-err" id="j2" aria-invalid="true"><option>No date-and-time questions yet</option></select><p class="wf2-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>Add a date-and-time question to Run inputs first.</p></div><a class="small" href="#">Add a date-and-time question</a>
+      </div></li></ol></div>
+        <div class="aura dark"><span class="tag">DARK</span><ol class="wf2-steps"><li class="wf2-step"><span class="wf2-n bad" aria-hidden="true">3</span><div class="card is-err col" style="gap: 12px">
+        <div class="row between" style="align-items: flex-start"><div class="grow"><span class="wf2-kind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Wait until</span><h3 style="margin-top: 4px">Step 3 · Editing</h3></div><button class="btn secondary sm" type="button">Done</button></div>
+        <div class="field"><label for="d-j2">Wait until</label><select class="input is-err" id="d-j2" aria-invalid="true"><option>No date-and-time questions yet</option></select><p class="wf2-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>Add a date-and-time question to Run inputs first.</p></div><a class="small" href="#">Add a date-and-time question</a>
+      </div></li></ol></div>
+      </div>
+    </div>
+  </section>
+  <section class="wf2-grp"><h2>Add step picker (WF-07)</h2>
+    <div class="wf2-cell"><h3>Success: choose a kind</h3><p class="n">Opens inline under the last step. Picking a kind adds it at the end, open for editing, and focus moves to its first field.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><section class="card col" style="gap: 10px; margin-left: 0" aria-labelledby="pick-h">
+            <div class="sec-h"><h3 id="pick-h">Add a step: what happens next?</h3><button class="btn ghost sm" type="button">Close</button></div>
+            <button class="wf2-opt" type="button" disabled><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg></span><span><b>An assistant does a task</b><span class="s">Already used in step 1. A workflow can have one.</span></span><span class="pill neutral plain">Used</span></button>
+            <button class="wf2-opt" type="button"><span class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><span><b>Ask me first</b><span class="s">Pauses until you approve or decline in Inbox.</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="wf2-opt" type="button"><span class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span><b>Wait until</b><span class="s">Waits until a date and time you give it, up to 30 days.</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="wf2-opt" type="button"><span class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></span><span><b>Send me an update</b><span class="s">Posts a message to Inbox › Updates.</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <p class="small muted">4 of 8 steps used. The new step goes at the end; you can move it after.</p>
+          </section></div>
+        <div class="aura dark"><span class="tag">DARK</span><section class="card col" style="gap: 10px; margin-left: 0" aria-labelledby="d-pick-h">
+            <div class="sec-h"><h3 id="d-pick-h">Add a step: what happens next?</h3><button class="btn ghost sm" type="button">Close</button></div>
+            <button class="wf2-opt" type="button" disabled><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg></span><span><b>An assistant does a task</b><span class="s">Already used in step 1. A workflow can have one.</span></span><span class="pill neutral plain">Used</span></button>
+            <button class="wf2-opt" type="button"><span class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><span><b>Ask me first</b><span class="s">Pauses until you approve or decline in Inbox.</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="wf2-opt" type="button"><span class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span><b>Wait until</b><span class="s">Waits until a date and time you give it, up to 30 days.</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="wf2-opt" type="button"><span class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></span><span><b>Send me an update</b><span class="s">Posts a message to Inbox › Updates.</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <p class="small muted">4 of 8 steps used. The new step goes at the end; you can move it after.</p>
+          </section></div>
+      </div>
+    </div>
+    <div class="wf2-cell"><h3>Error: limit reached</h3><p class="n">At 8 steps the button is off and says why. The assistant task can only be added once.</p>
+      <div class="wf2-pair">
+        <div class="aura"><span class="tag">LIGHT</span><div class="wf2-addstep" style="margin-left: 0"><button class="btn secondary sm" type="button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add step</button><p class="small muted">8 of 8 steps. Remove a step to add another.</p></div><button class="wf2-opt" type="button" disabled><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg></span><span><b>An assistant does a task</b><span class="s">Already used in step 1. A workflow can have one.</span></span><span class="pill neutral plain">Used</span></button></div>
+        <div class="aura dark"><span class="tag">DARK</span><div class="wf2-addstep" style="margin-left: 0"><button class="btn secondary sm" type="button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add step</button><p class="small muted">8 of 8 steps. Remove a step to add another.</p></div><button class="wf2-opt" type="button" disabled><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></svg></span><span><b>An assistant does a task</b><span class="s">Already used in step 1. A workflow can have one.</span></span><span class="pill neutral plain">Used</span></button></div>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":6688}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

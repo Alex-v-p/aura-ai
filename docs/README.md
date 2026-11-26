@@ -1,88 +1,89 @@
 # Aura AI documentation
 
-Aura AI is a local-first, extensible personal AI platform. Aura Observatory is its separate operational monitoring and evaluation service. This documentation is arranged so ordinary work can use small, focused context rather than loading the complete project vision.
+Aura AI is a local-first, extensible personal AI platform. Aura Observatory is its separate operational monitoring and evaluation service. This page is the index: read it, then open only what the task needs. [Context routing](context-routing.md) says which documents fit which kind of task.
 
 ## Documentation authority
 
-Use this order when sources differ:
+When sources differ, follow this order (the same as the root [`CLAUDE.md`](../CLAUDE.md)):
 
-1. The current user request or work item.
-2. The canonical architecture handover for architecture, service boundaries, ownership, dependency direction, repository topology, technology baseline, and unresolved architectural decisions.
-3. The canonical feature catalogue for envisioned capabilities, feature identifiers, product constraints, and potential integration targets.
-4. Focused summaries, applicable accepted ADRs, and module-specific documentation, where they exist and do not conflict with the canonical sources.
-5. Existing implementation as evidence of current state, not automatic architectural authority.
+1. The owner's decisions and the current task brief.
+2. Accepted [ADRs](adr/README.md) and approved [specifications](specifications/).
+3. The [architecture handover](architecture/aura-ai-architecture-handover.md).
+4. Versioned contracts in `contracts/`.
+5. Implementation guidance, then existing code as evidence of current state (not as architectural authority).
 
 **Architecture baseline** means a settled boundary or constraint in the handover. **Envisioned** means a catalogue capability, not a priority, sequence, release commitment, or settled implementation. **Open decision** means the sources intentionally leave the choice unresolved.
 
-## Minimal default reading path
+## Getting started
 
-For an ordinary bounded task, read:
+- [Getting started](development/getting-started.md): first-time setup, prerequisites, and running the backend and frontend.
+- [Local stack](runbooks/local-stack.md): the Compose stacks, the local launcher, overlays, secrets, the Ollama relay, seccomp and image pins.
 
-1. This index.
-2. The current request or work item.
-3. The relevant focused architecture summary.
-4. The relevant focused product summary.
-5. Applicable ADRs or module documentation, when they exist.
+## How sessions work
 
-This normally produces a context packet of two to five documents. Do not read every file under `/docs`, and do not load both canonical references by default. See [Context routing](context-routing.md) for the task lookup, selective locators, and context-packet convention.
+- [`CLAUDE.md`](../CLAUDE.md): the non-negotiable rules for every Claude Code session and agent; nested `CLAUDE.md` files in `docs/`, `services/` and `frontend/` add area rules.
+- [Quick changes](workflows/quick-changes.md): a local session: worktree, blast-radius checks, report.
+- [Orchestration](workflows/orchestration.md): long runs: slices, reviewers, PRs into `dev`, cleanup.
+- [ADR-0019](adr/0019-claude-code-development-workflow.md): why the Claude Code workflow replaced the earlier agent process.
 
-## Canonical deep references
+## Checks
 
-These are authoritative escalation references, not normal default context. Search for the relevant heading, term, or feature ID before reading unrelated sections.
+- [Checks](development/checks.md): blast-radius checks, verify groups, architecture validators, protected paths, and CI.
+- [Architecture enforcement](development/architecture-enforcement.md): manifests, the guard hook, validators, and current limitations.
+- [ADR-0020](adr/0020-continuous-integration.md): continuous integration.
 
-- [Aura AI — Architecture and Repository Handover](architecture/aura-ai-architecture-handover.md) — canonical architecture, ownership rules, full target topology, technology baseline, and unresolved decisions.
-- [Aura AI — Envisioned Feature Catalogue](specifications/aura-ai-envisioned-feature-catalogue.md) — canonical envisioned capabilities, feature identifiers, integration targets, and product constraints.
+## Architecture
 
-The canonical handover and feature catalogue are deep references. Their presence in the repository does not make them mandatory reading for every task.
+Focused summaries (read these first):
 
-## Focused architecture summaries
+- [Overview](architecture/overview.md): product boundaries, principles, logical architecture, and technology baseline.
+- [System context](architecture/system-context.md): services, clients, telemetry, storage, and communication boundaries.
+- [Terminology](architecture/terminology.md): stable meanings for core project concepts.
+- [Module boundaries](architecture/module-boundaries.md): ownership, dependency direction, and prohibited coupling.
+- [Repository structure](architecture/repository-structure.md): target placement map without the full repository tree.
+- [Technology stack](architecture/technology-stack.md): selected major lines, feature-to-tool mappings, provider boundaries, and licensing cautions.
 
-- [Overview](architecture/overview.md) — product boundaries, principles, logical architecture, and technology baseline.
-- [System context](architecture/system-context.md) — services, clients, telemetry, storage, and communication boundaries.
-- [Terminology](architecture/terminology.md) — stable meanings for core project concepts.
-- [Module boundaries](architecture/module-boundaries.md) — ownership, dependency direction, and prohibited coupling.
-- [Repository structure](architecture/repository-structure.md) — target placement map without the full repository tree.
-- [Authoritative technology stack](architecture/technology-stack.md) — selected major lines, feature-to-tool mappings, provider boundaries, licensing cautions, and official sources.
+Deep reference: the [architecture and repository handover](architecture/aura-ai-architecture-handover.md). Search it by section (for example `§11.4`); don't read it whole.
 
-### Accepted architecture decisions
+## Architecture decisions
 
-- [ADR index](adr/README.md) — accepted decisions `0012`–`0018` for the implementation toolchain, data/coordination, execution, security, client/voice protocols, production run evidence, and governed web research.
+- [ADR index](adr/README.md): accepted decisions from `0012` on (toolchain, data and coordination, execution, security, client and voice protocols, run evidence, web research, the development workflow, CI, Observatory insights, research-provider seccomp profiles). Read only the ADRs that apply.
 
-## Focused product summaries
+## Specifications
 
-- [Product overview](specifications/product-overview.md) — envisioned capability areas and product constraints.
+- [Product overview](specifications/product-overview.md): envisioned capability areas and product constraints.
 - [Agents and execution](specifications/agents-and-execution.md)
 - [Memory and knowledge](specifications/memory-and-knowledge.md)
 - [Tools, automation, and integrations](specifications/tools-automation-and-integrations.md)
 - [Clients and voice](specifications/clients-and-voice.md)
 - [Observatory and evaluation](specifications/observatory-and-evaluation.md)
-- [Open decisions](specifications/open-decisions.md) — unresolved choices preserved without selecting an outcome.
+- [Open decisions](specifications/open-decisions.md): unresolved choices preserved without selecting an outcome.
 
-## Design guidance
+Deep reference: the [envisioned feature catalogue](specifications/aura-ai-envisioned-feature-catalogue.md). It is context, never scope or priority; search it by feature ID.
 
-- [Aura Web design foundation](design/README.md) — semantic themes, visual foundations, component interactions, failure recovery, accessibility, and attributed reference research.
-- [Governed research, artifacts, and Task Center](design/governed-research-artifacts-and-tasks.md) — approved provider boundaries, research/task/artifact behavior, threat model, and `AURA-0141`–`AURA-0148` delivery decomposition.
+## Design
 
-Design guidance is implementation-facing visual and interaction direction. It
-does not create runtime contracts, architecture decisions, frontend packages,
-or a delivery roadmap. Read the design entry point first, then only the
-focused design document relevant to the task.
+- [Aura Web design foundation](design/README.md): themes, visual foundations, component interactions, failure recovery, accessibility, and reference research. Read it first, then only the focused design document for the surface you change.
+- [Governed research, artifacts, and Task Center](design/governed-research-artifacts-and-tasks.md) and [daily action and workflow initiative](design/daily-action-and-workflow-initiative.md): approved designs for those areas.
+- [Redesign summary](redesign/design-summary.md), [redesign contracts](redesign/contracts.md) and [before screenshots](redesign/before/README.md): the current redesign of Aura Web and the Observatory.
 
-Read the technology matrix and only the applicable ADRs for architecture, backend, frontend, deployment, integration, voice, or Observatory work. Do not load the full ADR set by default.
+Design guidance is visual and interaction direction. It does not create runtime contracts, architecture decisions, frontend packages, or a delivery roadmap.
 
-## Development governance
+## Runbooks
 
-- [Quick changes](workflows/quick-changes.md) — how a local Claude Code session works: worktree, blast-radius checks, report.
-- [Orchestration](workflows/orchestration.md) — long runs: slices, reviewers, PRs into `dev`, cleanup.
-- [Architecture enforcement](development/architecture-enforcement.md) — manifests, the guard hook, validators, and current limitations.
-- [History](history/) — archived work items and the earlier Codex work-item and worktree process ([ADR-0019](adr/0019-claude-code-development-workflow.md)).
+- [Local stack](runbooks/local-stack.md): run and debug the Compose stacks.
+- [E2E runners](runbooks/e2e-runners.md): the disposable acceptance harnesses.
+- [Observatory reliability and acceptance](runbooks/observatory-reliability.md): full-stack and evaluation resilience harnesses, bounded outages, privacy-safe evidence.
+- [Authentik relocation](runbooks/authentik-relocation.md): move the temporary local identity provider to an external instance while keeping Aura's OIDC issuer and subject boundary.
 
-## Operational runbooks
+## Review
 
-- [Authentik relocation](runbooks/authentik-relocation.md) — move the temporary local identity provider to an external instance while preserving Aura's OIDC issuer and subject boundary.
-- [Observatory reliability and acceptance](runbooks/observatory-reliability.md) — run the disposable full-stack and evaluation resilience harnesses, diagnose bounded outages, and collect privacy-safe evidence.
-- [Local stack](runbooks/local-stack.md) and [E2E runners](runbooks/e2e-runners.md) — run and debug the Compose stacks and their acceptance harnesses.
+- [Repo review](review/README.md): the findings and suggested slices from the repository review.
+- [Decision log](review/decision-log.md): decisions taken during the redesign run.
 
-## Local platform stack
+## History
 
-Compose overlays, the local launcher, the Ollama relay, secrets and stack troubleshooting are in the [Local stack](runbooks/local-stack.md) runbook; the disposable acceptance harnesses are in [E2E runners](runbooks/e2e-runners.md).
+Read-only archive ([ADR-0019](adr/0019-claude-code-development-workflow.md)); new work doesn't use it.
+
+- [Archived work items](history/work-items/README.md): the earlier per-change records, handoffs, reviews and integration reports.
+- [Work-item process](history/work-item-process.md) and [worktree collaboration](history/worktree-collaboration.md): the earlier agent process.

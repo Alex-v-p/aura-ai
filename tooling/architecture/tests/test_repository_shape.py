@@ -25,6 +25,11 @@ class ShapeTests(unittest.TestCase):
             write(self.root, name)
         self.assertEqual([], SHAPE.errors_for(self.root))
 
+    def test_standard_repository_files_pass(self):
+        for name in (".editorconfig", "CONTRIBUTING.md", "SECURITY.md"):
+            write(self.root, name)
+        self.assertEqual([], SHAPE.errors_for(self.root))
+
     def test_ignored_local_state_is_not_counted(self):
         write(self.root, ".gitignore", ".venv/\n.env\nnode_modules/\n")
         write(self.root, ".venv/lib/x.py")
