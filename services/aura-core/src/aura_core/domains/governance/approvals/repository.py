@@ -596,10 +596,12 @@ class MemoryApprovalRepository:
     async def notify_wakeup(self, event_id: UUID) -> None:
         del event_id
         self._wake.set()
+        self._wake = asyncio.Event()
 
     async def notify_resume_wakeup(self, event_id: UUID) -> None:
         del event_id
         self._wake.set()
+        self._wake = asyncio.Event()
 
     async def set_execution_status(
         self, approval_id: UUID, status: ApprovalExecutionStatus, *, issuer: str | None = None,
@@ -1160,10 +1162,12 @@ class SqlApprovalRepository:
     async def notify_wakeup(self, event_id: UUID) -> None:
         del event_id
         self._wake.set()
+        self._wake = asyncio.Event()
 
     async def notify_resume_wakeup(self, event_id: UUID) -> None:
         del event_id
         self._wake.set()
+        self._wake = asyncio.Event()
 
     async def set_execution_status(
         self, approval_id: UUID, status: ApprovalExecutionStatus, *, issuer: str | None = None,
