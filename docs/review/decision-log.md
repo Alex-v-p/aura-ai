@@ -17,6 +17,7 @@
 - 16:58 orchestrator: `git push` fails with 403 — gh's personal `Alex-v-p` token is invalid; only the work account is logged in. Using the work account on this public repo is not acceptable, so the run continues on LOCAL branches; slices report branch+commit instead of PR links and the orchestrator merges locally. Push + draft PR once Alex re-authenticates. Alternative (push with the work account) rejected. Blocked notification attempted (mobile push disabled; desktop only).
 - 17:00 orchestrator: crons created (watchdog :04/:19/:34/:49, check-in :13/:43). Auditor session "Aura run auditor" started (sonnet, effort low), told to read the local integration branch while origin lacks it.
 - 17:03 orchestrator: shared slice rules in the side-session notes folder (`run-rules.md`), outside the repo.
+- 17:10 P0 session reported BLOCKED on budget (it read the outdated abort note). Orchestrator: told it to proceed under the pre-reset rule; added a Budget section to run-rules.md and warned P0.1/P0.2. Alternative (re-brief on another model) rejected.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
