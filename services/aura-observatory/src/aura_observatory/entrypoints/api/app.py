@@ -767,7 +767,7 @@ def create_app(
     async def insights_model_prices(request: Request) -> JSONResponse:
         await owner_session(request)
         return JSONResponse(
-            app.state.insights.price_table(), headers={"Cache-Control": "no-store"}
+            await app.state.insights.price_table(), headers={"Cache-Control": "no-store"}
         )
 
     @app.get("/api/v1/insights/failures")

@@ -28,6 +28,7 @@ from aura_observatory.insights import (
     build_usage_report,
     error_summary,
     parse_price_table,
+    run_header_rows,
     usage_rows_from_observations,
 )
 from aura_observatory.quality_rollup import build_quality_rollup, collect_quality_rollup
@@ -143,6 +144,8 @@ def test_price_table_is_closed_and_local_models_are_free() -> None:
     assert table.classify("gpt-x", "openai")[0] == "priced"
     assert table.classify("qwen3:8b", "ollama")[0] == "local"
     assert table.classify("other", "remote")[0] == "unpriced"
+    # An unknown (empty) provider is never assumed to be a free local model.
+    assert table.classify("other", "")[0] == "unpriced"
     for bad in (
         {"models": {"gpt-x": {"inputPerMillion": -1, "outputPerMillion": 1}}},
         {"models": {"Bad Model": {"inputPerMillion": 1, "outputPerMillion": 1}}},
@@ -197,10 +200,15 @@ def test_usage_report_costs_per_day_and_model() -> None:
     totals = cast(dict[str, Any], report["totals"])
     assert totals["costComplete"] is False
     assert totals["unpricedModels"] == ["mystery"]
-    assert [item["day"] for item in cast(list[dict[str, Any]], report["days"])] == [
-        "2026-11-20",
-        "2026-11-21",
-    ]
+    # An unknown cost is never reported as a number: totals and the affected
+    # day are null, while knownCost keeps the priced and local share.
+    assert totals["cost"] is None
+    assert totals["knownCost"] == 6.0
+    days = cast(list[dict[str, Any]], report["days"])
+    assert [item["day"] for item in days] == ["2026-11-20", "2026-11-21"]
+    assert days[0]["cost"] == 6.0 and days[0]["costComplete"] is True
+    assert days[1]["cost"] is None and days[1]["costComplete"] is False
+    assert days[1]["knownCost"] == 0.0
     assert report["capturePolicy"] == "metadata_only"
 
 
@@ -391,27 +399,161 @@ async def test_clickhouse_insight_reads_are_parameterized_and_bounded(
     upper = lower + timedelta(days=1)
     run_id = "00000000-0000-4000-8000-000000000001' OR 1=1"
     await store.insight_run_observations(run_id, limit=10)
+    await store.insight_run_header_observations(run_id)
     await store.insight_observations(
         lower, upper, metrics=("run_status",), include_failures=True, limit=11
     )
-    usage = await store.insight_usage_rows(lower, upper, limit=5)
+    usage, usage_partial = await store.insight_usage_rows(lower, upper, limit=5)
     await store.insight_component_rows(lower, upper, limit=5)
     await store.insight_background_rows(lower, upper, metrics=("backlog",), limit=5)
-    assert await store.insight_latest_observed_at() is None
-    assert usage[0]["total"] == 12
-    run_statement, run_params = statements[0]
-    assert run_id not in run_statement and run_params["run_id"] == run_id
+    assert await store.insight_latest_observed_at() == (None, False)
+    assert usage[0]["total"] == 12 and usage_partial is False
+    for statement, _params in statements:
+        # Run identifiers stay typed parameters, never SQL text.
+        assert run_id not in statement
+        # Every insight read is execution- and scan-bounded.
+        assert "max_execution_time" in statement
+        assert "max_rows_to_read = 1000000" in statement
+        assert "read_overflow_mode = 'break'" in statement
     assert all("LIMIT" in statement for statement, _ in statements[:-1])
-    assert statements[1][1]["from_time"] == "2026-11-20 00:00:00.000"
-    with pytest.raises(ValueError):
-        await store.insight_observations(
+    assert statements[0][1]["run_id"] == run_id
+    window = next(statement for statement, _ in statements if "run_id != ''" in statement)
+    assert "ORDER BY observed_at DESC, observation_id DESC" in window
+    assert "startsWith(component_id, 'aura.observatory.')" in statements[-1][0]
+    for call in (
+        lambda: store.insight_observations(
             lower, upper, metrics=("run_status",), include_failures=False, limit=10**9
-        )
+        ),
+        lambda: store.insight_component_rows(lower, upper, limit=10**6),
+        lambda: store.insight_background_rows(lower, upper, metrics=("backlog",), limit=0),
+        lambda: store.insight_usage_rows(lower, upper, limit=10**9),
+    ):
+        with pytest.raises(ValueError):
+            await call()
     service = ObservatoryInsightsService(
         ObservatoryQueryService(MemoryObservatoryStore(), query_port=cast(Any, store)),
         ModelPriceTable(models={}),
     )
     assert service.source is store
+
+
+@pytest.mark.asyncio
+async def test_clickhouse_scan_limit_is_reported_as_partial(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = httpx.Request("POST", "http://clickhouse.test")
+
+    async def overflowing_rows(
+        self: ProductionObservatoryStore, statement: str, *, params: dict[str, object] | None = None
+    ) -> list[dict[str, Any]]:
+        del statement, params
+        raise httpx.HTTPStatusError(
+            "overflow",
+            request=request,
+            response=httpx.Response(408, request=request, text="Code: 159. Timeout exceeded"),
+        )
+
+    monkeypatch.setattr(ProductionObservatoryStore, "_rows", overflowing_rows)
+    store = ProductionObservatoryStore(
+        lambda: None, "http://clickhouse.test", database="db", user="u", password="p"
+    )
+    lower = datetime(2026, 11, 20, tzinfo=UTC)
+    rows, partial = await store.insight_usage_rows(lower, lower + timedelta(days=1), limit=5)
+    assert rows == [] and partial is True
+
+    async def scanned_rows(
+        self: ProductionObservatoryStore, statement: str, *, params: dict[str, object] | None = None
+    ) -> list[dict[str, Any]]:
+        del statement, params
+        self._clickhouse_progress_read_rows = 1_000_000
+        return []
+
+    monkeypatch.setattr(ProductionObservatoryStore, "_rows", scanned_rows)
+    _, partial = await store.insight_component_rows(lower, lower + timedelta(hours=1), limit=5)
+    assert partial is True
+
+
+@pytest.mark.asyncio
+async def test_capped_window_keeps_newest_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    import aura_observatory.insights as insights_module
+
+    now = datetime.now(UTC)
+    old_run = _run(RUN_A, now - timedelta(hours=5), failed=True)
+    new_run = _run(RUN_B, now - timedelta(minutes=5), failed=True)
+    service = ObservatoryInsightsService(ObservatoryQueryService(await _store(old_run + new_run)))
+    # Cap at exactly the newer run's lifecycle and error rows.
+    monkeypatch.setattr(insights_module, "INSIGHT_MAX_SOURCE_ROWS", 4)
+    failures = await service.failures()
+    assert failures["partial"] is True
+    assert [item["runId"] for item in cast(list[dict[str, Any]], failures["items"])] == [RUN_B]
+
+
+@pytest.mark.asyncio
+async def test_run_log_header_is_not_limited_by_the_event_page() -> None:
+    now = datetime.now(UTC)
+    rows = _run(RUN_A, now - timedelta(minutes=10), failed=True)
+
+    class PagedSource:
+        """Mimics the adapter: the event read returns only the first page."""
+
+        async def insight_observations(self, *args: Any, **kwargs: Any) -> Any:
+            return [], False
+
+        async def insight_run_observations(self, run_id: str, *, limit: int) -> Any:
+            return rows[:limit], False
+
+        async def insight_run_header_observations(self, run_id: str) -> Any:
+            return run_header_rows(rows, run_id), False
+
+    service = ObservatoryInsightsService(
+        ObservatoryQueryService(MemoryObservatoryStore()), source=cast(Any, PagedSource())
+    )
+    # The first page holds only run_started; status and failure come later.
+    log = await service.run_log(RUN_A, limit=1)
+    assert log is not None
+    assert log["eventCount"] == 1 and log["partial"] is True
+    assert log["status"] == "failed"
+    assert cast(dict[str, Any], log["failure"])["errorClass"] == "provider_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_self_telemetry_does_not_make_stale_core_data_look_fresh() -> None:
+    now = datetime.now(UTC)
+    core = _obs(now - timedelta(hours=2), name="run_status", dimensions={"status": "completed"})
+    self_span = _obs(
+        now - timedelta(seconds=5),
+        component="aura.observatory.query_api",
+        operation="query",
+        name="observatory_query_duration_ms",
+        unit="milliseconds",
+        dimensions={},
+        run_id=None,
+        model_id=None,
+    )
+    service = ObservatoryInsightsService(ObservatoryQueryService(await _store([core, self_span])))
+    health = await service.health_summary(now=now)
+    freshness = cast(dict[str, Any], health["freshness"])
+    assert freshness["stale"] is True
+    assert health["verdict"] == "cannot_check"
+
+
+@pytest.mark.asyncio
+async def test_model_prices_route_is_instrumented() -> None:
+    service = ObservatoryInsightsService(ObservatoryQueryService(MemoryObservatoryStore()))
+    recorded: list[tuple[str, object]] = []
+    original = service.query.metrics.record
+
+    def spy(name: str, value: float = 1.0, labels: Any = None) -> None:
+        # Record only what the real allowlist accepted (it raises otherwise).
+        original(name, value, labels)
+        recorded.append((name, labels))
+
+    service.query.metrics.record = spy  # type: ignore[method-assign]
+    payload = await service.price_table()
+    assert payload["source"] == "default"
+    assert ("observatory_query_outcome", {"resource": "model_prices", "outcome": "succeeded"}) in [
+        (name, labels) for name, labels in recorded
+    ]
 
 
 def _score(
@@ -468,6 +610,119 @@ def test_quality_rollup_trend_and_got_worse() -> None:
     assert len(worse[0]["exampleResultIds"]) == 5
     with pytest.raises(ValueError):
         build_quality_rollup([], [], lower=lower, upper=upper, bucket="hour")
+
+
+def _stored_score_provenance() -> dict[str, object]:
+    """Production score provenance, built by the real ClickHouse projection."""
+
+    from aura_observatory.adapters.evaluation_query import _stored_runner_execution_provenance
+
+    revision = "rev-1"
+    return _stored_runner_execution_provenance(
+        {
+            "dataset": {"id": "33333333-3333-4333-8333-333333333333", "version": "1"},
+            "suite": {"id": "11111111-1111-4111-8111-111111111111", "version": "2"},
+            "evaluators": [
+                {
+                    "evaluatorId": "44444444-4444-4444-8444-444444444444",
+                    "evaluatorVersion": "1",
+                    "kind": "deterministic",
+                }
+            ],
+            "components": [
+                {
+                    "componentId": "aura.runtime.model_inference",
+                    "componentVersion": "1.5.0",
+                    "codeRevision": revision,
+                    "imageDigest": "a" * 64,
+                    "configurationRevision": revision,
+                }
+            ],
+            "model": {"modelId": "qwen3:8b", "modelVersion": "1", "modelDigest": "b" * 64},
+            "deploymentRevision": revision,
+            "reproducibility": {
+                "seed": 7,
+                "clockMode": "fixed",
+                "timeZone": "UTC",
+                "locale": "en-US",
+                "fixtureRevision": revision,
+                "promptRevision": revision,
+                "policyRevision": revision,
+            },
+        }
+    )
+
+
+def test_quality_rollup_reads_the_production_score_provenance_shape() -> None:
+    provenance = _stored_score_provenance()
+    # The production projection spells the suite reference {id, version}.
+    assert set(cast(dict[str, object], provenance["suite"])) == {"id", "version"}
+    lower = datetime(2026, 11, 2, tzinfo=UTC)
+    scores = [
+        {"createdAt": "2026-11-02T10:00:00.000Z", "outcome": "pass", "provenance": provenance},
+        {"createdAt": "2026-11-02T11:00:00.000Z", "outcome": "fail", "provenance": provenance},
+    ]
+    rollup = build_quality_rollup(
+        scores, [], lower=lower, upper=lower + timedelta(days=1), bucket="day"
+    )
+    series = cast(list[dict[str, Any]], rollup["series"])
+    assert len(series) == 1
+    assert series[0]["suiteId"] == "11111111-1111-4111-8111-111111111111"
+    assert series[0]["suiteVersion"] == "2"
+    assert series[0]["modelId"] == "qwen3:8b"
+    assert series[0]["passRate"] == 0.5
+
+
+def test_quality_buckets_align_to_utc_day_and_iso_week() -> None:
+    # Window starts mid-week at 15:00; buckets must not follow the window.
+    lower = datetime(2026, 11, 4, 15, tzinfo=UTC)  # a Wednesday
+    upper = lower + timedelta(days=10)
+    scores = [
+        _score(datetime(2026, 11, 5, 9, tzinfo=UTC), "pass"),
+        _score(datetime(2026, 11, 10, 9, tzinfo=UTC), "fail"),  # next ISO week
+    ]
+    weekly = build_quality_rollup(scores, [], lower=lower, upper=upper, bucket="week")
+    points = cast(list[dict[str, Any]], weekly["series"])[0]["points"]
+    assert [point["bucketStart"] for point in points] == [
+        "2026-11-02T00:00:00.000Z",
+        "2026-11-09T00:00:00.000Z",
+    ]
+    daily = build_quality_rollup(scores, [], lower=lower, upper=upper, bucket="day")
+    starts = [p["bucketStart"] for p in cast(list[dict[str, Any]], daily["series"])[0]["points"]]
+    assert starts == ["2026-11-05T00:00:00.000Z", "2026-11-10T00:00:00.000Z"]
+
+
+@pytest.mark.asyncio
+async def test_quality_regressions_are_window_filtered_before_the_cap() -> None:
+    now = datetime.now(UTC)
+
+    def regression(index: int, at: datetime) -> dict[str, object]:
+        return {
+            "regressionId": f"22222222-2222-4222-8222-{index:012d}",
+            "createdAt": at.isoformat().replace("+00:00", "Z"),
+            "decision": "regressed",
+            "comparisons": [],
+        }
+
+    # First page is entirely outside the window; the in-window ones follow.
+    old = [regression(index, now - timedelta(days=200)) for index in range(200)]
+    recent = [regression(1000 + index, now - timedelta(days=1)) for index in range(3)]
+
+    class Experiments:
+        async def list_resources(self, kind: str, **kwargs: Any) -> dict[str, object]:
+            if kwargs["cursor"] is None:
+                return {"items": old, "nextCursor": "page-two-cursor-0000"}
+            return {"items": recent, "nextCursor": None}
+
+    class Evaluation:
+        experiment_service = Experiments()
+
+        async def list_collection(self, kind: str, **kwargs: Any) -> dict[str, object]:
+            return {"items": [], "nextCursor": None}
+
+    rollup = await collect_quality_rollup(Evaluation(), from_time=None, to_time=None)
+    worse = cast(list[dict[str, Any]], rollup["gotWorse"])
+    assert len(worse) == 3
 
 
 @pytest.mark.asyncio

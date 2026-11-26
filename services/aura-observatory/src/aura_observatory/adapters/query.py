@@ -27,9 +27,14 @@ import psycopg
 
 from aura_observatory.contract import MetadataObservation
 from aura_observatory.insights import (
+    BACKGROUND_MAX,
     INSIGHT_MAX_SOURCE_ROWS,
     MODEL_INFERENCE_COMPONENT,
+    PARTS_MAX,
+    RUN_HEADER_MAX_ROWS,
+    RUN_LIFECYCLE_METRICS,
     RUN_LOG_MAX_LIMIT,
+    SELF_TELEMETRY_PREFIX,
     USAGE_MAX_ROWS,
     USAGE_METRICS,
 )
@@ -3847,7 +3852,9 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
     # ------------------------------------------------------------------
     # ADR-0021 insights source port.  Each read is one bounded statement
     # over Observatory-owned metadata columns; values are typed HTTP
-    # parameters and never become SQL source text.
+    # parameters and never become SQL source text.  Every statement carries
+    # execution/scan limits with read_overflow_mode = 'break'; hitting one is
+    # reported as ``partial`` instead of failing or silently looking complete.
     # ------------------------------------------------------------------
 
     _INSIGHT_COLUMNS = (
@@ -3862,6 +3869,11 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
         "(mapContains(dimensions, 'errorClass') OR "
         "dimensions['outcome'] IN ('failed', 'error', 'failure'))"
     )
+    _INSIGHT_SETTINGS = (
+        f" SETTINGS max_execution_time = {ANALYTICS_EXECUTION_LIMIT_MS // 1000}, "
+        f"max_rows_to_read = {ANALYTICS_MAX_SCANNED_ROWS}, "
+        "read_overflow_mode = 'break', send_progress_in_http_headers = 1"
+    )
 
     @staticmethod
     def _insight_window(lower: datetime, upper: datetime) -> dict[str, object]:
@@ -3870,18 +3882,28 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
             "to_time": upper.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
         }
 
+    @staticmethod
+    def _insight_limit(limit: int, maximum: int) -> int:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= maximum:
+            raise ValueError("insight row limit is out of range")
+        return limit
+
     async def _insight_rows(
         self, statement: str, params: dict[str, object]
-    ) -> list[dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], bool]:
         token = _QUERY_TELEMETRY_OPERATION.set("query")
         try:
-            return await self._rows(statement, params=params)
+            rows = await self._rows(statement + self._INSIGHT_SETTINGS, params=params)
         except httpx.HTTPStatusError as exc:
+            if _is_clickhouse_read_limit(exc) or _is_clickhouse_execution_timeout(exc):
+                return [], True
             raise StorageUnavailableError("ClickHouse is unavailable") from exc
         except (httpx.HTTPError, OSError, TimeoutError) as exc:
             raise StorageUnavailableError("ClickHouse is unavailable") from exc
         finally:
             _QUERY_TELEMETRY_OPERATION.reset(token)
+        scanned = getattr(self, "_clickhouse_progress_read_rows", None)
+        return rows, scanned is not None and scanned >= ANALYTICS_MAX_SCANNED_ROWS
 
     async def insight_observations(
         self,
@@ -3891,41 +3913,59 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
         metrics: Sequence[str],
         include_failures: bool,
         limit: int,
-    ) -> list[MetadataObservation]:
-        if not 1 <= limit <= INSIGHT_MAX_SOURCE_ROWS + 1:
-            raise ValueError("insight row limit is out of range")
+    ) -> tuple[list[MetadataObservation], bool]:
+        limit = self._insight_limit(limit, INSIGHT_MAX_SOURCE_ROWS + 1)
         names = ", ".join(_sql(name) for name in metrics) or "''"
         selector = f"measurement_name IN ({names})"
         if include_failures:
             selector = f"({selector} OR {self._INSIGHT_FAILURE_PREDICATE})"
+        # Newest first so a capped read keeps recent activity; callers re-sort.
         statement = (
             f"SELECT {self._INSIGHT_COLUMNS} FROM observations WHERE "
             "observed_at >= {from_time:DateTime64(3, 'UTC')} AND "
             "observed_at < {to_time:DateTime64(3, 'UTC')} AND run_id != '' AND "
-            f"{selector} ORDER BY observed_at, observation_id LIMIT {int(limit)} "
-            f"SETTINGS max_execution_time = {ANALYTICS_EXECUTION_LIMIT_MS // 1000}"
+            f"{selector} ORDER BY observed_at DESC, observation_id DESC LIMIT {limit}"
         )
-        rows = await self._insight_rows(statement, self._insight_window(lower, upper))
-        return [_observation(row) for row in rows]
+        rows, partial = await self._insight_rows(statement, self._insight_window(lower, upper))
+        return [_observation(row) for row in rows], partial
 
     async def insight_run_observations(
         self, run_id: str, *, limit: int
-    ) -> list[MetadataObservation]:
-        if not 1 <= limit <= RUN_LOG_MAX_LIMIT + 1:
-            raise ValueError("insight run row limit is out of range")
+    ) -> tuple[list[MetadataObservation], bool]:
+        limit = self._insight_limit(limit, RUN_LOG_MAX_LIMIT + 1)
         statement = (
             f"SELECT {self._INSIGHT_COLUMNS} FROM observations WHERE "
             "run_id = {run_id:String} ORDER BY observed_at, observation_id "
-            f"LIMIT {int(limit)}"
+            f"LIMIT {limit}"
         )
-        rows = await self._insight_rows(statement, {"run_id": run_id})
-        return [_observation(row) for row in rows]
+        rows, partial = await self._insight_rows(statement, {"run_id": run_id})
+        return [_observation(row) for row in rows], partial
+
+    async def insight_run_header_observations(
+        self, run_id: str
+    ) -> tuple[list[MetadataObservation], bool]:
+        names = ", ".join(_sql(name) for name in RUN_LIFECYCLE_METRICS)
+        lifecycle, lifecycle_partial = await self._insight_rows(
+            f"SELECT {self._INSIGHT_COLUMNS} FROM observations WHERE "
+            f"run_id = {{run_id:String}} AND measurement_name IN ({names}) "
+            f"ORDER BY observed_at, observation_id LIMIT {RUN_HEADER_MAX_ROWS}",
+            {"run_id": run_id},
+        )
+        first_error, error_partial = await self._insight_rows(
+            f"SELECT {self._INSIGHT_COLUMNS} FROM observations WHERE "
+            "run_id = {run_id:String} AND mapContains(dimensions, 'errorClass') "
+            "ORDER BY observed_at, observation_id LIMIT 1",
+            {"run_id": run_id},
+        )
+        return (
+            [_observation(row) for row in [*lifecycle, *first_error]],
+            lifecycle_partial or error_partial or len(lifecycle) >= RUN_HEADER_MAX_ROWS,
+        )
 
     async def insight_usage_rows(
         self, lower: datetime, upper: datetime, *, limit: int
-    ) -> list[dict[str, object]]:
-        if not 1 <= limit <= USAGE_MAX_ROWS + 1:
-            raise ValueError("insight usage limit is out of range")
+    ) -> tuple[list[dict[str, object]], bool]:
+        limit = self._insight_limit(limit, USAGE_MAX_ROWS + 1)
         names = ", ".join(_sql(name) for name in USAGE_METRICS)
         statement = (
             "SELECT toString(toDate(observed_at)) AS day, model_id, "
@@ -3937,28 +3977,30 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
             f"component_id = {_sql(MODEL_INFERENCE_COMPONENT)} AND "
             f"measurement_name IN ({names}) "
             "GROUP BY day, model_id, provider, measurement_name "
-            f"ORDER BY day, model_id, provider, measurement_name LIMIT {int(limit)}"
+            f"ORDER BY day, model_id, provider, measurement_name LIMIT {limit}"
         )
-        rows = await self._insight_rows(statement, self._insight_window(lower, upper))
-        return [dict(row) for row in rows]
+        rows, partial = await self._insight_rows(statement, self._insight_window(lower, upper))
+        return [dict(row) for row in rows], partial
 
     async def insight_component_rows(
         self, lower: datetime, upper: datetime, *, limit: int
-    ) -> list[dict[str, object]]:
+    ) -> tuple[list[dict[str, object]], bool]:
+        limit = self._insight_limit(limit, PARTS_MAX + 1)
         statement = (
             "SELECT component_id, count() AS observations, "
             f"countIf({self._INSIGHT_FAILURE_PREDICATE}) AS failures, "
             "max(observed_at) AS last_seen_at FROM observations WHERE "
             "observed_at >= {from_time:DateTime64(3, 'UTC')} AND "
             "observed_at < {to_time:DateTime64(3, 'UTC')} "
-            f"GROUP BY component_id ORDER BY component_id LIMIT {int(limit)}"
+            f"GROUP BY component_id ORDER BY component_id LIMIT {limit}"
         )
-        rows = await self._insight_rows(statement, self._insight_window(lower, upper))
-        return [dict(row) for row in rows]
+        rows, partial = await self._insight_rows(statement, self._insight_window(lower, upper))
+        return [dict(row) for row in rows], partial
 
     async def insight_background_rows(
         self, lower: datetime, upper: datetime, *, metrics: Sequence[str], limit: int
-    ) -> list[dict[str, object]]:
+    ) -> tuple[list[dict[str, object]], bool]:
+        limit = self._insight_limit(limit, BACKGROUND_MAX + 1)
         names = ", ".join(_sql(name) for name in metrics) or "''"
         statement = (
             "SELECT component_id, measurement_name, "
@@ -3967,20 +4009,22 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
             "observed_at >= {from_time:DateTime64(3, 'UTC')} AND "
             "observed_at < {to_time:DateTime64(3, 'UTC')} AND "
             f"measurement_name IN ({names}) GROUP BY component_id, measurement_name "
-            f"ORDER BY component_id, measurement_name LIMIT {int(limit)}"
+            f"ORDER BY component_id, measurement_name LIMIT {limit}"
         )
-        rows = await self._insight_rows(statement, self._insight_window(lower, upper))
-        return [dict(row) for row in rows]
+        rows, partial = await self._insight_rows(statement, self._insight_window(lower, upper))
+        return [dict(row) for row in rows], partial
 
-    async def insight_latest_observed_at(self) -> datetime | None:
-        rows = await self._insight_rows(
+    async def insight_latest_observed_at(self) -> tuple[datetime | None, bool]:
+        # Observatory's own component spans must not make Core data look fresh.
+        rows, partial = await self._insight_rows(
             "SELECT max(observed_at) AS latest, count() AS observations FROM observations "
-            "WHERE observed_at >= now64(3) - INTERVAL 7 DAY",
+            "WHERE observed_at >= now64(3) - INTERVAL 7 DAY AND "
+            f"NOT startsWith(component_id, {_sql(SELF_TELEMETRY_PREFIX)})",
             {},
         )
         if not rows or not int(rows[0].get("observations") or 0):
-            return None
-        return _parse_datetime(rows[0].get("latest"))
+            return None, partial
+        return _parse_datetime(rows[0].get("latest")), partial
 
 def _parse_datetime(value: Any) -> datetime | None:
     if value is None:

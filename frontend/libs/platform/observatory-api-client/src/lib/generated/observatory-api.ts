@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/observatory-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 89a2e3e74dc72a1f882ab00d3200cf185ec9b27abe41cbcece51d5d8d4dd2816
+// Contract SHA-256: 07e3d3b205f65ee7c260420981323fe6f1a41a21e08cea2cb9a229c00ce399ec
 
 export type InsightWindow = { readonly "from": UtcInstant; readonly "to": UtcInstant; };
 
@@ -7,11 +7,11 @@ export type UsagePricing = "priced" | "local" | "unpriced";
 
 export type UsageDayModel = { readonly "model": string; readonly "pricing": UsagePricing; readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "modelCalls": NonNegativeCount; readonly "cost": number | null; };
 
-export type UsageDay = { readonly "day": string; readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "cost": number; readonly "models": ReadonlyArray<UsageDayModel>; };
+export type UsageDay = { readonly "day": string; readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "cost": number | null; readonly "models": ReadonlyArray<UsageDayModel>; readonly "knownCost": number; readonly "costComplete": boolean; };
 
 export type UsageModelTotal = { readonly "model": string; readonly "pricing": UsagePricing; readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "outputWordsEstimate": NonNegativeCount; readonly "modelCalls": NonNegativeCount; readonly "cost": number | null; };
 
-export type UsageTotals = { readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "outputWordsEstimate": NonNegativeCount; readonly "cost": number; readonly "costComplete": boolean; readonly "unpricedModels": ReadonlyArray<string>; };
+export type UsageTotals = { readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "outputWordsEstimate": NonNegativeCount; readonly "cost": number | null; readonly "knownCost": number; readonly "costComplete": boolean; readonly "unpricedModels": ReadonlyArray<string>; };
 
 export type UsageReport = { readonly "window": InsightWindow; readonly "currency": string; readonly "estimator": "chars_div_4_ceil"; readonly "days": ReadonlyArray<UsageDay>; readonly "models": ReadonlyArray<UsageModelTotal>; readonly "totals": UsageTotals; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; };
 

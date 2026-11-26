@@ -43,6 +43,7 @@ FIRST_REPLY_METRIC = "time_to_first_token_ms"
 BACKGROUND_METRICS = ("backlog", "backlog_depth", "memory_reindex_backlog")
 FAILED_OUTCOME_VALUES = ("failed", "error", "failure")
 LOCAL_PROVIDERS = frozenset({"ollama", "local", "fake"})
+SELF_TELEMETRY_PREFIX = "aura.observatory."
 
 USAGE_MAX_WINDOW = timedelta(days=31)
 USAGE_DEFAULT_WINDOW = timedelta(days=7)
@@ -53,6 +54,7 @@ FAILURES_MAX_LIMIT = 50
 INSIGHT_MAX_SOURCE_ROWS = 20_000
 RUN_LOG_DEFAULT_LIMIT = 200
 RUN_LOG_MAX_LIMIT = 500
+RUN_HEADER_MAX_ROWS = 200
 PARTS_WINDOW = timedelta(hours=1)
 PARTS_MAX = 64
 BACKGROUND_WINDOW = timedelta(hours=1)
@@ -182,7 +184,9 @@ class ModelPriceTable:
         entry = (self.models or {}).get(model)
         if entry is not None:
             return "priced", entry
-        if provider in LOCAL_PROVIDERS or not provider:
+        # An unknown provider is never assumed free: only an explicit local
+        # provider label earns the zero-cost "local" default.
+        if provider in LOCAL_PROVIDERS:
             return "local", ModelPrice(0.0, 0.0)
         return "unpriced", None
 
@@ -268,7 +272,11 @@ def load_price_table(path: Path | None, inline: str = "") -> ModelPriceTable:
 
 
 class InsightsSourcePort(Protocol):
-    """Narrow, bounded storage reads used by the insights projections."""
+    """Narrow, bounded storage reads used by the insights projections.
+
+    Every read returns ``(rows, partial)``.  ``partial`` is true when storage
+    stopped early (scan or execution limit), so callers can say so honestly.
+    """
 
     async def insight_observations(
         self,
@@ -278,25 +286,37 @@ class InsightsSourcePort(Protocol):
         metrics: Sequence[str],
         include_failures: bool,
         limit: int,
-    ) -> list[MetadataObservation]: ...
+    ) -> tuple[list[MetadataObservation], bool]:
+        """Return the newest ``limit`` matching rows (any order)."""
+        ...
 
     async def insight_run_observations(
         self, run_id: str, *, limit: int
-    ) -> list[MetadataObservation]: ...
+    ) -> tuple[list[MetadataObservation], bool]:
+        """Return the earliest ``limit`` rows of one run."""
+        ...
+
+    async def insight_run_header_observations(
+        self, run_id: str
+    ) -> tuple[list[MetadataObservation], bool]:
+        """Return the run's lifecycle rows plus its first error-bearing row."""
+        ...
 
     async def insight_usage_rows(
         self, lower: datetime, upper: datetime, *, limit: int
-    ) -> list[dict[str, object]]: ...
+    ) -> tuple[list[dict[str, object]], bool]: ...
 
     async def insight_component_rows(
         self, lower: datetime, upper: datetime, *, limit: int
-    ) -> list[dict[str, object]]: ...
+    ) -> tuple[list[dict[str, object]], bool]: ...
 
     async def insight_background_rows(
         self, lower: datetime, upper: datetime, *, metrics: Sequence[str], limit: int
-    ) -> list[dict[str, object]]: ...
+    ) -> tuple[list[dict[str, object]], bool]: ...
 
-    async def insight_latest_observed_at(self) -> datetime | None: ...
+    async def insight_latest_observed_at(self) -> tuple[datetime | None, bool]:
+        """Newest Core observation time, excluding Observatory self-telemetry."""
+        ...
 
 
 def is_failure(item: MetadataObservation) -> bool:
@@ -486,12 +506,25 @@ def build_usage_report(
             "cost": cost,
         }
         bucket = days.setdefault(
-            day, {"day": day, "inputTokens": 0, "outputTokens": 0, "cost": 0.0, "models": []}
+            day,
+            {
+                "day": day,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "cost": 0.0,
+                "knownCost": 0.0,
+                "costComplete": True,
+                "models": [],
+            },
         )
         bucket["models"].append(entry)
         bucket["inputTokens"] += entry["inputTokens"]
         bucket["outputTokens"] += entry["outputTokens"]
-        bucket["cost"] = round(bucket["cost"] + (cost or 0.0), 6)
+        bucket["knownCost"] = round(bucket["knownCost"] + (cost or 0.0), 6)
+        if cost is None:
+            # One unpriced model makes the day's total unknown, never "0".
+            bucket["costComplete"] = False
+        bucket["cost"] = bucket["knownCost"] if bucket["costComplete"] else None
         summary = models.setdefault(
             model,
             {
@@ -518,6 +551,10 @@ def build_usage_report(
     )
     total_input = sum(item["inputTokens"] for item in ordered_models)
     total_output = sum(item["outputTokens"] for item in ordered_models)
+    known_cost = round(
+        sum(bucket["knownCost"] for bucket in days.values()),
+        6,
+    )
     return {
         "window": {"from": _iso(lower), "to": _iso(upper)},
         "currency": prices.currency,
@@ -528,7 +565,8 @@ def build_usage_report(
             "inputTokens": total_input,
             "outputTokens": total_output,
             "outputWordsEstimate": int(round(total_output * WORDS_PER_TOKEN)),
-            "cost": round(sum(item["cost"] or 0.0 for item in ordered_models), 6),
+            "cost": None if unpriced else known_cost,
+            "knownCost": known_cost,
             "costComplete": not unpriced,
             "unpricedModels": sorted(unpriced),
         },
@@ -660,16 +698,30 @@ def build_run_log(
     observations: Sequence[MetadataObservation],
     *,
     limit: int,
+    header_observations: Sequence[MetadataObservation] = (),
+    partial: bool = False,
 ) -> dict[str, object] | None:
-    """Bounded, metadata-only event stream for one run's detail page."""
+    """Bounded, metadata-only event stream for one run's detail page.
+
+    ``observations`` is the earliest page of the run.  The header (status,
+    trace, first failure) is projected from ``header_observations`` -- the
+    run's lifecycle rows and first error row -- merged with the page, so a
+    long run whose terminal status lies beyond the page is not shown as
+    still running.
+    """
+
+    def belongs(item: MetadataObservation) -> bool:
+        return bool(item.correlation and item.correlation.run_id == run_id)
 
     items = sorted(
-        (item for item in observations if item.correlation and item.correlation.run_id == run_id),
+        (item for item in observations if belongs(item)),
         key=lambda item: (item.observed_at, item.observation_id),
     )
     if not items:
         return None
-    headers = project_runs(items)
+    merged = {item.observation_id: item for item in items}
+    merged.update((item.observation_id, item) for item in header_observations if belongs(item))
+    headers = project_runs(merged.values())
     header = headers[0] if headers else None
     page = items[:limit]
     events: list[dict[str, object]] = []
@@ -708,9 +760,23 @@ def build_run_log(
         "events": events,
         "eventCount": len(events),
         "limit": limit,
-        "partial": len(items) > limit,
+        "partial": partial or len(items) > limit,
         "capturePolicy": CAPTURE_POLICY,
     }
+
+
+def run_header_rows(
+    observations: Iterable[MetadataObservation], run_id: str
+) -> list[MetadataObservation]:
+    """Reference equivalent of the adapter's run-header read."""
+
+    own = sorted(
+        (item for item in observations if item.correlation and item.correlation.run_id == run_id),
+        key=lambda item: (item.observed_at, item.observation_id),
+    )
+    lifecycle = [item for item in own if item.measurement.name in RUN_LIFECYCLE_METRICS]
+    first_error = next((item for item in own if item.dimensions.get("errorClass")), None)
+    return lifecycle + ([first_error] if first_error is not None else [])
 
 
 def component_rows_from_observations(
@@ -1018,8 +1084,9 @@ class ObservatoryInsightsService:
         include_failures: bool,
     ) -> tuple[list[MetadataObservation], bool]:
         limit = INSIGHT_MAX_SOURCE_ROWS
+        storage_partial = False
         if self.source is not None:
-            rows = await self.source.insight_observations(
+            rows, storage_partial = await self.source.insight_observations(
                 lower, upper, metrics=metrics, include_failures=include_failures, limit=limit + 1
             )
         else:
@@ -1029,17 +1096,23 @@ class ObservatoryInsightsService:
                 if lower <= _utc(item.observed_at) < upper
                 and (item.measurement.name in metrics or (include_failures and is_failure(item)))
             ]
-            rows.sort(key=lambda item: (item.observed_at, item.observation_id))
-        return rows[:limit], len(rows) > limit
+        # Keep the NEWEST rows when the cap is hit: the landing page and the
+        # failure list are about recent activity.  Re-sort ascending after.
+        rows = sorted(rows, key=lambda item: (item.observed_at, item.observation_id), reverse=True)
+        kept = sorted(rows[:limit], key=lambda item: (item.observed_at, item.observation_id))
+        return kept, storage_partial or len(rows) > limit
 
     async def _usage_rows(
         self, lower: datetime, upper: datetime
     ) -> tuple[list[dict[str, object]], bool]:
+        storage_partial = False
         if self.source is not None:
-            rows = await self.source.insight_usage_rows(lower, upper, limit=USAGE_MAX_ROWS + 1)
+            rows, storage_partial = await self.source.insight_usage_rows(
+                lower, upper, limit=USAGE_MAX_ROWS + 1
+            )
         else:
             rows = usage_rows_from_observations(await self._reference(), lower, upper)
-        return rows[:USAGE_MAX_ROWS], len(rows) > USAGE_MAX_ROWS
+        return rows[:USAGE_MAX_ROWS], storage_partial or len(rows) > USAGE_MAX_ROWS
 
     @_insight_resource("usage")
     async def usage(
@@ -1051,7 +1124,8 @@ class ObservatoryInsightsService:
         rows, truncated = await self._usage_rows(lower, upper)
         return build_usage_report(rows, self.prices, lower=lower, upper=upper, truncated=truncated)
 
-    def price_table(self) -> dict[str, object]:
+    @_insight_resource("model_prices")
+    async def price_table(self) -> dict[str, object]:
         return self.prices.to_payload()
 
     @_insight_resource("failures")
@@ -1081,14 +1155,22 @@ class ObservatoryInsightsService:
         if not 1 <= limit <= RUN_LOG_MAX_LIMIT:
             raise ValueError("limit is out of range")
         if self.source is not None:
-            rows = await self.source.insight_run_observations(run_id, limit=limit + 1)
+            rows, page_partial = await self.source.insight_run_observations(run_id, limit=limit + 1)
+            header_rows, header_partial = await self.source.insight_run_header_observations(run_id)
         else:
+            reference = await self._reference()
             rows = [
-                item
-                for item in await self._reference()
-                if item.correlation and item.correlation.run_id == run_id
+                item for item in reference if item.correlation and item.correlation.run_id == run_id
             ]
-        return build_run_log(run_id, rows, limit=limit)
+            header_rows = run_header_rows(reference, run_id)
+            page_partial = header_partial = False
+        return build_run_log(
+            run_id,
+            rows,
+            limit=limit,
+            header_observations=header_rows,
+            partial=page_partial or header_partial,
+        )
 
     @_insight_resource("health_summary")
     async def health_summary(
@@ -1110,21 +1192,31 @@ class ObservatoryInsightsService:
         )
         parts_lower = current - PARTS_WINDOW
         background_lower = current - BACKGROUND_WINDOW
+        storage_partial = False
         if self.source is not None:
-            component_rows = await self.source.insight_component_rows(
+            component_rows, parts_partial = await self.source.insight_component_rows(
                 parts_lower, upper, limit=PARTS_MAX + 1
             )
-            background_rows = await self.source.insight_background_rows(
+            background_rows, background_partial = await self.source.insight_background_rows(
                 background_lower, upper, metrics=BACKGROUND_METRICS, limit=BACKGROUND_MAX + 1
             )
-            latest = await self.source.insight_latest_observed_at()
+            latest, latest_partial = await self.source.insight_latest_observed_at()
+            storage_partial = parts_partial or background_partial or latest_partial
         else:
             reference = await self._reference()
             component_rows = component_rows_from_observations(reference, parts_lower, upper)
             background_rows = background_rows_from_observations(
                 reference, background_lower, upper, BACKGROUND_METRICS
             )
-            latest = max((_utc(item.observed_at) for item in reference), default=None)
+            # Observatory's own self-telemetry must not make Core data look fresh.
+            latest = max(
+                (
+                    _utc(item.observed_at)
+                    for item in reference
+                    if not item.component.id.startswith(SELF_TELEMETRY_PREFIX)
+                ),
+                default=None,
+            )
         try:
             overview = await self.query.overview()
             health_value = overview.get("health")
@@ -1149,7 +1241,7 @@ class ObservatoryInsightsService:
             latest_observed_at=latest,
             observatory_health=health,
             usage=usage,
-            truncated=truncated or len(component_rows) > PARTS_MAX,
+            truncated=truncated or storage_partial or len(component_rows) > PARTS_MAX,
         )
 
 
@@ -1167,6 +1259,7 @@ __all__ = [
     "build_run_log",
     "build_usage_report",
     "error_summary",
+    "run_header_rows",
     "load_price_table",
     "parse_price_table",
 ]
