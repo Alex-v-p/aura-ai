@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -13,7 +15,11 @@ from aura_core.domains.governance.approvals.public import (
     ApprovalReplayEvent,
     ApprovalStatus,
 )
-from aura_core.domains.governance.approvals.repository import MemoryApprovalRepository
+from aura_core.domains.governance.approvals.repository import (
+    MemoryApprovalRepository,
+    SqlApprovalRepository,
+)
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 @pytest.mark.asyncio
@@ -56,9 +62,7 @@ async def test_approval_replay_after_last_event_id_is_lossless_and_content_free(
     )
     events = await repository.replay("https://authentik.example", "owner")
     assert len(events) == 2
-    resumed = await repository.replay(
-        "https://authentik.example", "owner", after=events[0].id
-    )
+    resumed = await repository.replay("https://authentik.example", "owner", after=events[0].id)
     assert resumed == (events[1],)
     payload = events[1].payload()
     assert payload["status"] == "rejected"
@@ -99,3 +103,39 @@ def test_approval_replay_preserves_execution_lifecycle_without_private_payload(
     assert payload["executionStatus"] == execution_status.value
     assert payload["version"] == 3
     assert not {"content", "dueAt", "arguments", "prompt", "response"} & set(payload)
+
+
+def _memory_repository() -> MemoryApprovalRepository | SqlApprovalRepository:
+    return MemoryApprovalRepository(MemoryReminderProposalRepository())
+
+
+def _sql_repository() -> MemoryApprovalRepository | SqlApprovalRepository:
+    # The wakeup primitive is process-local and never touches the session factory,
+    # so a sessionless construction exercises it without a database.
+    return SqlApprovalRepository(
+        cast("async_sessionmaker[AsyncSession]", None),
+        proposal_repository=MemoryReminderProposalRepository(),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("factory", (_memory_repository, _sql_repository), ids=("memory", "sql"))
+@pytest.mark.parametrize("method", ("notify_wakeup", "notify_resume_wakeup"))
+async def test_approval_wakeup_is_consumed_and_does_not_stay_latched(
+    factory: Callable[[], MemoryApprovalRepository | SqlApprovalRepository], method: str
+) -> None:
+    repository = factory()
+    notify = getattr(repository, method)
+    waiting = asyncio.create_task(repository.wait_for_wakeup(timeout=1.0))
+    await asyncio.sleep(0)
+    await notify(uuid4())
+    assert await waiting
+
+    # A consumed wakeup must not wake later waiters; otherwise replay loops spin.
+    assert not await repository.wait_for_wakeup(timeout=0.05)
+
+    # The fresh event still wakes the next waiter.
+    waiting = asyncio.create_task(repository.wait_for_wakeup(timeout=1.0))
+    await asyncio.sleep(0)
+    await notify(uuid4())
+    assert await waiting
