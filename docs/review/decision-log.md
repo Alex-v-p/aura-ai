@@ -107,6 +107,7 @@
 - 22:08 PUSH BLOCKER found: all 174 new commits carry the machine's work-domain git email (origin/dev uses the personal address). Asked Alex (via parent) A: leave history, HANDOFF gives rewrite commands; or B: authorize repo-local email + author rewrite of the unpushed branch. Default A meanwhile.
 - 22:10 Alex chose A on the author email ("A, I'll fix it"): history and git config untouched, no push; HANDOFF.md gets the exact PowerShell rewrite commands.
 - 22:20 Design and P0 sessions found idle mid-tool-call (both stopped ~22:20, around the 5-hour window reset); both nudged to continue.
+- 22:21 PHASE 1 UI BUILD START. Decision: start UI1 Foundation now as an opus agent (`slice/ui-foundation`) instead of waiting for the design session's last wave-2 pass — shell/tokens/nav/state patterns are final, and waiting would cost hours. The design session finishes its wave and then reviews UI slices against the design. UI1 marks a commit "CONTRACT READY" to unblock UI2–UI7. Time-boxes back on (~20 min rule). Estimate UI wave total ~20% weekly.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
