@@ -11,7 +11,6 @@ ceilings:
     services/aura-core/src/aura_core/bootstrap/calendar_uow.py: 1361
     services/aura-core/src/aura_core/bootstrap/conversation_uow.py: 3026
     services/aura-core/src/aura_core/bootstrap/memory_uow.py: 1683
-    services/aura-core/src/aura_core/domains/artifacts/generated/public.py: 1088
     services/aura-core/src/aura_core/domains/artifacts/generated/repository.py: 1111
     services/aura-core/src/aura_core/domains/automation/briefings/public.py: 1273
     services/aura-core/src/aura_core/domains/automation/briefings/repository.py: 2502
@@ -22,10 +21,8 @@ ceilings:
     services/aura-core/src/aura_core/domains/automation/workflows/public.py: 1568
     services/aura-core/src/aura_core/domains/automation/workflows/repository.py: 3133
     services/aura-core/src/aura_core/domains/execution/runs/service.py: 5010
-    services/aura-core/src/aura_core/domains/governance/approvals/repository.py: 1202
     services/aura-core/src/aura_core/domains/integrations/calendar/application.py: 1043
     services/aura-core/src/aura_core/domains/integrations/calendar/repository.py: 1228
-    services/aura-core/src/aura_core/domains/interaction/agents/adapters/sql_store.py: 1228
     services/aura-core/src/aura_core/domains/interaction/agents/public.py: 1679
     services/aura-core/src/aura_core/domains/interaction/conversations/store.py: 2569
     services/aura-core/src/aura_core/domains/knowledge/documents/public.py: 2554
@@ -40,9 +37,8 @@ ceilings:
     services/aura-core/src/aura_core/entrypoints/api/routes/conversations.py: 1281
     services/aura-core/src/aura_core/entrypoints/api/routes/memories.py: 814
     services/aura-core/src/aura_core/entrypoints/api/routes/personas.py: 517
-    services/aura-core/src/aura_core/entrypoints/api/routes/reminders.py: 501
-    services/aura-core/src/aura_core/entrypoints/api/routes/runs.py: 913
-    services/aura-core/src/aura_core/entrypoints/api/routes/workflows.py: 956
+    services/aura-core/src/aura_core/entrypoints/api/routes/runs.py: 580
+    services/aura-core/src/aura_core/entrypoints/api/routes/workflows.py: 612
     services/aura-core/src/aura_core/entrypoints/api/state.py: 1076
     services/aura-core/src/aura_core/entrypoints/worker/app.py: 1565
     services/aura-core/src/aura_core/platform/outbox/nats.py: 1261
@@ -79,8 +75,6 @@ ceilings:
     services/aura-core/src/aura_core/entrypoints/api/routes/conversations.py::conversation_payload: 127
     services/aura-core/src/aura_core/entrypoints/api/routes/conversations.py::update_conversation_metadata: 102
     services/aura-core/src/aura_core/entrypoints/api/routes/runs.py::regenerate_run: 101
-    services/aura-core/src/aura_core/entrypoints/api/routes/runs.py::stream_run_events: 267
-    services/aura-core/src/aura_core/entrypoints/api/routes/runs.py::stream_run_events.generate: 108
     services/aura-core/src/aura_core/entrypoints/api/state.py::AppState.__init__: 425
     services/aura-core/src/aura_core/entrypoints/api/state.py::AppState._dispatch_outbox: 245
     services/aura-core/src/aura_core/entrypoints/worker/app.py::_resume_approval: 137
