@@ -1693,7 +1693,8 @@ class ComposeTopologyTests(unittest.TestCase):
         self.assertIn('AURA_OLLAMA_URL=%s\\n', script)
         self.assertIn("OLLAMA_RELAY_URL=http://host.docker.internal:$relay_port", script)
         self.assertIn("AURA_LOCAL_OLLAMA_RELAY_PORT must be 1-5 decimal digits", script)
-        self.assertIn("AURA_LOCAL_OLLAMA_RELAY_TARGET must be an IPv4 address and port", script)
+        self.assertIn("AURA_LOCAL_OLLAMA_RELAY_TARGET must be IPv4:port or [IPv6]:port", script)
+        self.assertIn("AURA_LOCAL_OLLAMA_RELAY_TARGET must be loopback or RFC1918", script)
         self.assertIn(
             "AURA_LOCAL_OLLAMA_RELAY_TARGET must not self-forward the loopback listener",
             script,
