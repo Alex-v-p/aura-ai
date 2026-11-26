@@ -5,15 +5,32 @@
 # ruff: noqa: E501
 
 from datetime import UTC, datetime
-from hashlib import sha256
-from json import dumps
 from uuid import UUID, uuid4, uuid5
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aura_core.domains.governance.audit.public import SqlAuditRepository
 from aura_core.domains.governance.identity.public import SqlIdentityRepository
+from aura_core.domains.interaction.agents.adapters.sql_store_support import (
+    _is_deterministic_platform_policy,
+    _policy_owner_matches,
+    _require_memory_policy_id,
+    _require_tool_policy_id,
+    _tool_policy_owner_matches,
+    advisory_xact_lock,
+    agent_revision_from_row,
+    fingerprint,
+    memory_policy_from_row,
+    new_agent_revision_row,
+    read_idempotency,
+    record_idempotency,
+    reject_fallback_cycle,
+    require_agent_memory_policy,
+    require_agent_tool_policy,
+    scalars_all,
+    tool_policy_from_row,
+)
 from aura_core.domains.interaction.agents.persistence import (
     AgentProfileRow,
     AgentRevisionRow,
@@ -25,28 +42,18 @@ from aura_core.domains.interaction.agents.persistence import (
     ToolPolicyRevisionRow,
 )
 from aura_core.domains.interaction.agents.public import (
-    GENERAL_CONVERSATIONAL_TOOL_POLICY_ID,
-    GENERAL_DOCUMENT_TOOL_POLICY_ID,
     GENERAL_MEMORY_POLICY_ID,
-    GENERAL_PERSONAL_FIRST_MEMORY_POLICY_ID,
-    GENERAL_POLICY_ID,
-    GENERAL_PROFILE_ID,
-    GENERAL_SUCCESSOR_TOOL_POLICY_ID,
     GENERAL_TOOL_POLICY_ID,
     NAMESPACE,
-    NEUTRAL_PERSONA_REVISION_ID,
-    PROMPT_BUNDLE_ID,
     SUPPORTED_TOOL_GRANTS,
     AgentCatalog,
     AgentProfile,
     AgentRevision,
     InitialMemoryPolicy,
     MemoryPolicy,
-    MemoryRecallMode,
     ToolGrant,
     ToolPolicy,
     ToolPolicySnapshot,
-    is_platform_memory_policy,
     platform_memory_policy_id,
 )
 from aura_core.domains.interaction.personas.public import (
@@ -64,66 +71,16 @@ from aura_core.runtime.prompting.public import (
     PromptMetricsPort,
 )
 
-
-def _require_memory_policy_id(value: UUID | None) -> UUID:
-    """Reject pre-0010 rows at the runtime boundary after migration head."""
-    if value is None:
-        raise ConfigurationNotFound("agent revision has no memory policy revision")
-    return value
-
-
-def _require_tool_policy_id(value: UUID | None, agent_profile_id: UUID) -> UUID:
-    """Resolve legacy rows to their deterministic deny policy."""
-    if value is not None:
-        return value
-    if agent_profile_id == GENERAL_PROFILE_ID:
-        return GENERAL_TOOL_POLICY_ID
-    return uuid5(NAMESPACE, f"agent-tool-policy:{agent_profile_id}:1")
-
-
-def _is_deterministic_platform_policy(policy_id: UUID, agent_profile_id: UUID) -> bool:
-    """Recognize only the blank-principal policies created by Aura migrations."""
-
-    return (
-        (policy_id == GENERAL_MEMORY_POLICY_ID and agent_profile_id == GENERAL_PROFILE_ID)
-        or (
-            policy_id == GENERAL_PERSONAL_FIRST_MEMORY_POLICY_ID
-            and agent_profile_id == GENERAL_PROFILE_ID
-        )
-        or is_platform_memory_policy(policy_id, agent_profile_id)
-        or policy_id
-        == uuid5(
-            NAMESPACE,
-            f"agent-memory-recall-policy:{agent_profile_id}:2",
-        )
-    )
-
-
-def _policy_owner_matches(row: MemoryPolicyRevisionRow, issuer: str, subject: str) -> bool:
-    """Authorize exact owners plus only deterministic migrated defaults.
-
-    Blank-principal rows are legacy or migration artifacts.  Their
-    deterministic per-agent IDs make them safe to recognize without turning
-    arbitrary UUIDs into globally readable policies.
-    """
-
-    return (row.principal_issuer, row.principal_subject) == (issuer, subject) or (
-        (row.principal_issuer, row.principal_subject) == ("", "")
-        and _is_deterministic_platform_policy(row.id, row.agent_profile_id)
-    )
-
-
-def _tool_policy_owner_matches(row: ToolPolicyRevisionRow, issuer: str, subject: str) -> bool:
-    return (row.principal_issuer, row.principal_subject) == (issuer, subject) or (
-        (row.principal_issuer, row.principal_subject) == ("", "")
-        and (
-            row.id == GENERAL_TOOL_POLICY_ID
-            or row.id == GENERAL_SUCCESSOR_TOOL_POLICY_ID
-            or row.id == GENERAL_CONVERSATIONAL_TOOL_POLICY_ID
-            or row.id == GENERAL_DOCUMENT_TOOL_POLICY_ID
-            or row.id == uuid5(NAMESPACE, f"agent-tool-policy:{row.agent_profile_id}:1")
-        )
-    )
+# The ownership rules live in ``sql_store_support``; they stay importable from
+# this module for callers and tests that address them here.
+__all__ = [
+    "SqlAgentStore",
+    "_is_deterministic_platform_policy",
+    "_policy_owner_matches",
+    "_require_memory_policy_id",
+    "_require_tool_policy_id",
+    "_tool_policy_owner_matches",
+]
 
 
 class SqlAgentStore:
@@ -149,18 +106,14 @@ class SqlAgentStore:
         )
         self.catalog.persona_query.replace(personas)
         async with self.sessions() as session:
-            profiles = (await session.execute(select(AgentProfileRow))).scalars().all()
-            revisions = (await session.execute(select(AgentRevisionRow))).scalars().all()
-            memory_policies = (
-                (await session.execute(select(MemoryPolicyRevisionRow))).scalars().all()
-            )
-            fallback_grants = (
-                (await session.execute(select(MemoryPolicyFallbackGrantRow))).scalars().all()
-            )
-            tool_policies = (await session.execute(select(ToolPolicyRevisionRow))).scalars().all()
-            tool_grants = (await session.execute(select(ToolPolicyGrantRow))).scalars().all()
-            components = (await session.execute(select(PromptComponentRevisionRow))).scalars().all()
-            bundles = (await session.execute(select(PromptBundleRevisionRow))).scalars().all()
+            profiles = await scalars_all(session, select(AgentProfileRow))
+            revisions = await scalars_all(session, select(AgentRevisionRow))
+            memory_policies = await scalars_all(session, select(MemoryPolicyRevisionRow))
+            fallback_grants = await scalars_all(session, select(MemoryPolicyFallbackGrantRow))
+            tool_policies = await scalars_all(session, select(ToolPolicyRevisionRow))
+            tool_grants = await scalars_all(session, select(ToolPolicyGrantRow))
+            components = await scalars_all(session, select(PromptComponentRevisionRow))
+            bundles = await scalars_all(session, select(PromptBundleRevisionRow))
         if not profiles:
             self.catalog.agents = {}
             return
@@ -188,26 +141,7 @@ class SqlAgentStore:
                 version=row.version,
                 current_revision_id=row.current_revision_id,
                 revisions=[
-                    AgentRevision(
-                        id=item.id,
-                        profile_id=item.agent_profile_id,
-                        revision=item.revision,
-                        display_name=item.display_name or row.display_name,
-                        purpose=item.purpose,
-                        instructions=item.instructions,
-                        persona_revision_id=item.persona_revision_id or NEUTRAL_PERSONA_REVISION_ID,
-                        prompt_bundle_revision_id=item.prompt_bundle_revision_id
-                        or PROMPT_BUNDLE_ID,
-                        model_policy_revision_id=item.model_policy_revision_id,
-                        memory_policy_revision_id=_require_memory_policy_id(
-                            item.memory_policy_revision_id
-                        ),
-                        tool_policy_revision_id=_require_tool_policy_id(
-                            item.tool_policy_revision_id, item.agent_profile_id
-                        ),
-                        system_prompt=item.system_prompt,
-                        created_at=item.created_at or datetime.now(UTC),
-                    )
+                    agent_revision_from_row(item, row.display_name)
                     for item in revisions
                     if item.agent_profile_id == row.id
                 ],
@@ -217,42 +151,19 @@ class SqlAgentStore:
             for row in profiles
         }
         self.catalog.memory_policies = {
-            item.id: MemoryPolicy(
-                id=item.id,
-                agent_profile_id=item.agent_profile_id,
-                revision=item.revision,
-                shared_user_read=item.shared_user_read,
-                current_agent_read=item.current_agent_read,
-                fallback_relevance_threshold=item.fallback_relevance_threshold,
-                max_memories=item.max_memories,
-                context_budget_fraction=item.context_budget_fraction,
-                allow_shared_user_promotion=item.allow_shared_user_promotion,
-                recall_mode=MemoryRecallMode(item.recall_mode),
-                automatic_recall_threshold=item.automatic_recall_threshold,
-                fallback_agent_profile_ids=tuple(
+            item.id: memory_policy_from_row(
+                item,
+                (
                     grant.foreign_agent_profile_id
                     for grant in fallback_grants
                     if grant.policy_id == item.id
                 ),
-                created_at=item.created_at or datetime.now(UTC),
             )
             for item in memory_policies
         }
         self.catalog.tool_policies = {
-            item.id: ToolPolicy(
-                id=item.id,
-                agent_profile_id=item.agent_profile_id,
-                revision=item.revision,
-                grants=tuple(
-                    ToolGrant(grant.tool_id, grant.tool_version)
-                    for grant in tool_grants
-                    if grant.policy_id == item.id
-                ),
-                max_calls_per_run=item.max_calls_per_run,
-                timeout_ms=item.timeout_ms,
-                retry_limit=item.retry_limit,
-                permission_scopes=frozenset(item.permission_scopes or ()),
-                created_at=item.created_at or datetime.now(UTC),
+            item.id: tool_policy_from_row(
+                item, (grant for grant in tool_grants if grant.policy_id == item.id)
             )
             for item in tool_policies
         }
@@ -396,12 +307,7 @@ class SqlAgentStore:
                         )
                 else:
                     policy_row = await session.get(MemoryPolicyRevisionRow, selected_memory_policy)
-                    if (
-                        policy_row is None
-                        or policy_row.agent_profile_id != identifier
-                        or (not _policy_owner_matches(policy_row, issuer, subject))
-                    ):
-                        raise ConfigurationNotFound("memory policy revision not found")
+                    require_agent_memory_policy(policy_row, identifier, issuer, subject)
                 if initial_tool_grants is not None:
                     if len(set(initial_tool_grants)) != len(initial_tool_grants):
                         raise ValueError("tool grants must be unique")
@@ -451,12 +357,7 @@ class SqlAgentStore:
                     )
                 else:
                     tool_policy_row = await session.get(ToolPolicyRevisionRow, selected_tool_policy)
-                    if (
-                        tool_policy_row is None
-                        or tool_policy_row.agent_profile_id != identifier
-                        or not _tool_policy_owner_matches(tool_policy_row, issuer, subject)
-                    ):
-                        raise ConfigurationNotFound("tool policy revision not found")
+                    require_agent_tool_policy(tool_policy_row, identifier, issuer, subject)
                 # agent_revisions references the policy rows staged above
                 # (agent_revision_memory_policy_fkey); the unit of work would
                 # otherwise insert agent_revisions first.
@@ -472,20 +373,17 @@ class SqlAgentStore:
                     )
                 )
                 session.add(
-                    AgentRevisionRow(
-                        id=revision_id,
-                        agent_profile_id=identifier,
-                        revision=1,
-                        display_name=display_name,
-                        system_prompt=instructions,
-                        purpose=purpose,
-                        instructions=instructions,
-                        persona_revision_id=persona_revision_id,
-                        prompt_bundle_revision_id=PROMPT_BUNDLE_ID,
-                        model_policy_revision_id=GENERAL_POLICY_ID,
-                        memory_policy_revision_id=selected_memory_policy,
-                        tool_policy_revision_id=selected_tool_policy,
-                        created_at=created,
+                    new_agent_revision_row(
+                        revision_id,
+                        identifier,
+                        1,
+                        display_name,
+                        purpose,
+                        instructions,
+                        persona_revision_id,
+                        selected_memory_policy,
+                        selected_tool_policy,
+                        created,
                     )
                 )
                 await self._record(session, issuer, subject, key, fingerprint, identifier)
@@ -529,32 +427,19 @@ class SqlAgentStore:
                 if row.version != expected:
                     raise ConfigurationVersionConflict("configuration version conflict")
                 await self._require_active_persona_in_transaction(session, persona_revision_id)
-                selected_memory_policy = memory_policy_revision_id
-                if selected_memory_policy is None:
-                    current_revision = await session.get(AgentRevisionRow, row.current_revision_id)
-                    if current_revision is None:
-                        raise ConfigurationNotFound("agent revision not found")
-                    selected_memory_policy = current_revision.memory_policy_revision_id
                 current_revision = await session.get(AgentRevisionRow, row.current_revision_id)
                 if current_revision is None:
                     raise ConfigurationNotFound("agent revision not found")
+                selected_memory_policy = memory_policy_revision_id
+                if selected_memory_policy is None:
+                    selected_memory_policy = current_revision.memory_policy_revision_id
                 selected_tool_policy = tool_policy_revision_id
                 if selected_tool_policy is None:
                     selected_tool_policy = current_revision.tool_policy_revision_id
                 policy_row = await session.get(MemoryPolicyRevisionRow, selected_memory_policy)
-                if (
-                    policy_row is None
-                    or policy_row.agent_profile_id != identifier
-                    or (not _policy_owner_matches(policy_row, issuer, subject))
-                ):
-                    raise ConfigurationNotFound("memory policy revision not found")
+                require_agent_memory_policy(policy_row, identifier, issuer, subject)
                 tool_policy_row = await session.get(ToolPolicyRevisionRow, selected_tool_policy)
-                if (
-                    tool_policy_row is None
-                    or tool_policy_row.agent_profile_id != identifier
-                    or not _tool_policy_owner_matches(tool_policy_row, issuer, subject)
-                ):
-                    raise ConfigurationNotFound("tool policy revision not found")
+                require_agent_tool_policy(tool_policy_row, identifier, issuer, subject)
                 number = (
                     await session.execute(
                         select(AgentRevisionRow.revision)
@@ -565,20 +450,17 @@ class SqlAgentStore:
                 ).scalar_one() + 1
                 revision_id, now = uuid4(), datetime.now(UTC)
                 session.add(
-                    AgentRevisionRow(
-                        id=revision_id,
-                        agent_profile_id=identifier,
-                        revision=number,
-                        display_name=display_name,
-                        system_prompt=instructions,
-                        purpose=purpose,
-                        instructions=instructions,
-                        persona_revision_id=persona_revision_id,
-                        prompt_bundle_revision_id=PROMPT_BUNDLE_ID,
-                        model_policy_revision_id=GENERAL_POLICY_ID,
-                        memory_policy_revision_id=selected_memory_policy,
-                        tool_policy_revision_id=selected_tool_policy,
-                        created_at=now,
+                    new_agent_revision_row(
+                        revision_id,
+                        identifier,
+                        number,
+                        display_name,
+                        purpose,
+                        instructions,
+                        persona_revision_id,
+                        selected_memory_policy,
+                        selected_tool_policy,
+                        now,
                     )
                 )
                 row.current_revision_id, row.version, row.updated_at = (
@@ -651,23 +533,7 @@ class SqlAgentStore:
             raise ConfigurationNotFound("agent profile not found")
         if profile.status != ConfigurationStatus.ACTIVE.value:
             raise ConfigurationDisabled("agent is disabled")
-        return AgentRevision(
-            id=revision.id,
-            profile_id=revision.agent_profile_id,
-            revision=revision.revision,
-            display_name=revision.display_name or profile.display_name,
-            purpose=revision.purpose,
-            instructions=revision.instructions,
-            persona_revision_id=revision.persona_revision_id or NEUTRAL_PERSONA_REVISION_ID,
-            prompt_bundle_revision_id=revision.prompt_bundle_revision_id or PROMPT_BUNDLE_ID,
-            model_policy_revision_id=revision.model_policy_revision_id,
-            system_prompt=revision.system_prompt,
-            created_at=revision.created_at or datetime.now(UTC),
-            memory_policy_revision_id=_require_memory_policy_id(revision.memory_policy_revision_id),
-            tool_policy_revision_id=_require_tool_policy_id(
-                revision.tool_policy_revision_id, revision.agent_profile_id
-            ),
-        )
+        return agent_revision_from_row(revision, profile.display_name)
 
     async def get_memory_policy(self, issuer: str, subject: str, policy_id: UUID) -> MemoryPolicy:
         async with self.sessions() as session:
@@ -680,33 +546,13 @@ class SqlAgentStore:
     async def _policy_from_row(session: AsyncSession, row: MemoryPolicyRevisionRow) -> MemoryPolicy:
         """Hydrate one policy while retaining the caller's transaction/lock."""
 
-        policy_id = row.id
-        grants = (
-            (
-                await session.execute(
-                    select(MemoryPolicyFallbackGrantRow.foreign_agent_profile_id).where(
-                        MemoryPolicyFallbackGrantRow.policy_id == policy_id
-                    )
-                )
-            )
-            .scalars()
-            .all()
+        grants = await scalars_all(
+            session,
+            select(MemoryPolicyFallbackGrantRow.foreign_agent_profile_id).where(
+                MemoryPolicyFallbackGrantRow.policy_id == row.id
+            ),
         )
-        return MemoryPolicy(
-            id=row.id,
-            agent_profile_id=row.agent_profile_id,
-            revision=row.revision,
-            shared_user_read=row.shared_user_read,
-            current_agent_read=row.current_agent_read,
-            fallback_relevance_threshold=row.fallback_relevance_threshold,
-            max_memories=row.max_memories,
-            context_budget_fraction=row.context_budget_fraction,
-            allow_shared_user_promotion=row.allow_shared_user_promotion,
-            recall_mode=MemoryRecallMode(row.recall_mode),
-            automatic_recall_threshold=row.automatic_recall_threshold,
-            fallback_agent_profile_ids=tuple(grants),
-            created_at=row.created_at or datetime.now(UTC),
-        )
+        return memory_policy_from_row(row, grants)
 
     async def create_memory_policy(
         self, issuer: str, subject: str, policy: MemoryPolicy, key: str | None = None
@@ -738,13 +584,10 @@ class SqlAgentStore:
             # Serialize revision allocation per owner and agent. Different
             # agents may each start at revision 1; concurrent writes for one
             # agent must instead converge on one next revision.
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
-                {
-                    "lock_key": (
-                        f"memory-policy-revision:{issuer}:{subject}:{policy.agent_profile_id}"
-                    )
-                },
+            await advisory_xact_lock(
+                session,
+                "lock_key",
+                f"memory-policy-revision:{issuer}:{subject}:{policy.agent_profile_id}",
             )
             prior = await session.get(MemoryPolicyRevisionRow, policy.id)
             if prior is not None:
@@ -753,29 +596,19 @@ class SqlAgentStore:
                         "memory policy identifier is owned by another principal"
                     )
                 return policy
-            owner_policies = (
-                (
-                    await session.execute(
-                        select(MemoryPolicyRevisionRow).where(
-                            MemoryPolicyRevisionRow.principal_issuer == issuer,
-                            MemoryPolicyRevisionRow.principal_subject == subject,
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+            owner_policies = await scalars_all(
+                session,
+                select(MemoryPolicyRevisionRow).where(
+                    MemoryPolicyRevisionRow.principal_issuer == issuer,
+                    MemoryPolicyRevisionRow.principal_subject == subject,
+                ),
             )
-            migrated_defaults = (
-                (
-                    await session.execute(
-                        select(MemoryPolicyRevisionRow).where(
-                            MemoryPolicyRevisionRow.principal_issuer == "",
-                            MemoryPolicyRevisionRow.principal_subject == "",
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+            migrated_defaults = await scalars_all(
+                session,
+                select(MemoryPolicyRevisionRow).where(
+                    MemoryPolicyRevisionRow.principal_issuer == "",
+                    MemoryPolicyRevisionRow.principal_subject == "",
+                ),
             )
             policies = [
                 *owner_policies,
@@ -794,38 +627,15 @@ class SqlAgentStore:
             ):
                 raise ConfigurationVersionConflict("memory policy revision conflict")
             policy_ids = [item.id for item in policies]
-            grants = (
-                (
-                    await session.execute(
-                        select(MemoryPolicyFallbackGrantRow).where(
-                            MemoryPolicyFallbackGrantRow.policy_id.in_(policy_ids)
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+            grants = await scalars_all(
+                session,
+                select(MemoryPolicyFallbackGrantRow).where(
+                    MemoryPolicyFallbackGrantRow.policy_id.in_(policy_ids)
+                ),
             )
-            edges: dict[UUID, set[UUID]] = {item.agent_profile_id: set() for item in policies}
-            by_policy = {item.id: item for item in policies}
-            for grant in grants:
-                owner_policy = by_policy.get(grant.policy_id)
-                if owner_policy is not None:
-                    edges.setdefault(owner_policy.agent_profile_id, set()).add(
-                        grant.foreign_agent_profile_id
-                    )
-            edges.setdefault(policy.agent_profile_id, set()).update(
-                policy.fallback_agent_profile_ids
+            reject_fallback_cycle(
+                policies, grants, policy.agent_profile_id, policy.fallback_agent_profile_ids
             )
-            pending = list(policy.fallback_agent_profile_ids)
-            visited: set[UUID] = set()
-            while pending:
-                current = pending.pop()
-                if current == policy.agent_profile_id:
-                    raise ConfigurationVersionConflict("fallback grants cannot form a cycle")
-                if current in visited:
-                    continue
-                visited.add(current)
-                pending.extend(edges.get(current, ()))
             session.add(
                 MemoryPolicyRevisionRow(
                     id=policy.id,
@@ -875,49 +685,17 @@ class SqlAgentStore:
         self, issuer: str, subject: str, agent_profile_id: UUID
     ) -> list[MemoryPolicy]:
         async with self.sessions() as session:
-            rows = (
-                (
-                    await session.execute(
-                        select(MemoryPolicyRevisionRow).where(
-                            MemoryPolicyRevisionRow.agent_profile_id == agent_profile_id
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+            rows = await scalars_all(
+                session,
+                select(MemoryPolicyRevisionRow).where(
+                    MemoryPolicyRevisionRow.agent_profile_id == agent_profile_id
+                ),
             )
-            result: list[MemoryPolicy] = []
-            for row in rows:
-                if not _policy_owner_matches(row, issuer, subject):
-                    continue
-                grants = (
-                    (
-                        await session.execute(
-                            select(MemoryPolicyFallbackGrantRow.foreign_agent_profile_id).where(
-                                MemoryPolicyFallbackGrantRow.policy_id == row.id
-                            )
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                result.append(
-                    MemoryPolicy(
-                        id=row.id,
-                        agent_profile_id=row.agent_profile_id,
-                        revision=row.revision,
-                        shared_user_read=row.shared_user_read,
-                        current_agent_read=row.current_agent_read,
-                        fallback_relevance_threshold=row.fallback_relevance_threshold,
-                        max_memories=row.max_memories,
-                        context_budget_fraction=row.context_budget_fraction,
-                        allow_shared_user_promotion=row.allow_shared_user_promotion,
-                        recall_mode=MemoryRecallMode(row.recall_mode),
-                        automatic_recall_threshold=row.automatic_recall_threshold,
-                        fallback_agent_profile_ids=tuple(grants),
-                        created_at=row.created_at or datetime.now(UTC),
-                    )
-                )
+            result = [
+                await self._policy_from_row(session, row)
+                for row in rows
+                if _policy_owner_matches(row, issuer, subject)
+            ]
             return sorted(result, key=lambda item: item.revision)
 
     async def attach_memory_policy(
@@ -958,26 +736,10 @@ class SqlAgentStore:
     async def _tool_policy_from_row(
         session: AsyncSession, row: ToolPolicyRevisionRow
     ) -> ToolPolicy:
-        grants = (
-            (
-                await session.execute(
-                    select(ToolPolicyGrantRow).where(ToolPolicyGrantRow.policy_id == row.id)
-                )
-            )
-            .scalars()
-            .all()
+        grants = await scalars_all(
+            session, select(ToolPolicyGrantRow).where(ToolPolicyGrantRow.policy_id == row.id)
         )
-        return ToolPolicy(
-            id=row.id,
-            agent_profile_id=row.agent_profile_id,
-            revision=row.revision,
-            grants=tuple(ToolGrant(item.tool_id, item.tool_version) for item in grants),
-            max_calls_per_run=row.max_calls_per_run,
-            timeout_ms=row.timeout_ms,
-            retry_limit=row.retry_limit,
-            permission_scopes=frozenset(row.permission_scopes or ()),
-            created_at=row.created_at or datetime.now(UTC),
-        )
+        return tool_policy_from_row(row, grants)
 
     async def create_tool_policy(
         self, issuer: str, subject: str, policy: ToolPolicy, key: str | None = None
@@ -1000,24 +762,20 @@ class SqlAgentStore:
                     if row is None or not _tool_policy_owner_matches(row, issuer, subject):
                         raise ConfigurationIdempotencyConflict("idempotency key is unavailable")
                     return await self._tool_policy_from_row(session, row)
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
-                {"lock_key": f"tool-policy-revision:{issuer}:{subject}:{policy.agent_profile_id}"},
+            await advisory_xact_lock(
+                session,
+                "lock_key",
+                f"tool-policy-revision:{issuer}:{subject}:{policy.agent_profile_id}",
             )
             if await session.get(AgentProfileRow, policy.agent_profile_id) is None:
                 raise ConfigurationNotFound("agent not found")
-            prior = (
-                (
-                    await session.execute(
-                        select(ToolPolicyRevisionRow).where(
-                            ToolPolicyRevisionRow.principal_issuer == issuer,
-                            ToolPolicyRevisionRow.principal_subject == subject,
-                            ToolPolicyRevisionRow.agent_profile_id == policy.agent_profile_id,
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+            prior = await scalars_all(
+                session,
+                select(ToolPolicyRevisionRow).where(
+                    ToolPolicyRevisionRow.principal_issuer == issuer,
+                    ToolPolicyRevisionRow.principal_subject == subject,
+                    ToolPolicyRevisionRow.agent_profile_id == policy.agent_profile_id,
+                ),
             )
             if policy.revision != max((item.revision for item in prior), default=0) + 1:
                 raise ConfigurationVersionConflict("tool policy revision conflict")
@@ -1051,16 +809,11 @@ class SqlAgentStore:
         self, issuer: str, subject: str, agent_profile_id: UUID
     ) -> list[ToolPolicy]:
         async with self.sessions() as session:
-            rows = (
-                (
-                    await session.execute(
-                        select(ToolPolicyRevisionRow).where(
-                            ToolPolicyRevisionRow.agent_profile_id == agent_profile_id
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+            rows = await scalars_all(
+                session,
+                select(ToolPolicyRevisionRow).where(
+                    ToolPolicyRevisionRow.agent_profile_id == agent_profile_id
+                ),
             )
             result = [
                 await self._tool_policy_from_row(session, row)
@@ -1150,45 +903,12 @@ class SqlAgentStore:
             metadata["revision"] = revision
         self.audit.stage(session, principal.id, action, "ok", metadata)
 
-    @staticmethod
-    def _fingerprint(*parts: object) -> str:
-        canonical = dumps(
-            {
-                "operation": str(parts[0]) if parts else "configuration",
-                "arguments": [str(part) for part in parts[1:]],
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        return sha256(canonical.encode()).hexdigest()
+    _fingerprint = staticmethod(fingerprint)
 
     async def _replay(
         self, session: AsyncSession, issuer: str, subject: str, key: str, fingerprint: str
     ):
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:command_key, 0))"),
-            {"command_key": f"{issuer}:{subject}:{key}"},
-        )
-        row = (
-            (
-                await session.execute(
-                    text(
-                        "SELECT fingerprint, response FROM command_idempotency "
-                        "WHERE principal_issuer=:issuer AND principal_subject=:subject "
-                        "AND idempotency_key=:key FOR UPDATE"
-                    ),
-                    {"issuer": issuer, "subject": subject, "key": key},
-                )
-            )
-            .mappings()
-            .first()
-        )
-        if row is None:
-            return None
-        if row["fingerprint"] != fingerprint:
-            raise ConfigurationIdempotencyConflict("idempotency key payload conflict")
-        return row["response"]
+        return await read_idempotency(session, issuer, subject, key, fingerprint)
 
     async def _record(
         self,
@@ -1199,19 +919,8 @@ class SqlAgentStore:
         fingerprint: str,
         identifier: UUID,
     ) -> None:
-        await session.execute(
-            text(
-                "INSERT INTO command_idempotency "
-                "(principal_issuer, principal_subject, idempotency_key, fingerprint, response) "
-                "VALUES (:issuer,:subject,:key,:fingerprint,CAST(:response AS JSONB))"
-            ),
-            {
-                "issuer": issuer,
-                "subject": subject,
-                "key": key,
-                "fingerprint": fingerprint,
-                "response": dumps({"profileId": str(identifier)}),
-            },
+        await record_idempotency(
+            session, issuer, subject, key, fingerprint, {"profileId": str(identifier)}
         )
 
     async def _record_policy(
@@ -1223,17 +932,6 @@ class SqlAgentStore:
         fingerprint: str,
         policy_id: UUID,
     ) -> None:
-        await session.execute(
-            text(
-                "INSERT INTO command_idempotency "
-                "(principal_issuer, principal_subject, idempotency_key, fingerprint, response) "
-                "VALUES (:issuer,:subject,:key,:fingerprint,CAST(:response AS JSONB))"
-            ),
-            {
-                "issuer": issuer,
-                "subject": subject,
-                "key": key,
-                "fingerprint": fingerprint,
-                "response": dumps({"policyId": str(policy_id)}),
-            },
+        await record_idempotency(
+            session, issuer, subject, key, fingerprint, {"policyId": str(policy_id)}
         )
