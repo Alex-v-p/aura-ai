@@ -8,10 +8,16 @@
 
 ## Usage readings
 - 16:54 — weekly 98% (pre-reset, log only)
+- 17:05 — weekly 98% before starting P0/P0.1/P0.2 sessions (pre-reset). Estimate for the three: ~15% of a fresh week.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
 - 16:55 orchestrator: worktrees live under `.claude/worktrees/` (integration + stack); Phase 0 adds that path to `.gitignore`.
 
+- 16:58 orchestrator: `git push` fails with 403 — gh's personal `Alex-v-p` token is invalid; only the work account is logged in. Using the work account on this public repo is not acceptable, so the run continues on LOCAL branches; slices report branch+commit instead of PR links and the orchestrator merges locally. Push + draft PR once Alex re-authenticates. Alternative (push with the work account) rejected. Blocked notification attempted (mobile push disabled; desktop only).
+- 17:00 orchestrator: crons created (watchdog :04/:19/:34/:49, check-in :13/:43). Auditor session "Aura run auditor" started (sonnet, effort low), told to read the local integration branch while origin lacks it.
+- 17:03 orchestrator: shared slice rules in the side-session notes folder (`run-rules.md`), outside the repo.
+
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
+- 17:06 — In flight: stack build (background agent, stack worktree), sessions "Aura P0 Claude Code setup" (branch from integration), "Aura P0.1 Design", "Aura P0.2 Repo review", "Aura run auditor". Worktrees: integration, stack, plus one per session. Next: when stack is up, tell P0.1; merge P0 when DONE; approval gate after P0.1.
