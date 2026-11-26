@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, effect, inject, signal, untracked, Injector } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, signal, untracked, Injector } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { AuraShellComponent } from './shell/aura-shell.component';
 import { AuraThemeService, ThemePreference } from '@aura/shared/ui';
@@ -11,7 +11,7 @@ import type { ShellConversationAction, ShellConversationFilters, ShellConversati
   standalone: true,
   imports: [AuraShellComponent, RouterOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<aura-shell [conversations]="conversationSummaries()" [agentOptions]="agentOptions()" [modelOptions]="modelOptions()" [hasMoreConversations]="store.hasMoreConversations()" [loadingMoreConversations]="store.libraryLoadingMore()" [theme]="theme()" [collapsed]="navCollapsed()" [mobileOpen]="mobileNavigationOpen()" (newConversation)="createConversation()" (collapseChange)="navCollapsed.set($event)" (mobileOpenChange)="mobileNavigationOpen.set($event)" (themeChange)="setTheme($event)" (filtersChange)="applyLibraryFilters($event)" (loadMore)="store.loadMoreConversations()" (conversationAction)="handleConversationAction($event)"><router-outlet /></aura-shell>`,
+  template: `<aura-shell [conversations]="conversationSummaries()" [accountName]="accountName()" [signedIn]="store.authenticated()" [signingOut]="signingOut()" [mobileOpen]="mobileNavigationOpen()" (newConversation)="createConversation()" (mobileOpenChange)="mobileNavigationOpen.set($event)" (signOut)="signOut()"><router-outlet /></aura-shell>`,
 })
 export class AppComponent implements OnDestroy {
   readonly store = inject(ConversationStore);
@@ -24,6 +24,8 @@ export class AppComponent implements OnDestroy {
   readonly theme = this.themeService.preference;
   readonly navCollapsed = signal(false);
   readonly mobileNavigationOpen = signal(false);
+  readonly signingOut = signal(false);
+  readonly accountName = computed(() => this.store.session()?.principal.displayName?.trim() ?? '');
   readonly conversationSummaries = (): ReadonlyArray<ShellConversationSummary> => this.store.conversations().filter((conversation) => !conversation.id.startsWith('draft-')).map((conversation) => ({
     id: conversation.id,
     title: conversation.title,
@@ -44,12 +46,12 @@ export class AppComponent implements OnDestroy {
   private readonly persistedRouteEffect = effect(() => { const selectedId = this.store.selectedId(); const routeId = this.routedConversationId(); const persistedDraftId = this.store.lastPersistedDraftId(); const bareConversationRoute = routeId === null && this.router.url.split('?')[0] === '/conversation'; const matchingDraftRoute = routeId !== undefined && routeId === persistedDraftId; if (!this.routeSyncReady() || selectedId.startsWith('draft-') || (!bareConversationRoute && !matchingDraftRoute)) return; void this.router.navigate(['/conversation', selectedId], { replaceUrl: true }); });
 
   constructor() {
-    this.mediaQuery?.addEventListener('change', this.mediaListener);
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fixture') === 'error') {
       this.store.failNextLocalReply();
     }
   }
   setTheme(preference: ThemePreference): void { this.themeService.setPreference(preference); }
+  async signOut(): Promise<void> { if (this.signingOut()) return; this.signingOut.set(true); try { await this.store.logout(); } finally { this.signingOut.set(false); } }
   createConversation(): void { this.store.create(); void this.router.navigateByUrl('/conversation'); }
   applyLibraryFilters(filters: ShellConversationFilters): void { this.store.setLibraryFilters(filters as ConversationListFilters); }
   handleConversationAction(action: ShellConversationAction): void {

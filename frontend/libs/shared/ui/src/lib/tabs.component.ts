@@ -1,34 +1,67 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 
 export interface AuraTab {
   readonly id: string;
   readonly label: string;
   readonly count?: number;
   readonly disabled?: boolean;
+  /** Route tab: renders a link (`<nav>` + aria-current) instead of an in-page ARIA tab. */
+  readonly route?: string;
+  /** Route tabs only: match the route exactly (default false, so sub-pages keep the tab current). */
+  readonly exact?: boolean;
+  /** Short explanation, shown as a tooltip and read after the label. */
+  readonly hint?: string;
 }
 
-/** Product-neutral tabs with an explicit current selection. */
+/**
+ * Tab strip. Two modes, picked from the data:
+ * - route tabs (every tab has `route`): a `<nav>` of links for page groupings such as
+ *   Library › Files / Research / Made by Aura. The router decides the current tab.
+ * - in-page tabs: an ARIA tablist with roving focus; bind `activeId` and `(activeChange)`, and
+ *   give the panel `id="{panelId}-{tabId}"`, `role="tabpanel"`, `aria-labelledby="{panelId}-tab-{tabId}"`.
+ * Scrolls horizontally on narrow screens.
+ */
 @Component({
   selector: 'aura-tabs',
   standalone: true,
+  imports: [RouterLink, RouterLinkActive],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <nav class="tabs" role="tablist" [attr.aria-label]="label" (keydown)="handleKeydown($event)">
-      @for (tab of tabs; track tab.id) {
-        <button class="tab" type="button" role="tab" [id]="tabId(tab.id)" [attr.aria-selected]="tab.id === activeId" [attr.aria-controls]="panelId + '-' + tab.id" [attr.tabindex]="tab.id === activeId ? 0 : -1" [disabled]="tab.disabled" [class.is-active]="tab.id === activeId" (click)="select(tab.id)">
-          <span>{{ tab.label }}</span>@if (tab.count !== undefined) { <span class="tab-count">{{ tab.count }}</span> }
-        </button>
-      }
-    </nav>
+    @if (isRouteMode) {
+      <nav class="tabs" [attr.aria-label]="label">
+        @for (tab of tabs; track tab.id) {
+          <a class="tab" [routerLink]="tab.route" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: !!tab.exact }" ariaCurrentWhenActive="page" [attr.title]="tab.hint || null" [attr.aria-disabled]="tab.disabled ? 'true' : null" [class.is-disabled]="tab.disabled">
+            <span>{{ tab.label }}</span>
+            @if (tab.count !== undefined && tab.count !== null) { <span class="tab-count" aria-hidden="true">{{ tab.count > 99 ? '99+' : tab.count }}</span><span class="sr-only">, {{ tab.count }}</span> }
+            @if (tab.hint) { <span class="sr-only">, {{ tab.hint }}</span> }
+          </a>
+        }
+      </nav>
+    } @else {
+      <div class="tabs" role="tablist" [attr.aria-label]="label" (keydown)="handleKeydown($event)">
+        @for (tab of tabs; track tab.id) {
+          <button class="tab" type="button" role="tab" [id]="tabId(tab.id)" [attr.aria-selected]="tab.id === activeId" [attr.aria-controls]="panelId + '-' + tab.id" [attr.tabindex]="tab.id === activeId ? 0 : -1" [attr.title]="tab.hint || null" [disabled]="tab.disabled" [class.is-active]="tab.id === activeId" (click)="select(tab.id)">
+            <span>{{ tab.label }}</span>
+            @if (tab.count !== undefined && tab.count !== null) { <span class="tab-count" aria-hidden="true">{{ tab.count > 99 ? '99+' : tab.count }}</span><span class="sr-only">, {{ tab.count }}</span> }
+          </button>
+        }
+      </div>
+    }
   `,
   styles: [`
-    :host { display: block; }
-    .tabs { align-items: center; border-bottom: 1px solid var(--border); display: flex; gap: .25rem; overflow-x: auto; }
-    .tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--text-muted); cursor: pointer; display: inline-flex; font: inherit; font-size: .875rem; gap: .4rem; min-height: 2.75rem; padding: .55rem .8rem; white-space: nowrap; }
-    .tab:hover, .tab.is-active { color: var(--text); }
-    .tab.is-active { border-bottom-color: var(--accent); font-weight: 650; }
-    .tab:disabled { cursor: not-allowed; opacity: .55; }
-    .tab-count { align-items: center; background: var(--surface-subtle); border-radius: 999px; display: inline-flex; font-size: .7rem; height: 1.25rem; justify-content: center; min-width: 1.25rem; padding: 0 .25rem; }
+    :host { display: block; min-width: 0; }
+    .tabs { align-items: stretch; border-bottom: 1px solid var(--border); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+    .tab { align-items: center; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-muted); cursor: pointer; display: inline-flex; flex: 0 0 auto; font: inherit; font-size: .875rem; font-weight: 500; gap: 6px; margin-bottom: -1px; min-height: 40px; padding: 0 14px; text-decoration: none; white-space: nowrap; }
+    .tab:hover { color: var(--text); }
+    .tab.is-active { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
+    .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-sm) var(--r-sm) 0 0; }
+    .tab:disabled, .tab.is-disabled { cursor: not-allowed; opacity: .55; pointer-events: none; }
+    .tab-count { align-items: center; background: var(--surface-sunken); border-radius: 999px; color: var(--text-muted); display: inline-flex; font-size: .75rem; font-weight: 600; height: 20px; justify-content: center; min-width: 20px; padding: 0 6px; }
+    .tab.is-active .tab-count { background: var(--accent-subtle); color: var(--accent-text); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    @media (pointer: coarse) { .tab { min-height: 44px; } }
+    @media (forced-colors: active) { .tab.is-active { border-bottom-color: Highlight; } }
   `],
 })
 export class TabsComponent {
@@ -37,6 +70,8 @@ export class TabsComponent {
   @Input() label = 'Sections';
   @Input() panelId = 'tab-panel';
   @Output() readonly activeChange = new EventEmitter<string>();
+
+  get isRouteMode(): boolean { return this.tabs.length > 0 && this.tabs.every((tab) => !!tab.route); }
 
   tabId(id: string): string { return `${this.panelId}-tab-${id}`; }
 

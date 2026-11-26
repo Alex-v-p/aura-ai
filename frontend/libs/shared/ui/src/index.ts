@@ -1,6 +1,7 @@
 // Foundations
 export * from './lib/icon.component';
 export * from './lib/theme.service';
+export * from './lib/preferences.service';
 export * from './lib/theme-select.component';
 
 // Controls
@@ -17,6 +18,7 @@ export * from './lib/chip.component';
 export * from './lib/card.component';
 
 // Page framing
+export * from './lib/page.component';
 export * from './lib/page-header.component';
 export * from './lib/tabs.component';
 

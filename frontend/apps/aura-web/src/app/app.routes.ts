@@ -10,6 +10,7 @@ import { ApprovalsPageComponent } from '@aura/aura/governance/approvals';
 import { DailyActionPageComponent } from '@aura/aura/daily-action';
 import { CalendarManagementPageComponent, IntegrationsPageComponent } from '@aura/aura/integrations/calendar';
 import { BriefingsPageComponent } from '@aura/aura/automation/briefings';
+import { SettingsPageComponent } from './shell/settings-page.component';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'today' },
@@ -56,5 +57,7 @@ export const routes: Routes = [
   { path: 'tasks', loadComponent: () => import('@aura/aura/activity/tasks').then(({ TasksPageComponent }) => TasksPageComponent) },
   { path: 'tasks/:id', loadComponent: () => import('@aura/aura/activity/tasks').then(({ TasksPageComponent }) => TasksPageComponent) },
   { path: 'agents/:id/memory', component: AgentMemoryPolicyPageComponent },
+  { path: 'settings', component: SettingsPageComponent, data: { section: 'appearance' } },
+  { path: 'settings/advanced', component: SettingsPageComponent, data: { section: 'advanced' } },
   { path: '**', redirectTo: 'today' },
 ];

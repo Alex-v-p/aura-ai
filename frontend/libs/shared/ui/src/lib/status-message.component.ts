@@ -25,7 +25,7 @@ export type StatusLive = 'polite' | 'assertive' | 'off';
           <div class="status-content"><ng-content /></div>
         </div>
         @if (dismissible) {
-          <button auraIconButton class="status-dismiss" type="button" icon="x" label="Dismiss" aria-label="Dismiss" size="sm" (click)="dismiss()"></button>
+          <button auraIconButton class="status-dismiss" type="button" icon="x" aria-label="Dismiss" size="sm" (click)="dismiss()"></button>
         }
       </div>
     }
