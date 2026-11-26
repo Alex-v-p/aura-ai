@@ -32,6 +32,9 @@
 - 17:50 sign-in test PASSED: a fresh subagent signed in to Aura Web and Observatory as `aura-owner` using only CLAUDE.md (P0 branch). CLAUDE.md additions for P0's fix round: two-step Authentik form, first-time consent "Continue", SSO shared session, Authentik form is in shadow DOM (use screenshots/coordinates).
 - 17:56 P0 review: 2 blockers (Dutch text in copied skill; guard path-normalisation bypasses) + 8 should-fix (incl. copied skills describing the work context — public-repo risk). Sent as one fix round (notes folder `p0-review-findings.md`). Decision: seeded non-admin username is `aura-test-user`.
 - 17:56 orchestrator: next slices (stack/demo-seed, structure, governance) start after P0 merges so they inherit the new rules; P0.2 findings feed their briefs.
+- 17:49 P0.1 DONE: design artifact https://claude.ai/artifact/MTYqU24monkcrQRkwXMAjZ (36 boards; nav "hub and spaces", no route changes; Observatory tabs Health/Problems/Quality/More). Merged `claude/phase01-design-f6b3ba` (docs/redesign only) into integration.
+- 17:49 DESIGN REVIEW WINDOW START. Auto-approval if no reply by 17:49 + 45 min. Until then: no frontend UI code changes; structure/governance/backend work continues.
+- 17:49 orchestrator: adopt the design's 8-slice plan; slice 8 (Observatory data gaps: cost, logs, per-run error message, quality rollup) runs with an ADR. NEW features tonight: every S, plus edit single reminder, pin chat, briefing "get one now", save answer to Library (M) if time.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
