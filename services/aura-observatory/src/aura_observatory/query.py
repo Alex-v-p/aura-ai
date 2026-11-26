@@ -1,30 +1,41 @@
-"""Owner-facing Observatory query and retention use cases."""
+"""Observatory query, comparison, and retention use cases (public facade).
+
+``ObservatoryQueryService`` is the owner-facing use case: it validates and
+bounds requests, delegates bounded reads to ``ObservatoryQueryPort`` (the
+production SQL lives in :mod:`aura_observatory.adapters.query`), falls back to
+the in-memory reference projections for memory compositions, records query
+metrics, and drives the retention worker.  The run comparison engine stays in
+this module because it shares the module clock with the instrumented use case.
+
+Pure helpers live in sibling modules and are re-exported here so existing
+imports keep working:
+
+* :mod:`aura_observatory.query_runs` - run filters, cursors, run/span projections
+* :mod:`aura_observatory.query_analytics` - analytics catalogue, bounds, reference
+  aggregation
+* :mod:`aura_observatory.query_workflow` - workflow monitoring snapshot
+* :mod:`aura_observatory.query_retention` - retention action model and validation
+"""
 
 from __future__ import annotations
 
 import asyncio
-import base64
 import hashlib
 import heapq
-import json
 import logging
 import math
-import re
 from collections import Counter, defaultdict
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from dataclasses import field, replace
 from datetime import UTC, datetime, timedelta
-from enum import StrEnum
 from functools import wraps
 from time import monotonic
-from typing import Any, Protocol, cast
-from uuid import UUID, uuid4
+from typing import Any, cast
+from uuid import uuid4
 
 from aura_observatory.contract import MetadataObservation, is_model_identifier
 from aura_observatory.metrics import ObservatoryMetrics
 from aura_observatory.ports import (
-    ANALYTICS_DEFAULT_MAX_POINTS,
-    ANALYTICS_DEFAULT_MAX_SERIES,
     AnalyticsRequest,
     DeletionResult,
     ObservatoryHealthPort,
@@ -32,6 +43,85 @@ from aura_observatory.ports import (
     ObservatoryReferencePort,
     ObservatoryRetentionPort,
 )
+from aura_observatory.query_analytics import (
+    ANALYTICS_AGGREGATIONS,
+    ANALYTICS_BUCKETS,
+    ANALYTICS_EXECUTION_LIMIT_MS,
+    ANALYTICS_FILTER_KEYS,
+    ANALYTICS_FOCUSES,
+    ANALYTICS_GROUPINGS,
+    ANALYTICS_MAX_BREAKDOWNS,
+    ANALYTICS_MAX_LAG_MS,
+    ANALYTICS_MAX_POINTS,
+    ANALYTICS_MAX_SCANNED_ROWS,
+    ANALYTICS_MAX_SERIES,
+    ANALYTICS_MAX_WINDOW,
+    ANALYTICS_METRICS,
+    ANALYTICS_PERCENTILE_METHOD,
+    ANALYTICS_STALE_AFTER_MS,
+    ANALYTICS_UNITS,
+    WORKFLOW_LATENCY_METRICS,
+    WORKFLOW_METRICS,
+    WORKFLOW_OUTCOME_METRICS,
+    BoundedReferenceAnalyticsPort,
+    analytics_freshness,
+    analytics_metric_catalogue,
+    analytics_unavailable,
+    bounded_analytics_lag_ms,
+    bounded_analytics_window,
+    camel_analytics_group,
+    choose_analytics_bucket,
+)
+from aura_observatory.query_analytics import analytics_percentile as _analytics_percentile
+from aura_observatory.query_analytics import (
+    validate_analytics_request as _validate_analytics_request,
+)
+from aura_observatory.query_retention import (
+    RetentionAction,
+    RetentionConflictError,
+    RetentionKind,
+    RetentionRequest,
+    RetentionStatus,
+    retention_from_row,
+)
+from aura_observatory.query_retention import retention_exception_class as _retention_exception_class
+from aura_observatory.query_retention import validate_retention as _validate_retention
+from aura_observatory.query_runs import (
+    ObservatoryReadStore,
+    RunFilters,
+    canonical_measurement_unit,
+    decode_cursor,
+    decode_health_cursor,
+    decode_run_cursor,
+    encode_cursor,
+    iso,
+    run_dict,
+    run_projection,
+    span_dict,
+    sql_time,
+    tree,
+)
+from aura_observatory.query_runs import ReferenceRunDetail as _ReferenceRunDetail
+from aura_observatory.query_runs import iso as _iso
+from aura_observatory.query_runs import matches as _matches
+from aura_observatory.query_runs import normalize_outcome as _normalize_outcome
+from aura_observatory.query_runs import percentile as _percentile
+from aura_observatory.query_runs import run_dict as _run_dict
+from aura_observatory.query_runs import run_status as _run_status
+from aura_observatory.query_runs import span_dict as _span_dict
+from aura_observatory.query_runs import tree as _tree
+from aura_observatory.query_workflow import (
+    WORKFLOW_COMPONENTS,
+    WORKFLOW_CORRELATION_COMPONENT,
+    WORKFLOW_CORRELATION_OPERATION,
+    WORKFLOW_ERROR_CLASSES,
+    WORKFLOW_LIFECYCLE_OPERATIONS,
+    WORKFLOW_MEASUREMENT_BINDINGS,
+    WORKFLOW_OPERATIONS,
+    build_workflow_monitoring_snapshot,
+    is_workflow_monitoring_self_event,
+)
+from aura_observatory.query_workflow import workflow_timestamp as _workflow_timestamp
 
 _LOGGER = logging.getLogger(__name__)
 _QUERY_METRIC_RESOURCE_ALIASES = {
@@ -40,517 +130,10 @@ _QUERY_METRIC_RESOURCE_ALIASES = {
     "component_definition": "components",
     "component_dependencies": "components",
 }
-_RETENTION_EXCEPTION_CLASSES = frozenset(
-    {
-        "AttributeError",
-        "CancelledError",
-        "ConnectError",
-        "ConnectTimeout",
-        "HTTPStatusError",
-        "KeyError",
-        "OSError",
-        "PoolTimeout",
-        "ReadTimeout",
-        "RuntimeError",
-        "TimeoutError",
-        "TypeError",
-        "ValueError",
-        "WriteTimeout",
-    }
-)
+
+
 COMPONENT_HEALTH_DEFAULT_WINDOW = timedelta(hours=24)
 COMPONENT_HEALTH_MAX_WINDOW = timedelta(days=31)
-
-# Operational analytics is deliberately a finite catalogue.  Keep this list
-# local to Observatory: it is an allowlist, not a second telemetry contract.
-ANALYTICS_METRICS = (
-    "operation_duration_ms",
-    "run_duration_ms",
-    "queue_wait_ms",
-    "errors",
-    "retries",
-    "backlog",
-    "backlog_depth",
-    "inference_duration_ms",
-    "time_to_first_token_ms",
-    "output_tokens",
-    "provider_errors",
-    "model_routing_duration_ms",
-    "structured_inference_duration_ms",
-    "tool_selection_duration_ms",
-    "tool_selection_outcome",
-    "tool_policy_evaluation_duration_ms",
-    "tool_policy_decision",
-    "tool_argument_validation_outcome",
-    "tool_execution_duration_ms",
-    "tool_execution_outcome",
-    "tool_timeout_count",
-    "memory_extraction_duration_ms",
-    "memory_candidate_decision",
-    "memory_reviewable_candidate_count",
-    "memory_operation_duration_ms",
-    "memory_operation_outcome",
-    "memory_retrieval_duration_ms",
-    "memory_lexical_search_duration_ms",
-    "memory_vector_search_duration_ms",
-    "memory_rerank_duration_ms",
-    "memory_processing_errors",
-    "memory_retry_count",
-    "memory_reindex_backlog",
-    "document_retrieval_duration_ms",
-    "document_retrieval_outcome",
-    "document_retrieval_candidate_count",
-    "reminder_scheduler_scan_duration_ms",
-    "reminder_due_lag_ms",
-    "reminder_series_due_lag_ms",
-    "reminder_fired_count",
-    "reminder_failure_count",
-    "notification_failure_count",
-    "notification_acknowledgement_outcome",
-    "evaluation_runner_nats_recovery_count",
-    # AURA-0139: the workflow catalogue is deliberately closed.  Scheduler
-    # measurements are not included in this release.
-    "workflow_transition_outcome",
-    "workflow_command_outcome",
-    "workflow_repository_outcome",
-    "workflow_transition_duration_ms",
-    "workflow_command_duration_ms",
-    "workflow_repository_duration_ms",
-    "workflow_definition_validation_duration_ms",
-    "workflow_agent_run_step_duration_ms",
-    "workflow_approval_command_duration_ms",
-    "workflow_notification_step_duration_ms",
-    "workflow_wait_command_duration_ms",
-    "workflow_wait_lag_ms",
-    "workflow_checkpoint_persistence_duration_ms",
-    "workflow_cancellation_duration_ms",
-    "workflow_settlement_duration_ms",
-)
-WORKFLOW_OUTCOME_METRICS = (
-    "workflow_transition_outcome",
-    "workflow_command_outcome",
-    "workflow_repository_outcome",
-)
-WORKFLOW_LATENCY_METRICS = (
-    "workflow_transition_duration_ms",
-    "workflow_command_duration_ms",
-    "workflow_repository_duration_ms",
-    "workflow_definition_validation_duration_ms",
-    "workflow_agent_run_step_duration_ms",
-    "workflow_approval_command_duration_ms",
-    "workflow_notification_step_duration_ms",
-    "workflow_wait_command_duration_ms",
-    "workflow_wait_lag_ms",
-    "workflow_checkpoint_persistence_duration_ms",
-    "workflow_cancellation_duration_ms",
-    "workflow_settlement_duration_ms",
-)
-WORKFLOW_METRICS = WORKFLOW_OUTCOME_METRICS + WORKFLOW_LATENCY_METRICS
-ANALYTICS_UNITS = frozenset({"count", "milliseconds", "bytes", "ratio", "score"})
-ANALYTICS_FOCUSES = ("all", "model", "queue", "retrieval", "tool", "memory", "automation")
-ANALYTICS_AGGREGATIONS = (
-    "average",
-    "sum",
-    "minimum",
-    "maximum",
-    "p50",
-    "p90",
-    "p95",
-    "p99",
-    "rate",
-    "count",
-)
-ANALYTICS_BUCKETS = {
-    "one_minute": 60,
-    "five_minutes": 300,
-    "fifteen_minutes": 900,
-    "one_hour": 3600,
-    "six_hours": 21600,
-    "one_day": 86400,
-}
-ANALYTICS_GROUPINGS = (
-    "none",
-    "component",
-    "component_version",
-    "operation",
-    "deployment",
-    "environment",
-    "host",
-    "service_role",
-    "provider",
-    "outcome",
-    "error_class",
-    "status",
-    "retrieval_stage",
-)
-ANALYTICS_FILTER_KEYS = frozenset(
-    {
-        "component",
-        "component_version",
-        "operation",
-        "deployment",
-        "environment",
-        "host",
-        "service_role",
-        "provider",
-        "outcome",
-        "error_class",
-        "status",
-        "retrieval_stage",
-    }
-)
-ANALYTICS_MAX_WINDOW = timedelta(days=31)
-ANALYTICS_MAX_POINTS = ANALYTICS_DEFAULT_MAX_POINTS
-ANALYTICS_MAX_SERIES = ANALYTICS_DEFAULT_MAX_SERIES
-ANALYTICS_MAX_BREAKDOWNS = 50
-ANALYTICS_MAX_SCANNED_ROWS = 1_000_000
-ANALYTICS_EXECUTION_LIMIT_MS = 5_000
-ANALYTICS_PERCENTILE_METHOD = "clickhouse_quantile_exact"
-ANALYTICS_MAX_LAG_MS = 604_800_000
-ANALYTICS_STALE_AFTER_MS = 300_000
-_ANALYTICS_VALUE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
-_ANALYTICS_COMPONENT_RE = re.compile(r"^aura\.[a-z][a-z0-9_.-]{0,90}$")
-_ANALYTICS_OPERATION_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,95}$")
-_ANALYTICS_ENVIRONMENT_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,31}$")
-
-# Workflow telemetry dimensions are emitted by a closed Core catalogue.  Keep
-# the same finite vocabulary at the Observatory projection boundary instead of
-# treating a syntax-valid tenant value as an operational dimension.
-WORKFLOW_COMPONENTS = frozenset(
-    {
-        "aura.automation.workflow_state",
-        "aura.automation.workflow_definition",
-        "aura.automation.workflow_step.agent_run",
-        "aura.automation.workflow_approval",
-        "aura.automation.workflow_step.notification",
-        "aura.automation.workflow_step.wait_until",
-        "aura.automation.workflow_checkpoint",
-        "aura.automation.workflow_cancellation",
-        "aura.automation.workflow_settlement",
-    }
-)
-WORKFLOW_OPERATIONS = frozenset(
-    {
-        # These are the three operation dimensions emitted by the Core
-        # workflow telemetry registry.  Keep the dotted names intact: a
-        # synthetic catch-all such as ``run`` would silently discard the
-        # authoritative lifecycle rows at the Observatory boundary.
-        "workflow.transition",
-        "workflow.command",
-        "workflow.repository",
-        # Step and workflow lifecycle components use their own bounded local
-        # operation labels in addition to the three shared workflow spans.
-        "execute",
-        "validate",
-        "persist",
-        "cancel",
-        "settle",
-        "resume",
-    }
-)
-WORKFLOW_LIFECYCLE_OPERATIONS = frozenset(
-    {
-        "workflow.transition",
-        "workflow.command",
-        "workflow.repository",
-    }
-)
-# Agent-run drill-down references have a separate contract vocabulary from
-# aggregate lifecycle/failure rows.  Core emits these exact dimensions for
-# the step-duration measurement; do not broaden them to the failure operation
-# set above.
-WORKFLOW_CORRELATION_COMPONENT = "aura.automation.workflow_step.agent_run"
-WORKFLOW_CORRELATION_OPERATION = "execute"
-
-# The telemetry-v2 envelope is intentionally generic, so a syntactically
-# valid workflow row can still be semantically cross-paired.  Keep the
-# approved fifteen measurements bound to the one component and local
-# operation(s) that emit them; Observatory must discard invalid pairings
-# before any aggregate or failure/correlation output is built.
-WORKFLOW_MEASUREMENT_BINDINGS: dict[str, tuple[str, frozenset[str]]] = {
-    "workflow_transition_outcome": (
-        "aura.automation.workflow_state",
-        frozenset({"workflow.transition"}),
-    ),
-    "workflow_command_outcome": (
-        "aura.automation.workflow_state",
-        frozenset({"workflow.command"}),
-    ),
-    "workflow_repository_outcome": (
-        "aura.automation.workflow_state",
-        frozenset({"workflow.repository"}),
-    ),
-    "workflow_transition_duration_ms": (
-        "aura.automation.workflow_state",
-        frozenset({"workflow.transition"}),
-    ),
-    "workflow_command_duration_ms": (
-        "aura.automation.workflow_state",
-        frozenset({"workflow.command"}),
-    ),
-    "workflow_repository_duration_ms": (
-        "aura.automation.workflow_state",
-        frozenset({"workflow.repository"}),
-    ),
-    "workflow_definition_validation_duration_ms": (
-        "aura.automation.workflow_definition",
-        frozenset({"validate"}),
-    ),
-    "workflow_agent_run_step_duration_ms": (
-        WORKFLOW_CORRELATION_COMPONENT,
-        frozenset({WORKFLOW_CORRELATION_OPERATION}),
-    ),
-    "workflow_approval_command_duration_ms": (
-        "aura.automation.workflow_approval",
-        frozenset({"execute"}),
-    ),
-    "workflow_notification_step_duration_ms": (
-        "aura.automation.workflow_step.notification",
-        frozenset({"execute"}),
-    ),
-    "workflow_wait_command_duration_ms": (
-        "aura.automation.workflow_step.wait_until",
-        frozenset({"execute", "resume"}),
-    ),
-    "workflow_wait_lag_ms": (
-        "aura.automation.workflow_step.wait_until",
-        frozenset({"resume"}),
-    ),
-    "workflow_checkpoint_persistence_duration_ms": (
-        "aura.automation.workflow_checkpoint",
-        frozenset({"persist"}),
-    ),
-    "workflow_cancellation_duration_ms": (
-        "aura.automation.workflow_cancellation",
-        frozenset({"cancel"}),
-    ),
-    "workflow_settlement_duration_ms": (
-        "aura.automation.workflow_settlement",
-        frozenset({"settle"}),
-    ),
-}
-
-
-def _workflow_measurement_is_bound(metric: str, component: str, operation: str) -> bool:
-    binding = WORKFLOW_MEASUREMENT_BINDINGS.get(metric)
-    return binding is not None and binding[0] == component and operation in binding[1]
-# ``unknown`` is an explicit privacy-preserving bucket, never a pass-through
-# for unrecognised exception text or caller-controlled attributes.
-WORKFLOW_ERROR_CLASSES = frozenset(
-    {
-        "unknown",
-        "authorization",
-        "database",
-        "database_programming",
-        "idempotency",
-        "internal",
-        "not_found",
-        "persistence",
-        "serialization",
-        "execution",
-        "budget",
-        "capability",
-        "provider_protocol",
-        "provider",
-        "timeout",
-        "validation",
-        "conflict",
-    }
-)
-
-
-def is_workflow_monitoring_self_event(event: Mapping[str, object]) -> bool:
-    """Identify only the query's own persisted invalidation projection.
-
-    The operation marker is closed metadata emitted by the Observatory query
-    adapter.  Filtering this pair here prevents a slow monitoring query from
-    repeatedly invalidating itself, while preserving all Core observations
-    and unrelated Observatory telemetry.
-    """
-
-    if event.get("type") != "observation.changed":
-        return False
-    data = event.get("data")
-    data_mapping = cast(Mapping[str, object], data) if isinstance(data, Mapping) else None
-    return (
-        data_mapping is not None
-        and data_mapping.get("componentId") == "aura.observatory.query_api"
-        and data_mapping.get("operation") == "workflow_monitoring"
-    )
-
-
-def _analytics_unit(metric: str) -> str:
-    return "milliseconds" if metric.endswith("_ms") else "count"
-
-
-def _analytics_focus(metric: str) -> tuple[str, ...]:
-    if metric in WORKFLOW_METRICS:
-        return ("automation", "all")
-    if metric.startswith(
-        ("inference_", "model_", "structured_", "provider_", "output_", "time_to_")
-    ):
-        return ("model", "all")
-    if metric.startswith(("queue_", "backlog")):
-        return ("queue", "all")
-    if metric.startswith(("tool_",)):
-        return ("tool", "all")
-    if metric.startswith(("memory_",)):
-        return ("memory", "all")
-    if metric.startswith(("document_",)):
-        return ("retrieval", "all")
-    if metric.startswith(("reminder_", "notification_")):
-        return ("automation", "all")
-    return ("all",)
-
-
-def analytics_unavailable(metric: str) -> list[str]:
-    unavailable: list[str] = []
-    if not metric.startswith(("model_", "inference_", "provider_", "output_", "time_to_")):
-        unavailable.append("model_identity")
-    if "retry" not in metric:
-        unavailable.append("retryability")
-    if not metric.startswith(("backlog", "queue_")):
-        unavailable.append("saturation")
-    return unavailable[:10]
-
-
-def analytics_metric_catalogue(
-    *, focus: str | None = None, now: datetime | None = None
-) -> dict[str, object]:
-    """Return the closed catalogue and all execution limits."""
-
-    selected = focus or "all"
-    if selected not in ANALYTICS_FOCUSES:
-        raise ValueError("invalid analytics focus")
-    items: list[dict[str, object]] = []
-    for metric in ANALYTICS_METRICS:
-        focus_areas = _analytics_focus(metric)
-        if selected != "all" and selected not in focus_areas:
-            continue
-        unit = _analytics_unit(metric)
-        aggregations = (
-            ("average", "minimum", "maximum", "p50", "p90", "p95", "p99", "count")
-            if unit == "milliseconds"
-            else ("sum", "rate", "count", "average", "minimum", "maximum")
-        )
-        items.append(
-            {
-                "metric": metric,
-                "unit": unit,
-                "focusAreas": list(focus_areas),
-                "supportedAggregations": list(aggregations),
-                "supportedGroupings": list(ANALYTICS_GROUPINGS),
-                "availability": "available",
-                "unavailableSignals": analytics_unavailable(metric),
-            }
-        )
-    return {
-        "snapshotAt": _iso(now or datetime.now(UTC)),
-        "items": items,
-        "limits": {
-            "defaultWindowHours": 24,
-            "maximumWindowDays": 31,
-            "maximumPointsPerSeries": ANALYTICS_MAX_POINTS,
-            "maximumSeries": ANALYTICS_MAX_SERIES,
-            "maximumBreakdowns": ANALYTICS_MAX_BREAKDOWNS,
-            "maximumScannedRows": ANALYTICS_MAX_SCANNED_ROWS,
-            "executionTimeoutMs": ANALYTICS_EXECUTION_LIMIT_MS,
-        },
-        "capturePolicy": "metadata_only",
-    }
-
-
-def _analytics_definition(metric: str) -> dict[str, object] | None:
-    """Return the exact public catalogue definition for one metric."""
-
-    if metric not in ANALYTICS_METRICS:
-        return None
-    unit = _analytics_unit(metric)
-    aggregations = (
-        ("average", "minimum", "maximum", "p50", "p90", "p95", "p99", "count")
-        if unit == "milliseconds"
-        else ("sum", "rate", "count", "average", "minimum", "maximum")
-    )
-    return {
-        "metric": metric,
-        "unit": unit,
-        "focusAreas": _analytics_focus(metric),
-        "supportedAggregations": aggregations,
-        "supportedGroupings": ANALYTICS_GROUPINGS,
-    }
-
-
-def bounded_analytics_lag_ms(
-    latest: datetime | None, *, now: datetime | None = None
-) -> float | None:
-    if latest is None:
-        return None
-    reference = (now or datetime.now(UTC)).astimezone(UTC)
-    observed = latest.astimezone(UTC)
-    return min(
-        float(ANALYTICS_MAX_LAG_MS),
-        max(0.0, (reference - observed).total_seconds() * 1000.0),
-    )
-
-
-def analytics_freshness(
-    latest: datetime | None, *, now: datetime | None = None
-) -> dict[str, object]:
-    lag = bounded_analytics_lag_ms(latest, now=now)
-    return {
-        "latestObservedAt": _iso(latest),
-        "lagMs": lag,
-        "state": (
-            "unavailable"
-            if latest is None
-            else "stale"
-            if (lag or 0.0) > ANALYTICS_STALE_AFTER_MS
-            else "fresh"
-        ),
-    }
-
-
-def bounded_analytics_window(
-    from_time: datetime | None,
-    to_time: datetime | None,
-    *,
-    now: datetime | None = None,
-) -> tuple[datetime, datetime]:
-    upper = to_time or now or datetime.now(UTC)
-    if upper.tzinfo is None or upper.utcoffset() is None:
-        raise ValueError("analytics timestamps must include a timezone")
-    upper = upper.astimezone(UTC)
-    if from_time is None:
-        lower = upper - timedelta(hours=24)
-    else:
-        if from_time.tzinfo is None or from_time.utcoffset() is None:
-            raise ValueError("analytics timestamps must include a timezone")
-        lower = from_time.astimezone(UTC)
-    if lower >= upper or upper - lower > ANALYTICS_MAX_WINDOW:
-        raise ValueError("analytics window is invalid or too wide")
-    return lower, upper
-
-
-def choose_analytics_bucket(bucket: str, lower: datetime, upper: datetime) -> tuple[str, int]:
-    seconds = (upper - lower).total_seconds()
-    if bucket == "auto":
-        chosen = next(
-            (
-                value
-                for value in ANALYTICS_BUCKETS.items()
-                if seconds / value[1] <= ANALYTICS_MAX_POINTS
-            ),
-            None,
-        )
-        if chosen is None:
-            chosen = ("one_day", ANALYTICS_BUCKETS["one_day"])
-        return chosen
-    if bucket not in ANALYTICS_BUCKETS:
-        raise ValueError("invalid analytics bucket")
-    chosen_seconds = ANALYTICS_BUCKETS[bucket]
-    if seconds / chosen_seconds > ANALYTICS_MAX_POINTS:
-        raise ValueError("analytics bucket would exceed point limit")
-    return bucket, chosen_seconds
 
 
 def bounded_component_health_window(
@@ -579,41 +162,6 @@ def bounded_component_health_window(
     return lower, upper
 
 
-def _retention_exception_class(error: BaseException) -> str:
-    name = type(error).__name__
-    return name if name in _RETENTION_EXCEPTION_CLASSES else "other"
-
-
-_CURSOR_RE = re.compile(r"^[A-Za-z0-9_-]{16,1024}$")
-_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-
-
-class RetentionKind(StrEnum):
-    DELETE_BEFORE = "delete_before"
-    PURGE_ALL = "purge_all"
-
-
-class RetentionStatus(StrEnum):
-    QUEUED = "queued"
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-
-
-class RetentionConflictError(ValueError):
-    """An idempotency key was reused for a different retention command."""
-
-
-@dataclass(frozen=True, slots=True)
-class RunFilters:
-    status: str | None = None
-    component: str | None = None
-    model: str | None = None
-    deployment: str | None = None
-    from_time: datetime | None = None
-    to_time: datetime | None = None
-
-
 COMPARISON_MAX_OBSERVATIONS = 10_000
 COMPARISON_MAX_SPANS = 5_000
 COMPARISON_MAX_MEASUREMENTS = 2_000
@@ -621,14 +169,8 @@ COMPARISON_MAX_SCANNED_ROWS = 1_000_000
 COMPARISON_QUERY_ROWS = (COMPARISON_MAX_OBSERVATIONS + 1) * 2
 COMPARISON_EXECUTION_TIMEOUT_MS = 5_000
 _COMPARISON_DURATION_NAMES = frozenset({"duration_ms", "operation_duration_ms", "run_duration_ms"})
-_RUN_STARTED_NAME = "run_started"
-_RUN_STATUS_NAME = "run_status"
-_RUN_DURATION_NAME = "run_duration_ms"
-_RUN_TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
-_RUN_LIFECYCLE_NAMES = frozenset({_RUN_STARTED_NAME, _RUN_STATUS_NAME, _RUN_DURATION_NAME})
-_MODEL_EXECUTION_COMPONENTS = frozenset(
-    {"aura.runtime.model_routing", "aura.runtime.model_inference"}
-)
+
+
 _V2_ONLY_MARKERS = frozenset(
     {
         "image_version",
@@ -1526,190 +1068,6 @@ def comparison_execution_limit_snapshot(
         },
         "capturePolicy": "metadata_only",
     }
-
-
-@dataclass(frozen=True, slots=True)
-class RetentionRequest:
-    kind: RetentionKind
-    cutoff: datetime | None = None
-    confirmation: str = ""
-    idempotency_key: str = ""
-    strict_confirmation: bool = False
-
-    @property
-    def fingerprint(self) -> str:
-        cutoff = (
-            self.cutoff.astimezone(UTC).isoformat().replace("+00:00", "Z")
-            if self.cutoff is not None
-            else ""
-        )
-        return f"{self.kind.value}:{cutoff}"
-
-
-@dataclass(slots=True)
-class RetentionAction:
-    action_id: str
-    kind: RetentionKind
-    cutoff: datetime | None
-    status: RetentionStatus = RetentionStatus.QUEUED
-    requested_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
-    deleted_count: int = 0
-    deleted_receipt_count: int = 0
-    deleted_run_count: int = 0
-    target_observation_count: int = 0
-    target_receipt_count: int = 0
-    target_run_count: int = 0
-    deletion_phase: str = "queued"
-    error: str | None = None
-    idempotency_key: str = ""
-
-    @property
-    def fingerprint(self) -> str:
-        cutoff = (
-            self.cutoff.astimezone(UTC).isoformat().replace("+00:00", "Z")
-            if self.cutoff is not None
-            else ""
-        )
-        return f"{self.kind.value}:{cutoff}"
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "actionId": self.action_id,
-            "action": self.kind.value,
-            "cutoff": self.cutoff.isoformat().replace("+00:00", "Z") if self.cutoff else None,
-            "status": self.status.value,
-            "createdAt": self.requested_at.isoformat().replace("+00:00", "Z"),
-            "startedAt": self.started_at.isoformat().replace("+00:00", "Z")
-            if self.started_at
-            else None,
-            "finishedAt": self.completed_at.isoformat().replace("+00:00", "Z")
-            if self.completed_at
-            else None,
-            "deletedObservationCount": self.deleted_count,
-            "deletedReceiptCount": self.deleted_receipt_count,
-            "deletedRunCount": self.deleted_run_count,
-            "failureCode": self.error,
-        }
-
-
-class ObservatoryReadStore(Protocol):
-    async def list_observations(self, *, limit: int | None = None) -> list[MetadataObservation]: ...
-
-    async def components(self) -> list[dict[str, Any]]: ...
-
-    async def deployments(self) -> list[dict[str, Any]]: ...
-
-    async def ingest_overview(self) -> dict[str, Any]: ...
-
-    async def delete_observations(self, cutoff: datetime | None) -> DeletionResult: ...
-
-
-class BoundedReferenceAnalyticsPort:
-    """Explicit bounded reference adapter for deterministic local compositions.
-
-    Production composition injects ``ObservatoryQueryPort`` and never creates
-    this adapter.  The adapter exists for memory/reference fixtures only; its
-    output is still deterministically capped and reports the scan boundary.
-    """
-
-    def __init__(self, store: ObservatoryReadStore) -> None:
-        self._store = store
-
-    async def operational_analytics_query(self, request: AnalyticsRequest) -> dict[str, object]:
-        observations = await self._store.list_observations(limit=ANALYTICS_MAX_SCANNED_ROWS + 1)
-        ordered = sorted(
-            observations,
-            key=lambda item: (item.observed_at.astimezone(UTC), item.observation_id),
-        )
-        source_truncated = len(ordered) > ANALYTICS_MAX_SCANNED_ROWS
-        selected = ordered[:ANALYTICS_MAX_SCANNED_ROWS]
-        return _reference_analytics_snapshot(
-            request,
-            selected,
-            ANALYTICS_BUCKETS[request.bucket],
-            source_truncated=source_truncated,
-        )
-
-
-def encode_cursor(observed_at: datetime, observation_id: str, snapshot: int | None = None) -> str:
-    raw = json.dumps(
-        {
-            "at": observed_at.astimezone(UTC).isoformat(),
-            "id": observation_id,
-            "snapshot": snapshot,
-        },
-        separators=(",", ":"),
-    ).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-
-def decode_cursor(value: str) -> tuple[datetime, str]:
-    if _CURSOR_RE.fullmatch(value) is None:
-        raise ValueError("invalid cursor")
-    try:
-        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-        decoded: object = json.loads(raw)
-        data = cast(dict[str, object], decoded) if isinstance(decoded, dict) else {}
-        when = datetime.fromisoformat(str(data["at"])).astimezone(UTC)
-        identifier = str(data["id"])
-    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
-        raise ValueError("invalid cursor") from exc
-    if _UUID_RE.fullmatch(identifier) is None:
-        raise ValueError("invalid cursor")
-    return when, identifier
-
-
-def decode_health_cursor(value: str) -> tuple[datetime, str]:
-    """Decode the closed health-history cursor shape at the use-case boundary."""
-
-    if _CURSOR_RE.fullmatch(value) is None:
-        raise ValueError("invalid cursor")
-    try:
-        padded = value + "=" * (-len(value) % 4)
-        raw = base64.b64decode(padded, altchars=b"-_", validate=True)
-        decoded: object = json.loads(raw)
-        data: dict[str, object] = (
-            cast(dict[str, object], decoded) if isinstance(decoded, dict) else {}
-        )
-        if set(data) != {"at", "id"}:
-            raise ValueError("invalid cursor")
-        when = datetime.fromisoformat(str(data["at"]))
-        if when.tzinfo is None or when.utcoffset() is None:
-            raise ValueError("invalid cursor")
-        identifier = str(UUID(str(data["id"])))
-    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
-        raise ValueError("invalid cursor") from exc
-    return when.astimezone(UTC), identifier
-
-
-def decode_run_cursor(value: str) -> tuple[int | None, datetime, str]:
-    """Decode a run cursor and retain its immutable ingestion fence."""
-
-    if _CURSOR_RE.fullmatch(value) is None:
-        raise ValueError("invalid cursor")
-    try:
-        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-        data = json.loads(raw)
-        snapshot = data.get("snapshot")
-        if snapshot is not None and (not isinstance(snapshot, int) or snapshot < 0):
-            raise ValueError("invalid cursor")
-        when = datetime.fromisoformat(str(data["at"])).astimezone(UTC)
-        identifier = str(data["id"])
-    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
-        raise ValueError("invalid cursor") from exc
-    if _UUID_RE.fullmatch(identifier) is None:
-        raise ValueError("invalid cursor")
-    return snapshot, when, identifier
-
-
-def _iso(value: datetime | None) -> str | None:
-    return value.astimezone(UTC).isoformat().replace("+00:00", "Z") if value else None
-
-
-def _sql_time(value: datetime) -> str:
-    return "'" + value.astimezone(UTC).isoformat().replace("+00:00", "Z") + "'"
 
 
 def _query_resource(name: str) -> Any:
@@ -2753,1138 +2111,6 @@ class ObservatoryQueryService:
             )
 
 
-def _validate_retention(request: RetentionRequest, *, strict_confirmation: bool = False) -> None:
-    if not request.idempotency_key or len(request.idempotency_key) > 200:
-        raise ValueError("idempotency key is required")
-    expected = request.kind.value
-    expected_wire = expected.replace("_", "-")
-    allowed = (
-        {expected_wire}
-        if strict_confirmation
-        else {
-            expected,
-            expected_wire,
-            f"confirm_{expected}",
-            f"confirm-{expected_wire}",
-            "confirm",
-        }
-    )
-    if request.confirmation.casefold() not in allowed:
-        raise ValueError("explicit retention confirmation is required")
-    if request.kind is RetentionKind.DELETE_BEFORE:
-        if request.cutoff is None or request.cutoff.tzinfo is None:
-            raise ValueError("delete_before requires a timezone-aware UTC cutoff")
-        if request.cutoff.utcoffset() != timedelta(0):
-            raise ValueError("cutoff must be expressed in UTC")
-    elif request.cutoff is not None:
-        raise ValueError("purge_all must not include a cutoff")
-
-
-def _retention_from_row(row: Any, idempotency_key: str) -> RetentionAction:
-    cutoff = row[2]
-    requested = row[4]
-    started = row[5]
-    completed = row[6]
-    return RetentionAction(
-        str(row[0]),
-        RetentionKind(str(row[1])),
-        cutoff.astimezone(UTC) if cutoff is not None else None,
-        RetentionStatus(str(row[3])),
-        requested_at=requested.astimezone(UTC) if requested is not None else datetime.now(UTC),
-        started_at=started.astimezone(UTC) if started is not None else None,
-        completed_at=completed.astimezone(UTC) if completed is not None else None,
-        deleted_count=int(row[7] or 0),
-        deleted_receipt_count=int(row[8] or 0),
-        deleted_run_count=int(row[9] or 0),
-        error=str(row[10]) if row[10] else None,
-        idempotency_key=str(row[11] or idempotency_key),
-        target_observation_count=int(row[12] or 0) if len(row) > 12 else 0,
-        target_receipt_count=int(row[13] or 0) if len(row) > 13 else 0,
-        target_run_count=int(row[14] or 0) if len(row) > 14 else 0,
-        deletion_phase=str(row[15] or "queued") if len(row) > 15 else "queued",
-    )
-
-
-def _validate_analytics_request(request: AnalyticsRequest) -> None:
-    definition = _analytics_definition(request.metric)
-    if definition is None or request.unit not in ANALYTICS_UNITS:
-        raise ValueError("unsupported analytics metric or unit")
-    if request.unit != definition["unit"]:
-        raise ValueError("analytics metric and unit do not match")
-    supported_aggregations = cast(tuple[str, ...], definition["supportedAggregations"])
-    if request.aggregation not in supported_aggregations:
-        raise ValueError("unsupported analytics aggregation")
-    if request.focus not in ANALYTICS_FOCUSES or request.group_by not in ANALYTICS_GROUPINGS:
-        raise ValueError("unsupported analytics focus or grouping")
-    supported_focuses = cast(tuple[str, ...], definition["focusAreas"])
-    if request.focus not in supported_focuses:
-        raise ValueError("analytics focus is not supported for this metric")
-    supported_groupings = cast(tuple[str, ...], definition["supportedGroupings"])
-    if request.group_by not in supported_groupings:
-        raise ValueError("analytics grouping is not supported for this metric")
-    if not 1 <= request.series_limit <= ANALYTICS_MAX_SERIES:
-        raise ValueError("analytics series limit is outside the allowed bound")
-    if not 1 <= request.point_limit <= ANALYTICS_MAX_POINTS:
-        raise ValueError("analytics point limit is outside the allowed bound")
-    if set(request.filters) - ANALYTICS_FILTER_KEYS:
-        raise ValueError("unsupported analytics filter")
-    for key, value in request.filters.items():
-        if key == "component" and _ANALYTICS_COMPONENT_RE.fullmatch(value) is None:
-            raise ValueError("invalid analytics component filter")
-        if key == "operation" and _ANALYTICS_OPERATION_RE.fullmatch(value) is None:
-            raise ValueError("invalid analytics operation filter")
-        if key == "environment" and _ANALYTICS_ENVIRONMENT_RE.fullmatch(value) is None:
-            raise ValueError("invalid analytics environment filter")
-        if (
-            key != "component"
-            and key not in {"operation", "environment"}
-            and _ANALYTICS_VALUE_RE.fullmatch(value) is None
-        ):
-            raise ValueError("invalid analytics filter value")
-
-
-def _analytics_dimension(item: MetadataObservation, name: str) -> str:
-    if name == "component":
-        return item.component.id
-    if name == "component_version":
-        return item.component.version
-    if name == "operation":
-        return item.operation
-    if name == "deployment":
-        return item.deployment.deployment_id
-    if name == "environment":
-        return item.deployment.environment
-    if name == "host":
-        return item.deployment.host_id
-    if name == "service_role":
-        return item.service_role
-    if name == "provider":
-        return item.dimensions.get("provider", "unknown")
-    if name == "outcome":
-        return _normalize_outcome(item)
-    if name == "error_class":
-        return item.dimensions.get("errorClass", "unknown")
-    if name == "status":
-        return item.dimensions.get("status", "unknown")
-    if name == "retrieval_stage":
-        return item.dimensions.get("retrievalStage", "unknown")
-    return "all"
-
-
-def _analytics_metric_matches(item: MetadataObservation, metric: str) -> bool:
-    aliases = {
-        "operation_duration_ms": {"duration_ms", "operation_duration_ms"},
-        "run_duration_ms": {"run_duration_ms"},
-    }
-    return item.measurement.name in aliases.get(metric, {metric})
-
-
-def _analytics_percentile(values: list[float], rank: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    # ClickHouse quantileExact selects the discrete sample at ``rank * n``;
-    # it does not interpolate between adjacent observations.  Keep the index
-    # formula identical to the pinned provider's nearest-rank aggregate for
-    # reference parity, clamping the upper endpoint for rank 1.0.
-    index = int(len(ordered) * rank)
-    return ordered[min(len(ordered) - 1, max(0, index))]
-
-
-def _analytics_aggregate(
-    values: list[float], aggregation: str, interval_seconds: int
-) -> float | None:
-    if not values:
-        return None
-    if aggregation in {"count", "sum"}:
-        return float(len(values) if aggregation == "count" else sum(values))
-    if aggregation == "average":
-        return sum(values) / len(values)
-    if aggregation == "minimum":
-        return min(values)
-    if aggregation == "maximum":
-        return max(values)
-    if aggregation == "rate":
-        return sum(values) / max(60, min(86_400, interval_seconds))
-    percentile = {"p50": 0.50, "p90": 0.90, "p95": 0.95, "p99": 0.99}.get(aggregation)
-    return _analytics_percentile(values, percentile) if percentile is not None else None
-
-
-def _reference_analytics_snapshot(
-    request: AnalyticsRequest,
-    observations: list[MetadataObservation],
-    bucket_seconds: int,
-    *,
-    source_truncated: bool = False,
-) -> dict[str, object]:
-    lower = cast(datetime, request.from_time).astimezone(UTC)
-    upper = cast(datetime, request.to_time).astimezone(UTC)
-    selected = [
-        item
-        for item in observations
-        if lower <= item.observed_at.astimezone(UTC) < upper
-        and _analytics_metric_matches(item, request.metric)
-        and item.measurement.unit == request.unit
-        and all(_analytics_dimension(item, key) == value for key, value in request.filters.items())
-    ]
-    latest = max((item.observed_at.astimezone(UTC) for item in selected), default=None)
-    groups: dict[str, list[MetadataObservation]] = defaultdict(list)
-    for item in selected:
-        group = _analytics_dimension(item, request.group_by)
-        groups[group].append(item)
-    ordered_groups = sorted(groups.items(), key=lambda pair: pair[0])
-    partial_reasons: list[str] = ["scan_limit"] if source_truncated else []
-    if len(ordered_groups) > request.series_limit:
-        ordered_groups = ordered_groups[: request.series_limit]
-        partial_reasons.append("series_limit")
-    series: list[dict[str, object]] = []
-    for group, group_items in ordered_groups:
-        buckets: dict[datetime, list[float]] = defaultdict(list)
-        for item in group_items:
-            delta = int((item.observed_at.astimezone(UTC) - lower).total_seconds())
-            start = lower + timedelta(seconds=(delta // bucket_seconds) * bucket_seconds)
-            buckets[start].append(float(item.measurement.value))
-        points: list[dict[str, object]] = []
-        point_limited = len(buckets) > request.point_limit
-        for start in sorted(buckets)[: request.point_limit]:
-            values = buckets[start]
-            points.append(
-                {
-                    "startAt": _iso(start),
-                    "endAt": _iso(min(start + timedelta(seconds=bucket_seconds), upper)),
-                    "value": _analytics_aggregate(values, request.aggregation, bucket_seconds),
-                    "sampleCount": len(values),
-                    "availability": "available" if values else "no_data",
-                    "partial": bool(source_truncated or point_limited),
-                }
-            )
-        if len(buckets) > request.point_limit:
-            partial_reasons.append("point_limit")
-        all_values = [float(item.measurement.value) for item in group_items]
-        summary_interval_seconds = min(86_400, max(60, int((upper - lower).total_seconds())))
-        summary_window_seconds = max(1, int((upper - lower).total_seconds()))
-        rate = (
-            sum(all_values) * summary_interval_seconds / summary_window_seconds
-            if all_values
-            else None
-        )
-        summary = {
-            "sampleCount": len(all_values),
-            "minimum": min(all_values) if all_values else None,
-            "maximum": max(all_values) if all_values else None,
-            "average": sum(all_values) / len(all_values) if all_values else None,
-            "p50": _analytics_percentile(all_values, 0.50),
-            "p90": _analytics_percentile(all_values, 0.90),
-            "p95": _analytics_percentile(all_values, 0.95),
-            "p99": _analytics_percentile(all_values, 0.99),
-            "ratePerInterval": rate if all_values else None,
-            "rateIntervalSeconds": summary_interval_seconds if all_values else None,
-        }
-        facets: dict[str, str] = {}
-        if request.group_by != "none":
-            facets[_camel_analytics_group(request.group_by)] = group
-        series.append(
-            {
-                "seriesKey": f"{request.metric}:{request.unit}:{group}",
-                "facets": facets,
-                "summary": summary,
-                "points": points,
-                "availability": "available" if all_values else "no_data",
-                "partial": bool(partial_reasons or point_limited),
-            }
-        )
-    breakdowns = [
-        {"groupBy": request.group_by, "value": group, "count": len(items), "partial": False}
-        for group, items in sorted(groups.items(), key=lambda pair: pair[0])[
-            :ANALYTICS_MAX_BREAKDOWNS
-        ]
-        if request.group_by != "none"
-    ]
-    if len(groups) > ANALYTICS_MAX_BREAKDOWNS:
-        partial_reasons.append("series_limit")
-    source_partial = "scan_limit" in partial_reasons
-    for item in series:
-        if source_partial:
-            item["partial"] = True
-        for point in cast(list[dict[str, object]], item["points"]):
-            if source_partial:
-                point["partial"] = True
-    lag_freshness = analytics_freshness(latest)
-    for breakdown in breakdowns:
-        breakdown["partial"] = source_partial
-    return {
-        "snapshotAt": _iso(datetime.now(UTC)),
-        "query": {
-            "metric": request.metric,
-            "unit": request.unit,
-            "aggregation": request.aggregation,
-            "focus": request.focus,
-            "from": _iso(lower),
-            "to": _iso(upper),
-            "bucket": request.bucket,
-            "bucketSeconds": bucket_seconds,
-            "groupBy": request.group_by,
-            "filters": {
-                _camel_analytics_group(key): value for key, value in request.filters.items()
-            },
-            "seriesLimit": request.series_limit,
-            "pointLimit": request.point_limit,
-        },
-        "percentileMethod": ANALYTICS_PERCENTILE_METHOD,
-        "series": series,
-        "breakdowns": breakdowns,
-        "freshness": lag_freshness,
-        "partial": bool(partial_reasons),
-        "partialReasons": sorted(set(partial_reasons)),
-        "unavailableSignals": analytics_unavailable(request.metric),
-        "scan": {
-            "scannedRows": min(len(observations), ANALYTICS_MAX_SCANNED_ROWS),
-            "scanLimit": ANALYTICS_MAX_SCANNED_ROWS,
-            "executionMs": 0.0,
-            "executionLimitMs": ANALYTICS_EXECUTION_LIMIT_MS,
-        },
-        "capturePolicy": "metadata_only",
-    }
-
-
-def _workflow_row_value(row: MetadataObservation | Mapping[str, object], key: str) -> object:
-    """Read only the closed metadata fields used by workflow monitoring.
-
-    The production adapter passes a deliberately narrow ClickHouse projection;
-    the reference adapter passes ``MetadataObservation`` instances.  Keeping
-    this normalizer here makes it impossible for the aggregate projection to
-    accidentally depend on workflow content or arbitrary attributes.
-    """
-
-    if isinstance(row, MetadataObservation):
-        if key == "observed_at":
-            return row.observed_at
-        if key == "observation_id":
-            return row.observation_id
-        if key == "component_id":
-            return row.component.id
-        if key == "operation":
-            return row.operation
-        if key == "measurement_name":
-            return row.measurement.name
-        if key == "measurement_value":
-            return row.measurement.value
-        if key == "measurement_unit":
-            return canonical_measurement_unit(row.measurement.name, row.measurement.unit)
-        if key == "dimensions":
-            return row.dimensions
-        if key == "run_id":
-            return row.correlation.run_id if row.correlation else ""
-        if key == "trace_id":
-            return row.trace.trace_id if row.trace else ""
-        return None
-    return row.get(key)
-
-
-def _workflow_timestamp(value: object) -> datetime | None:
-    if isinstance(value, datetime):
-        return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
-    if isinstance(value, str):
-        try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            return None
-        return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
-    return None
-
-
-def _workflow_outcome(row: MetadataObservation | Mapping[str, object]) -> str:
-    dimensions_value = _workflow_row_value(row, "dimensions")
-    dimensions: Mapping[str, object] = {}
-    if isinstance(dimensions_value, Mapping):
-        dimensions = cast(Mapping[str, object], dimensions_value)
-    value = "unknown"
-    candidate = dimensions.get("outcome") or dimensions.get("status")
-    if isinstance(candidate, str):
-        value = candidate.casefold()
-    return {
-        "success": "succeeded",
-        "completed": "succeeded",
-        "ok": "succeeded",
-        "error": "failed",
-        "canceled": "cancelled",
-    }.get(value, value if value in {"succeeded", "failed", "cancelled"} else "unknown")
-
-
-def _workflow_dimension(row: MetadataObservation | Mapping[str, object], name: str) -> str:
-    value = _workflow_row_value(row, name)
-    return value if isinstance(value, str) else ""
-
-
-def _workflow_summary(values: Sequence[float], window_seconds: int) -> dict[str, object]:
-    finite = sorted(value for value in values if math.isfinite(value) and value >= 0)
-    if not finite:
-        return {
-            "sampleCount": 0,
-            "minimum": None,
-            "maximum": None,
-            "average": None,
-            "p50": None,
-            "p90": None,
-            "p95": None,
-            "p99": None,
-            "ratePerInterval": None,
-            "rateIntervalSeconds": None,
-        }
-    return {
-        "sampleCount": len(finite),
-        "minimum": finite[0],
-        "maximum": finite[-1],
-        "average": sum(finite) / len(finite),
-        "p50": _analytics_percentile(finite, 0.50),
-        "p90": _analytics_percentile(finite, 0.90),
-        "p95": _analytics_percentile(finite, 0.95),
-        "p99": _analytics_percentile(finite, 0.99),
-        # Rate is not one of the workflow catalogue aggregations.  Keep the
-        # contract fields explicitly null rather than exposing an inferred
-        # rate from a measurement that was only requested as a count/latency.
-        "ratePerInterval": None,
-        "rateIntervalSeconds": None,
-    }
-
-
-def _workflow_count_summary(values: Sequence[float]) -> dict[str, object]:
-    """Summarise outcome counters without inventing a rate measurement."""
-
-    finite = sorted(value for value in values if math.isfinite(value) and value >= 0)
-    if not finite:
-        return _workflow_summary((), 1)
-    return {
-        "sampleCount": int(sum(finite)),
-        "minimum": finite[0],
-        "maximum": finite[-1],
-        "average": sum(finite) / len(finite),
-        "p50": _analytics_percentile(finite, 0.50),
-        "p90": _analytics_percentile(finite, 0.90),
-        "p95": _analytics_percentile(finite, 0.95),
-        "p99": _analytics_percentile(finite, 0.99),
-        "ratePerInterval": None,
-        "rateIntervalSeconds": None,
-    }
-
-
-def build_workflow_monitoring_snapshot(
-    rows: Sequence[MetadataObservation | Mapping[str, object]],
-    *,
-    lower: datetime,
-    upper: datetime,
-    bucket: str,
-    bucket_seconds: int,
-    series_limit: int = ANALYTICS_MAX_SERIES,
-    point_limit: int = ANALYTICS_MAX_POINTS,
-    scanned_rows: int | None = None,
-    truncated_by_storage_limit: bool = False,
-    truncated_by_execution_limit: bool = False,
-    execution_ms: float = 0.0,
-    retention_boundary: bool = False,
-) -> dict[str, object]:
-    """Aggregate closed workflow measurements without retaining row identity.
-
-    ``rows`` is expected to be ordered by the Observatory ingest sequence for
-    late-data detection.  Only the fifteen allowlisted measurements and the
-    finite metadata dimensions represented in the public response are read.
-    """
-
-    lower = lower.astimezone(UTC)
-    upper = upper.astimezone(UTC)
-    selected: list[tuple[MetadataObservation | Mapping[str, object], datetime]] = []
-    previous_at: datetime | None = None
-    late_data = False
-    for row in rows:
-        observed = _workflow_timestamp(_workflow_row_value(row, "observed_at"))
-        if observed is None:
-            continue
-        if previous_at is not None and observed < previous_at:
-            late_data = True
-        previous_at = observed
-        metric = _workflow_row_value(row, "measurement_name")
-        if not isinstance(metric, str) or metric not in WORKFLOW_METRICS:
-            continue
-        if not lower <= observed < upper:
-            continue
-        unit = _workflow_row_value(row, "measurement_unit")
-        expected = "count" if metric in WORKFLOW_OUTCOME_METRICS else "milliseconds"
-        if unit != expected:
-            continue
-        value = _workflow_row_value(row, "measurement_value")
-        if (
-            not isinstance(value, (int, float))
-            or isinstance(value, bool)
-            or not math.isfinite(float(value))
-        ):
-            continue
-        value_number = float(value)
-        if metric in WORKFLOW_METRICS and value_number < 0:
-            continue
-        if metric in WORKFLOW_OUTCOME_METRICS and not value_number.is_integer():
-            continue
-        if not _workflow_measurement_is_bound(
-            metric,
-            _workflow_dimension(row, "component_id"),
-            _workflow_dimension(row, "operation"),
-        ):
-            continue
-        selected.append((row, observed))
-
-    lifecycle_groups: Counter[tuple[str, str, str]] = Counter()
-    latency_values: dict[str, list[float]] = {metric: [] for metric in WORKFLOW_LATENCY_METRICS}
-    point_values: dict[str, dict[datetime, list[float]]] = {
-        metric: defaultdict(list) for metric in WORKFLOW_LATENCY_METRICS
-    }
-    outcome_values: dict[str, list[float]] = {metric: [] for metric in WORKFLOW_OUTCOME_METRICS}
-    outcome_point_values: dict[str, dict[datetime, list[float]]] = {
-        metric: defaultdict(list) for metric in WORKFLOW_OUTCOME_METRICS
-    }
-    failures: Counter[tuple[str, str, str, str]] = Counter()
-    correlations: list[dict[str, object]] = []
-    for row, observed in selected:
-        metric = str(_workflow_row_value(row, "measurement_name"))
-        operation = _workflow_dimension(row, "operation")
-        component = _workflow_dimension(row, "component_id")
-        if not _workflow_measurement_is_bound(metric, component, operation):
-            continue
-        outcome = _workflow_outcome(row)
-        dimensions_value = _workflow_row_value(row, "dimensions")
-        dimensions: Mapping[str, object] = {}
-        if isinstance(dimensions_value, Mapping):
-            dimensions = cast(Mapping[str, object], dimensions_value)
-        if metric in WORKFLOW_OUTCOME_METRICS:
-            if operation in WORKFLOW_LIFECYCLE_OPERATIONS:
-                count = float(cast(int | float, _workflow_row_value(row, "measurement_value")))
-                lifecycle_groups[(metric, operation, outcome)] += int(count)
-                outcome_values[metric].append(count)
-                epoch = int(observed.timestamp())
-                point_at = datetime.fromtimestamp((epoch // bucket_seconds) * bucket_seconds, UTC)
-                outcome_point_values[metric][point_at].append(count)
-        else:
-            value = float(cast(int | float, _workflow_row_value(row, "measurement_value")))
-            latency_values[metric].append(value)
-            epoch = int(observed.timestamp())
-            point_at = datetime.fromtimestamp((epoch // bucket_seconds) * bucket_seconds, UTC)
-            point_values[metric][point_at].append(value)
-        if outcome == "failed":
-            error_class_value = dimensions.get("errorClass", "unknown")
-            error_class = (
-                error_class_value if isinstance(error_class_value, str) else "unknown"
-            )
-            if error_class not in WORKFLOW_ERROR_CLASSES:
-                error_class = "unknown"
-            if component in WORKFLOW_COMPONENTS and operation in WORKFLOW_OPERATIONS:
-                failures[(component, operation, outcome, error_class)] += 1
-        if metric == "workflow_agent_run_step_duration_ms":
-            run_id = _workflow_dimension(row, "run_id")
-            trace_id = _workflow_dimension(row, "trace_id")
-            if (
-                _UUID_RE.fullmatch(run_id)
-                and re.fullmatch(r"[0-9a-f]{32}", trace_id)
-                and component == WORKFLOW_CORRELATION_COMPONENT
-                and operation == WORKFLOW_CORRELATION_OPERATION
-            ):
-                correlation_error = dimensions.get("errorClass")
-                correlation_error = (
-                    correlation_error
-                    if isinstance(correlation_error, str)
-                    and correlation_error in WORKFLOW_ERROR_CLASSES
-                    else None
-                )
-                correlations.append(
-                    {
-                        "metric": metric,
-                        "runId": run_id,
-                        "traceId": trace_id,
-                        "observedAt": _iso(observed),
-                        "component": _workflow_dimension(row, "component_id"),
-                        "operation": WORKFLOW_CORRELATION_OPERATION,
-                        "outcome": outcome,
-                        "errorClass": correlation_error,
-                    }
-                )
-
-    window_seconds = max(1, int((upper - lower).total_seconds()))
-    partial_reasons: list[str] = []
-    if truncated_by_storage_limit:
-        partial_reasons.append("storage_limit")
-    if truncated_by_execution_limit:
-        partial_reasons.append("execution_limit")
-    if late_data:
-        partial_reasons.append("late_data")
-    if retention_boundary:
-        partial_reasons.append("retention_boundary")
-    latency_summaries: list[dict[str, object]] = []
-    series: list[dict[str, object]] = []
-    for metric in WORKFLOW_LATENCY_METRICS:
-        values = latency_values[metric]
-        if not values and not selected:
-            continue
-        partial = bool(partial_reasons)
-        latency_summaries.append(
-            {
-                "metric": metric,
-                "unit": "milliseconds",
-                "summary": _workflow_summary(values, window_seconds),
-                "availability": "available" if values else "no_data",
-                "partial": partial,
-            }
-        )
-        if not values:
-            continue
-        buckets = point_values[metric]
-        points: list[dict[str, object]] = []
-        point_limited = len(buckets) > point_limit
-        if point_limited:
-            partial_reasons.append("point_limit")
-        for point_at in sorted(buckets)[:point_limit]:
-            point_values_for_bucket = buckets[point_at]
-            points.append(
-                {
-                    "startAt": _iso(point_at),
-                    "endAt": _iso(min(point_at + timedelta(seconds=bucket_seconds), upper)),
-                    "value": sum(point_values_for_bucket) / len(point_values_for_bucket),
-                    "sampleCount": len(point_values_for_bucket),
-                    "availability": "available",
-                    "partial": bool(partial or point_limited),
-                }
-            )
-        series.append(
-            {
-                "metric": metric,
-                "unit": "milliseconds",
-                "summary": _workflow_summary(values, window_seconds),
-                "points": points,
-                "availability": "available" if values else "no_data",
-                "partial": bool(partial or point_limited),
-            }
-        )
-
-    # Outcome counters are first-class time series.  They receive deterministic
-    # priority so the default 12-series cap never hides all lifecycle signals;
-    # remaining latency series are then selected in catalogue order.
-    outcome_series: list[dict[str, object]] = []
-    for metric in WORKFLOW_OUTCOME_METRICS:
-        values = outcome_values[metric]
-        if not values:
-            continue
-        buckets = outcome_point_values[metric]
-        point_limited = len(buckets) > point_limit
-        if point_limited:
-            partial_reasons.append("point_limit")
-        points = [
-            {
-                "startAt": _iso(point_at),
-                "endAt": _iso(min(point_at + timedelta(seconds=bucket_seconds), upper)),
-                "value": sum(buckets[point_at]),
-                "sampleCount": int(sum(buckets[point_at])),
-                "availability": "available",
-                "partial": bool(point_limited or partial_reasons),
-            }
-            for point_at in sorted(buckets)[:point_limit]
-        ]
-        outcome_series.append(
-            {
-                "metric": metric,
-                "unit": "count",
-                "summary": _workflow_count_summary(values),
-                "points": points,
-                "availability": "available",
-                "partial": bool(point_limited or partial_reasons),
-            }
-        )
-    series = outcome_series + series
-    if len(series) > series_limit:
-        partial_reasons.append("series_limit")
-        series = series[:series_limit]
-    lifecycle_counts = [
-        {
-            "metric": metric,
-            "operation": operation,
-            "outcome": outcome,
-            "count": count,
-            "partial": bool(partial_reasons),
-        }
-        for (metric, operation, outcome), count in sorted(lifecycle_groups.items())
-    ][:ANALYTICS_MAX_BREAKDOWNS]
-    if len(lifecycle_groups) > ANALYTICS_MAX_BREAKDOWNS:
-        partial_reasons.append("series_limit")
-    failure_breakdowns = [
-        {
-            "component": component,
-            "operation": operation,
-            "outcome": outcome,
-            "errorClass": error_class,
-            "count": count,
-            "partial": bool(partial_reasons),
-        }
-        for (component, operation, outcome, error_class), count in sorted(failures.items())
-    ][:ANALYTICS_MAX_BREAKDOWNS]
-    if len(failures) > ANALYTICS_MAX_BREAKDOWNS:
-        partial_reasons.append("series_limit")
-    correlations.sort(
-        key=lambda item: (
-            str(item["observedAt"]),
-            str(item["runId"]),
-            str(item["traceId"]),
-        ),
-        reverse=True,
-    )
-    if len(correlations) > 25:
-        partial_reasons.append("correlation_limit")
-    correlations = correlations[:25]
-    latest = max((observed for _row, observed in selected), default=None)
-    unavailable: list[str] = []
-    if not lifecycle_groups:
-        unavailable.append("lifecycle_counts")
-    if not any(latency_values.values()) and not any(outcome_values.values()):
-        unavailable.extend(("latency_summaries", "time_series"))
-    elif not series:
-        unavailable.append("time_series")
-    if not failures:
-        unavailable.append("failure_breakdowns")
-    if not correlations:
-        unavailable.append("run_trace_correlation")
-    partial_result = bool(partial_reasons)
-    for item in latency_summaries:
-        item["partial"] = partial_result
-    for item in series:
-        item["partial"] = bool(item["partial"] or partial_result)
-        for point in cast(list[dict[str, object]], item["points"]):
-            point["partial"] = bool(point["partial"] or partial_result)
-    for item in lifecycle_counts:
-        item["partial"] = partial_result
-    for item in failure_breakdowns:
-        item["partial"] = partial_result
-    return {
-        "snapshotAt": _iso(datetime.now(UTC)),
-        "window": {
-            "from": _iso(lower),
-            "to": _iso(upper),
-            "bucket": bucket,
-            "bucketSeconds": bucket_seconds,
-        },
-        "lifecycleCounts": lifecycle_counts,
-        "latencySummaries": latency_summaries,
-        "series": series,
-        "failureBreakdowns": failure_breakdowns,
-        "recentCorrelations": correlations,
-        "freshness": analytics_freshness(latest),
-        "partial": partial_result,
-        "partialReasons": sorted(set(partial_reasons)),
-        "unavailableSignals": sorted(set(unavailable)),
-        "limits": {
-            "defaultWindowHours": 24,
-            "maximumWindowDays": 31,
-            "maximumScannedRows": ANALYTICS_MAX_SCANNED_ROWS,
-            "scannedRows": min(
-                ANALYTICS_MAX_SCANNED_ROWS,
-                scanned_rows if scanned_rows is not None else len(rows),
-            ),
-            "maximumSeries": ANALYTICS_MAX_SERIES,
-            "returnedSeries": len(series),
-            "maximumPointsPerSeries": ANALYTICS_MAX_POINTS,
-            "returnedPoints": sum(len(cast(list[object], item["points"])) for item in series),
-            "maximumFailureBreakdowns": ANALYTICS_MAX_BREAKDOWNS,
-            "returnedFailureBreakdowns": len(failure_breakdowns),
-            "maximumRecentCorrelations": 25,
-            "returnedRecentCorrelations": len(correlations),
-            "executionLimitMs": ANALYTICS_EXECUTION_LIMIT_MS,
-            "executionMs": min(ANALYTICS_EXECUTION_LIMIT_MS, max(0.0, execution_ms)),
-            "truncatedByExecutionLimit": truncated_by_execution_limit,
-            "truncatedByStorageLimit": truncated_by_storage_limit,
-        },
-        "capturePolicy": "metadata_only",
-    }
-
-
-def _camel_analytics_group(value: str) -> str:
-    return {
-        "component_version": "componentVersion",
-        "service_role": "serviceRole",
-        "error_class": "errorClass",
-        "retrieval_stage": "retrievalStage",
-    }.get(value, value)
-
-
-def _matches(
-    item: MetadataObservation, filters: RunFilters, *, include_status: bool = True
-) -> bool:
-    if filters.component and item.component.id != filters.component:
-        return False
-    if filters.deployment and item.deployment.deployment_id != filters.deployment:
-        return False
-    if include_status and filters.status and _run_status(item) != filters.status:
-        return False
-    if filters.model and item.dimensions.get("provider") != filters.model:
-        return False
-    when = item.observed_at.astimezone(UTC)
-    return not (
-        (filters.from_time and when < filters.from_time.astimezone(UTC))
-        or (filters.to_time and when >= filters.to_time.astimezone(UTC))
-    )
-
-
-def _run_dict(
-    run_id: str,
-    items: list[MetadataObservation],
-    newest: MetadataObservation,
-    *,
-    include_spans: bool = False,
-    projection: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    projection = projection or run_projection(run_id, items, newest)
-    result: dict[str, Any] = {
-        "runId": run_id,
-        **projection,
-        "componentIds": sorted({item.component.id for item in items}),
-    }
-    if include_spans:
-        result["observations"] = [_observation_dict(item) for item in items]
-    return result
-
-
-def _lifecycle_status(
-    items: list[MetadataObservation],
-) -> tuple[str | None, MetadataObservation | None]:
-    """Return the authoritative run status, ignoring correlated background rows.
-
-    Core emits ``run_status`` for the run lifecycle.  A terminal lifecycle
-    state is sticky: a late retry/delivery row, or an inconsistent nonterminal
-    retry, must not make a completed run appear active again.  Equal timestamp
-    duplicates remain deterministic through the observation id.
-    """
-
-    lifecycle = [item for item in items if item.measurement.name == _RUN_STATUS_NAME]
-    if not lifecycle:
-        return None, None
-    normalized = [(item, _run_status(item)) for item in lifecycle if _run_status(item) != "unknown"]
-    if not normalized:
-        return "unknown", max(lifecycle, key=lambda item: (item.observed_at, item.observation_id))
-    terminal = [(item, status) for item, status in normalized if status in _RUN_TERMINAL_STATUSES]
-    selected = max(
-        terminal or normalized,
-        key=lambda pair: (pair[0].observed_at, pair[0].observation_id),
-    )
-    return selected[1], selected[0]
-
-
-def _lifecycle_duration(
-    items: list[MetadataObservation],
-) -> tuple[float | None, MetadataObservation | None]:
-    """Return the latest valid Core run duration measurement, if present."""
-
-    candidates = [
-        item
-        for item in items
-        if item.measurement.name == _RUN_DURATION_NAME
-        and canonical_measurement_unit(item.measurement.name, item.measurement.unit)
-        == "milliseconds"
-        and math.isfinite(item.measurement.value)
-        and item.measurement.value >= 0
-    ]
-    if not candidates:
-        return None, None
-    selected = max(candidates, key=lambda item: (item.observed_at, item.observation_id))
-    return selected.measurement.value, selected
-
-
-def canonical_measurement_unit(name: str, unit: str | None) -> str | None:
-    """Apply the one compatibility default permitted for run lifecycle data.
-
-    Core's canonical ``run_duration_ms`` measurement is milliseconds even for
-    older observations whose optional unit was omitted.  No other measurement
-    name gets a guessed unit, and an explicitly supplied unit is preserved.
-    """
-
-    if name == _RUN_DURATION_NAME and not unit:
-        return "milliseconds"
-    return unit
-
-
-def _primary_trace_id(run_id: str, items: list[MetadataObservation]) -> str | None:
-    """Choose the execution lineage before considering arbitrary trace rows."""
-
-    traced = [item for item in items if item.trace is not None and item.trace.trace_id]
-    if not traced:
-        return None
-    normalized_run = run_id.replace("-", "").casefold()
-    run_lineage = [
-        item
-        for item in traced
-        if item.trace is not None
-        and item.trace.trace_id.replace("-", "").casefold() == normalized_run
-    ]
-    lifecycle_traced = [item for item in traced if item.measurement.name in _RUN_LIFECYCLE_NAMES]
-    if lifecycle_traced:
-        selected = min(lifecycle_traced, key=lambda item: (item.observed_at, item.observation_id))
-        return selected.trace.trace_id if selected.trace else None
-    # Legacy rows have no lifecycle marker to identify the execution root;
-    # retain their established newest-lineage behavior for compatibility.
-    if not any(
-        item.measurement.name in {_RUN_STARTED_NAME, _RUN_STATUS_NAME, _RUN_DURATION_NAME}
-        for item in items
-    ):
-        selected = max(traced, key=lambda item: (item.observed_at, item.observation_id))
-        return selected.trace.trace_id if selected.trace else None
-    selected = min(
-        run_lineage or traced,
-        key=lambda item: (item.observed_at, item.observation_id),
-    )
-    return selected.trace.trace_id if selected.trace else None
-
-
-def _run_model(run_id: str, items: list[MetadataObservation]) -> str | None:
-    """Keep the model header on execution evidence, not late background rows."""
-
-    candidates = [item for item in items if item.dimensions.get("provider")]
-    if not candidates:
-        return None
-    normalized_run = run_id.replace("-", "").casefold()
-    run_lineage = [
-        item
-        for item in candidates
-        if item.trace is not None
-        and item.trace.trace_id.replace("-", "").casefold() == normalized_run
-    ]
-    execution = [item for item in candidates if item.component.id in _MODEL_EXECUTION_COMPONENTS]
-    has_lifecycle = any(item.measurement.name in _RUN_LIFECYCLE_NAMES for item in items)
-    selected_pool = run_lineage or execution
-    if not selected_pool:
-        if has_lifecycle:
-            return None
-        selected_pool = candidates
-    selected = max(selected_pool, key=lambda item: (item.observed_at, item.observation_id))
-    return selected.dimensions.get("provider")
-
-
-def run_projection(
-    run_id: str,
-    items: list[MetadataObservation],
-    newest: MetadataObservation,
-) -> dict[str, Any]:
-    """Build an immutable run header from lifecycle evidence when available."""
-
-    started_items = [item for item in items if item.measurement.name == _RUN_STARTED_NAME]
-    started_item = min(
-        started_items, key=lambda item: (item.observed_at, item.observation_id), default=None
-    )
-    status, status_item = _lifecycle_status(items)
-    duration, duration_item = _lifecycle_duration(items)
-
-    started_at = started_item.observed_at if started_item else None
-    finished_at: datetime | None = None
-    if duration_item is not None:
-        finished_at = duration_item.observed_at
-        if started_at is None:
-            started_at = finished_at - timedelta(milliseconds=duration or 0.0)
-    elif status_item is not None and status in _RUN_TERMINAL_STATUSES:
-        finished_at = status_item.observed_at
-
-    # Legacy runs predate the lifecycle measurements.  Preserve their useful
-    # metadata projection, but only use the fallback when no authoritative
-    # boundary exists; late correlated rows cannot change a lifecycle header.
-    if started_at is None:
-        started_at = min(item.observed_at for item in items)
-    if finished_at is None and duration is None and not started_items and status_item is None:
-        finished_at = max(item.observed_at for item in items)
-    if duration is None and started_item is None and status_item is None:
-        assert started_at is not None
-        assert finished_at is not None
-        duration = (finished_at - started_at).total_seconds() * 1000
-    return {
-        "status": status if status is not None else _run_status(newest),
-        "deploymentId": newest.deployment.deployment_id,
-        "startedAt": _iso(started_at),
-        "finishedAt": _iso(finished_at),
-        "durationMs": duration,
-        "model": _run_model(run_id, items),
-        "traceId": _primary_trace_id(run_id, items),
-    }
-
-
-class _ReferenceRunDetail(dict[str, Any]):
-    """Keep legacy in-memory assertions virtual, never serialized publicly.
-
-    The observatory-v1 payload is closed.  The reference store historically
-    exposed aggregate/tree keys to unit callers; virtual accessors preserve
-    that local compatibility while ``keys()`` and JSON serialization retain
-    only the contract fields.
-    """
-
-    def __init__(self, value: dict[str, Any], items: list[MetadataObservation]) -> None:
-        super().__init__(value)
-        self._items = items
-
-    def __getitem__(self, key: str) -> Any:
-        if key == "observationCount":
-            return len(self._items)
-        if key == "componentCount":
-            return len({item.component.id for item in self._items})
-        if key == "lastSeenAt":
-            return _iso(max(item.observed_at for item in self._items))
-        if key == "spans":
-            spans = [
-                _span_dict(item)
-                for item in sorted(
-                    self._items, key=lambda item: (item.observed_at, item.observation_id)
-                )
-                if item.trace and item.trace.span_id
-            ]
-            return _tree(spans)
-        return super().__getitem__(key)
-
-
-def _run_status(observation: MetadataObservation) -> str:
-    value = observation.dimensions.get("status", observation.dimensions.get("outcome", "unknown"))
-    return {
-        "completed": "succeeded",
-        "success": "succeeded",
-        "error": "failed",
-        "canceled": "cancelled",
-    }.get(
-        value,
-        value
-        if value in {"queued", "running", "succeeded", "failed", "cancelled"}
-        else _normalize_outcome(observation),
-    )
-
-
-def _normalize_outcome(observation: MetadataObservation) -> str:
-    # Prefer the explicit outcome dimension and fall back to legacy status.
-    # This exact alias map is shared by grouping, filtering, and the in-memory
-    # reference adapter.
-    value = (
-        observation.dimensions.get("outcome") or observation.dimensions.get("status") or "unknown"
-    ).casefold()
-    return {
-        "success": "succeeded",
-        "completed": "succeeded",
-        "ok": "succeeded",
-        "error": "failed",
-        "canceled": "cancelled",
-    }.get(value, value if value in {"succeeded", "failed", "cancelled"} else "unknown")
-
-
-def _percentile(values: list[float], fraction: float) -> float | None:
-    if not values:
-        return None
-    index = (len(values) - 1) * fraction
-    lower = int(index)
-    upper = min(lower + 1, len(values) - 1)
-    weight = index - lower
-    return values[lower] + (values[upper] - values[lower]) * weight
-
-
-def _span_dict(item: MetadataObservation) -> dict[str, Any]:
-    trace = item.trace
-    assert trace is not None and trace.span_id is not None
-    return {
-        "spanId": trace.span_id,
-        "parentSpanId": trace.parent_span_id,
-        "componentId": item.component.id,
-        "operation": item.operation,
-        "durationMs": (
-            item.measurement.value
-            if canonical_measurement_unit(item.measurement.name, item.measurement.unit)
-            == "milliseconds"
-            else None
-        ),
-        "outcome": _normalize_outcome(item),
-        "startedAt": _iso(item.observed_at),
-        "children": [],
-        "partial": False,
-    }
-
-
-def _observation_dict(item: MetadataObservation) -> dict[str, Any]:
-    return {
-        "observationId": item.observation_id,
-        "observedAt": _iso(item.observed_at),
-        "componentId": item.component.id,
-        "componentVersion": item.component.version,
-        "operation": item.operation,
-        "measurement": {
-            "name": item.measurement.name,
-            "value": item.measurement.value,
-            "unit": canonical_measurement_unit(
-                item.measurement.name, item.measurement.unit
-            ),
-        },
-        "outcome": _normalize_outcome(item),
-        "deploymentId": item.deployment.deployment_id,
-        "serviceRole": item.service_role,
-        "capturePolicy": item.capture_policy,
-    }
-
-
-def _tree(spans: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Build a deterministic forest without dropping invalid lineage.
-
-    Telemetry can arrive out of order or with malformed parent references. A
-    cyclic parent chain must not make the affected nodes unreachable, so edges
-    within a detected cycle are detached and each cycle member becomes a root.
-    Orphan and cyclic traces are marked partial on every returned span.
-    """
-
-    ordered = sorted(
-        spans,
-        key=lambda item: (str(item.get("startedAt") or ""), str(item["spanId"])),
-    )
-    by_id = {str(item["spanId"]): item for item in ordered}
-    for span in ordered:
-        span["children"] = []
-        span["partial"] = False
-
-    orphan_nodes: set[str] = set()
-    cycle_nodes: set[str] = set()
-    complete: set[str] = set()
-    for start in by_id:
-        if start in complete:
-            continue
-        path: list[str] = []
-        path_index: dict[str, int] = {}
-        current = start
-        while current in by_id and current not in complete:
-            if current in path_index:
-                cycle_nodes.update(path[path_index[current] :])
-                break
-            path_index[current] = len(path)
-            path.append(current)
-            parent = by_id[current].get("parentSpanId")
-            if not parent:
-                break
-            parent_id = str(parent)
-            if parent_id not in by_id:
-                orphan_nodes.add(current)
-                break
-            if parent_id == current:
-                cycle_nodes.add(current)
-                break
-            current = parent_id
-        complete.update(path)
-
-    partial = bool(orphan_nodes or cycle_nodes)
-    roots: list[dict[str, Any]] = []
-    for span in ordered:
-        span_id = str(span["spanId"])
-        parent = span.get("parentSpanId")
-        parent_id = str(parent) if parent else None
-        in_cycle_edge = span_id in cycle_nodes and parent_id in cycle_nodes
-        if parent_id in by_id and parent_id != span_id and not in_cycle_edge:
-            cast(list[dict[str, Any]], by_id[parent_id]["children"]).append(span)
-        else:
-            roots.append(span)
-
-    for span in ordered:
-        children = cast(list[dict[str, Any]], span["children"])
-        children.sort(key=lambda item: (str(item.get("startedAt") or ""), str(item["spanId"])))
-        span["partial"] = partial
-    roots.sort(key=lambda item: (str(item.get("startedAt") or ""), str(item["spanId"])))
-    return roots
-
-
 __all__ = [
     "ObservatoryQueryService",
     "RetentionAction",
@@ -3896,11 +2122,59 @@ __all__ = [
     "encode_cursor",
 ]
 
-# Public adapter helpers keep persistence adapters from depending on private
-# use-case implementation names.
-iso = _iso
-run_dict = _run_dict
-span_dict = _span_dict
-retention_from_row = _retention_from_row
-sql_time = _sql_time
-tree = _tree
+# Names that moved to the sibling query modules stay importable from this
+# facade; keep them re-exported so callers and tests need no changes.
+__all__ += [
+    "ANALYTICS_AGGREGATIONS",
+    "ANALYTICS_BUCKETS",
+    "ANALYTICS_EXECUTION_LIMIT_MS",
+    "ANALYTICS_FILTER_KEYS",
+    "ANALYTICS_FOCUSES",
+    "analytics_freshness",
+    "ANALYTICS_GROUPINGS",
+    "ANALYTICS_MAX_BREAKDOWNS",
+    "ANALYTICS_MAX_LAG_MS",
+    "ANALYTICS_MAX_POINTS",
+    "ANALYTICS_MAX_SCANNED_ROWS",
+    "ANALYTICS_MAX_SERIES",
+    "ANALYTICS_MAX_WINDOW",
+    "analytics_metric_catalogue",
+    "ANALYTICS_METRICS",
+    "_analytics_percentile",
+    "ANALYTICS_PERCENTILE_METHOD",
+    "ANALYTICS_STALE_AFTER_MS",
+    "analytics_unavailable",
+    "ANALYTICS_UNITS",
+    "AnalyticsRequest",
+    "bounded_analytics_lag_ms",
+    "bounded_analytics_window",
+    "BoundedReferenceAnalyticsPort",
+    "build_workflow_monitoring_snapshot",
+    "camel_analytics_group",
+    "canonical_measurement_unit",
+    "choose_analytics_bucket",
+    "decode_health_cursor",
+    "decode_run_cursor",
+    "DeletionResult",
+    "is_workflow_monitoring_self_event",
+    "iso",
+    "_normalize_outcome",
+    "ObservatoryReadStore",
+    "retention_from_row",
+    "RetentionConflictError",
+    "run_dict",
+    "run_projection",
+    "span_dict",
+    "sql_time",
+    "tree",
+    "WORKFLOW_COMPONENTS",
+    "WORKFLOW_CORRELATION_COMPONENT",
+    "WORKFLOW_CORRELATION_OPERATION",
+    "WORKFLOW_ERROR_CLASSES",
+    "WORKFLOW_LATENCY_METRICS",
+    "WORKFLOW_LIFECYCLE_OPERATIONS",
+    "WORKFLOW_MEASUREMENT_BINDINGS",
+    "WORKFLOW_METRICS",
+    "WORKFLOW_OPERATIONS",
+    "WORKFLOW_OUTCOME_METRICS",
+]
