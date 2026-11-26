@@ -41,6 +41,7 @@
 - 23:23 — weekly 25%, 5-hour 18% (watchdog; normal)
 - 23:39 — weekly 28%, 5-hour 30% (watchdog; normal; 5-hour rising ~20%/h → may near its cap before the 03:10 reset if the UI wave speeds up; a pause resumes via the check-in cron). Orchestrator context 57%.
 - 23:53 — weekly 31%, 5-hour 43% (watchdog; normal). 5-hour now rising ~50%/h with the full UI wave → likely capped around 01:00 until the 03:10 reset. Decision: keep the pace (the 5-hour allowance is the same total either way; pausing earlier vs. slowing gives equal work); the check-in cron resumes after the reset. CPU 38%, 8 GB RAM free.
+- 00:08 — weekly 34%, 5-hour 54% (watchdog; normal). Forecast: weekly rising ~12%/h at full UI-wave pace. With the expected 5-hour cap ~01:00–03:10, weekly reaches ~44% by 01:00 and the 80% stop line around 06:00 if the pace continues after 03:10. Plan: after the UI merges, run Phase 2 leaner (fewer parallel agents) and size Phase 3 to what fits under 80%.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
