@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,9 @@ ROOT = inv.ROOT
 MAX_IMPORTERS = 30
 ARCHITECTURE_PREFIXES = (
     "tooling/architecture/",
+    "tooling/ci/",
+    ".github/",
+    ".claude/",
     "contracts/",
     "evaluations/",
     "docs/adr/",
@@ -155,9 +159,36 @@ def build_plan(
     py = [f for f in existing if f.endswith(".py")]
     plan.steps += inv.ruff_steps(py)
 
-    # Architecture
-    if any_under(*ARCHITECTURE_PREFIXES) or any(_SERVICE_SRC.match(p) for p in touched):
+    # Architecture (also runs the protected-paths check for CLAUDE.md files)
+    claude_md = any(p == "CLAUDE.md" or p.endswith("/CLAUDE.md") for p in touched)
+    if (
+        any_under(*ARCHITECTURE_PREFIXES)
+        or claude_md
+        or any(_SERVICE_SRC.match(p) for p in touched)
+    ):
         plan.steps.append(inv.architecture_step(base_ref))
+
+    # Workflows: actionlint when installed, else a YAML parse of every workflow file.
+    workflows = [f for f in existing if f.startswith(".github/") and f.endswith((".yml", ".yaml"))]
+    if workflows:
+        actionlint = shutil.which("actionlint")
+        if actionlint:
+            plan.steps.append(inv.Step("actionlint", [actionlint, *workflows]))
+        else:
+            plan.notes.append("actionlint is not installed: workflow files get a YAML parse only.")
+            plan.steps.append(
+                inv.Step(
+                    "workflow YAML parse",
+                    [
+                        sys.executable,
+                        "-c",
+                        "import sys, yaml\n"
+                        "for f in sys.argv[1:]:\n"
+                        "    yaml.safe_load(open(f, encoding='utf-8'))",
+                        *workflows,
+                    ],
+                )
+            )
 
     # pytest, one process per tree
     targets: dict[str, set[str]] = {}

@@ -100,6 +100,14 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(["--base", "abc123"], checks["protected-paths"])
         self.assertEqual([], checks["plain"])
 
+    def test_strict_base_goes_only_to_base_ref_checks(self):
+        self.validators(protected_paths=ECHO_ARGS, plain=ECHO_ARGS)
+        code, out = self.run_main("--json", "--base", "abc123", "--strict-base")
+        checks = {item["check"]: item["messages"] for item in json.loads(out)["checks"]}
+        self.assertEqual(0, code)
+        self.assertEqual(["--base", "abc123", "--strict-base"], checks["protected-paths"])
+        self.assertEqual([], checks["plain"])
+
     def test_list_prints_names(self):
         self.validators(a=PASS, protected_paths=PASS)
         code, out = self.run_main("--list")

@@ -8,6 +8,7 @@ from gitrepo import ROOT, load, write
 
 ADR = load("validate-adr-index.py")
 SYNC = load("validate-generated-sync.py")
+TAGS = load("validate-frontend-tags.py")
 HANDOVER = "docs/architecture/aura-ai-architecture-handover.md"
 
 
@@ -63,6 +64,36 @@ class GeneratedSyncTests(unittest.TestCase):
         for contract, client in SYNC.GENERATED_CLIENTS.items():
             self.assertTrue((ROOT / contract).is_file(), contract)
             self.assertTrue((ROOT / client).is_file(), client)
+
+
+class FrontendTagsTests(unittest.TestCase):
+    def test_every_repository_project_has_one_scope_tag(self):
+        self.assertEqual([], TAGS.problems(ROOT))
+
+    def test_missing_or_double_scope_tag_fails(self):
+        import json
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            write(
+                root,
+                "frontend/libs/a/project.json",
+                json.dumps({"name": "a", "tags": ["scope:aura"]}),
+            )
+            write(
+                root, "frontend/libs/b/project.json", json.dumps({"name": "b", "tags": ["type:ui"]})
+            )
+            write(
+                root,
+                "frontend/libs/c/project.json",
+                json.dumps({"name": "c", "tags": ["scope:aura", "scope:shared"]}),
+            )
+            errors = TAGS.problems(root)
+        self.assertEqual(2, len(errors))
+        self.assertTrue(errors[0].startswith("frontend/libs/b/project.json"))
+        self.assertTrue(errors[1].startswith("frontend/libs/c/project.json"))
 
 
 if __name__ == "__main__":
