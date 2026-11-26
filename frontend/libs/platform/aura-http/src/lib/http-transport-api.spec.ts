@@ -54,6 +54,12 @@ describe('buildOperationUrl', () => {
   it('returns the bare path without a query', () => {
     expect(buildOperationUrl('/api/v1/auth/session')).toBe('/api/v1/auth/session');
   });
+
+  it('inserts path values literally, without replacement-pattern expansion', () => {
+    expect(buildOperationUrl('/x/{id}/y', { id: "a$&b$`c$'d$$e" })).toBe(
+      `/x/${encodeURIComponent("a$&b$`c$'d$$e")}/y`,
+    );
+  });
 });
 
 describe('AuraHttpTransport', () => {
@@ -281,6 +287,58 @@ describe('CsrfSession', () => {
     const controller = new AbortController();
     await new CsrfSession(load, () => new Error('changed')).ensure(controller.signal);
     expect(load).toHaveBeenCalledWith(controller.signal);
+  });
+
+  function abortableLoad(token: string) {
+    return vi.fn(
+      (signal?: AbortSignal) =>
+        new Promise<string>((resolve, reject) => {
+          if (signal?.aborted) return reject(signal.reason);
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+          setTimeout(() => resolve(token), 5);
+        }),
+    );
+  }
+
+  it('lets a joiner reload when the first caller aborts the shared load', async () => {
+    const load = abortableLoad('token');
+    const session = new CsrfSession(load, () => new Error('changed'));
+    const first = new AbortController();
+
+    const starter = session.ensure(first.signal);
+    const joiner = session.ensure();
+    first.abort(new Error('first caller left'));
+
+    await expect(starter).rejects.toThrow('first caller left');
+    await expect(joiner).resolves.toBeUndefined();
+    expect(session.currentToken()).toBe('token');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load.mock.calls[1][0]).toBeUndefined();
+  });
+
+  it('does not retry for a joiner whose own signal also aborted', async () => {
+    const load = abortableLoad('token');
+    const session = new CsrfSession(load, () => new Error('changed'));
+    const shared = new AbortController();
+
+    const starter = session.ensure(shared.signal);
+    const joiner = session.ensure(shared.signal);
+    shared.abort(new Error('both left'));
+
+    await expect(starter).rejects.toThrow('both left');
+    await expect(joiner).rejects.toThrow('both left');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('still fails joiners when the shared load fails for another reason', async () => {
+    const load = vi.fn().mockRejectedValue(new ApiError(401, 'expired'));
+    const session = new CsrfSession(load, () => new Error('changed'));
+    const first = new AbortController();
+
+    const results = await Promise.allSettled([session.ensure(first.signal), session.ensure()]);
+
+    expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });
 

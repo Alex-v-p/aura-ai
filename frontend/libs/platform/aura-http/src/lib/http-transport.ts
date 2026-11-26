@@ -50,7 +50,9 @@ export function buildOperationUrl(
 ): string {
   let url = pathTemplate;
   for (const [name, value] of Object.entries(path)) {
-    url = url.replace(`{${name}}`, encodeURIComponent(String(value)));
+    const encoded = encodeURIComponent(String(value));
+    // A replacer function keeps `$&`, `$\`` and similar patterns in the value literal.
+    url = url.replace(`{${name}}`, () => encoded);
   }
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(query)) {
