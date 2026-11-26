@@ -38,6 +38,7 @@
 - 22:38 — weekly 22%, 5-hour 6% (watchdog; normal)
 - 22:53 — weekly 22%, 5-hour 9% (watchdog; normal). Orchestrator context 51%.
 - 23:08 — weekly 23%, 5-hour 13% (watchdog; normal; UI wave of 7 slices running)
+- 23:23 — weekly 25%, 5-hour 18% (watchdog; normal)
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
