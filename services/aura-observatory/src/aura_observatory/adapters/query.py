@@ -17,7 +17,7 @@ import logging
 import math
 import re
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 from typing import Any, cast
@@ -26,6 +26,13 @@ import httpx
 import psycopg
 
 from aura_observatory.contract import MetadataObservation
+from aura_observatory.insights import (
+    INSIGHT_MAX_SOURCE_ROWS,
+    MODEL_INFERENCE_COMPONENT,
+    RUN_LOG_MAX_LIMIT,
+    USAGE_MAX_ROWS,
+    USAGE_METRICS,
+)
 from aura_observatory.metrics import ObservatoryMetrics
 from aura_observatory.ports import (
     AnalyticsRequest,
@@ -3836,6 +3843,144 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
                 await _commit_connection(connection)
         return DeletionResult(deleted, receipts, runs)
 
+
+    # ------------------------------------------------------------------
+    # ADR-0021 insights source port.  Each read is one bounded statement
+    # over Observatory-owned metadata columns; values are typed HTTP
+    # parameters and never become SQL source text.
+    # ------------------------------------------------------------------
+
+    _INSIGHT_COLUMNS = (
+        "observation_id, observed_at, schema_version, kind, component_id, "
+        "component_version, operation, measurement_name, measurement_value, measurement_unit, "
+        "dimensions, trace_id, span_id, parent_span_id, linked_span_ids, run_id, "
+        "conversation_id, deployment_id, git_commit, environment, host_id, service_role, "
+        "capture_policy, image_version, configuration_version, model_id, model_version, "
+        "agent_revision, prompt_bundle_revision, policy_revision"
+    )
+    _INSIGHT_FAILURE_PREDICATE = (
+        "(mapContains(dimensions, 'errorClass') OR "
+        "dimensions['outcome'] IN ('failed', 'error', 'failure'))"
+    )
+
+    @staticmethod
+    def _insight_window(lower: datetime, upper: datetime) -> dict[str, object]:
+        return {
+            "from_time": lower.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            "to_time": upper.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        }
+
+    async def _insight_rows(
+        self, statement: str, params: dict[str, object]
+    ) -> list[dict[str, Any]]:
+        token = _QUERY_TELEMETRY_OPERATION.set("query")
+        try:
+            return await self._rows(statement, params=params)
+        except httpx.HTTPStatusError as exc:
+            raise StorageUnavailableError("ClickHouse is unavailable") from exc
+        except (httpx.HTTPError, OSError, TimeoutError) as exc:
+            raise StorageUnavailableError("ClickHouse is unavailable") from exc
+        finally:
+            _QUERY_TELEMETRY_OPERATION.reset(token)
+
+    async def insight_observations(
+        self,
+        lower: datetime,
+        upper: datetime,
+        *,
+        metrics: Sequence[str],
+        include_failures: bool,
+        limit: int,
+    ) -> list[MetadataObservation]:
+        if not 1 <= limit <= INSIGHT_MAX_SOURCE_ROWS + 1:
+            raise ValueError("insight row limit is out of range")
+        names = ", ".join(_sql(name) for name in metrics) or "''"
+        selector = f"measurement_name IN ({names})"
+        if include_failures:
+            selector = f"({selector} OR {self._INSIGHT_FAILURE_PREDICATE})"
+        statement = (
+            f"SELECT {self._INSIGHT_COLUMNS} FROM observations WHERE "
+            "observed_at >= {from_time:DateTime64(3, 'UTC')} AND "
+            "observed_at < {to_time:DateTime64(3, 'UTC')} AND run_id != '' AND "
+            f"{selector} ORDER BY observed_at, observation_id LIMIT {int(limit)} "
+            f"SETTINGS max_execution_time = {ANALYTICS_EXECUTION_LIMIT_MS // 1000}"
+        )
+        rows = await self._insight_rows(statement, self._insight_window(lower, upper))
+        return [_observation(row) for row in rows]
+
+    async def insight_run_observations(
+        self, run_id: str, *, limit: int
+    ) -> list[MetadataObservation]:
+        if not 1 <= limit <= RUN_LOG_MAX_LIMIT + 1:
+            raise ValueError("insight run row limit is out of range")
+        statement = (
+            f"SELECT {self._INSIGHT_COLUMNS} FROM observations WHERE "
+            "run_id = {run_id:String} ORDER BY observed_at, observation_id "
+            f"LIMIT {int(limit)}"
+        )
+        rows = await self._insight_rows(statement, {"run_id": run_id})
+        return [_observation(row) for row in rows]
+
+    async def insight_usage_rows(
+        self, lower: datetime, upper: datetime, *, limit: int
+    ) -> list[dict[str, object]]:
+        if not 1 <= limit <= USAGE_MAX_ROWS + 1:
+            raise ValueError("insight usage limit is out of range")
+        names = ", ".join(_sql(name) for name in USAGE_METRICS)
+        statement = (
+            "SELECT toString(toDate(observed_at)) AS day, model_id, "
+            "dimensions['provider'] AS provider, measurement_name, "
+            "sum(greatest(measurement_value, 0)) AS total, count() AS samples "
+            "FROM observations WHERE "
+            "observed_at >= {from_time:DateTime64(3, 'UTC')} AND "
+            "observed_at < {to_time:DateTime64(3, 'UTC')} AND "
+            f"component_id = {_sql(MODEL_INFERENCE_COMPONENT)} AND "
+            f"measurement_name IN ({names}) "
+            "GROUP BY day, model_id, provider, measurement_name "
+            f"ORDER BY day, model_id, provider, measurement_name LIMIT {int(limit)}"
+        )
+        rows = await self._insight_rows(statement, self._insight_window(lower, upper))
+        return [dict(row) for row in rows]
+
+    async def insight_component_rows(
+        self, lower: datetime, upper: datetime, *, limit: int
+    ) -> list[dict[str, object]]:
+        statement = (
+            "SELECT component_id, count() AS observations, "
+            f"countIf({self._INSIGHT_FAILURE_PREDICATE}) AS failures, "
+            "max(observed_at) AS last_seen_at FROM observations WHERE "
+            "observed_at >= {from_time:DateTime64(3, 'UTC')} AND "
+            "observed_at < {to_time:DateTime64(3, 'UTC')} "
+            f"GROUP BY component_id ORDER BY component_id LIMIT {int(limit)}"
+        )
+        rows = await self._insight_rows(statement, self._insight_window(lower, upper))
+        return [dict(row) for row in rows]
+
+    async def insight_background_rows(
+        self, lower: datetime, upper: datetime, *, metrics: Sequence[str], limit: int
+    ) -> list[dict[str, object]]:
+        names = ", ".join(_sql(name) for name in metrics) or "''"
+        statement = (
+            "SELECT component_id, measurement_name, "
+            "argMax(measurement_value, observed_at) AS value, "
+            "max(observed_at) AS observed_at FROM observations WHERE "
+            "observed_at >= {from_time:DateTime64(3, 'UTC')} AND "
+            "observed_at < {to_time:DateTime64(3, 'UTC')} AND "
+            f"measurement_name IN ({names}) GROUP BY component_id, measurement_name "
+            f"ORDER BY component_id, measurement_name LIMIT {int(limit)}"
+        )
+        rows = await self._insight_rows(statement, self._insight_window(lower, upper))
+        return [dict(row) for row in rows]
+
+    async def insight_latest_observed_at(self) -> datetime | None:
+        rows = await self._insight_rows(
+            "SELECT max(observed_at) AS latest, count() AS observations FROM observations "
+            "WHERE observed_at >= now64(3) - INTERVAL 7 DAY",
+            {},
+        )
+        if not rows or not int(rows[0].get("observations") or 0):
+            return None
+        return _parse_datetime(rows[0].get("latest"))
 
 def _parse_datetime(value: Any) -> datetime | None:
     if value is None:
