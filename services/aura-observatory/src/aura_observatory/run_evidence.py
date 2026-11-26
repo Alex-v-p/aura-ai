@@ -138,7 +138,7 @@ class RunEvidenceProblem(RuntimeError):
         super().__init__(code)
 
 
-def _record_component_span(
+def record_component_span(
     metrics: Any | None,
     *,
     component_id: str,
@@ -170,6 +170,10 @@ def _record_component_span(
         )
     except (TypeError, ValueError):
         return
+
+
+# compat alias: entrypoints/api/app.py still imports the private name.
+_record_component_span = record_component_span
 
 
 def _canonical_json(value: object) -> bytes:
@@ -681,7 +685,7 @@ class MemoryRunEvidenceRepository:
 
     async def manifests(self, run_id: str, *, cursor: str | None = None, limit: int = MAX_PAGE_SIZE) -> tuple[list[RunEvidenceManifest], str | None]:
         limit = max(1, min(MAX_PAGE_SIZE, int(limit)))
-        decoded = _decode_cursor(cursor)
+        decoded = decode_run_cursor(cursor)
         values = sorted((row[0] for row in self.items.values() if row[0].run_id == run_id), key=lambda item: (item.sequence, item.captured_at, item.evidence_id))
         if isinstance(decoded, tuple):
             start = next(
@@ -691,7 +695,7 @@ class MemoryRunEvidenceRepository:
         else:
             start = decoded
         page = values[start : start + limit]
-        next_cursor = _encode_cursor((page[-1].sequence, page[-1].captured_at, page[-1].evidence_id)) if start + limit < len(values) and page else None
+        next_cursor = encode_run_cursor((page[-1].sequence, page[-1].captured_at, page[-1].evidence_id)) if start + limit < len(values) and page else None
         return page, next_cursor
 
     async def summary(self, run_id: str) -> Mapping[str, object]:
@@ -779,7 +783,7 @@ class MemoryRunEvidenceRepository:
         self.rejections.append({"id": str(uuid4()), "reason": reason if reason in _REASONS else "ingest_rejected", "byteCount": min(MAX_ENVELOPE_BYTES, wire_size), "occurredAt": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")})
 
 
-def _encode_cursor(value: int | tuple[int, str, str]) -> str:
+def encode_run_cursor(value: int | tuple[int, str, str]) -> str:
     """Encode an opaque keyset cursor, retaining legacy offset decoding."""
 
     if isinstance(value, tuple):
@@ -788,7 +792,7 @@ def _encode_cursor(value: int | tuple[int, str, str]) -> str:
     return f"rei_{max(0, value):x}"
 
 
-def _decode_cursor(cursor: str | None) -> int | tuple[int, str, str]:
+def decode_run_cursor(cursor: str | None) -> int | tuple[int, str, str]:
     if cursor is None:
         return 0
     if isinstance(cursor, str) and cursor.startswith("rei_k_"):
@@ -826,7 +830,7 @@ class RunEvidenceIngestionService:
         except RunEvidenceError:
             validation_duration = (monotonic() - validation_started) * 1000.0
             self._metric("run_evidence_ingest_validation_latency_ms", validation_duration)
-            _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_ingestion", operation="run_evidence.ingest_validate", duration_ms=validation_duration, outcome="rejected", error_code="ingest_rejected")
+            record_component_span(self.metrics, component_id="aura.observatory.run_evidence_ingestion", operation="run_evidence.ingest_validate", duration_ms=validation_duration, outcome="rejected", error_code="ingest_rejected")
             record_rejection = getattr(self.repository, "record_rejection", None)
             if callable(record_rejection):
                 await record_rejection(payload, "ingest_rejected")
@@ -837,7 +841,7 @@ class RunEvidenceIngestionService:
             raise
         validation_duration = (monotonic() - validation_started) * 1000.0
         self._metric("run_evidence_ingest_validation_latency_ms", validation_duration)
-        _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_ingestion", operation="run_evidence.ingest_validate", duration_ms=validation_duration, outcome="success", trace_id=cast(str, item.envelope["traceId"]), parent_span_id=cast(str | None, item.envelope.get("parentSpanId")), run_id=item.run_id)
+        record_component_span(self.metrics, component_id="aura.observatory.run_evidence_ingestion", operation="run_evidence.ingest_validate", duration_ms=validation_duration, outcome="success", trace_id=cast(str, item.envelope["traceId"]), parent_span_id=cast(str | None, item.envelope.get("parentSpanId")), run_id=item.run_id)
         try:
             trace_id = cast(str, item.envelope["traceId"])
             parent_span_id = cast(str | None, item.envelope.get("parentSpanId"))
@@ -848,29 +852,29 @@ class RunEvidenceIngestionService:
                 outcome = await self.repository.ingest(item)
             except RunEvidenceError as exc:
                 if not hasattr(self.repository, "_metrics"):
-                    _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - dedupe_started) * 1000.0, outcome="rejected", dependency="postgresql", error_code="duplicate_collision" if exc.code == "duplicate_collision" else "ingest_rejected", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                    record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - dedupe_started) * 1000.0, outcome="rejected", dependency="postgresql", error_code="duplicate_collision" if exc.code == "duplicate_collision" else "ingest_rejected", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
                 self._metric("run_evidence_ingest_outcome_count", labels={"outcome": "rejected"})
                 self._metric("run_evidence_storage_outcome_count", labels={"outcome": "rejected"})
                 raise
             except Exception:
                 if not hasattr(self.repository, "_metrics"):
-                    _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - dedupe_started) * 1000.0, outcome="failure", dependency="postgresql", error_code="manifest_store_unavailable", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                    record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - dedupe_started) * 1000.0, outcome="failure", dependency="postgresql", error_code="manifest_store_unavailable", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
                 self._metric("run_evidence_ingest_outcome_count", labels={"outcome": "failure"})
                 self._metric("run_evidence_storage_outcome_count", labels={"outcome": "failure"})
                 raise
             self._metric("run_evidence_ingest_outcome_count", labels={"outcome": outcome})
             self._metric("run_evidence_storage_outcome_count", labels={"outcome": outcome})
             if not native_storage:
-                _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - dedupe_started) * 1000.0, outcome="success", dependency="postgresql", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.manifest_write", duration_ms=(monotonic() - dedupe_started) * 1000.0, outcome="success", dependency="postgresql", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
             if item.envelope.get("captureState") == "captured" and not native_storage:
-                _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_write", duration_ms=(monotonic() - dedupe_started) * 1000.0, outcome="success", dependency="garage", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_write", duration_ms=(monotonic() - dedupe_started) * 1000.0, outcome="success", dependency="garage", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
             dedupe_duration = float(getattr(self.repository, "_last_dedupe_duration_ms", (monotonic() - dedupe_started) * 1000.0))
             self._metric("run_evidence_ingest_dedupe_latency_ms", dedupe_duration)
             if not native_storage:
                 self._metric("run_evidence_manifest_storage_latency_ms", dedupe_duration)
             if item.envelope.get("captureState") == "captured" and not native_storage:
                 self._metric("run_evidence_object_storage_latency_ms", dedupe_duration)
-            _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_ingestion", operation="run_evidence.ingest_deduplicate", duration_ms=dedupe_duration, outcome="duplicate" if outcome == "duplicate" else "success", dependency="postgresql", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+            record_component_span(self.metrics, component_id="aura.observatory.run_evidence_ingestion", operation="run_evidence.ingest_deduplicate", duration_ms=dedupe_duration, outcome="duplicate" if outcome == "duplicate" else "success", dependency="postgresql", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
             return outcome
         except Exception:
             raise
@@ -917,7 +921,7 @@ class RunInspectionService:
             )
             summary_fn = getattr(self.repository, "summary", None)
             aggregate = await summary_fn(run_id) if callable(summary_fn) else None
-        _record_component_span(self.metrics, component_id="aura.observatory.run_inspection_query", operation="run_inspection.manifest_query", duration_ms=(monotonic() - query_started) * 1000.0, outcome="success", dependency="postgresql", trace_id=manifests[0].trace_id if manifests else None, parent_span_id=manifests[0].parent_span_id if manifests else None, run_id=run_id)
+        record_component_span(self.metrics, component_id="aura.observatory.run_inspection_query", operation="run_inspection.manifest_query", duration_ms=(monotonic() - query_started) * 1000.0, outcome="success", dependency="postgresql", trace_id=manifests[0].trace_id if manifests else None, parent_span_id=manifests[0].parent_span_id if manifests else None, run_id=run_id)
         record = getattr(self.metrics, "record", None)
         if callable(record):
             try:
@@ -955,8 +959,8 @@ class RunInspectionService:
                 pass
         inspection_trace = cast(str | None, metadata.get("traceId")) if metadata else (manifests[0].trace_id if manifests else None)
         inspection_parent = manifests[0].parent_span_id if manifests else None
-        _record_component_span(self.metrics, component_id="aura.observatory.run_inspection_query", operation="run_inspection.metadata_query", duration_ms=metadata_duration, outcome="success" if metadata is not None or manifests else "partial", dependency="clickhouse" if self.query is not None else "postgresql", trace_id=inspection_trace, parent_span_id=inspection_parent, run_id=run_id)
-        _record_component_span(self.metrics, component_id="aura.observatory.run_inspection_query", operation="run_inspection.merge", duration_ms=merge_duration, outcome="success" if metadata is not None or manifests else "partial", dependency="postgresql", trace_id=inspection_trace, parent_span_id=inspection_parent, run_id=run_id)
+        record_component_span(self.metrics, component_id="aura.observatory.run_inspection_query", operation="run_inspection.metadata_query", duration_ms=metadata_duration, outcome="success" if metadata is not None or manifests else "partial", dependency="clickhouse" if self.query is not None else "postgresql", trace_id=inspection_trace, parent_span_id=inspection_parent, run_id=run_id)
+        record_component_span(self.metrics, component_id="aura.observatory.run_inspection_query", operation="run_inspection.merge", duration_ms=merge_duration, outcome="success" if metadata is not None or manifests else "partial", dependency="postgresql", trace_id=inspection_trace, parent_span_id=inspection_parent, run_id=run_id)
         return projection
 
     async def inspect_run(self, run_id: str, *, cursor: str | None = None, page_size: int = 250) -> dict[str, object] | None:
@@ -979,9 +983,9 @@ class RunEvidenceDeletionService:
         try:
             result = await self.repository.delete(run_id, idempotency_key)
             if result.status == "completed" and not native_storage:
-                _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_delete", duration_ms=(monotonic() - started) * 1000.0, outcome="success", dependency="garage", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.object_delete", duration_ms=(monotonic() - started) * 1000.0, outcome="success", dependency="garage", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
             if not native_storage:
-                _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.deletion_finalize", duration_ms=(monotonic() - started) * 1000.0, outcome="success" if result.status == "completed" else "failure", dependency="garage" if result.status == "completed" else "postgresql", error_code="deletion_failed" if result.failure_code else None, trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.deletion_finalize", duration_ms=(monotonic() - started) * 1000.0, outcome="success" if result.status == "completed" else "failure", dependency="garage" if result.status == "completed" else "postgresql", error_code="deletion_failed" if result.failure_code else None, trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
             record = getattr(self.metrics, "record", None)
             if callable(record):
                 try:
@@ -991,7 +995,7 @@ class RunEvidenceDeletionService:
             return result
         except Exception:
             if not native_storage:
-                _record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.deletion_finalize", duration_ms=(monotonic() - started) * 1000.0, outcome="failure", dependency="postgresql", error_code="manifest_store_unavailable", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
+                record_component_span(self.metrics, component_id="aura.observatory.run_evidence_storage", operation="run_evidence.deletion_finalize", duration_ms=(monotonic() - started) * 1000.0, outcome="failure", dependency="postgresql", error_code="manifest_store_unavailable", trace_id=trace_id, parent_span_id=parent_span_id, run_id=run_id)
             record = getattr(self.metrics, "record", None)
             if callable(record):
                 try:

@@ -22,7 +22,7 @@ from aura_observatory.evaluation_experiments import (
     ExperimentError,
     ExperimentRepository,
     ExperimentUnavailable,
-    _version,
+    validate_version,
 )
 from aura_observatory.evaluation_storage import DeletionKind, DeletionSelector
 from aura_observatory.ports import ExperimentRetentionPlan
@@ -643,13 +643,13 @@ class PostgresExperimentRepository(ExperimentRepository):
         filters: Mapping[str, object] | None,
     ) -> dict[str, object]:
         from aura_observatory.evaluation_experiments import (
-            _decode_experiment_cursor,
-            _encode_experiment_cursor,
+            decode_experiment_cursor,
+            encode_experiment_cursor,
         )
 
         if resource_type not in {"experiments", "baselines", "regressions"} or not 1 <= limit <= 200:
             raise ExperimentError("query is invalid")
-        state = _decode_experiment_cursor(cursor)
+        state = decode_experiment_cursor(cursor)
         table = self._table(resource_type)
         id_column = {"experiments": "experiment_id", "baselines": "baseline_id", "regressions": "regression_id"}[resource_type]
         version_column = {"experiments": "experiment_version", "baselines": "baseline_version", "regressions": "regression_version"}[resource_type]
@@ -694,7 +694,7 @@ class PostgresExperimentRepository(ExperimentRepository):
                 item = items[-1]
                 identifier = str(item.get("experimentId") or item.get("baselineId") or item.get("regressionId"))
                 version = str(item.get("experimentVersion") or item.get("baselineVersion") or item.get("regressionVersion"))
-                next_cursor = _encode_experiment_cursor(
+                next_cursor = encode_experiment_cursor(
                     snapshot_at=str(state["snapshotAt"]),
                     created_at=str(item["createdAt"]),
                     resource_id=identifier,
@@ -749,7 +749,7 @@ class PostgresExperimentRepository(ExperimentRepository):
         if resource_id is not None:
             _uuid_list([resource_id])
         if resource_version is not None:
-            _version(resource_version, "resourceVersion")
+            validate_version(resource_version, "resourceVersion")
         claim_token = str(uuid4())
         try:
             async with self._connection_factory() as connection:
@@ -1146,7 +1146,7 @@ class PostgresExperimentRepository(ExperimentRepository):
         if not keys:
             return
         async with self._connection_factory() as connection:
-            for identifier, _version in keys:
+            for identifier, validate_version in keys:
                 await connection.execute(
                     "SELECT pg_advisory_lock(hashtextextended(%s, 0))", (identifier,)
                 )
@@ -1159,7 +1159,7 @@ class PostgresExperimentRepository(ExperimentRepository):
                 "lease_token = NULL, lease_expires_at = NULL WHERE " + predicate,
                 tuple(value for key in keys for value in key),
             )
-            for identifier, _version in keys:
+            for identifier, validate_version in keys:
                 await connection.execute(
                     "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (identifier,)
                 )
@@ -1269,9 +1269,9 @@ class PostgresExperimentRepository(ExperimentRepository):
         regression_keys = list(plan.regression_keys)
         baseline_keys = list(plan.baseline_keys)
         experiment_keys = list(plan.experiment_keys)
-        regression_ids = [identifier for identifier, _version in regression_keys]
-        baseline_ids = [identifier for identifier, _version in baseline_keys]
-        experiment_ids = [identifier for identifier, _version in experiment_keys]
+        regression_ids = [identifier for identifier, validate_version in regression_keys]
+        baseline_ids = [identifier for identifier, validate_version in baseline_keys]
+        experiment_ids = [identifier for identifier, validate_version in experiment_keys]
         def pair_predicate(id_column: str, version_column: str, keys: Sequence[tuple[str, str]]) -> tuple[str, tuple[str, ...]]:
             return " OR ".join(f"({id_column} = %s AND {version_column} = %s)" for _ in keys), tuple(value for key in keys for value in key)
 
