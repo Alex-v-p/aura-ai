@@ -1,22 +1,27 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, booleanAttribute } from '@angular/core';
 import { ButtonComponent } from './button.component';
 
+export const NOT_OWNER_TITLE = 'This Aura belongs to someone else';
 export const NOT_OWNER_MESSAGE = "You're signed in with an account that can't open this Aura. Sign out, then sign in with the owner's account.";
+export const NOT_OWNER_BRAND = 'Aura';
 
 /**
  * Full-page card for someone signed in with the wrong account. Has the page h1; the host
- * page provides the <main> landmark.
+ * page provides the <main> landmark. Defaults are Aura's copy; another app passes its own
+ * `title`, `message` and `brand`.
  */
 @Component({
   selector: 'aura-not-owner-page',
   standalone: true,
   imports: [ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `title` is an input; keep a static title="…" from becoming a host tooltip.
+  host: { '[attr.title]': 'null' },
   template: `
     <div class="wrap">
       <div class="card">
-        <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span>Aura</div>
-        <h1>This Aura belongs to someone else</h1>
+        <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span><span class="brand-name">{{ brand }}</span></div>
+        <h1>{{ title }}</h1>
         <p class="message">{{ message }}</p>
         @if (accountName) { <p class="account">Signed in as <strong>{{ accountName }}</strong></p> }
         <button auraButton class="sign-out" type="button" variant="primary" icon="log-out" [busy]="busy"
@@ -38,7 +43,10 @@ export const NOT_OWNER_MESSAGE = "You're signed in with an account that can't op
   `],
 })
 export class NotOwnerPageComponent {
+  @Input() title = NOT_OWNER_TITLE;
   @Input() message = NOT_OWNER_MESSAGE;
+  /** Product name next to the mark above the heading. */
+  @Input() brand = NOT_OWNER_BRAND;
   @Input() accountName = '';
   @Input({ transform: booleanAttribute }) busy = false;
   @Output() readonly signOut = new EventEmitter<void>();

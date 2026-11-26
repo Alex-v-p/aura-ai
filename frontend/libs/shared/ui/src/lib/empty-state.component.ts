@@ -16,6 +16,8 @@ export const FILTERED_EMPTY_MESSAGE = 'Try fewer filters, or clear them to see e
   standalone: true,
   imports: [StatePanelComponent, ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `title` is an input; keep a static title="…" from becoming a host tooltip.
+  host: { '[attr.title]': 'null' },
   template: `
     <aura-state-panel layout="centered" tone="info" [icon]="filtered && icon === 'inbox' ? 'filter' : icon"
       [title]="resolvedTitle" [message]="resolvedMessage" [headingLevel]="headingLevel">

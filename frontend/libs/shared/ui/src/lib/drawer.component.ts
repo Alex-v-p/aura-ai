@@ -1,6 +1,9 @@
 import { A11yModule } from '@angular/cdk/a11y';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
 import { IconButtonComponent } from './button.component';
+
+let nextDrawerId = 0;
 
 /**
  * Focus-managed side panel; a full-width sheet at 760px and below. The parent owns `open`.
@@ -11,6 +14,8 @@ import { IconButtonComponent } from './button.component';
   standalone: true,
   imports: [A11yModule, IconButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `title` is an input; keep a static value off the host so it is not a tooltip over the whole component.
+  host: { '[attr.title]': 'null' },
   template: `
     @if (open) {
       <div class="drawer-scrim" aria-hidden="true" (click)="closed.emit()"></div>
@@ -50,6 +55,7 @@ import { IconButtonComponent } from './button.component';
   `],
 })
 export class DrawerComponent implements OnChanges, OnDestroy {
+  private readonly document = inject(DOCUMENT);
   private opener: HTMLElement | null = null;
 
   @Input() open = false;
@@ -57,13 +63,15 @@ export class DrawerComponent implements OnChanges, OnDestroy {
   @Input() description?: string | null;
   /** CSS width on wide screens; capped at 92vw, full width at 760px and below. */
   @Input() width = '420px';
-  @Input() headingId = `drawer-${Math.random().toString(36).slice(2, 9)}`;
+  @Input() headingId = `aura-drawer-${nextDrawerId++}`;
   @Output() readonly closed = new EventEmitter<void>();
 
   ngOnChanges(changes: SimpleChanges): void {
     if (!changes['open']) return;
-    if (this.open) this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    else if (!changes['open'].firstChange) this.restoreFocus();
+    if (this.open) {
+      const active = this.document.activeElement as HTMLElement | null;
+      this.opener = active && typeof active.focus === 'function' ? active : null;
+    } else if (!changes['open'].firstChange) this.restoreFocus();
   }
 
   ngOnDestroy(): void { if (this.open) this.restoreFocus(); }

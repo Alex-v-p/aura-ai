@@ -11,6 +11,9 @@ export interface ShellDestination {
   readonly remembersTab?: boolean;
 }
 
+/** Settings sits in the sidebar footer; Connections (/integrations) is one of its tabs. */
+export const SETTINGS_DESTINATION: ShellDestination = { id: 'settings', label: 'Settings', icon: 'settings', routes: ['/settings', '/integrations'] };
+
 /** Hub-and-spaces navigation (docs/redesign/design-summary.md section 2). URLs are unchanged. */
 export const SHELL_DESTINATIONS: ReadonlyArray<ShellDestination> = [
   { id: 'today', label: 'Today', icon: 'sun', routes: ['/today'] },
@@ -19,7 +22,7 @@ export const SHELL_DESTINATIONS: ReadonlyArray<ShellDestination> = [
   { id: 'automations', label: 'Automations', icon: 'workflow', routes: ['/reminders', '/briefings', '/workflows'], remembersTab: true },
   { id: 'assistants', label: 'Assistants', icon: 'bot', routes: ['/agents', '/personas', '/memory'], remembersTab: true },
   { id: 'inbox', label: 'Inbox', icon: 'inbox', routes: ['/approvals', '/notifications', '/tasks'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', routes: ['/settings', '/integrations'] },
+  SETTINGS_DESTINATION,
 ];
 
 export const RECENT_CHAT_LIMIT = 5;

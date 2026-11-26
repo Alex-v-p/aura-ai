@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>State patterns</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.st{display:flex;flex-direction:column;gap:10px}
+.st > p.lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.mx td{font-size:13px;padding:9px 12px}
+.mx th{padding:9px 12px}
+.mx td.y{color:var(--text)}
+</style>
+</helmet>
+<div class="{{cls}}" style="min-height: 2300px">
+<div style="max-width: 1200px; margin: 0 auto; padding: 48px 40px; display: flex; flex-direction: column; gap: 36px">
+  <div>
+    <p class="muted small">Start here</p>
+    <h1 style="font-size: 32px; font-weight: 700">State patterns</h1>
+    <p class="muted" style="max-width: 72ch; margin-top: 6px">Six patterns every list, detail and form uses. Build them once in <span class="mono">libs/shared/ui</span> (extend the existing state panel, loading state and status message) and use them everywhere. The copy is a template: swap the nouns per page.</p>
+  </div>
+
+  <div class="grid3" style="gap: 24px">
+    <div class="st">
+      <p class="lbl">1 · EMPTY</p>
+      <div class="empty">
+        <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h8l4 4v13H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14 3.5v4h4M12 11v6M9 14h6"/></svg></div>
+        <h3>No files yet</h3>
+        <p>Add files Aura can read and quote from in chats and research.</p>
+        <div class="row"><button class="btn primary">Upload a file</button></div>
+        <a class="small" href="#">What can Aura read?</a>
+      </div>
+      <p class="small muted">Says what belongs here and how to start. One button. Never an error tone. With filters on: "Nothing matches these filters" plus "Clear filters".</p>
+    </div>
+
+    <div class="st">
+      <p class="lbl">2 · LOADING</p>
+      <div class="list" aria-busy="true">
+        <div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div>
+        <div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 70%"></div><div class="sk" style="width: 30%; height: 10px"></div></div></div>
+        <div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 45%"></div><div class="sk" style="width: 40%; height: 10px"></div></div></div>
+      </div>
+      <p class="small muted">Skeleton in the shape of the real content; page title and actions stay visible. After 8s add "Still loading…". Screen readers hear "Loading files" once. Long jobs (research, workflow runs) show a progress line with steps instead.</p>
+    </div>
+
+    <div class="st">
+      <p class="lbl">3 · ERROR</p>
+      <div class="banner bad" role="alert">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+        <div class="col" style="gap: 8px"><div><b>We couldn't load your files</b>Aura can't reach its server right now. Nothing was lost.</div><div class="row"><button class="btn secondary sm">Try again</button><a class="small" href="#" style="color: inherit; text-decoration: underline">Details</a></div></div>
+      </div>
+      <p class="small muted">What happened, what's safe, what to do. Kept next to the thing that failed. "Details" opens a sanitized reference code for support, never a stack trace. A failed action keeps the user's input.</p>
+    </div>
+
+    <div class="st">
+      <p class="lbl">4 · SUCCESS</p>
+      <div class="col" style="gap: 10px">
+        <div class="toast" role="status">Workflow saved. <a href="#">Run it now</a></div>
+        <div class="banner ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><div><b>Research finished</b>12 sources, 4 key findings. Saved to Made by Aura.</div></div>
+      </div>
+      <p class="small muted">Routine actions: a toast for 5s with Undo or the next step. Bigger results (research done, workflow saved and in use): an inline banner on the page that stays until dismissed. Never a modal.</p>
+    </div>
+
+    <div class="st">
+      <p class="lbl">5 · LONG CONTENT</p>
+      <div class="list">
+        <div class="li"><div class="grow"><p class="t" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">A very long conversation title about comparing energy contracts for the house and the…</p><p class="s">Edited 2 days ago</p></div><span class="pill neutral plain">Archived</span></div>
+        <div class="li"><div class="grow"><p class="t">Quarterly plan</p><p class="s" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">This summary is clamped to two lines in lists, with the full text one click away in the detail view so lists stay scannable…</p></div></div>
+      </div>
+      <div class="row between small"><span class="muted">Showing 1–50 of 312</span><button class="btn secondary sm">Load 50 more</button></div>
+      <p class="small muted">Titles truncate with a tooltip; summaries clamp to 2 lines. Lists page by 50 with "Load more"; tables scroll inside their box with a sticky header. Words never overflow at 375px.</p>
+    </div>
+
+    <div class="st">
+      <p class="lbl">6 · NO PERMISSION</p>
+      <div class="empty" style="border-style: solid">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+        <h3>Only the owner can change assistants</h3>
+        <p>You can use this assistant in chats. Ask the owner if you need to change its tools.</p>
+        <div class="row"><button class="btn secondary">Back to Assistants</button></div>
+      </div>
+      <p class="small muted">Names the action, not the policy. No retry button. Actions a user can never take are hidden; actions they could take with approval show "Needs approval".</p>
+    </div>
+  </div>
+
+  <div class="col" style="gap: 10px">
+    <h2 style="font-size: 20px; font-weight: 650">Also covered by these patterns</h2>
+    <div class="grid4">
+      <div class="card flat"><h3>Offline</h3><p class="small muted" style="margin-top: 4px">Top bar strip: "You're offline. Your draft is still here." Network actions disabled with a reason.</p></div>
+      <div class="card flat"><h3>Needs approval</h3><p class="small muted" style="margin-top: 4px">Warning pill "Needs you" plus Approve / Decline / See details, never auto-retried.</p></div>
+      <div class="card flat"><h3>Partial result</h3><p class="small muted" style="margin-top: 4px">Label "Stopped early"; keep what was made; offer Continue or Start over.</p></div>
+      <div class="card flat"><h3>Running</h3><p class="small muted" style="margin-top: 4px">Info pill "Running" with step text ("Reading 4 of 12 sources") and Stop.</p></div>
+    </div>
+  </div>
+
+  <div class="col" style="gap: 12px">
+    <h2 style="font-size: 20px; font-weight: 650">Where each pattern applies</h2>
+    <div class="tbl-box">
+      <table class="tbl mx">
+        <thead><tr><th>Page</th><th>Empty</th><th>Loading</th><th>Error</th><th>Success</th><th>Long content</th><th>No permission</th></tr></thead>
+        <tbody>
+          <tr><td><b>Today</b></td><td>"You're all caught up" + suggestions</td><td>Card skeletons</td><td>Per card, rest still loads</td><td>Toast on done/snooze, Undo</td><td>Max 5 per section + "See all"</td><td>—</td></tr>
+          <tr><td><b>Chat</b> (one chat)</td><td>Welcome + 4 starter prompts</td><td>Thinking dots, streamed text</td><td>Inline under the reply, draft kept</td><td>—</td><td>Collapse tool steps, code scrolls</td><td>Assistant tools need approval</td></tr>
+          <tr><td><b>Chats</b> (all chats)</td><td>"Your chats will appear here"</td><td>Row skeletons</td><td>Banner + retry</td><td>Toast rename/archive, Undo</td><td>Truncate titles, load more</td><td>—</td></tr>
+          <tr><td><b>Library › Research</b></td><td>Explainer + "Start research"</td><td>Step progress</td><td>Failed step + Retry step</td><td>Banner "Research finished"</td><td>Sources collapse after 5</td><td>Web access off: explain</td></tr>
+          <tr><td><b>Library › Files</b></td><td>Upload prompt</td><td>Row skeletons; upload progress per file</td><td>Per file: "Couldn't read this PDF"</td><td>Toast "3 files added"</td><td>Pages of 50; preview scrolls</td><td>Shared-read files: no delete</td></tr>
+          <tr><td><b>Library › Made by Aura</b></td><td>"Things Aura makes for you show up here"</td><td>Card skeletons</td><td>Banner + retry</td><td>Toast on save/export</td><td>Preview clamps, open full</td><td>—</td></tr>
+          <tr><td><b>Automations › Workflows</b></td><td>Templates gallery</td><td>Run timeline skeleton</td><td>Failed step highlighted</td><td>Banner "Workflow saved and in use"</td><td>Runs paginate; steps collapse</td><td>Save and use needs the owner</td></tr>
+          <tr><td><b>Assistants</b></td><td>One default assistant always exists</td><td>Card skeletons</td><td>Banner + retry</td><td>Toast "Saved"</td><td>Instructions box scrolls</td><td>Tools tab read-only</td></tr>
+          <tr><td><b>Assistants › Personalities</b></td><td>"Give Aura a voice" + Create</td><td>Card skeletons</td><td>Banner + retry</td><td>Toast "Saved"</td><td>Description clamps</td><td>—</td></tr>
+          <tr><td><b>Assistants › Memory</b></td><td>"Aura hasn't saved anything yet"</td><td>Row skeletons</td><td>Banner + retry</td><td>Toast forget/keep, Undo</td><td>Group by topic, load more</td><td>Settings owner-only</td></tr>
+          <tr><td><b>Inbox › Tasks</b></td><td>"Nothing running"</td><td>Row skeletons</td><td>Failed pill + reason</td><td>Done pill</td><td>Filter + paging</td><td>—</td></tr>
+          <tr><td><b>Automations › Reminders</b></td><td>Quick-add example</td><td>Row skeletons</td><td>Inline on save</td><td>Toast "Reminder set for Fri 09:00"</td><td>Grouped by day</td><td>—</td></tr>
+          <tr><td><b>Automations › Briefings</b></td><td>"Get a morning summary" + Create</td><td>Card skeletons</td><td>Failed delivery banner</td><td>Toast "Briefing scheduled"</td><td>Past editions paginate</td><td>—</td></tr>
+          <tr><td><b>Inbox</b> (approvals + notifications)</td><td>"Nothing needs you"</td><td>Row skeletons</td><td>Banner + retry; decision kept</td><td>Toast "Approved", Undo 10s where safe</td><td>Group by day</td><td>Approve hidden for non-owners</td></tr>
+          <tr><td><b>Settings › Connections</b></td><td>Cards for each service</td><td>Card skeletons</td><td>"Needs to reconnect" warning</td><td>Banner "Calendar connected"</td><td>—</td><td>Owner-only connect</td></tr>
+          <tr><td><b>Settings</b></td><td>—</td><td>Field skeletons</td><td>Inline per field</td><td>"Saved" next to the button</td><td>—</td><td>Admin sections hidden</td></tr>
+          <tr><td><b>Observatory</b></td><td>"No runs in this period"</td><td>Chart and row skeletons</td><td>Banner; last good data kept with timestamp</td><td>—</td><td>Tables scroll in box; logs virtualized</td><td>Sign-in page for non-owners</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":2300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
