@@ -19,7 +19,6 @@ from fastapi import Request
 
 from aura_observatory.evaluation_query import EvaluationQueryError, utc_now
 
-
 _ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 _IDEMPOTENCY = re.compile(r"^[A-Za-z0-9._:-]{16,128}$")

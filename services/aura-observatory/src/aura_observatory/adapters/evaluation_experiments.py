@@ -1146,7 +1146,7 @@ class PostgresExperimentRepository(ExperimentRepository):
         if not keys:
             return
         async with self._connection_factory() as connection:
-            for identifier, validate_version in keys:
+            for identifier, _version in keys:
                 await connection.execute(
                     "SELECT pg_advisory_lock(hashtextextended(%s, 0))", (identifier,)
                 )
@@ -1159,7 +1159,7 @@ class PostgresExperimentRepository(ExperimentRepository):
                 "lease_token = NULL, lease_expires_at = NULL WHERE " + predicate,
                 tuple(value for key in keys for value in key),
             )
-            for identifier, validate_version in keys:
+            for identifier, _version in keys:
                 await connection.execute(
                     "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (identifier,)
                 )
@@ -1269,9 +1269,9 @@ class PostgresExperimentRepository(ExperimentRepository):
         regression_keys = list(plan.regression_keys)
         baseline_keys = list(plan.baseline_keys)
         experiment_keys = list(plan.experiment_keys)
-        regression_ids = [identifier for identifier, validate_version in regression_keys]
-        baseline_ids = [identifier for identifier, validate_version in baseline_keys]
-        experiment_ids = [identifier for identifier, validate_version in experiment_keys]
+        regression_ids = [identifier for identifier, _version in regression_keys]
+        baseline_ids = [identifier for identifier, _version in baseline_keys]
+        experiment_ids = [identifier for identifier, _version in experiment_keys]
         def pair_predicate(id_column: str, version_column: str, keys: Sequence[tuple[str, str]]) -> tuple[str, tuple[str, ...]]:
             return " OR ".join(f"({id_column} = %s AND {version_column} = %s)" for _ in keys), tuple(value for key in keys for value in key)
 
