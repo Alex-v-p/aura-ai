@@ -383,6 +383,10 @@ class SqlAgentStore:
                             else 0.7,
                         )
                     )
+                    # The ORM mappings carry no foreign keys for policy ids, so
+                    # its unit of work cannot order these inserts. Flush each
+                    # parent before rows that the database says reference it.
+                    await session.flush()
                     for fallback_id in fallback_ids:
                         session.add(
                             MemoryPolicyFallbackGrantRow(
@@ -422,6 +426,7 @@ class SqlAgentStore:
                             permission_scopes=sorted(initial_tool_policy.permission_scopes),
                         )
                     )
+                    await session.flush()
                     for grant in initial_tool_grants:
                         session.add(
                             ToolPolicyGrantRow(
@@ -452,6 +457,10 @@ class SqlAgentStore:
                         or not _tool_policy_owner_matches(tool_policy_row, issuer, subject)
                     ):
                         raise ConfigurationNotFound("tool policy revision not found")
+                # agent_revisions references the policy rows staged above
+                # (agent_revision_memory_policy_fkey); the unit of work would
+                # otherwise insert agent_revisions first.
+                await session.flush()
                 session.add(
                     AgentProfileRow(
                         id=identifier,
@@ -1021,9 +1030,11 @@ class SqlAgentStore:
                 max_calls_per_run=1 if policy.grants else 0,
                 timeout_ms=30_000,
                 retry_limit=0,
-                permission_scopes=policy.permission_scopes,
+                permission_scopes=sorted(policy.permission_scopes),
             )
             session.add(row)
+            # Grants reference the policy row; flush it first (see create_agent).
+            await session.flush()
             for grant in policy.grants:
                 session.add(
                     ToolPolicyGrantRow(

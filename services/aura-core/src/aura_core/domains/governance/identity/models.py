@@ -29,9 +29,18 @@ class Session:
 
 @dataclass(frozen=True, slots=True)
 class OidcLoginState:
+    """Server-side pending login.
+
+    ``code_verifier`` is the RFC 7636 PKCE secret sent only in the token request.
+    ``browser_binding_hash`` is the SHA-256 hex digest of the login-binding
+    cookie issued to the initiating browser; the raw cookie value is never stored.
+    """
+
     return_to: str
     nonce: str
     expires_at: datetime
+    code_verifier: str
+    browser_binding_hash: str
 
 
 @dataclass(frozen=True, slots=True)

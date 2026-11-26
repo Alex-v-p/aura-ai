@@ -37,6 +37,7 @@ from aura_core.domains.knowledge.memory.public import (
     decode_memory_cursor,
     encode_memory_cursor,
 )
+from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
 from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
@@ -346,18 +347,17 @@ def _memory_page(
     return {"items": [_summary(item) for item in page], "nextCursor": next_cursor}
 
 
+_ERROR_RULES = (
+    DomainErrorRule((MemoryNotFound,), 404, "memory not found"),
+    DomainErrorRule((MemoryVersionConflict, MemoryIdempotencyConflict), 409),
+    DomainErrorRule((MemoryScopeAuthorizationRequired,), 403, "memory scope is not authorized"),
+    DomainErrorRule((MemoryPurgeConfirmationRequired,), 400),
+    DomainErrorRule((MemoryValidationError,), 422),
+)
+
+
 def _error(exc: Exception) -> HTTPException:
-    if isinstance(exc, MemoryNotFound):
-        return HTTPException(404, "memory not found")
-    if isinstance(exc, (MemoryVersionConflict, MemoryIdempotencyConflict)):
-        return HTTPException(409, str(exc))
-    if isinstance(exc, MemoryScopeAuthorizationRequired):
-        return HTTPException(403, "memory scope is not authorized")
-    if isinstance(exc, MemoryPurgeConfirmationRequired):
-        return HTTPException(400, str(exc))
-    if isinstance(exc, (MemoryValidationError, ValueError, TypeError)):
-        return HTTPException(422, str(exc))
-    return HTTPException(500, "memory operation failed")
+    return map_domain_error(exc, _ERROR_RULES)
 
 
 @router.get("")

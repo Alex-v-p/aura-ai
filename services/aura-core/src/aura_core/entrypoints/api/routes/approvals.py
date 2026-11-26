@@ -24,14 +24,25 @@ from aura_core.domains.governance.approvals.public import (
     ApprovalTransitionError,
     ApprovalVersionConflict,
     as_payload,
+    decode_cursor,
     detail_payload,
 )
-from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
+from aura_core.entrypoints.api.routes.dependencies import (
+    StreamSessionGuard,
+    require_csrf,
+    require_session,
+)
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
 from aura_core.platform.telemetry import new_span_id
 
 router = APIRouter(prefix="/api/v1/approvals", tags=["Approvals"])
+# Outcome for a stream ended by the session re-check (logout or expiry). The
+# closed telemetry outcome vocabulary has no "revoked" label (it would be
+# dropped), so the bounded "denied" value marks an authorization-ended stream,
+# distinct from a client cancel ("canceled") or a delivery failure ("error").
+STREAM_SESSION_REVOKED_OUTCOME = "denied"
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -43,14 +54,16 @@ def _state(request: Request) -> AppState:
     return request.app.state.aura
 
 
+_ERROR_RULES = (
+    DomainErrorRule((ApprovalNotFound,), 404, "approval not found"),
+    DomainErrorRule(
+        (ApprovalVersionConflict, ApprovalIdempotencyConflict, ApprovalTransitionError), 409
+    ),
+)
+
+
 def _error(exc: Exception) -> HTTPException:
-    if isinstance(exc, ApprovalNotFound):
-        return HTTPException(404, "approval not found")
-    if isinstance(exc, (ApprovalVersionConflict, ApprovalIdempotencyConflict, ApprovalTransitionError)):
-        return HTTPException(409, str(exc))
-    if isinstance(exc, (ValueError, TypeError)):
-        return HTTPException(422, str(exc))
-    return HTTPException(500, "approval operation failed")
+    return map_domain_error(exc, _ERROR_RULES)
 
 
 @router.get("")
@@ -61,6 +74,13 @@ async def list_approvals(
     limit: int = Query(default=30, ge=1, le=100),
     session: Session = Depends(require_session),
 ) -> dict[str, object]:
+    if cursor:
+        try:
+            decode_cursor(
+                cursor, session.principal.issuer, session.principal.subject, status_filter
+            )
+        except ValueError as exc:
+            raise HTTPException(422, "invalid approval cursor") from exc
     try:
         page = await _state(request).approval_service.list(session.principal.issuer, session.principal.subject, limit=limit, cursor=cursor, status=status_filter)
     except Exception as exc:
@@ -80,6 +100,8 @@ async def stream_approval_events(
         raise HTTPException(status_code=410, detail="event cursor is no longer available")
     started = monotonic()
     state.metrics.increment(APPROVAL_COMPONENT, "approval_sse_connection_count", outcome="accepted")
+
+    guard = StreamSessionGuard(request, session)
 
     async def generate() -> AsyncIterator[str]:
         cursor = last_event_id
@@ -104,8 +126,16 @@ async def stream_approval_events(
                     yield f"id: {event.id}\nevent: {payload['eventType']}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
                     await asyncio.sleep(0)
                 woke = await state.approval_service.wait_for_wakeup(15.0)
+                # Logout or expiry during the wait, or while the heartbeat was
+                # being sent, ends the stream before any later event (BUGS-2).
+                if not await guard.still_valid():
+                    outcome = STREAM_SESSION_REVOKED_OUTCOME
+                    return
                 if not woke:
                     yield f"event: heartbeat\ndata: {json.dumps({'schemaVersion': 1, 'eventType': 'heartbeat', 'occurredAt': datetime.now(UTC).isoformat()}, separators=(',', ':'))}\n\n"
+                    if not await guard.still_valid():
+                        outcome = STREAM_SESSION_REVOKED_OUTCOME
+                        return
         except asyncio.CancelledError:
             outcome = "canceled"
             raise

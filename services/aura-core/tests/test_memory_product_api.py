@@ -645,7 +645,10 @@ async def test_memory_model_inventory_configuration_and_reindex_are_owner_scoped
         assert reindex.status_code == 200
         active_generation = reindex.json()["activeGeneration"]
         assert active_generation is None or active_generation["dimension"] >= 1
-        assert (await foreign.get("/api/v1/memory-model-configuration")).status_code == 404
+        # A non-owner subject is forbidden like on every other owner route
+        # (BUGS-8: the drifted memory-session copy answered 404 here).
+        assert (await foreign.get("/api/v1/memory-model-configuration")).status_code == 403
+        assert (await foreign.get("/api/v1/memory-reindex")).status_code == 403
     finally:
         await client.aclose()
         await foreign.aclose()

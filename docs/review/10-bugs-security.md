@@ -113,3 +113,32 @@ Scope: runtime bugs and security posture across aura-core, aura-observatory, the
 ## Rejected during verification
 
 None. All ten findings were confirmed against the code. Adjustments made: BUGS-5 downgraded from med to low (owner-only login limits impact); finder id typo "BUGS-2," corrected; BUGS-3 note added about nginx `add_header` inheritance; BUGS-8 wrapper claims beyond `require_memory_session` were not re-verified in detail and are marked as such.
+
+## Follow-up: Observatory part of BUGS-5 / BUGS-6 (spec)
+
+Core is fixed in slice S05 (group S05-core-auth). Observatory was not touched; apply the same design there, reusing the Core implementation as the reference: `aura_core/domains/governance/identity/application.py` (`LoginService.start`/`complete`, `pkce_s256_challenge`, `browser_binding_digest`), `aura_core/platform/oidc.py` (`OidcClient.authorization_url`, `exchange_code`), `aura_core/platform/auth.py` (`Settings.login_binding_cookie`, `SessionBackend.refresh`, `SessionService.get`) and `aura_core/entrypoints/api/routes/auth.py`. Observatory must keep its own copy (Core/Observatory isolation); do not import from `aura_core`.
+
+**BUGS-5 (PKCE and browser-bound state), `services/aura-observatory/src/aura_observatory/auth.py`.**
+- `LoginState`: add `code_verifier: str` and `browser_binding_hash: str` (SHA-256 hex of the cookie value; never store the raw value).
+- `RedisLoginStateBackend.put`/`consume`: serialise both fields; on `consume`, read them with `.get(...)` and default to `""` so states written before the change are rejected, not trusted. `MemoryLoginStateBackend` needs no change.
+- `ObservatoryAuth.begin_login`: also generate `code_verifier = secrets.token_urlsafe(64)` and a `browser_binding = secrets.token_urlsafe(32)`, store the verifier and `_digest(browser_binding)`, and return the binding alongside state and nonce (extend the tuple or return a small dataclass).
+- `ObservatoryAuth.authorization_url`: add `code_challenge` (base64url, unpadded SHA-256 of the verifier) and `code_challenge_method=S256` to the query; return the URL and the binding so the route can set the cookie.
+- `ObservatoryAuth.authenticate_code`: take `code_verifier` and send it in the token request form data.
+- Add a `verify_browser_binding(login_state, presented)` helper (or do it inline in the callback) that uses `hmac.compare_digest` and rejects a missing cookie, an empty stored hash or an empty verifier.
+
+**BUGS-5, `services/aura-observatory/src/aura_observatory/entrypoints/api/app.py`.**
+- `login`: set a cookie named `__Host-aura_observatory_login` when `settings.secure_cookies`, otherwise `aura_observatory_login`. Use `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age=settings.login_state_ttl_seconds`, and `Secure` exactly when `secure_cookies` is set. Follow `_set_session_cookie`.
+- `callback`: after `login_states.consume(state)` (keep consume first so a mismatched browser burns the state), reject when the binding does not match. Use the existing `state_invalid` recovery marker through `_callback_recovery_response`, record stage `login_binding` through `_record_auth_callback`, and do not call `authenticate_code`. On success, pass `login_state.code_verifier` to `authenticate_code` and delete the binding cookie on the redirect response.
+
+**BUGS-6 (no session resurrection), `auth.py`.**
+- `SessionBackend`: add `refresh(session_id, session, ttl_seconds) -> bool` that only overwrites an existing key. `RedisSessionBackend.refresh` uses `client.set(key, payload, ex=ttl_seconds, xx=True)`. `MemorySessionBackend.refresh` writes only if the key is present.
+- `ObservatoryAuth.get_session`: refresh only when `refreshed - session.idle_expires_at >= 5 minutes` (named constant), call `sessions.refresh` instead of `sessions.put`, and return `None` when it returns `False`.
+
+**Tests to add (under `services/aura-observatory/tests/`, next to `test_aura0079_auth.py` / `test_aura0084_auth_recovery.py`).**
+- The login redirect carries `code_challenge` and `code_challenge_method=S256`, and sets the binding cookie with the attributes above for both secure and non-secure settings.
+- The token request carries a `code_verifier` whose S256 hash equals the challenge (mock the httpx transport, as Core's `test_oidc_token_request_carries_code_verifier` does).
+- A callback with no binding cookie, or the wrong one, returns the `state_invalid` recovery response, never calls the token endpoint, and leaves the state consumed.
+- A pre-change Redis state payload (no new fields) is rejected.
+- `get_session` within the refresh interval performs zero backend writes, and an interval-due `get_session` extends the idle expiry.
+- A gated backend pauses `get_session` between read and refresh, `revoke` runs, and the in-flight call returns `None` without recreating the key (see Core `tests/test_session_refresh.py`). Plus a fake-Valkey test that `RedisSessionBackend.refresh` returns `False` after delete.
+- Update existing Observatory fakes and fixtures that build `LoginState(...)` or call `authenticate_code(...)` to the new signatures as a deliberate change.

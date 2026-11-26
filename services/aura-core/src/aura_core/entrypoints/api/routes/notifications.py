@@ -22,8 +22,14 @@ from aura_core.domains.automation.notifications.public import (
     NotificationStatus,
     NotificationVersionConflict,
     as_payload,
+    decode_cursor,
 )
-from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
+from aura_core.entrypoints.api.routes.dependencies import (
+    StreamSessionGuard,
+    require_csrf,
+    require_session,
+)
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
 from aura_core.platform.telemetry import new_span_id
@@ -40,14 +46,14 @@ def _state(request: Request) -> AppState:
     return request.app.state.aura
 
 
+_ERROR_RULES = (
+    DomainErrorRule((NotificationNotFound,), 404, "notification not found"),
+    DomainErrorRule((NotificationVersionConflict, NotificationIdempotencyConflict), 409),
+)
+
+
 def _error(exc: Exception) -> HTTPException:
-    if isinstance(exc, NotificationNotFound):
-        return HTTPException(404, "notification not found")
-    if isinstance(exc, (NotificationVersionConflict, NotificationIdempotencyConflict)):
-        return HTTPException(409, str(exc))
-    if isinstance(exc, (ValueError, TypeError)):
-        return HTTPException(422, str(exc))
-    return HTTPException(500, "notification operation failed")
+    return map_domain_error(exc, _ERROR_RULES)
 
 
 def _acknowledgement_error_class(exc: Exception) -> str:
@@ -99,6 +105,11 @@ async def list_notifications(
     limit: int = Query(default=30, ge=1, le=100),
     session: Session = Depends(require_session),
 ) -> dict[str, object]:
+    if cursor:
+        try:
+            decode_cursor(cursor, session.principal.issuer, session.principal.subject)
+        except ValueError as exc:
+            raise HTTPException(422, "invalid notification cursor") from exc
     try:
         page = await _state(request).notification_service.list(
             session.principal.issuer,
@@ -194,6 +205,8 @@ async def stream_notification_events(
         outcome="ok",
     )
 
+    guard = StreamSessionGuard(request, session)
+
     async def generate() -> AsyncIterator[str]:
         cursor = last_event_id
         while True:
@@ -247,8 +260,14 @@ async def stream_notification_events(
             # duplicate an inbox event. AppState subscribes to that wakeup and
             # a timeout produces a heartbeat.
             woke = await state.notification_service.wait_for_wakeup(15.0)
+            # Logout or expiry during the wait, or while the heartbeat was
+            # being sent, ends the stream before any later event (BUGS-2).
+            if not await guard.still_valid():
+                return
             if not woke:
                 yield f"event: heartbeat\ndata: {json.dumps({'schemaVersion': 1, 'eventType': 'heartbeat', 'occurredAt': datetime.now(UTC).isoformat()}, separators=(',', ':'))}\n\n"
+                if not await guard.still_valid():
+                    return
 
     return StreamingResponse(
         generate(),

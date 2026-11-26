@@ -1,5 +1,8 @@
 """Provider-neutral OIDC login workflow."""
 
+import base64
+import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -40,8 +43,10 @@ class SessionPort(Protocol):
 
 
 class OidcProviderPort(Protocol):
-    async def authorization_url(self, *, state: str, nonce: str) -> str: ...
-    async def exchange(self, *, code: str, expected_nonce: str) -> ValidatedIdentity: ...
+    async def authorization_url(self, *, state: str, nonce: str, code_challenge: str) -> str: ...
+    async def exchange(
+        self, *, code: str, expected_nonce: str, code_verifier: str
+    ) -> ValidatedIdentity: ...
 
 
 class AuthenticationAuditPort(Protocol):
@@ -64,9 +69,24 @@ class LoginConfiguration:
     configured: bool
 
 
+LOGIN_STATE_TTL_SECONDS = 600
+
+
+def pkce_s256_challenge(code_verifier: str) -> str:
+    """Return the RFC 7636 S256 ``code_challenge`` for ``code_verifier``."""
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def browser_binding_digest(binding: str) -> str:
+    return hashlib.sha256(binding.encode()).hexdigest()
+
+
 @dataclass(frozen=True, slots=True)
 class LoginStart:
     authorization_url: str
+    # Raw value for the short-lived login-binding cookie; only its hash is stored.
+    browser_binding: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,28 +123,56 @@ class LoginService:
             raise IdentityConfigurationError("OIDC provider is not configured")
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
+        # 64 random bytes -> 86 URL-safe characters (RFC 7636 allows 43-128).
+        code_verifier = secrets.token_urlsafe(64)
+        browser_binding = secrets.token_urlsafe(32)
         await self.states.put(
             state,
-            OidcLoginState(return_to, nonce, datetime.now(UTC) + timedelta(minutes=10)),
-            600,
+            OidcLoginState(
+                return_to,
+                nonce,
+                datetime.now(UTC) + timedelta(seconds=LOGIN_STATE_TTL_SECONDS),
+                code_verifier,
+                browser_binding_digest(browser_binding),
+            ),
+            LOGIN_STATE_TTL_SECONDS,
         )
         try:
-            authorization_url = await self.provider.authorization_url(state=state, nonce=nonce)
+            authorization_url = await self.provider.authorization_url(
+                state=state, nonce=nonce, code_challenge=pkce_s256_challenge(code_verifier)
+            )
         except IdentityValidationError:
             await self.audit.record_auth_audit(
                 "auth.login", "denied", metadata={"reason": "provider_discovery_failed"}
             )
             raise
         await self.audit.record_auth_audit("auth.login", "started")
-        return LoginStart(authorization_url)
+        return LoginStart(authorization_url, browser_binding)
 
     async def complete(
-        self, code: str, state: str, previous_session: str | None
+        self,
+        code: str,
+        state: str,
+        previous_session: str | None,
+        browser_binding: str | None,
     ) -> LoginCompletion:
         saved = await self.states.consume(state)
         if saved is None:
             await self.audit.record_auth_audit(
                 "auth.login", "denied", metadata={"reason": "invalid_state"}
+            )
+            raise InvalidLoginState("invalid authentication state")
+        # The state is consumed before this check so a mismatched browser burns it.
+        if (
+            not browser_binding
+            or not saved.browser_binding_hash
+            or not saved.code_verifier
+            or not hmac.compare_digest(
+                browser_binding_digest(browser_binding), saved.browser_binding_hash
+            )
+        ):
+            await self.audit.record_auth_audit(
+                "auth.login", "denied", metadata={"reason": "browser_binding_mismatch"}
             )
             raise InvalidLoginState("invalid authentication state")
         if not self.configuration.configured:
@@ -133,7 +181,9 @@ class LoginService:
             )
             raise IdentityConfigurationError("OIDC provider is not configured")
         try:
-            identity = await self.provider.exchange(code=code, expected_nonce=saved.nonce)
+            identity = await self.provider.exchange(
+                code=code, expected_nonce=saved.nonce, code_verifier=saved.code_verifier
+            )
         except IdentityValidationError:
             await self.audit.record_auth_audit(
                 "auth.login", "denied", metadata={"reason": "identity_validation_failed"}

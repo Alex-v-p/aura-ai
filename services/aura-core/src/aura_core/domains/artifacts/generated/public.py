@@ -372,12 +372,19 @@ def sanitize_preview(content: bytes, media_type: str) -> tuple[str, bool]:
 
 
 def safe_filename(title: str | None, media_type: str, revision: int) -> str:
-    base = title or "artifact"
-    base = re.sub(r"[^A-Za-z0-9._ -]+", "", base).strip(" .")[:MAX_FILENAME_LENGTH] or "artifact"
-    suffix = ".md" if media_type.startswith("text/markdown") else ".txt" if media_type.startswith("text/") else ".json"
-    if not base.lower().endswith(suffix):
-        base += suffix
-    return f"{base}-r{revision}"
+    suffix = (
+        ".md"
+        if media_type.startswith("text/markdown")
+        else ".txt"
+        if media_type.startswith("text/")
+        else ".json"
+    )
+    tail = f"-r{revision}{suffix}"
+    stem = re.sub(r"[^A-Za-z0-9._ -]+", "", title or "").strip(" .")
+    if stem.lower().endswith(suffix):
+        stem = stem[: -len(suffix)]
+    stem = stem[: max(MAX_FILENAME_LENGTH - len(tail), 1)].strip(" .") or "artifact"
+    return f"{stem}{tail}"
 
 
 def _command_fingerprint(
