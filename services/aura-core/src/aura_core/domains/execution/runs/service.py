@@ -1929,6 +1929,19 @@ class RunCoordinator:
         if provenance_getter is not None and not _provenance_matches(run, provenance):
             raise RunExecutionFailure("persistence")
         messages = self._provider_messages(context)
+        # Metadata-only usage estimate for cost attribution: the same
+        # provider-neutral ceil(characters / 4) estimator as output_tokens.
+        # Only the count leaves Core; message content never does.
+        input_characters = sum(len(message.content) for message in messages)
+        self.metrics.observe(
+            "aura.runtime.model_inference",
+            "input_tokens",
+            0 if input_characters == 0 else (input_characters + 3) // 4,
+            token_estimator="chars_div_4_ceil",
+            provider=run.provider,
+            model_id=run.model_id,
+            **self._metadata(run),
+        )
         self._record_evidence(
             run,
             step_category="prompt",
