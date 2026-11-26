@@ -365,15 +365,21 @@ class ObservatoryAuth:
         self,
         return_to: str = "/",
         *,
-        browser_binding: str | None = None,
+        browser_binding: str,
         code_verifier: str | None = None,
     ) -> tuple[str, str]:
-        """Store a single-use login state bound to a browser and a PKCE verifier."""
+        """Store a single-use login state bound to a browser and a PKCE verifier.
 
+        ``browser_binding`` is the value of the login-binding cookie the
+        callback must present; ``start_login`` generates it.
+        """
+
+        if not browser_binding:
+            raise ValueError("a browser binding is required to begin an OIDC login")
         return_to = sanitize_return_to(return_to)
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
-        binding = browser_binding or secrets.token_urlsafe(32)
+        binding = browser_binding
         await self.login_states.put(
             state,
             LoginState(
@@ -413,11 +419,6 @@ class ObservatoryAuth:
         )
         return LoginStart(f"{endpoint}?{query}", browser_binding)
 
-    async def authorization_url(self, return_to: str = "/") -> str:
-        """Create an OIDC authorization URL without exposing provider state."""
-
-        return (await self.start_login(return_to)).url
-
     async def consume_login_state(
         self, state: str, browser_binding: str | None
     ) -> LoginState | None:
@@ -436,9 +437,13 @@ class ObservatoryAuth:
         return login_state
 
     async def authenticate_code(
-        self, code: str, nonce: str, code_verifier: str | None = None
+        self, code: str, nonce: str, code_verifier: str
     ) -> tuple[dict[str, str], Mapping[str, object]]:
         """Exchange and validate an OIDC code behind the auth boundary."""
+
+        if not code_verifier:
+            # Fail closed: the exchange never runs without the PKCE verifier.
+            raise ValueError("OIDC code exchange requires the PKCE code verifier")
 
         discovery = await self._discovery()
         token_endpoint = discovery.get("token_endpoint")
@@ -451,9 +456,8 @@ class ObservatoryAuth:
             "redirect_uri": self.settings.oidc_redirect_uri,
             "client_id": self.settings.oidc_client_id,
             "client_secret": self.settings.oidc_client_secret,
+            "code_verifier": code_verifier,
         }
-        if code_verifier is not None:
-            token_request["code_verifier"] = code_verifier
         async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
             response = await client.post(token_endpoint, data=token_request)
             response.raise_for_status()
@@ -551,7 +555,10 @@ class ObservatoryAuth:
                 await self.sessions.delete(session_id)
             return None
         refreshed = min(now + SESSION_IDLE_TIMEOUT, session.absolute_expires_at)
-        if refreshed - session.idle_expires_at >= SESSION_REFRESH_INTERVAL:
+        # Also write once when the idle expiry is first clamped to the absolute
+        # expiry, so the session can last until its absolute end.
+        clamped = refreshed == session.absolute_expires_at != session.idle_expires_at
+        if clamped or refreshed - session.idle_expires_at >= SESSION_REFRESH_INTERVAL:
             session = Session(
                 session.principal,
                 session.csrf_token,

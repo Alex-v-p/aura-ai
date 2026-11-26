@@ -61,7 +61,12 @@ async def callback(
         outcome: str,
     ) -> RedirectResponse:
         _record_auth_callback(app, started, stage, outcome)
-        return _callback_recovery_response(resolved, marker, return_to)
+        response = _callback_recovery_response(resolved, marker, return_to)
+        if state:
+            # Only a callback that presented (and so consumed) a state ends the
+            # pending login; a stray bare callback leaves it intact.
+            _clear_login_binding_cookie(response, resolved)
+        return response
 
     login_state = None
     if state:
@@ -172,7 +177,6 @@ def _callback_recovery_response(
     location = urlunsplit(("", "", target.path or "/", urlencode(query), ""))
     response = RedirectResponse(location, status_code=303)
     _clear_session_cookie(response, settings)
-    _clear_login_binding_cookie(response, settings)
     return response
 
 
