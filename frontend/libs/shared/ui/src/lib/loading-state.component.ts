@@ -18,7 +18,10 @@ export const STILL_LOADING_TEXT = 'Still loading…';
   imports: [ButtonComponent, SkeletonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="loading" [attr.aria-busy]="'true'">
+    <!-- No aria-busy here: screen readers (JAWS) hold back live-region updates inside a busy
+         element, so "Loading" / "Still loading…" would never be read. Consumers mark the region
+         being replaced as busy, not this indicator. -->
+    <div class="loading">
       @if (skeleton === 'none') {
         <div class="loading-state" role="status" aria-live="polite">
           <span class="loading-mark" aria-hidden="true"></span>

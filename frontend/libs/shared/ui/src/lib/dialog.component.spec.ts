@@ -23,6 +23,13 @@ class HostComponent {
   onClosed(): void { this.closes += 1; this.open.set(false); }
 }
 
+@Component({
+  standalone: true,
+  imports: [DialogComponent],
+  template: `<aura-dialog title="Delete file" role="alertdialog" [open]="true"><p>Body</p></aura-dialog>`,
+})
+class StaticTitleHostComponent {}
+
 function setup() {
   const fixture = TestBed.createComponent(HostComponent);
   document.body.appendChild(fixture.nativeElement);
@@ -71,5 +78,36 @@ describe('DialogComponent', () => {
     dialog.click();
     expect(fixture.componentInstance.closes).toBe(0);
     expect(root.querySelector('button[aria-label="Close"]')).toBeNull();
+  });
+
+  it('closes on a plain scrim click', () => {
+    const { fixture, dialog, open } = setup();
+    open();
+    dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(fixture.componentInstance.closes).toBe(1);
+  });
+
+  it('stays open when a press starts in the panel and is released on the scrim', () => {
+    const { fixture, root, dialog, open } = setup();
+    open();
+    const body = root.querySelector('.content p') as HTMLElement;
+    body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(fixture.componentInstance.closes).toBe(0);
+    expect(dialog.hasAttribute('open')).toBe(true);
+  });
+
+  it('keeps static title and role inputs off the host element', () => {
+    const fixture = TestBed.createComponent(StaticTitleHostComponent);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const host = root.querySelector('aura-dialog') as HTMLElement;
+    expect(host.hasAttribute('title')).toBe(false);
+    expect(host.hasAttribute('role')).toBe(false);
+    const dialog = root.querySelector('dialog') as HTMLDialogElement;
+    expect(dialog.getAttribute('role')).toBe('alertdialog');
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.textContent).toBe('Delete file');
   });
 });
