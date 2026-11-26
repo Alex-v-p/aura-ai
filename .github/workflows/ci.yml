@@ -1,0 +1,254 @@
+# Pull-request and branch CI (ADR-0020). Every job calls the same entry points developers run
+# locally (docs/development/checks.md); no check logic lives in this file.
+# Branch protection on dev and main requires only the `ci-ok` job.
+name: ci
+
+on:
+  pull_request:
+    branches: [dev, main, "feature/**"]
+    # labeled/unlabeled: the `protected-change-approved` label changes the architecture verdict.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1"
+  NX_DAEMON: "false"
+  FORCE_COLOR: "1"
+
+jobs:
+  architecture:
+    name: architecture
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Push runs look up the PR a commit came from to read its labels.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked --dev
+      - name: Architecture validators
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          APPROVED_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'protected-change-approved') }}
+        run: |
+          # Only the `protected-change-approved` PR label acknowledges a protected-path change in CI
+          # (validate-protected-paths.py ignores commit trailers when CI=true). The label is applied
+          # after the code-owner review that .github/CODEOWNERS requires on those paths.
+          strict="--strict-base"
+          case "$EVENT" in
+            pull_request)
+              base="origin/$PR_BASE"
+              if [ "$APPROVED_LABEL" = "true" ]; then
+                export AURA_PROTECTED_CHANGE_ACK="PR #$PR_NUMBER labelled protected-change-approved"
+              fi
+              ;;
+            push)
+              base="$PUSH_BEFORE"
+              # Acknowledge a push only when it came from a PR that carries the label. A direct push
+              # (admin bypass) has no such PR and fails on any protected change.
+              labelled=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+                --jq '[.[] | select(any(.labels[]; .name == "protected-change-approved")) | .number] | first // empty')
+              if [ -n "$labelled" ]; then
+                export AURA_PROTECTED_CHANGE_ACK="merged from PR #$labelled labelled protected-change-approved"
+              fi
+              ;;
+            *)
+              # Manual runs compare against the default base and may fall back to HEAD~1.
+              base=""
+              strict=""
+              ;;
+          esac
+          uv run python tooling/architecture/check.py ${base:+--base "$base"} $strict --json
+
+  python:
+    name: python
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        # Matches compose.yaml (AURA_CORE_POSTGRES_IMAGE); pgvector is a superset of postgres:17.
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: aura_fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aura_fixture -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      AURA_REQUIRE_DB: "1"
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: aura_fixture
+      PGPASSWORD: fixture-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked --dev
+      - name: Provision one disposable database per DB-gated test variable
+        run: bash .github/scripts/provision-test-databases.sh
+      - name: Python verify (fails on unexpected skips)
+        run: uv run python tooling/ci/verify_all.py --group python --fail-on-skip --junit-dir reports
+      - name: Upload JUnit reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-junit
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          # Reads the pnpm version from packageManager.
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # Reads engines.node.
+          node-version-file: frontend/package.json
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Frontend verify
+        run: uv run python tooling/ci/verify_all.py --group frontend
+
+  deploy:
+    name: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Deploy verify (compose config only, no containers)
+        run: uv run python tooling/ci/verify_all.py --group deploy
+
+  node:
+    name: node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The worktree and hook tests inspect git history and branches.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/package.json
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Hook and script tests
+        run: uv run python tooling/ci/verify_all.py --group node
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # gitleaks-action lists the PR's commits through the API to scan the whole PR range.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+  # Advisory: ruff and pyright have known findings today (BACK-8, REPO-2). These jobs show the
+  # trend without blocking; they are outside `ci-ok`. Make them blocking once they are clean.
+  lint:
+    name: lint (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked --dev
+      - name: Ruff (advisory)
+        run: uv run python tooling/ci/verify_all.py --group lint
+
+  typecheck:
+    name: typecheck (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked --dev
+      - name: Pyright (advisory)
+        run: uv run python tooling/ci/verify_all.py --group typecheck
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [architecture, python, frontend, deploy, node, secrets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')
+          if [ -n "$failed" ]; then
+            echo "::error::Jobs not successful: $failed"
+            exit 1
+          fi
