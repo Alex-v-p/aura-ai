@@ -29,6 +29,7 @@
 - 20:38 — weekly 15%, 5-hour 57% (watchdog; normal)
 - 20:53 — weekly 16%, 5-hour 60% (watchdog; normal)
 - 21:08 — weekly 17%, 5-hour 64% (watchdog; normal)
+- 21:19 — weekly 18%, 5-hour 66% (check-in; normal)
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
@@ -99,3 +100,4 @@
 - 17:06 — In flight: stack build (background agent, stack worktree), sessions "Aura P0 Claude Code setup" (branch from integration), "Aura P0.1 Design", "Aura P0.2 Repo review", "Aura run auditor". Worktrees: integration, stack, plus one per session. Next: when stack is up, tell P0.1; merge P0 when DONE; approval gate after P0.1.
 - 17:55 — Done: P0 (merged), P0.1 design (merged; review window to 18:35), P0.2 review (merged), stack up. In flight: S0 agent (`slice/s0-stack-seed`), S8 agent (`slice/s8-observatory-data`), session P0.2→S-BUGS (`slice/core-bugs-security`), session P0→S-GOV (`slice/governance-checks-ci`), auditor. Design session idle (standby). Next: at 18:36 gate timeout → UI foundation (design session), then area slices.
 - 19:20 — Merged: P0, P0.1 (design v1), P0.2, S8, S-GOV. Awaiting merge after review/fixes: S-FE (`slice/frontend-tooling-api`, 2 small fixes in progress), S0 (`slice/s0-stack-seed`, review running), B4 (`slice/contracts-adrs`, fix round sent). Running: B3 (`slice/observatory-structure`, agent), S-BUGS (session "Aura P0.2 Repo review", `slice/core-bugs-security`, + 2 seed-found bugs), Core ratchet (session "Aura P0 Claude Code setup", `slice/core-ratchet`), design completion (session "Aura P0.1 Design"), model-reachability diagnosis agent, auditor. Next: merge S-FE/S0/B4 as they clear; when design DONE → notify Alex, 45-min window, then UI1 foundation (needs Alex to type "start the briefed sessions" for sessions; else design session re-tasked + agents).
+- 21:19 — Merged since last snapshot: S0, core-ratchet, B4, S-FE, deploy-hardening early commits (NATS ACL, relay IPv6, state.py ceiling, shared outbox subjects), S-BUGS. Design APPROVED. In flight: design session finishing wave 2 → then UI1 Foundation; P0 session `slice/deploy-hardening` (seed via API, then its review); P0.2 session `slice/core-logging` (Core ratchet/registry first, OIDC code optional, then B1); B3 agent `slice/observatory-structure`. Next: merge design; UI1; stack rebuild after seed-via-API lands.
