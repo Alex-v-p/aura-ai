@@ -10,23 +10,11 @@ boundary. Aura Core owns the domain state and execution; Aura Web is the
 responsive personal AI client; Aura Observatory is a separate monitoring and
 evaluation product.
 
-## See it in action
+## Screenshots
 
-The current repository captures are sanitized 1920×1080 views of authenticated
-product states. Aura Web shows a connected new-conversation workspace; Aura
-Observatory shows a signed-in operational overview with sanitized operational
-metadata. They contain no private conversations, credentials, tokens, or
-provider content.
+<!-- screenshots: add after the UI rebuild -->
 
-<figure>
-  <a href="docs/assets/readme/aura-web.png"><img src="docs/assets/readme/aura-web.png" alt="Aura Web authenticated connected new-conversation workspace" width="100%" /></a>
-  <figcaption><strong>Aura Web</strong> — authenticated connected new-conversation workspace. <a href="docs/assets/readme/aura-web.png">Open the original 1920×1080 capture</a>.</figcaption>
-</figure>
-
-<figure>
-  <a href="docs/assets/readme/aura-observatory.png"><img src="docs/assets/readme/aura-observatory.png" alt="Aura Observatory signed-in operational overview" width="100%" /></a>
-  <figcaption><strong>Aura Observatory</strong> — signed-in degraded-state example showing explicit health, backlog, and ingest diagnostics with sanitized metadata. <a href="docs/assets/readme/aura-observatory.png">Open the original 1920×1080 capture</a>.</figcaption>
-</figure>
+Screenshots follow after the UI redesign.
 
 ## What is implemented
 
@@ -128,14 +116,26 @@ The canonical boundary and technology decisions live in the
 
 ### Disposable local stack
 
-Requirements: Docker Desktop, Git, and a local Ollama endpoint if you want to
-run model-backed conversations. Copy `.env.example` to `.env`, create the
-referenced Core and Authentik secret files, then start the loopback-only HTTP
-stack:
+Requirements: Docker Desktop, Git (Git Bash on Windows), and a local Ollama
+endpoint if you want to run model-backed conversations. First-time setup,
+prerequisites and a tool-version check are in
+[getting started](docs/development/getting-started.md); the launcher, overlays,
+secrets and the Ollama relay are in the [local-stack runbook](docs/runbooks/local-stack.md).
+
+Copy `.env.example` to `.env` and create the secret files the launcher does not
+generate ([list](docs/runbooks/local-stack.md#secrets)), then start the
+loopback-only HTTP stack from the repository root:
 
 ```sh
+# bash, macOS/Linux/WSL, or Git Bash on Windows
 cp .env.example .env
 ./deploy/compose/local-http.sh up
+```
+
+```powershell
+# PowerShell
+Copy-Item .env.example .env
+& "$env:ProgramFiles\Git\bin\bash.exe" ./deploy/compose/local-http.sh up
 ```
 
 Open:
@@ -146,18 +146,10 @@ Open:
 
 The launcher creates a disposable `aura-owner` identity. Its generated password
 is stored locally at `.secrets/authentik-owner-password`; do not commit or paste
-that file. Stop the stack while preserving its disposable volumes with:
-
-```sh
-./deploy/compose/local-http.sh down
-```
-
-To intentionally discard the local Core, Authentik, and Observatory state:
-
-```sh
-./deploy/compose/local-http.sh reset
-./deploy/compose/local-http.sh up
-```
+that file. `./deploy/compose/seed-demo.sh` adds rerunnable, fictional
+[demo data](docs/runbooks/local-stack.md#demo-data) to a running stack. `down`
+stops the stack and keeps its disposable volumes; `reset` discards the local
+Core, Authentik, and Observatory state (run `up` again afterwards).
 
 The local launcher is intentionally HTTP and loopback-only. It is useful for
 development even when the eventual deployment sits behind an HTTPS reverse
@@ -186,20 +178,25 @@ commands from `frontend/`:
 
 ```sh
 uv sync
-uv run pytest
-uv run ruff check services
 
 cd frontend
 pnpm install
 pnpm start
-pnpm test
-pnpm build:production
 ```
 
-For browser and accessibility coverage, see the Playwright and Storybook
-projects in `frontend/apps/aura-web-e2e` and `frontend/apps/storybook`. Work on
-focused feature branches, keep generated clients synchronized with the versioned
-contracts, and run the checks named by the active work item before handoff.
+While working, run only the checks your change touches:
+
+```sh
+node scripts/check-changed.mjs
+```
+
+The full suites run in CI (GitHub Actions, one required `ci-ok` gate) on every
+PR. [Checks](docs/development/checks.md) maps each area to its command and lists
+what CI runs; [ADR-0020](docs/adr/0020-continuous-integration.md) records the
+CI decision. For browser and accessibility coverage, see the Playwright and
+Storybook projects in `frontend/apps/aura-web-e2e` and `frontend/apps/storybook`
+and the [e2e runners runbook](docs/runbooks/e2e-runners.md). Keep generated
+clients synchronized with the versioned contracts.
 
 ## Repository map
 
@@ -213,9 +210,12 @@ contracts, and run the checks named by the active work item before handoff.
 | [`frontend/libs`](frontend/libs)                                                   | Bounded Angular feature libraries and generated-client integrations         |
 | [`contracts`](contracts)                                                           | OpenAPI, event, provider, telemetry, and evaluation schemas                 |
 | [`deploy`](deploy)                                                                 | Compose, identity, research-provider, and operational deployment assets     |
-| [`docs`](docs)                                                                     | Architecture, specifications, ADRs, design guidance, and runbooks           |
+| [`docs`](docs)                                                                     | Architecture, specifications, ADRs, design guidance, runbooks, and history  |
 | [`evaluations`](evaluations)                                                       | Governed research and system evaluation fixtures and suites                 |
+| [`tooling`](tooling)                                                               | Architecture validators and the check and CI entry points                   |
 | [`scripts`](scripts)                                                               | Worktree, blast-radius check, and secret-scan scripts                       |
+| [`.claude`](.claude)                                                               | Claude Code agents, hooks, skills, and project settings                     |
+| [`.github`](.github)                                                               | GitHub Actions CI, CODEOWNERS, and Dependabot configuration                 |
 
 ## Documentation
 
@@ -226,6 +226,7 @@ contracts, and run the checks named by the active work item before handoff.
   constraints and the distinction between implemented evidence and envisioned
   catalogue capabilities.
 - [Governed research, artifacts, and Task Center design](docs/design/governed-research-artifacts-and-tasks.md)
+- [Getting started](docs/development/getting-started.md) · [local stack](docs/runbooks/local-stack.md) · [checks and CI](docs/development/checks.md)
 - [Accepted ADRs](docs/adr/README.md)
 - [Aura API contract](contracts/openapi/aura-v1.yaml)
 - [Development workflow](docs/workflows/quick-changes.md) · [orchestration](docs/workflows/orchestration.md) · [ADR-0019](docs/adr/0019-claude-code-development-workflow.md)
@@ -242,20 +243,26 @@ production-ready.
 
 Before merging substantial changes into `main`, maintainers should require a
 reviewed PR into `dev`, contract and architecture validation, security/privacy
-review where applicable, and green CI. Do not commit secrets,
+review where applicable, and a green `ci-ok` check. CI runs on every PR; making
+it a required merge gate through branch protection is an owner setting
+([ADR-0020](docs/adr/0020-continuous-integration.md)). Do not commit secrets,
 private captures, fetched pages, or generated local state. Provider rollout is
 deliberately staged: local HTTP and provider-disabled validation come before
 operator-enabled external research or home integrations.
 
 ## Contributing
 
-Start with [`CLAUDE.md`](CLAUDE.md), the nearest nested `CLAUDE.md`, and the
-[quick-changes workflow](docs/workflows/quick-changes.md). Work in a worktree
+Start with [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CLAUDE.md`](CLAUDE.md), the
+nearest nested `CLAUDE.md`, and the
+[quick-changes workflow](docs/workflows/quick-changes.md). There is no
+work-item process any more ([ADR-0019](docs/adr/0019-claude-code-development-workflow.md));
+the old records are kept under [`docs/history`](docs/history). Work in a worktree
 from `dev`, use public module APIs and versioned contracts, preserve
 Core/Observatory isolation, and add tests at the boundary you change.
 Reviewers report findings; the author addresses them. Use focused
 Conventional Commits and open a PR into `dev`. Pushes, releases, and publication of
-artifacts are separate explicit decisions.
+artifacts are separate explicit decisions. Report vulnerabilities as described
+in [`SECURITY.md`](SECURITY.md), not in public issues.
 
 Aura is built for careful iteration: inspectable state, bounded execution,
 replaceable providers, and a clear path from a disposable local stack to an

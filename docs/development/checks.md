@@ -2,6 +2,8 @@
 
 One page for "which command do I run?". The same entry points run locally and in CI, so a green local run and a green PR mean the same thing. Every command below works in PowerShell and in Bash, run from the repository root.
 
+> **First time?** Set up the tools, the backend, the frontend and the local stack with [Getting started](getting-started.md). Running the stack: [local stack runbook](../runbooks/local-stack.md); the e2e harnesses: [e2e runners](../runbooks/e2e-runners.md).
+
 > **uv on Windows.** If `uv` is not found, add the folder that holds `uv.exe` (the Python user `Scripts` folder, or wherever the installer put it) to `PATH`, or call it as `py -m uv ...`.
 
 ## While working: the blast radius
@@ -78,13 +80,36 @@ No acknowledgement is needed to tighten a ratchet (lower `size-ratchet.yaml` cei
 
 Adding a new contract version (a new versioned directory) is handled by the rules in [`tooling/architecture/README.md`](../../tooling/architecture/README.md). The guard hook separately blocks agent edits to the evaluation baselines and thresholds. Never weaken a threshold, baseline or golden result to make a check pass.
 
+## Test trees
+
+The trees come from `PYTEST_TREES` in `tooling/ci/ci_inventory.py`. Each runs in its own pytest process: they cannot share one (no `__init__.py` files, duplicate test basenames). A bare `uv run pytest` runs only the Core tree (`testpaths` in `pyproject.toml`).
+
+| Tree | Command | `verify_all.py` group |
+|---|---|---|
+| Aura Core | `uv run pytest services/aura-core/tests` | `python` |
+| Aura Observatory | `uv run pytest services/aura-observatory/tests` | `python` |
+| Static fetcher | `uv run pytest services/aura-research-static-fetcher/tests` | `python` |
+| Browser fetcher | `uv run pytest services/aura-research-browser-fetcher/tests` | `python` |
+| Contracts | `uv run pytest contracts/tests` | `python` |
+| Architecture validators | `uv run pytest tooling/architecture/tests` | `python` |
+| CI tooling | `uv run pytest tooling/ci/tests` | `python` |
+| Deploy | `uv run pytest deploy/tests`, with `services/aura-core/src` on `PYTHONPATH` (it imports `aura_core` and has no conftest) | `deploy` |
+| Compose topology and fake provider | `uv run pytest deploy/compose` (`test_topology.py`, `e2e/test_fake_provider.py`) | `deploy` |
+| Shell tests | `bash deploy/compose/e2e/test_<name>.sh`, one per file | `deploy` |
+| Hook and script tests | `node --test .claude/hooks/guard.test.mjs scripts/*.test.mjs` | `node` |
+
+Setting `PYTHONPATH` for the deploy tree: `$env:PYTHONPATH = "services/aura-core/src"` (PowerShell) or `PYTHONPATH=services/aura-core/src uv run pytest deploy/tests` (Bash). `verify_all.py --group <g> --dry-run` prints the exact steps of a group; `check_changed.py` picks the tree of each changed file the same way.
+
 ## Database tests
 
-Tests that need PostgreSQL carry a pytest marker and read a DSN from an environment variable (`AURA_TEST_DATABASE_URL`, or a per-test `AURA_*_DATABASE_URL` / `AURA_*_POSTGRES_URL`). The markers and the skip policy live in `services/aura-core/tests/conftest.py` and `services/aura-observatory/tests/conftest.py`; see them for the marker names.
+Tests that need PostgreSQL read a DSN from an environment variable (`AURA_TEST_DATABASE_URL`, or a per-test `AURA_*_DATABASE_URL` / `AURA_*_POSTGRES_URL`); many also need `AURA_TEST_DEPENDENCIES_ISOLATED=1`. The policy lives in `services/aura-core/tests/conftest.py` and `services/aura-observatory/tests/conftest.py`.
+
+- **Markers** (registered in `pyproject.toml`): `postgres` (added automatically to a test whose body names such a variable; `-m "not postgres"` deselects them), `docker` (needs a Docker daemon or running containers), `integration` (uses an operator-provided disposable dependency).
 
 - **Without a database** (the default locally) these tests skip, with the variable name in the skip reason.
 - **With `AURA_REQUIRE_DB=1`** a missing DSN is a failure, not a skip. CI sets it.
 - Point the variables only at a **disposable** database: migration tests create and drop schemas, and fresh-install tests need an empty database. Never use the local stack's data. `AURA_TEST_DEPENDENCIES_ISOLATED=1` confirms the dependencies are disposable.
+- **One-command disposable profile:** set `AURA_TEST_POSTGRES_ADMIN_URL` to the admin DSN of a throwaway PostgreSQL (the conftest docstrings show a `docker run` for `pgvector/pgvector:pg17` on `127.0.0.1:55432`). The session creates one empty database per unset variable, exports the DSNs and `AURA_TEST_DEPENDENCIES_ISOLATED=1`, and drops them at the end (`AURA_TEST_KEEP_DB=1` keeps them).
 - Core tests use SQLAlchemy URLs (`postgresql+psycopg://...`); Observatory tests use plain libpq URLs (`postgresql://...`). CI creates one database per variable with `.github/scripts/provision-test-databases.sh`, which you can reuse against a throwaway PostgreSQL (set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`; without `GITHUB_ENV` it prints the variables instead of exporting them).
 
 ## Pre-commit
