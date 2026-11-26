@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from time import monotonic
 from uuid import uuid4
 
-from aura_observatory.alerting import AlertError, _evidence, _reference, _timestamp
+from aura_observatory.alerting import AlertError, validate_evidence, validate_reference, validate_timestamp
 from aura_observatory.saved_queries import utc_now, validate_uuid, validate_version
 
 _STATES = ("open", "investigating", "mitigated", "resolved", "closed")
@@ -51,9 +51,9 @@ class IncidentService:
             self._record("open", "failure", started=started, operation="validate", dependency=None, error_code="validation")
             raise IncidentError("related alerts are invalid")
         try:
-            related = [_reference(item, "related alert", "alert_instance") for item in refs]
+            related = [validate_reference(item, "related alert", "alert_instance") for item in refs]
             if len({(r["resourceId"], r["resourceVersion"]) for r in related}) != len(related): raise IncidentError("related alerts are not unique")
-            evidence = _evidence(request["evidence"])
+            evidence = validate_evidence(request["evidence"])
         except Exception:
             self._record("open", "failure", started=started, operation="validate", dependency=None, error_code="validation")
             raise
@@ -70,7 +70,7 @@ class IncidentService:
                 self._record("open", "unavailable", started=started, operation="validate", dependency=None, error_code="provider_timeout")
                 raise IncidentError("incident reference unavailable") from exc
         try:
-            created = _timestamp(request["createdAt"], "createdAt")
+            created = validate_timestamp(request["createdAt"], "createdAt")
         except Exception:
             self._record("open", "failure", started=started, operation="validate", dependency=None, error_code="validation")
             raise
@@ -129,7 +129,7 @@ class IncidentService:
         value["impact"] = request["impact"]
         value["resolutionNote"] = request["resolutionNote"]
         try:
-            value["updatedAt"] = _timestamp(request["transitionedAt"], "transitionedAt")
+            value["updatedAt"] = validate_timestamp(request["transitionedAt"], "transitionedAt")
         except Exception:
             self._record("transition", "failure", started=started, operation="validate", dependency=None, error_code="validation")
             raise

@@ -172,10 +172,6 @@ def record_component_span(
         return
 
 
-# compat alias: entrypoints/api/app.py still imports the private name.
-_record_component_span = record_component_span
-
-
 def _canonical_json(value: object) -> bytes:
     """Encode JSON using RFC 8785/JCS primitive rules.
 
