@@ -7,11 +7,13 @@ const ARTIFACT_ID = '33333333-3333-4333-8333-333333333333';
 const CONVERSATION_ID = '88888888-8888-4888-8888-888888888888';
 const RUN_ID = '99999999-9999-4999-8999-999999999999';
 const BUILT_IN_AURA_AGENT_ID = '7e1d98ee-65b2-5bc7-9ca9-edd7ad85b540';
+// Mode → how the rebuilt start box names it: Quick / Standard / Deep are the "How thorough?"
+// depths; agent_led is the "Let Aura decide how far to go" checkbox under Advanced.
 const MODES = [
   ['quick', 'Quick'],
-  ['auto', 'Auto'],
+  ['auto', 'Standard'],
   ['deep', 'Deep'],
-  ['agent_led', 'Agent-led'],
+  ['agent_led', 'Let Aura decide'],
 ] as const;
 type ResearchMode = (typeof MODES)[number][0];
 type CleanupState = 'deletion_pending' | 'deletion_failed' | 'cleanup_unknown';
@@ -48,6 +50,26 @@ const budgets = {
 };
 
 type RequestLog = { method: string; pathname: string; body: string | null };
+
+/** Fills the question and picks the depth the way a user does in the rebuilt start box. */
+async function startResearch(page: Page, mode: ResearchMode, question: string): Promise<void> {
+  await page.getByLabel('What do you want to know?').fill(question);
+  if (mode === 'agent_led') {
+    await page.locator('#start-research summary', { hasText: 'Advanced' }).click();
+    await page.getByRole('checkbox', { name: /let aura decide how far to go/i }).check();
+  } else {
+    const label = MODES.find(([candidate]) => candidate === mode)?.[1] ?? '';
+    // Accessible name is "Quick" + the depth line; Angular drops the whitespace between them.
+    await page.getByRole('radio', { name: new RegExp(`^${label}(?![a-z])`) }).check();
+  }
+  await page.getByRole('button', { name: /^start research$/i }).click();
+}
+
+/** "About 2 min · 6 sources": the depth line comes from the server's saved defaults. */
+function depthLine(mode: Exclude<ResearchMode, 'agent_led'>): RegExp {
+  const minutes = Math.max(1, Math.round(budgets[mode].wallTimeSeconds / 60));
+  return new RegExp(`About ${minutes} min · ${budgets[mode].fetchedSources} sources`);
+}
 
 function detail(mode: ResearchMode = 'quick'): Record<string, unknown> {
   return {
@@ -510,9 +532,15 @@ async function assertTaskCenterRecoveryAndCitation(page: Page): Promise<void> {
   await expect(page.getByRole('link', { name: /open (?:research )?source/i })).toBeVisible();
   await page.getByRole('link', { name: /open (?:research )?source/i }).click();
   await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
-  await expect(page.getByText('Cited evidence', { exact: true })).toBeVisible();
-  await expect(page.getByText('Synthetic source', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: /open report artifact/i })).toBeVisible();
+  const report = page.getByRole('dialog', { name: 'Report' });
+  await expect(report.getByRole('heading', { name: 'Sources (1)' })).toBeVisible();
+  await expect(report.getByRole('link', { name: 'Synthetic source' })).toBeVisible();
+  // The linked report is shown as the "Saved to Made by Aura" card, linked by its title.
+  await expect(report.getByText('Saved to Made by Aura', { exact: true }).first()).toBeVisible();
+  await expect(report.getByRole('link', { name: 'Research report.md' })).toHaveAttribute(
+    'href',
+    `/artifacts/${ARTIFACT_ID}`,
+  );
 }
 
 async function assertNotificationAndArtifactLifecycle(page: Page): Promise<void> {
@@ -543,21 +571,13 @@ async function assertNotificationAndArtifactLifecycle(page: Page): Promise<void>
 test.describe('Aura governed research synthetic acceptance', () => {
   test('admits every bounded mode with server-owned budgets from /research', async ({ page }) => {
     const requests = await installFixture(page);
-    for (const [mode, label] of MODES) {
+    await page.goto('/research');
+    // Each depth shows the server's saved defaults, never fixed example numbers.
+    for (const [mode] of MODES)
+      if (mode !== 'agent_led') await expect(page.getByText(depthLine(mode))).toBeVisible();
+    for (const [mode] of MODES) {
       await page.goto('/research');
-      await page.getByLabel(/research question/i).fill(`Synthetic ${mode} research`);
-      await page.getByRole('radio', { name: new RegExp(label, 'i') }).check();
-      await expect(
-        page
-          .getByText(
-            new RegExp(
-              `${budgets[mode].wallTimeSeconds.toLocaleString()} seconds|${budgets[mode].fetchedSources} sources`,
-              'i',
-            ),
-          )
-          .first(),
-      ).toBeVisible();
-      await page.getByRole('button', { name: /start research/i }).click();
+      await startResearch(page, mode, `Synthetic ${mode} research`);
       await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
     }
     const admissions = requests.filter(
@@ -645,15 +665,13 @@ test.describe('Aura governed research synthetic acceptance', () => {
         sessionStorage.clear();
       });
       await journeyPage.goto('/research');
-      await journeyPage.getByLabel(/research question/i).fill(`Synthetic ${mode} research`);
-      await journeyPage.getByRole('radio', { name: new RegExp(label, 'i') }).check();
-      await journeyPage.getByRole('button', { name: /start research/i }).click();
+      await startResearch(journeyPage, mode, `Synthetic ${mode} research`);
       await expect(journeyPage).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
-      await expect(
-        journeyPage.getByText(new RegExp(`${label} research`, 'i')).first(),
-      ).toBeVisible();
-      await expect(journeyPage.getByText('Cited evidence', { exact: true })).toBeVisible();
-      await expect(journeyPage.getByText('Synthetic source', { exact: true })).toBeVisible();
+      const report = journeyPage.getByRole('dialog', { name: 'Report' });
+      // The report meta line starts with the depth: "Quick · 2 sources · finished today 10:00".
+      await expect(report.getByText(new RegExp(`^${label} · `)).first()).toBeVisible();
+      await expect(report.getByRole('heading', { name: 'Sources (1)' })).toBeVisible();
+      await expect(report.getByRole('link', { name: 'Synthetic source' })).toBeVisible();
       await assertTaskCenterRecoveryAndCitation(journeyPage);
       await assertNotificationAndArtifactLifecycle(journeyPage);
       await journeyPage.close();
@@ -693,7 +711,9 @@ test.describe('Aura governed research synthetic acceptance', () => {
   }) => {
     const requests = await installFixture(page);
     await page.goto(`/research/${RESEARCH_ID}`);
-    await expect(page.getByText(/completed/i).first()).toBeVisible();
+    await expect(
+      page.getByRole('dialog', { name: 'Report' }).getByText('Finished', { exact: true }).first(),
+    ).toBeVisible();
     await page.goto('/artifacts');
     await page.locator('.artifact-card').first().click();
     await page.getByRole('button', { name: /delete artifact/i }).click();

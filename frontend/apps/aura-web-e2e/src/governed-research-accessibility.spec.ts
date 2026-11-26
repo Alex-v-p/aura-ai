@@ -285,8 +285,8 @@ test.describe('Aura governed research accessibility', () => {
     await installAccessibilityFixture(page);
     await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
     for (const [path, heading] of [
-      ['/research', /research/i],
-      [`/research/${RESEARCH_ID}`, /research/i],
+      ['/research', /^start research$/i],
+      [`/research/${RESEARCH_ID}`, /^report$/i],
       ['/tasks', /task center/i],
       [`/tasks/${TASK_ID}`, /task/i],
       ['/artifacts', /artifact/i],
@@ -353,9 +353,8 @@ test.describe('Aura governed research accessibility', () => {
   test('session loss presents a content-free recovery state', async ({ page }) => {
     await installAccessibilityFixture(page, true);
     await page.goto('/research');
-    await expect(
-      page.getByText(/session|sign in|unavailable|could not load/i).first(),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your session ended' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in again' })).toBeVisible();
     await expect(page.getByText('Synthetic question', { exact: true })).toBeHidden();
   });
 
@@ -364,7 +363,7 @@ test.describe('Aura governed research accessibility', () => {
   }) => {
     await installAccessibilityFixture(page);
     await page.goto('/research');
-    const question = page.getByLabel(/research question/i);
+    const question = page.getByLabel('What do you want to know?');
     await question.fill('Synthetic accessibility admission');
     await page.getByRole('button', { name: /start research/i }).click();
     await expect(
