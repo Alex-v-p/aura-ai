@@ -118,7 +118,7 @@ The canonical boundary and technology decisions live in the
 
 Requirements: Docker Desktop, Git (Git Bash on Windows), and a local Ollama
 endpoint if you want to run model-backed conversations. First-time setup,
-prerequisites and a health check are in
+prerequisites and a tool-version check are in
 [getting started](docs/development/getting-started.md); the launcher, overlays,
 secrets and the Ollama relay are in the [local-stack runbook](docs/runbooks/local-stack.md).
 

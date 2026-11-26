@@ -1,7 +1,7 @@
 # Editor defaults for the whole repository (https://editorconfig.org).
 # Line endings match .gitattributes (LF); Python width matches ruff (pyproject.toml),
-# frontend width matches Prettier (frontend/.prettierrc.json). frontend/.editorconfig
-# is its own root and applies inside frontend/.
+# frontend/ has its own root .editorconfig; line width there is Prettier's job
+# (frontend/.prettierrc.json), so no max_line_length is set for it here.
 root = true
 
 [*]

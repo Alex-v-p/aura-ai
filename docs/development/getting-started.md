@@ -47,19 +47,19 @@ List the affected files:
 
 ```powershell
 # PowerShell
-git ls-files --eol | ForEach-Object { if ($_ -match '^\S+\s+w/crlf\s+attr/[^\t]*eol=lf[^\t]*\t(.+)$') { $Matches[1] } }
+git -c core.quotePath=false ls-files --eol | ForEach-Object { if ($_ -match '^\S+\s+w/crlf\s+attr/[^\t]*eol=lf[^\t]*\t(.+)$') { $Matches[1] } }
 ```
 
 ```bash
 # Git Bash
-git ls-files --eol | awk -F'\t' '{ split($1, f, " +"); if (f[2] == "w/crlf" && $1 ~ /eol=lf/) print $2 }'
+git -c core.quotePath=false ls-files --eol | awk -F'\t' '{ split($1, f, " +"); if (f[2] == "w/crlf" && $1 ~ /eol=lf/) print $2 }'
 ```
 
 Re-check out each one that has no content changes (a file with real edits is skipped and printed):
 
 ```powershell
 # PowerShell
-git ls-files --eol | ForEach-Object { if ($_ -match '^\S+\s+w/crlf\s+attr/[^\t]*eol=lf[^\t]*\t(.+)$') { $Matches[1] } } | ForEach-Object {
+git -c core.quotePath=false ls-files --eol | ForEach-Object { if ($_ -match '^\S+\s+w/crlf\s+attr/[^\t]*eol=lf[^\t]*\t(.+)$') { $Matches[1] } } | ForEach-Object {
   git diff --quiet -- $_
   if ($LASTEXITCODE -eq 0) { Remove-Item -LiteralPath $_; git checkout -- $_ } else { "skipped (has edits): $_" }
 }
@@ -67,7 +67,7 @@ git ls-files --eol | ForEach-Object { if ($_ -match '^\S+\s+w/crlf\s+attr/[^\t]*
 
 ```bash
 # Git Bash
-git ls-files --eol | awk -F'\t' '{ split($1, f, " +"); if (f[2] == "w/crlf" && $1 ~ /eol=lf/) print $2 }' |
+git -c core.quotePath=false ls-files --eol | awk -F'\t' '{ split($1, f, " +"); if (f[2] == "w/crlf" && $1 ~ /eol=lf/) print $2 }' |
   while IFS= read -r f; do
     if git diff --quiet -- "$f"; then rm -- "$f" && git checkout -- "$f"; else echo "skipped (has edits): $f"; fi
   done
@@ -85,12 +85,12 @@ This creates `.venv/` with Python 3.14 (uv downloads it when missing) and the de
 
 | Service | Code | Entry points (module paths, as the images run them) |
 |---|---|---|
-| Aura Core | `services/aura-core/src/aura_core` | API `aura_core.entrypoints.api.app:app` (uvicorn), worker `aura_core.entrypoints.worker.app`, scheduler `aura_core.entrypoints.scheduler.app`, evaluation runner `aura_core.entrypoints.evaluation_runner.main`, CLI `aura_core.entrypoints.cli` (`migrate`, `seed`); migrations in `services/aura-core/migrations` (`alembic.ini`) |
+| Aura Core | `services/aura-core/src/aura_core` | API `aura_core.entrypoints.api.app:app` (uvicorn), worker `aura_core.entrypoints.worker.app:main()`, scheduler `aura_core.entrypoints.scheduler.app:main()` (no `__main__` block: run them as the images do, `python -c "from aura_core.entrypoints.worker.app import main; main()"`), evaluation runner `aura_core.entrypoints.evaluation_runner.main`, CLI `aura_core.entrypoints.cli` (`migrate`, `seed`); migrations in `services/aura-core/migrations` (`alembic.ini`) |
 | Aura Observatory | `services/aura-observatory/src/aura_observatory` | API `aura_observatory.entrypoints.api.app:app`, `entrypoints.worker`, `entrypoints.evaluation_worker`, `entrypoints.evaluation_scheduler`, CLI `entrypoints.cli` (no subcommand runs `migrate`; also `sync-manifests`) |
 | Static fetcher | `services/aura-research-static-fetcher/src` | `aura_research_static_fetcher.app:app` (uvicorn, port 8080) |
 | Browser fetcher | `services/aura-research-browser-fetcher/src` | `aura_research_browser_fetcher.app:app` (uvicorn, port 8080) |
 
-`pyproject.toml` also declares the scripts `aura-core` and `aura-observatory`, but `[tool.uv] package = false` means uv does not install them and the service sources are not on `sys.path`: set `PYTHONPATH` to the service's `src` folder first (`$env:PYTHONPATH = "services/aura-core/src"` in PowerShell, `export PYTHONPATH=services/aura-core/src` in Git Bash), as the images do, then run the module, e.g. `uv run python -m aura_core.entrypoints.cli --help`. Each service README has the full list. The services need their databases, NATS, Valkey, Garage and OIDC configured, so the normal way to run them is the local stack (section 5); the Dockerfiles in `deploy/docker/` show the exact commands.
+`pyproject.toml` also declares the scripts `aura-core` and `aura-observatory`, but `[tool.uv] package = false` means uv does not install them and the service sources are not on `sys.path`: set `PYTHONPATH` to the service's `src` folder first (`$env:PYTHONPATH = "services/aura-core/src"` in PowerShell, `export PYTHONPATH=services/aura-core/src` in Git Bash), as the images do, then run the module, e.g. `uv run python -m aura_core.entrypoints.cli --help` (the worker and scheduler need the `python -c "... import main; main()"` form shown above). Each service README has the full list. The services need their databases, NATS, Valkey, Garage and OIDC configured, so the normal way to run them is the local stack (section 5); the Dockerfiles in `deploy/docker/` show the exact commands.
 
 Run one service's tests (one pytest process per test tree; the full map is in [checks](checks.md#test-trees)):
 
@@ -229,8 +229,8 @@ It also creates the non-admin user `aura-test-user` (password in `.secrets/test-
 
 1. **A worktree per task**, never the main checkout: `node scripts/wt.mjs new <name>` (from fresh `origin/dev`, copies `.env`, never `.secrets/`, reserves its own dev ports), `node scripts/wt.mjs ports` inside it for the serve commands, `node scripts/wt.mjs rm <name>` when done. From `frontend/`: `pnpm wt:new <name>` / `pnpm wt:rm <name>`.
 2. **Blast-radius checks while working:** `node scripts/check-changed.mjs` (or `pnpm check:changed` in `frontend/`). Never the full suites locally. Everything about checks: [checks.md](checks.md).
-3. **Before a commit:** `uv run pre-commit install` once per clone; it runs ruff and the secret scan.
-4. **PR into `dev`:** CI runs the full verify ([ADR-0020](../adr/0020-continuous-integration.md)); `ci-ok` is the one required status. The agent workflow is in [`CLAUDE.md`](../../CLAUDE.md) and [ADR-0019](../adr/0019-claude-code-development-workflow.md).
+3. **Before a commit:** `uv run pre-commit install` once per clone; it runs `ruff check`, `ruff format --check`, the architecture checks (`tooling/architecture/check.py`) and the secret scan (see `.pre-commit-config.yaml`).
+4. **PR into `dev`:** CI runs the full verify ([ADR-0020](../adr/0020-continuous-integration.md)); `ci-ok` is the one status to make required once the owner enables branch protection; until then CI informs but does not block. The agent workflow is in [`CLAUDE.md`](../../CLAUDE.md) and [ADR-0019](../adr/0019-claude-code-development-workflow.md).
 
 ## 7. Troubleshooting
 
