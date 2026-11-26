@@ -6,6 +6,9 @@ Please report vulnerabilities privately, not in a public issue, pull request or 
 
 Use GitHub's private vulnerability reporting for this repository: open the **Security** tab and choose **Report a vulnerability** (or go to `https://github.com/Alex-v-p/aura-ai/security/advisories/new`). Include what is affected, how to reproduce it, and the impact you expect. The report stays private between you and the maintainer until a fix is published.
 
+<!-- maintainer: private vulnerability reporting must be enabled under Settings → Code security; until then the button above does not appear. -->
+If the **Report a vulnerability** button is not available, open a public issue titled "Security contact request" that contains **no details** of the problem; the maintainer will reply with a private channel.
+
 If you found a secret committed to the repository, report it the same way and don't use it.
 
 ## Supported versions

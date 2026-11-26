@@ -17,7 +17,7 @@ First-time setup (tools, the uv and pnpm workspaces, the local stack) is in [`do
 2. **Small branches, one goal each.** Name them `<type>/<short-name>` (`feat/`, `fix/`, `docs/`, `chore/`, ...). Don't bundle unrelated fixes.
 3. **Conventional Commits** (`feat(core): ...`, `fix(frontend): ...`, `docs: ...`). Each commit is coherent and passes its checks; no secrets, generated-only or noise commits.
 4. **Open a pull request into `dev`** as soon as the goal is done. `dev` is the integration branch; the owner merges `dev` into `main`. Never push to `main` or `dev` directly and never force-push.
-5. **CI must be green.** The PR is ready when the single `ci-ok` status passes ([ADR-0020](docs/adr/0020-continuous-integration.md)). Read failures with `gh pr checks` and `gh run view --log-failed`.
+5. **CI must be green.** The PR is ready when the single `ci-ok` status passes (the status branch protection will require once the owner enables it) ([ADR-0020](docs/adr/0020-continuous-integration.md)). Read failures with `gh pr checks` and `gh run view --log-failed`.
 
 ## Checks while you work
 

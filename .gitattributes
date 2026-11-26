@@ -1,3 +1,8 @@
+# Default first: Git detects text and stores it with LF (the index holds no CRLF files,
+# so this needs no renormalization). Later, more specific lines override it, so the
+# eol=lf rules below stay forced text, not auto-detected.
+* text=auto
+
 # Files executed or parsed inside Linux containers must keep LF endings even
 # when a Windows checkout uses core.autocrlf=true.
 *.sh text eol=lf
@@ -9,10 +14,7 @@ Dockerfile text eol=lf
 *.Dockerfile text eol=lf
 deploy/** text eol=lf
 
-# Everything else: let Git detect text and store it with LF (the index holds no CRLF
-# files, so this needs no renormalization). Compose, CI and other YAML is read by
-# Linux tools, so it keeps LF in the working tree too.
-* text=auto
+# Compose, CI and other YAML is read by Linux tools: LF in the working tree too.
 *.yaml text eol=lf
 *.yml text eol=lf
 # Never touch binary assets.
