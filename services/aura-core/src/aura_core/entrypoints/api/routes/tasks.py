@@ -38,6 +38,9 @@ from aura_core.platform.auth import Session
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["Tasks"])
 _OWNER_NAMESPACE = UUID("8edc7ad7-8f83-4f13-b34b-1fa37d4c6bf4")
+# The stream polls every 0.5s; re-check the session about once per second,
+# as the run stream does, instead of on every poll.
+TASK_STREAM_SESSION_RECHECK_SECONDS = 1.0
 
 
 class TaskCommandRequest(BaseModel):
@@ -143,7 +146,9 @@ async def stream_task_events(
     except TaskProjectionNotFound as exc:
         raise HTTPException(404, "task not found") from exc
 
-    guard = StreamSessionGuard(request, session)
+    guard = StreamSessionGuard(
+        request, session, min_interval_seconds=TASK_STREAM_SESSION_RECHECK_SECONDS
+    )
 
     async def generate() -> AsyncIterator[str]:
         cursor = last_event_id

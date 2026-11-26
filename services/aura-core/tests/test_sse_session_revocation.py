@@ -255,6 +255,8 @@ async def _open_tasks(
 ) -> _Stream:
     service = _TaskService()
     app.state.aura.task_projection_service = service
+    # Re-check on every poll so the test does not depend on wall-clock throttling.
+    monkeypatch.setattr(task_routes, "TASK_STREAM_SESSION_RECHECK_SECONDS", 0.0)
     response = await task_routes.stream_task_events(request, uuid4(), None, session)
     return _Stream(cast(AsyncIterator[object], response.body_iterator), service.log.emit)
 
@@ -345,6 +347,73 @@ async def test_stream_ends_when_session_expires_while_open(
         assert all(str(after_expiry) not in chunk for chunk in remaining)
     finally:
         await cast(Any, stream.iterator).aclose()
+
+
+@pytest.mark.asyncio
+async def test_approval_stream_ended_by_session_recheck_records_denied_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _app()
+    session_id, session = await _owner_session(app)
+    stream = await _open_approvals(app, _request(app, session_id), session, monkeypatch)
+    try:
+        assert await _next_chunk(stream.iterator) is not None
+        await app.state.aura.sessions.revoke(session_id)
+        await _drain(stream.iterator)
+    finally:
+        await cast(Any, stream.iterator).aclose()
+
+    outcomes = [
+        dict(item.dimensions).get("outcome")
+        for item in app.state.aura.metrics.measurements
+        if item.component_id == approval_routes.APPROVAL_COMPONENT
+        and item.metric == "approval_sse_duration_ms"
+    ]
+    # One metric and one span, both labelled as session-ended, not "canceled".
+    assert outcomes == [approval_routes.STREAM_SESSION_REVOKED_OUTCOME] * 2
+    assert approval_routes.STREAM_SESSION_REVOKED_OUTCOME not in {"canceled", "error"}
+
+
+@pytest.mark.asyncio
+async def test_task_stream_throttles_session_recheck(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _app()
+    session_id, session = await _owner_session(app)
+    request = _request(app, session_id)
+    service = _TaskService()
+    app.state.aura.task_projection_service = service
+    monkeypatch.setattr(task_routes, "TASK_STREAM_SESSION_RECHECK_SECONDS", 60.0)
+    response = await task_routes.stream_task_events(request, uuid4(), None, session)
+    iterator = cast(AsyncIterator[object], response.body_iterator)
+    try:
+        assert await _next_chunk(iterator) is not None
+        await app.state.aura.sessions.revoke(session_id)
+        # Inside the re-check interval the stream keeps polling without a
+        # session lookup on every 0.5s tick.
+        for _ in range(2):
+            assert await _next_chunk(iterator) is not None
+    finally:
+        await cast(Any, iterator).aclose()
+
+
+@pytest.mark.asyncio
+async def test_task_stream_with_default_throttle_still_ends_after_logout() -> None:
+    assert task_routes.TASK_STREAM_SESSION_RECHECK_SECONDS == pytest.approx(1.0)
+    app = _app()
+    session_id, session = await _owner_session(app)
+    service = _TaskService()
+    app.state.aura.task_projection_service = service
+    response = await task_routes.stream_task_events(
+        _request(app, session_id), uuid4(), None, session
+    )
+    iterator = cast(AsyncIterator[object], response.body_iterator)
+    try:
+        assert await _next_chunk(iterator) is not None
+        await app.state.aura.sessions.revoke(session_id)
+        # The throttled re-check still ends the stream within about a second.
+        remaining = await _drain(iterator, limit=6)
+        assert all(chunk == ": keep-alive\n\n" for chunk in remaining)
+    finally:
+        await cast(Any, iterator).aclose()
 
 
 # --- Helper unit tests -------------------------------------------------------
