@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inbox flows</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2i-split{display:flex;flex:1 1 auto;min-height:0;align-items:stretch;position:relative}
+.w2i-split > .page{flex:1 1 auto;min-width:0;padding:28px 24px 48px}
+.w2i-h{display:flex;flex-direction:column;gap:16px}
+.aura .tabs{overflow-y:hidden}
+.w2i-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 7px;border-radius:999px;background:var(--surface-sunken);color:var(--text-muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.aura a.tab{color:var(--text-muted)}
+.aura a.tab.on{color:var(--text)}
+.tab.on .w2i-n{background:var(--accent-subtle);color:var(--accent-text)}
+.w2i-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2i-day{font-size:13px;font-weight:650;color:var(--text-muted);margin:4px 0 -4px}
+.w2i-row{align-items:center}
+.w2i-row .w2i-rl{display:flex;flex-direction:column;color:var(--text);min-width:0;flex:1 1 auto}
+.w2i-row .w2i-rl:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.w2i-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2i-row.sel{background:var(--accent-subtle)}
+.w2i-row.sel{box-shadow:inset 3px 0 0 var(--accent)}
+.w2i-row.read .t{font-weight:500;color:var(--text-muted)}
+.w2i-unread{width:8px;height:8px;flex:0 0 8px;border-radius:999px;background:var(--accent)}
+.w2i-gap{width:8px;flex:0 0 8px}
+.w2i-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--text-muted)}
+.w2i-out{font-size:13px;color:var(--text-muted);white-space:nowrap}
+.w2i-out b{font-weight:600;color:var(--text)}
+.w2i-dl{font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--text-muted)}
+.w2i-dt{font-size:19px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.w2i-what{display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:var(--r-md);background:var(--surface-subtle);border:1px solid var(--border)}
+.w2i-quote{font-size:16px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.w2i-when{display:flex;align-items:center;gap:8px;font-size:14px}
+.w2i-when svg{width:16px;height:16px;color:var(--text-muted)}
+.w2i-acts{display:flex;gap:8px}
+.w2i-acts .btn{flex:1 1 0}
+.w2i-link{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.w2i-link svg{width:16px;height:16px}
+.details summary svg{width:16px;height:16px}
+.w2i-adv dl{grid-template-columns:110px minmax(0,1fr);font-size:13px}
+.w2i-adv dd{overflow-wrap:anywhere}
+.w2i-adv .mono{font-size:12px}
+.w2i-cp{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--text-muted);vertical-align:middle;cursor:pointer}
+.w2i-cp svg{width:14px;height:14px}
+.w2i-final{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-md);background:var(--surface-sunken);font-size:14px}
+.w2i-final svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px;color:var(--text-muted)}
+.w2i-steps{display:flex;flex-direction:column;gap:0;font-size:14px}
+.w2i-step{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:6px 0}
+.w2i-step i{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:12px;font-weight:700;background:var(--surface-sunken);color:var(--text-muted)}
+.w2i-step.done i{background:var(--success-surface);color:var(--success-text)}
+.w2i-step.now i{background:var(--warning-surface);color:var(--warning-text)}
+.w2i-step i svg{width:14px;height:14px}
+.w2i-step b{font-weight:600}
+.w2i-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:2}
+.dark .w2i-scrim{background:rgb(0 0 0 / .62)}
+.w2i-menu{position:absolute;z-index:3;min-width:236px;max-width:280px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.w2i-menu button,.w2i-menu a{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 12px;border:0;background:none;border-radius:var(--r-sm);font:inherit;font-size:14px;font-weight:500;color:var(--text);text-align:left;cursor:pointer}
+.w2i-menu button:hover,.w2i-menu .hv{background:var(--surface-subtle)}
+.w2i-menu svg{width:16px;height:16px;color:var(--text-muted)}
+.w2i-menu hr{border:0;border-top:1px solid var(--border);margin:6px 0}
+.w2i-menu .note{font-size:12px;color:var(--text-muted);padding:4px 12px 6px}
+.w2i-lift{position:relative;z-index:3;background:var(--surface)}
+.w2i-toastwrap{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:4}
+.w2i-sheetback{display:none}
+.w2i-mstat{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+@container (max-width: 760px){
+ .w2i-split > .page{padding:20px 16px 88px}
+ .w2i-row.sel{background:transparent;box-shadow:none}
+ .w2i-row > .pill,.w2i-row > .w2i-out,.w2i-row > .btn{display:none}
+ .w2i-mstat{display:flex}
+ .w2i-tabs-m{margin:0 -16px;padding:0 16px;mask-image:linear-gradient(90deg,#000 85%,transparent)}
+ .w2i-sheet .drawer{display:flex;width:auto;flex:1 1 auto;border-left:0}
+ .w2i-sheet .w2i-split > .page,.w2i-sheet .mbar{display:none}
+ .w2i-sheet .app{min-height:812px}
+ .w2i-sheet .drawer-h{padding:10px 8px}
+ .w2i-sheet .drawer-b{padding:16px 16px 32px}
+ .w2i-sheet .w2i-sheetback{display:inline-flex}
+ .w2i-sheet .w2i-xclose{display:none}
+ .w2i-sheet .w2i-acts{position:sticky;bottom:0}
+ .w2i-sheet .w2i-acts .btn{height:44px}
+}
+
+.w2i-sb{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:36px}
+.w2i-sb > header h1{font-size:32px;font-weight:700}
+.w2i-fl{display:flex;flex-direction:column;gap:12px}
+.w2i-fl h2{font-size:18px;font-weight:650}
+.w2i-fl h2 .mono{color:var(--text-muted);font-weight:500;margin-left:8px}
+.w2i-fl p{font-size:14px;color:var(--text-muted);max-width:90ch}
+.w2i-fl .tbl td:first-child{width:38%;font-weight:600}
+.w2i-fl .tbl td{vertical-align:top}
+.w2i-fl .tbl tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div class="{{cls}}" style="min-height: 6200px">
+<div class="w2i-sb">
+  <header>
+    <p class="muted small">Inbox · flows</p>
+    <h1>Where each Inbox action leads</h1>
+    <p class="muted" style="max-width: 80ch; margin-top: 6px">One table per screen. Both Needs you and Updates open details in a side panel on desktop and a full-screen sheet on phones; the URL changes to /approvals/:id or /notifications/:id so links and Back work.</p>
+  </header>
+  <section class="w2i-fl">
+    <h2>Inbox header and tabs · INBOX-01<span class="mono">/approvals · /notifications · /tasks</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Sidebar or phone top bar: Inbox</td><td><a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a> when something is waiting, otherwise <a href="W2InboxUpdates.dc.html">W2InboxUpdates</a></td></tr><tr><td>Needs you tab</td><td><a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a> (/approvals)</td></tr><tr><td>Updates tab</td><td><a href="W2InboxUpdates.dc.html">W2InboxUpdates</a> (/notifications)</td></tr><tr><td>Tasks tab (tooltip: Work Aura is doing in the background)</td><td>Tasks list, /tasks (owned by the Tasks area)</td></tr><tr><td>Mark all as read (Updates only)</td><td><a href="W2InboxStatesUpdates.dc.html">W2InboxStatesUpdates (INBOX-15)</a>; when done, toast “All caught up”, list shows the empty state</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Needs you · Waiting · INBOX-02<span class="mono">/approvals</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click a request row</td><td>Side panel /approvals/:id: <a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a> (reminder) or <a href="W2InboxWorkflowStep.dc.html">W2InboxWorkflowStep</a> (workflow step); phone: <a href="W2InboxNeedsYouSheetPhone.dc.html">W2InboxNeedsYouSheetPhone</a></td></tr><tr><td>Row … menu</td><td><a href="W2InboxMenus.dc.html">W2InboxMenus</a></td></tr><tr><td>Decided chip</td><td><a href="W2InboxDecided.dc.html">W2InboxDecided</a></td></tr><tr><td>Load more</td><td>Appends more waiting requests, still expiring soonest first (no day groups; Decided groups by day)</td></tr><tr><td>See past decisions (empty state)</td><td><a href="W2InboxDecided.dc.html">W2InboxDecided</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Needs you · Decided · INBOX-03<span class="mono">/approvals (Decided)</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click a decided row</td><td>Read-only panel: <a href="W2InboxDecided.dc.html">W2InboxDecided</a>; expired, declined, canceled variants in <a href="W2InboxStatesRequests.dc.html">W2InboxStatesRequests</a></td></tr><tr><td>Waiting chip</td><td><a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a></td></tr><tr><td>Continue checking (empty state)</td><td>Loads older pages; button reads “Checking older history…”</td></tr><tr><td>Load more</td><td>Appends older decisions</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Request detail (reminder) · INBOX-04<span class="mono">/approvals/:id</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Approve</td><td>Toast “Approved. Aura is adding the reminder.”; request moves to Decided; next waiting request opens (or the panel closes)</td></tr><tr><td>Decline</td><td>Toast “Declined. Nothing was added.”; moves to Decided; next request opens</td></tr><tr><td>Open the chat it came from</td><td>The chat, /conversation/:id (Chat board)</td></tr><tr><td>Advanced</td><td>Expands in place: <a href="W2InboxStatesDeciding.dc.html">W2InboxStatesDeciding (INBOX-10)</a></td></tr><tr><td>Close (×) / Back (phone) / Esc</td><td><a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a> list, focus returns to the row</td></tr><tr><td>Decision fails</td><td><a href="W2InboxStatesDeciding.dc.html">W2InboxStatesDeciding (INBOX-07)</a></td></tr><tr><td>Request was removed or the link is wrong (404)</td><td><a href="W2InboxNotFound.dc.html">W2InboxNotFound</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Workflow step request · INBOX-05<span class="mono">/approvals/:id (workflow)</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Approve</td><td>Toast “Approved. “Friday wrap-up” will continue.” + See decided; run resumes at the next step</td></tr><tr><td>Decline</td><td>Toast “Declined. The workflow stopped.”; run stops, earlier steps kept</td></tr><tr><td>Open workflow run</td><td>Run history, /workflows/:id/instances/:iid (<a href="W2WfRun.dc.html">W2WfRun</a>)</td></tr><tr><td>Close</td><td><a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Decided or expired request · INBOX-06<span class="mono">/approvals/:id (final)</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Open the chat it came from</td><td>The chat, /conversation/:id</td></tr><tr><td>Open workflow run (workflow requests)</td><td>Run history, /workflows/:id/instances/:iid (<a href="W2WfRun.dc.html">W2WfRun</a>)</td></tr><tr><td>Advanced</td><td>Expands in place (shown open on <a href="W2InboxDecided.dc.html">W2InboxDecided</a>)</td></tr><tr><td>Close</td><td><a href="W2InboxDecided.dc.html">W2InboxDecided</a> list</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Deciding problems · INBOX-07<span class="mono">inline in the request panel</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Try again (not sent)</td><td>Sends the same decision again; buttons show “Saving…”</td></tr><tr><td>Refresh (changed elsewhere or unconfirmed)</td><td>Reloads the request; shows its real status (often read-only, <a href="W2InboxDecided.dc.html">W2InboxDecided</a>)</td></tr><tr><td>Dismiss</td><td>Hides the notice</td></tr><tr><td>Sign in again (401, signed out)</td><td>external: sign-in page, then back to /approvals/:id</td></tr><tr><td>Not allowed (403)</td><td>No button: “You can't decide on this request. Only the owner can approve or decline.” Close returns to the list</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Decision toast · INBOX-08<span class="mono">toast on /approvals and /today</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Toast appears</td><td>5 s, no Undo (decisions are final); next waiting request opens automatically</td></tr><tr><td>See decided (toast link)</td><td><a href="W2InboxDecided.dc.html">W2InboxDecided</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Needs you row menu · INBOX-09<span class="mono">menu on /approvals</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>See details</td><td>Side panel <a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a></td></tr><tr><td>Approve…</td><td>Opens the side panel with Approve focused, so “What will happen” is seen first; then toast</td></tr><tr><td>Decline…</td><td>Opens the side panel with Decline focused; then toast</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Advanced · INBOX-10<span class="mono">inside the request panel</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Expand / collapse</td><td>Shows IDs, tool, revision, raw times; <a href="W2InboxStatesDeciding.dc.html">W2InboxStatesDeciding</a></td></tr><tr><td>Copy (next to an ID)</td><td>toast: Copied</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Inline card on Today · INBOX-11<span class="mono">/today</span></h2><p>Designed in <a href="Today.dc.html">Today</a>; listed so the words match.</p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Approve / Decline</td><td>Same toast pattern as INBOX-08 with item-specific words: Today shows “Approved. "Friday wrap-up" will continue.” and links View (opens the decided request); Inbox shows the same sentence and links See decided</td></tr><tr><td>See what it will do</td><td>Side panel /approvals/:id: <a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a></td></tr><tr><td>Open inbox</td><td><a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Card in a chat or run · INBOX-12<span class="mono">/conversation/:id · /workflows/:id/instances/:iid</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Approve / Decline (chat)</td><td>toast; card changes to the Approved or Declined variant (<a href="W2InboxStatesCards.dc.html">W2InboxStatesCards</a>)</td></tr><tr><td>See details</td><td>Side panel /approvals/:id: <a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a></td></tr><tr><td>Open in Inbox (run)</td><td><a href="W2InboxWorkflowStep.dc.html">W2InboxWorkflowStep</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Updates · Unread · INBOX-13<span class="mono">/notifications</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click an update</td><td>Side panel /notifications/:id, marks it read: <a href="W2InboxUpdates.dc.html">W2InboxUpdates</a> (reminder), <a href="W2InboxUpdatesAll.dc.html">W2InboxUpdatesAll</a> (briefing), <a href="W2InboxUpdateWorkflow.dc.html">W2InboxUpdateWorkflow</a> (workflow); phone <a href="W2InboxUpdatesSheetPhone.dc.html">W2InboxUpdatesSheetPhone</a></td></tr><tr><td>Mark as read (row)</td><td>Row leaves Unread; toast “Marked as read.”</td></tr><tr><td>Unread / All chips</td><td><a href="W2InboxUpdatesAll.dc.html">W2InboxUpdatesAll</a></td></tr><tr><td>Mark all as read</td><td>INBOX-15</td></tr><tr><td>Update was removed or the link is wrong (404)</td><td><a href="W2InboxNotFound.dc.html">W2InboxNotFound</a>; update variant in <a href="W2InboxStatesCards.dc.html">W2InboxStatesCards</a></td></tr><tr><td>Row … menu</td><td><a href="W2InboxMenus.dc.html">W2InboxMenus</a></td></tr><tr><td>Load older</td><td>Appends older unread updates</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Updates · All · INBOX-14<span class="mono">/notifications (All)</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click an update</td><td>Side panel /notifications/:id</td></tr><tr><td>Unread chip</td><td><a href="W2InboxUpdates.dc.html">W2InboxUpdates</a></td></tr><tr><td>Load older</td><td>Appends older updates</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Mark all as read · INBOX-15<span class="mono">header on /notifications</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click</td><td>“Marking… n of N”, then toast “All caught up. 3 updates marked as read.”; Unread shows the empty state</td></tr><tr><td>Try again (some failed)</td><td>Retries only the ones still unread</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Updates row menu · INBOX-16<span class="mono">menu on /notifications</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Open</td><td>Side panel /notifications/:id</td></tr><tr><td>Mark as read</td><td>toast: Marked as read</td></tr><tr><td>Mark reminder done (reminder)</td><td>toast: Reminder done; reminder completed</td></tr><tr><td>Open briefing (briefing)</td><td>Past briefing, /briefings/:id/occurrences/:oid (Automations › Briefings)</td></tr><tr><td>View run (workflow)</td><td>Run history, /workflows/:id/instances/:iid (<a href="W2WfRun.dc.html">W2WfRun</a>)</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Reminder update · INBOX-17<span class="mono">/notifications/:id</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Mark as read (only if not marked automatically)</td><td>toast: Marked as read</td></tr><tr><td>Mark reminder done</td><td>toast: Reminder done; status changes to Done in the panel</td></tr><tr><td>Open reminder</td><td>Reminder page, /reminders/:id (Automations › Reminders)</td></tr><tr><td>Retry (reminder failed to load)</td><td>Reloads the reminder part only</td></tr><tr><td>Close / Back / Esc</td><td><a href="W2InboxUpdates.dc.html">W2InboxUpdates</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Briefing update · INBOX-18<span class="mono">/notifications/:id</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Open briefing</td><td>Past briefing, /briefings/:id/occurrences/:oid</td></tr><tr><td>Mark as read (only if not marked automatically)</td><td>toast: Marked as read</td></tr><tr><td>Close</td><td><a href="W2InboxUpdatesAll.dc.html">W2InboxUpdatesAll</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Workflow update · INBOX-19<span class="mono">/notifications/:id</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>View run</td><td>Run history, /workflows/:id/instances/:iid (<a href="W2WfRun.dc.html">W2WfRun</a>)</td></tr><tr><td>Mark as read (only if not marked automatically)</td><td>toast: Marked as read</td></tr><tr><td>Close</td><td><a href="W2InboxUpdates.dc.html">W2InboxUpdates</a></td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Inbox badge · INBOX-20<span class="mono">sidebar and phone top bar, every page</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click</td><td><a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a> (/approvals) when something waits, otherwise <a href="W2InboxUpdates.dc.html">W2InboxUpdates</a> (/notifications)</td></tr></tbody></table></div>
+  </section><section class="w2i-fl">
+    <h2>Not found · INBOX-21<span class="mono">/approvals/:id · /notifications/:id</span></h2>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Back to Needs you</td><td><a href="W2InboxNeedsYou.dc.html">W2InboxNeedsYou</a></td></tr><tr><td>Back to Updates</td><td><a href="W2InboxUpdates.dc.html">W2InboxUpdates</a></td></tr></tbody></table></div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":6200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

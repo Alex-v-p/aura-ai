@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agenda and details states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2c-rel{position:relative}
+.aura a.tab{color:var(--text-muted)}
+.aura a.tab.on{color:var(--text)}
+.w2c-cell{container-type:normal;padding:20px;border-radius:16px;border:1px solid var(--border);background:var(--canvas);display:flex;flex-direction:column;gap:12px;min-width:0}
+.w2c-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2c-st{display:flex;flex-direction:column;gap:8px}
+.w2c-st > .lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.w2c-st > .note{font-size:13px;color:var(--text-muted);max-width:110ch}
+.w2c-grp{font-size:20px;font-weight:650;margin-top:12px;padding-top:20px;border-top:1px solid var(--border)}
+.w2c-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:5}
+.dark .w2c-scrim{background:rgb(0 0 0 / .62)}
+.w2c-center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:6;padding:16px}
+.w2c-dialog{width:480px;max-width:100%;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:16px}
+.w2c-dialog h2{font-size:20px;font-weight:700}
+.w2c-dialog ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.w2c-menu{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;min-width:240px;display:flex;flex-direction:column}
+.w2c-abs{position:absolute;z-index:6}
+.w2c-mi{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 10px;border-radius:8px;font:inherit;font-size:14px;color:var(--text);background:none;border:0;text-align:left;cursor:pointer;width:100%}
+.w2c-mi:hover,.w2c-mi.hov{background:var(--surface-subtle)}
+.w2c-mi.danger{color:var(--danger-text)}
+.w2c-mi svg{width:16px;height:16px;flex:0 0 16px;color:var(--text-muted)}
+.w2c-mi.danger svg{color:var(--danger-text)}
+.w2c-sep{height:1px;background:var(--border);margin:6px 4px}
+.w2c-vl{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--text-muted);padding:20px 24px 10px;background:var(--canvas)}
+.w2c-cb{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--border);min-height:52px;font-size:14px}
+.w2c-cb:first-child{border-top:0}
+.w2c-cb input{width:20px;height:20px;accent-color:var(--accent);flex:0 0 20px;margin:0}
+.w2c-ev{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--border);font-size:14px}
+.w2c-ev:first-child{border-top:0}
+.w2c-ev .tm{font-weight:600;color:var(--text-muted);font-size:13px}
+.w2c-tr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.w2c-seg{display:inline-flex;gap:4px;padding:4px;border-radius:10px;background:var(--surface-sunken);border:1px solid var(--border)}
+.w2c-seg label{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:7px;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer}
+.w2c-seg label.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
+.w2c-seg input{position:absolute;opacity:0;width:1px;height:1px}
+.w2c-seg svg{width:15px;height:15px}
+.w2c-choice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.w2c-opt{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);cursor:pointer}
+.w2c-opt.on{border:2px solid var(--accent);padding:13px}
+.w2c-opt .pv{height:72px;border-radius:8px;border:1px solid var(--border)}
+.w2c-opt .row input{accent-color:var(--accent);width:18px;height:18px;margin:0}
+.w2c-strip{display:flex;align-items:center;gap:10px;padding:8px 24px;font-size:13px;border-bottom:1px solid var(--border)}
+.w2c-strip svg{width:16px;height:16px;flex:0 0 16px}
+.w2c-strip.warn{background:var(--warning-surface);color:var(--warning-text)}
+.w2c-strip.info{background:var(--info-surface);color:var(--info-text)}
+.w2c-strip.neutral{background:var(--surface-subtle);color:var(--text-muted)}
+.w2c-strip .btn{margin-left:auto}
+.w2c-switch{position:relative;width:44px;height:26px;border-radius:999px;background:var(--control-border);flex:0 0 44px;border:0}
+.w2c-switch::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:999px;background:var(--surface)}
+.w2c-switch.on{background:var(--accent)}
+.w2c-switch.on::after{left:21px}
+.w2c-setrow{display:flex;align-items:center;gap:16px;padding:16px 0;border-top:1px solid var(--border)}
+.w2c-setrow:first-of-type{border-top:0}
+.w2c-saved{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--success-text)}
+.w2c-saved svg{width:16px;height:16px}
+.w2c-toasts{position:absolute;right:24px;bottom:24px;display:flex;flex-direction:column;gap:8px;align-items:flex-end;z-index:6;width:380px}
+.w2c-tip{position:absolute;z-index:6;background:var(--text);color:var(--canvas);font-size:13px;font-weight:600;padding:6px 10px;border-radius:6px;box-shadow:var(--shadow-md);white-space:nowrap}
+.w2c-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:stretch}
+.w2c-step{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.w2c-step .n{width:24px;height:24px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.w2c-ext{border:1px dashed var(--control-border);border-radius:10px;padding:12px;background:var(--surface-subtle);font-size:13px;color:var(--text-muted)}
+.w2c-flow td{vertical-align:top;font-size:14px}
+.w2c-flow td:first-child{width:38%;font-weight:600}
+.w2c-flow h3{font-size:16px;font-weight:650}
+.w2c-cal{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:start}
+.w2c-skrow{display:flex;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--border)}
+.w2c-skrow:first-child{border-top:0}
+@container (max-width: 760px){
+ .w2c-center{align-items:flex-end;padding:0}
+ .w2c-center .w2c-dialog{width:100%;border-radius:var(--r-xl) var(--r-xl) 0 0;border-bottom:0}
+ .w2c-cal{grid-template-columns:minmax(0,1fr)}
+ .w2c-toasts{left:16px;right:16px;bottom:88px;width:auto}
+ .w2c-choice{grid-template-columns:minmax(0,1fr)}
+ .w2c-steps{grid-template-columns:minmax(0,1fr)}
+ .w2c-strip{padding:8px 16px}
+ .w2c-hm{display:none !important}
+}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div style="max-width: 1200px; margin: 0 auto; padding: 48px 40px; display: flex; flex-direction: column; gap: 28px">
+  <div>
+    <p class="muted small">States · light and dark</p>
+    <h1 style="font-size: 32px; font-weight: 700">Calendar page: agenda, Advanced, Used by</h1>
+    <p class="muted" style="max-width: 80ch; margin-top: 6px">States of the read-only agenda, the Advanced details and the Used by list on /integrations/calendar. Left light, right dark.</p>
+  </div>
+<h2 class="w2c-grp">CONN-11 · Today's agenda (read-only preview)</h2><div class="w2c-st"><p class="lbl">SUCCESS · all-day first, then by time; overlaps called out</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-normal-s1">
+  <div class="sec-h"><h2 id="ag-normal-s1">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><div class="w2c-ev"><span class="tm">All day</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Sam's birthday">Sam's birthday</p><p class="small muted">Birthdays</p></div></div><div class="w2c-ev"><span class="tm">13:00–14:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Lunch with Marie">Lunch with Marie</p><p class="small muted">Family · Café Central</p></div></div><div class="w2c-ev"><span class="tm">15:30–16:15</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Dentist">Dentist</p><p class="small muted">Family</p><p class="small" style="color: var(--warning-text)">Overlaps with Team call</p></div></div><div class="w2c-ev"><span class="tm">15:30–16:30</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Team call">Team call</p><p class="small muted">Work</p></div></div><div class="w2c-ev"><span class="tm">18:00–19:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Gym">Gym</p><p class="small muted">Work</p></div></div></div>
+</section></div><div class="aura dark w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-normal-s2">
+  <div class="sec-h"><h2 id="ag-normal-s2">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><div class="w2c-ev"><span class="tm">All day</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Sam's birthday">Sam's birthday</p><p class="small muted">Birthdays</p></div></div><div class="w2c-ev"><span class="tm">13:00–14:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Lunch with Marie">Lunch with Marie</p><p class="small muted">Family · Café Central</p></div></div><div class="w2c-ev"><span class="tm">15:30–16:15</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Dentist">Dentist</p><p class="small muted">Family</p><p class="small" style="color: var(--warning-text)">Overlaps with Team call</p></div></div><div class="w2c-ev"><span class="tm">15:30–16:30</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Team call">Team call</p><p class="small muted">Work</p></div></div><div class="w2c-ev"><span class="tm">18:00–19:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Gym">Gym</p><p class="small muted">Work</p></div></div></div>
+</section></div></div></div><div class="w2c-st"><p class="lbl">EMPTY · no events today</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-empty-s3">
+  <div class="sec-h"><h2 id="ag-empty-s3">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><div class="col" style="align-items: center; text-align: center; gap: 6px; padding: 24px 8px"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><p style="font-weight: 600">No events today</p><p class="small muted">Nothing on the calendars you shared. Enjoy the free day.</p></div></div>
+</section></div><div class="aura dark w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-empty-s4">
+  <div class="sec-h"><h2 id="ag-empty-s4">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><div class="col" style="align-items: center; text-align: center; gap: 6px; padding: 24px 8px"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><p style="font-weight: 600">No events today</p><p class="small muted">Nothing on the calendars you shared. Enjoy the free day.</p></div></div>
+</section></div></div></div><div class="w2c-st"><p class="lbl">LOADING · Refreshing agenda…</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-loading-s5">
+  <div class="sec-h"><h2 id="ag-loading-s5">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><p class="small muted" role="status">Refreshing agenda…</p><div class="w2c-ev"><div class="sk" style="width: 70%"></div><div class="col" style="gap: 6px"><div class="sk" style="width: 60%"></div><div class="sk" style="width: 30%; height: 10px"></div></div></div><div class="w2c-ev"><div class="sk" style="width: 70%"></div><div class="col" style="gap: 6px"><div class="sk" style="width: 45%"></div><div class="sk" style="width: 30%; height: 10px"></div></div></div><div class="w2c-ev"><div class="sk" style="width: 70%"></div><div class="col" style="gap: 6px"><div class="sk" style="width: 70%"></div><div class="sk" style="width: 30%; height: 10px"></div></div></div></div>
+</section></div><div class="aura dark w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-loading-s6">
+  <div class="sec-h"><h2 id="ag-loading-s6">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><p class="small muted" role="status">Refreshing agenda…</p><div class="w2c-ev"><div class="sk" style="width: 70%"></div><div class="col" style="gap: 6px"><div class="sk" style="width: 60%"></div><div class="sk" style="width: 30%; height: 10px"></div></div></div><div class="w2c-ev"><div class="sk" style="width: 70%"></div><div class="col" style="gap: 6px"><div class="sk" style="width: 45%"></div><div class="sk" style="width: 30%; height: 10px"></div></div></div><div class="w2c-ev"><div class="sk" style="width: 70%"></div><div class="col" style="gap: 6px"><div class="sk" style="width: 70%"></div><div class="sk" style="width: 30%; height: 10px"></div></div></div></div>
+</section></div></div></div><div class="w2c-st"><p class="lbl">ERROR · partial: some calendars couldn't be read</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-partial-s7">
+  <div class="sec-h"><h2 id="ag-partial-s7">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><div class="w2c-ev"><span class="tm">13:00–14:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Lunch with Marie">Lunch with Marie</p><p class="small muted">Family · Café Central</p></div></div><div class="w2c-ev"><span class="tm">18:00–19:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Gym">Gym</p><p class="small muted">Work</p></div></div><div class="banner warn" role="status" style="margin-top: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg><div class="col" style="gap: 8px"><div><b>Some calendars couldn't be read</b>Work events may be missing. The rest is up to date.</div><div><button class="btn secondary sm" type="button">Try again</button></div></div></div></div>
+</section></div><div class="aura dark w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-partial-s8">
+  <div class="sec-h"><h2 id="ag-partial-s8">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><div class="w2c-ev"><span class="tm">13:00–14:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Lunch with Marie">Lunch with Marie</p><p class="small muted">Family · Café Central</p></div></div><div class="w2c-ev"><span class="tm">18:00–19:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Gym">Gym</p><p class="small muted">Work</p></div></div><div class="banner warn" role="status" style="margin-top: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg><div class="col" style="gap: 8px"><div><b>Some calendars couldn't be read</b>Work events may be missing. The rest is up to date.</div><div><button class="btn secondary sm" type="button">Try again</button></div></div></div></div>
+</section></div></div></div><div class="w2c-st"><p class="lbl">LONG · long titles truncate (full title on hover), list scrolls</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-long-s9">
+  <div class="sec-h"><h2 id="ag-long-s9">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><div style="max-height: 260px; overflow: auto"><div class="w2c-ev"><span class="tm">All day</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Sam's birthday">Sam's birthday</p><p class="small muted">Birthdays</p></div></div><div class="w2c-ev"><span class="tm">13:00–14:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Lunch with Marie">Lunch with Marie</p><p class="small muted">Family · Café Central</p></div></div><div class="w2c-ev"><span class="tm">16:00–17:30</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Parent-teacher evening at Sint-Jozef primary school, room 2.14, bring the reading folder and the signed trip form">Parent-teacher evening at Sint-Jozef primary school, room 2.14, bring the reading folder and the signed trip form</p><p class="small muted">Family</p></div></div><div class="w2c-ev"><span class="tm">19:30–21:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Book club">Book club</p><p class="small muted">Book club</p></div></div></div><p class="tiny muted">12 events · scroll for more</p></div>
+</section></div><div class="aura dark w2c-cell"><section class="card col" style="gap: 8px" aria-labelledby="ag-long-s10">
+  <div class="sec-h"><h2 id="ag-long-s10">Today's agenda</h2><button class="iconbtn" type="button" aria-label="Refresh agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg></button></div><p class="small muted">Thursday 26 November · Berlin time · read-only preview</p>
+  <div><div style="max-height: 260px; overflow: auto"><div class="w2c-ev"><span class="tm">All day</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Sam's birthday">Sam's birthday</p><p class="small muted">Birthdays</p></div></div><div class="w2c-ev"><span class="tm">13:00–14:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Lunch with Marie">Lunch with Marie</p><p class="small muted">Family · Café Central</p></div></div><div class="w2c-ev"><span class="tm">16:00–17:30</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Parent-teacher evening at Sint-Jozef primary school, room 2.14, bring the reading folder and the signed trip form">Parent-teacher evening at Sint-Jozef primary school, room 2.14, bring the reading folder and the signed trip form</p><p class="small muted">Family</p></div></div><div class="w2c-ev"><span class="tm">19:30–21:00</span><div style="min-width: 0"><p class="w2c-tr" style="font-weight: 600" title="Book club">Book club</p><p class="small muted">Book club</p></div></div></div><p class="tiny muted">12 events · scroll for more</p></div>
+</section></div></div></div><h2 class="w2c-grp">CONN-12 · Advanced</h2><div class="w2c-st"><p class="lbl">SUCCESS · expanded</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><details class="details" open>
+  <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 16px; height: 16px"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>Advanced</summary>
+  <div class="db">
+    <dl class="kv" style="grid-template-columns: 160px minmax(0, 1fr)">
+      <dt>Google account</dt><dd style="overflow-wrap: anywhere">robin.hartley@example.com</dd>
+      <dt>Permission</dt><dd>See your calendars and events (read-only)</dd>
+      <dt>Connected</dt><dd>12 November, 09:14</dd>
+      <dt>Last checked</dt><dd>Today, 14:02</dd>
+      <dt>Status code</dt><dd class="mono">connected · reads enabled</dd>
+      <dt>Available actions</dt><dd class="mono">reauthorize, disconnect</dd>
+      <dt>Connection ID</dt><dd class="mono" style="overflow-wrap: anywhere">conn_01JD7Q2W8ZK4M3R6T9V0XB5YHN</dd>
+    </dl>
+  </div>
+</details></div><div class="aura dark w2c-cell"><details class="details" open>
+  <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 16px; height: 16px"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>Advanced</summary>
+  <div class="db">
+    <dl class="kv" style="grid-template-columns: 160px minmax(0, 1fr)">
+      <dt>Google account</dt><dd style="overflow-wrap: anywhere">robin.hartley@example.com</dd>
+      <dt>Permission</dt><dd>See your calendars and events (read-only)</dd>
+      <dt>Connected</dt><dd>12 November, 09:14</dd>
+      <dt>Last checked</dt><dd>Today, 14:02</dd>
+      <dt>Status code</dt><dd class="mono">connected · reads enabled</dd>
+      <dt>Available actions</dt><dd class="mono">reauthorize, disconnect</dd>
+      <dt>Connection ID</dt><dd class="mono" style="overflow-wrap: anywhere">conn_01JD7Q2W8ZK4M3R6T9V0XB5YHN</dd>
+    </dl>
+  </div>
+</details></div></div></div><div class="w2c-st"><p class="lbl">LONG · ids and emails wrap</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><details class="details" open>
+  <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 16px; height: 16px"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>Advanced</summary>
+  <div class="db">
+    <dl class="kv" style="grid-template-columns: 160px minmax(0, 1fr)">
+      <dt>Google account</dt><dd style="overflow-wrap: anywhere">robin.hartley.family.calendar.account@example.com</dd>
+      <dt>Permission</dt><dd>See your calendars and events (read-only)</dd>
+      <dt>Connected</dt><dd>12 November, 09:14</dd>
+      <dt>Last checked</dt><dd>Today, 14:02</dd>
+      <dt>Status code</dt><dd class="mono">connected · reads enabled</dd>
+      <dt>Available actions</dt><dd class="mono">reauthorize, disconnect</dd>
+      <dt>Connection ID</dt><dd class="mono" style="overflow-wrap: anywhere">conn_01JD7Q2W8ZK4M3R6T9V0XB5YHN-google-calendar-primary-readonly</dd>
+    </dl>
+  </div>
+</details></div><div class="aura dark w2c-cell"><details class="details" open>
+  <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 16px; height: 16px"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>Advanced</summary>
+  <div class="db">
+    <dl class="kv" style="grid-template-columns: 160px minmax(0, 1fr)">
+      <dt>Google account</dt><dd style="overflow-wrap: anywhere">robin.hartley.family.calendar.account@example.com</dd>
+      <dt>Permission</dt><dd>See your calendars and events (read-only)</dd>
+      <dt>Connected</dt><dd>12 November, 09:14</dd>
+      <dt>Last checked</dt><dd>Today, 14:02</dd>
+      <dt>Status code</dt><dd class="mono">connected · reads enabled</dd>
+      <dt>Available actions</dt><dd class="mono">reauthorize, disconnect</dd>
+      <dt>Connection ID</dt><dd class="mono" style="overflow-wrap: anywhere">conn_01JD7Q2W8ZK4M3R6T9V0XB5YHN-google-calendar-primary-readonly</dd>
+    </dl>
+  </div>
+</details></div></div></div><div class="w2c-st"><p class="lbl">NO PERMISSION · hidden</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card" aria-labelledby="cp-noperm-s15">
+  <div class="row wrap" style="gap: 16px; align-items: flex-start"><div class="ico accent" style="width: 44px; height: 44px; flex: 0 0 44px; border-radius: 12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>
+  <div class="col" style="gap: 4px; min-width: 0; flex: 1 1 220px"><div class="row wrap" style="gap: 10px"><h2 id="cp-noperm-s15">Google Calendar</h2><span class="pill ok">Connected</span></div><p class="small muted">Aura can read, never change, the owner's events. 3 calendars are shared with Aura.</p></div></div>
+  <div class="row wrap" style="gap: 8px; margin-top: 16px; padding-left: 60px"><span class="small muted"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 14px; height: 14px; vertical-align: -2px"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Only the owner can change this connection.</span></div>
+</section><p class="small muted">Not the owner: no Advanced section on this page.</p></div><div class="aura dark w2c-cell"><section class="card" aria-labelledby="cp-noperm-s16">
+  <div class="row wrap" style="gap: 16px; align-items: flex-start"><div class="ico accent" style="width: 44px; height: 44px; flex: 0 0 44px; border-radius: 12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>
+  <div class="col" style="gap: 4px; min-width: 0; flex: 1 1 220px"><div class="row wrap" style="gap: 10px"><h2 id="cp-noperm-s16">Google Calendar</h2><span class="pill ok">Connected</span></div><p class="small muted">Aura can read, never change, the owner's events. 3 calendars are shared with Aura.</p></div></div>
+  <div class="row wrap" style="gap: 8px; margin-top: 16px; padding-left: 60px"><span class="small muted"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 14px; height: 14px; vertical-align: -2px"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Only the owner can change this connection.</span></div>
+</section><p class="small muted">Not the owner: no Advanced section on this page.</p></div></div></div><h2 class="w2c-grp">CONN-13 · Used by</h2><div class="w2c-st"><p class="lbl">SUCCESS · briefing names</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-normal-s17">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-normal-s17" style="font-size: 15px">Used by</h2></div><div class="col" style="gap: 8px"><a class="row between small" href="#"><span>Morning briefing</span><span class="muted">Every day 07:30</span></a><a class="row between small" href="#"><span>Weekly planning</span><span class="muted">Sundays 18:00</span></a></div>
+</section></div><div class="aura dark w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-normal-s18">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-normal-s18" style="font-size: 15px">Used by</h2></div><div class="col" style="gap: 8px"><a class="row between small" href="#"><span>Morning briefing</span><span class="muted">Every day 07:30</span></a><a class="row between small" href="#"><span>Weekly planning</span><span class="muted">Sundays 18:00</span></a></div>
+</section></div></div></div><div class="w2c-st"><p class="lbl">EMPTY</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-empty-s19">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-empty-s19" style="font-size: 15px">Used by</h2></div><p class="small muted">No briefings use this calendar. <a href="#">New briefing</a></p>
+</section></div><div class="aura dark w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-empty-s20">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-empty-s20" style="font-size: 15px">Used by</h2></div><p class="small muted">No briefings use this calendar. <a href="#">New briefing</a></p>
+</section></div></div></div><div class="w2c-st"><p class="lbl">LOADING</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-loading-s21">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-loading-s21" style="font-size: 15px">Used by</h2></div><div class="col" style="gap: 10px" aria-busy="true"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 40%"></div></div>
+</section></div><div class="aura dark w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-loading-s22">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-loading-s22" style="font-size: 15px">Used by</h2></div><div class="col" style="gap: 10px" aria-busy="true"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 40%"></div></div>
+</section></div></div></div><div class="w2c-st"><p class="lbl">ERROR · quiet</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-error-s23">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-error-s23" style="font-size: 15px">Used by</h2></div><p class="small muted">Couldn't load briefings. <a href="#">Try again</a></p>
+</section></div><div class="aura dark w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-error-s24">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-error-s24" style="font-size: 15px">Used by</h2></div><p class="small muted">Couldn't load briefings. <a href="#">Try again</a></p>
+</section></div></div></div><div class="w2c-st"><p class="lbl">LONG · max 5, then See all</p>
+<div class="w2c-pair"><div class="aura w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-long-s25">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-long-s25" style="font-size: 15px">Used by</h2></div><div class="col" style="gap: 8px"><a class="row between small" href="#"><span>Morning briefing</span><span class="muted">Every day 07:30</span></a><a class="row between small" href="#"><span>Weekly planning</span><span class="muted">Sundays 18:00</span></a><a class="row between small" href="#"><span>School run check</span><span class="muted">Weekdays 07:00</span></a><a class="row between small" href="#"><span>Football weekend</span><span class="muted">Fridays 17:00</span></a><a class="row between small" href="#"><span>Monthly bills reminder</span><span class="muted">1st of the month</span></a></div><a class="small" href="#" style="display: inline-block; margin-top: 8px">See all 7 briefings</a>
+</section></div><div class="aura dark w2c-cell"><section class="card flat col" style="gap: 10px" aria-labelledby="ub-long-s26">
+  <div class="row" style="gap: 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 18px; height: 18px"><path d="M4 4h12v16H6a2 2 0 0 1-2-2Z"/><path d="M16 8h4v10a2 2 0 0 1-2 2M8 8h4M8 12h4M8 16h4"/></svg><h2 id="ub-long-s26" style="font-size: 15px">Used by</h2></div><div class="col" style="gap: 8px"><a class="row between small" href="#"><span>Morning briefing</span><span class="muted">Every day 07:30</span></a><a class="row between small" href="#"><span>Weekly planning</span><span class="muted">Sundays 18:00</span></a><a class="row between small" href="#"><span>School run check</span><span class="muted">Weekdays 07:00</span></a><a class="row between small" href="#"><span>Football weekend</span><span class="muted">Fridays 17:00</span></a><a class="row between small" href="#"><span>Monthly bills reminder</span><span class="muted">1st of the month</span></a></div><a class="small" href="#" style="display: inline-block; margin-top: 8px">See all 7 briefings</a>
+</section></div></div></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":4830}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
