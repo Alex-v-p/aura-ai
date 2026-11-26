@@ -799,6 +799,8 @@ class ComposeTopologyTests(unittest.TestCase):
 
         source = ROOT / "services/aura-core/src/aura_core"
         text = "\n".join(path.read_text(encoding="utf-8") for path in source.rglob("*.py"))
+        subjects = set(re.findall(r'"(aura\.[a-z_]+(?:\.[a-z_]+)*\.v1)"', text))
+        all_subjects = set(subjects)
         durables = set(re.findall(r'durable(?::\s*str)?\s*=\s*"(aura-core-[a-z-]+)"', text))
         durables -= {"aura-core-evaluation-runner", "aura-core-evaluation-cancellation"}
         durables.discard("aura-core-json-event-consumer")
@@ -811,14 +813,20 @@ class ComposeTopologyTests(unittest.TestCase):
             for prefix in ("INFO", "MSG.NEXT"):
                 self.assertIn(f"\\$JS.API.CONSUMER.{prefix}.AURA_RUNS.{durable}", publish_allow)
             self.assertIn(f"\\$JS.ACK.AURA_RUNS.{durable}.>", publish_allow)
-            self.assertTrue(
-                any(
-                    entry.startswith(f"\\$JS.API.CONSUMER.CREATE.AURA_RUNS.{durable}.")
-                    for entry in publish_allow
-                ),
-                durable,
-            )
-        subjects = set(re.findall(r'"(aura\.[a-z_]+(?:\.[a-z_]+)*\.v1)"', text))
+            create = f"\\$JS.API.CONSUMER.CREATE.AURA_RUNS.{durable}."
+            filters = [e[len(create):] for e in publish_allow if e.startswith(create)]
+            self.assertEqual(1, len(filters), durable)
+            self.assertIn(filters[0], all_subjects, durable)
+        allowed_wildcards = {
+            "aura.runs.>",
+            "aura.approvals.>",
+            "aura.notifications.>",
+            "aura.artifacts.>",
+            "_INBOX.>",
+        }
+        for entry in publish_allow + subscribe_allow:
+            if entry.endswith(">") and entry not in allowed_wildcards:
+                self.assertRegex(entry, r"^\\\$JS\.ACK\.AURA_RUNS\.aura-core-[a-z-]+\.>$")
         subjects = {
             s for s in subjects
             if not s.startswith("aura.evaluation.") and s != "aura.runs.evidence.v1"
