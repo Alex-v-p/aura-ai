@@ -16,3 +16,5 @@ __pycache__/
 .claude/worktrees/
 .claude/settings.local.json
 .claude/worktree-ports.json
+# Local Ollama relay pid (Windows fallback)
+.local-ollama-relay.pid
