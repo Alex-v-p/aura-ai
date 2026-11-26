@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Design coverage</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.cov td{font-size:12px;padding:8px 10px;vertical-align:top}
+.cov th{padding:8px 10px;font-size:11px}
+.cov td.st{font-size:11px;color:var(--text-muted);max-width:120px}
+.cov td.st.na{opacity:.6}
+.cov .scr{font-weight:650;font-size:13px}
+</style>
+</helmet>
+<div class="aura" style="min-height: 900px">
+<div style="max-width: 1220px; margin: 0 auto; padding: 40px 30px; display: flex; flex-direction: column; gap: 24px">
+<div><p class="muted small">Coverage</p><h1 style="font-size: 32px; font-weight: 700">Design coverage</h1><p class="muted" style="max-width: 76ch; margin-top: 6px">Every screen of both apps, state by state, with where each action leads. Same source as <span class="mono">docs/redesign/coverage.md</span>. One board per area follows.</p></div>
+<div class="grid4 keep2"><div class="card"><p class="muted small">Rows</p><p style="font-size: 30px; font-weight: 700" class="num">377</p></div><div class="card"><p class="muted small">Designed</p><p style="font-size: 30px; font-weight: 700; color: var(--success-text)" class="num">377</p></div><div class="card"><p class="muted small">Partial</p><p style="font-size: 30px; font-weight: 700; color: var(--warning-text)" class="num">0</p></div><div class="card"><p class="muted small">Missing</p><p style="font-size: 30px; font-weight: 700; color: var(--danger-text)" class="num">0</p></div></div>
+<div class="tbl-box"><table class="tbl"><thead><tr><th>Area</th><th class="r">Rows</th><th class="r">Designed</th><th class="r">Partial</th><th class="r">Missing</th><th>Board</th></tr></thead><tbody>
+<tr><td>Today + Chats</td><td class="r num">47</td><td class="r num">47</td><td class="r num">0</td><td class="r num">0</td><td><a href="Coverage01.dc.html">Open</a></td></tr>
+<tr><td>Library: Research, Files, Made by Aura</td><td class="r num">39</td><td class="r num">39</td><td class="r num">0</td><td class="r num">0</td><td><a href="Coverage02.dc.html">Open</a></td></tr>
+<tr><td>Assistants and Personalities</td><td class="r num">37</td><td class="r num">37</td><td class="r num">0</td><td class="r num">0</td><td><a href="Coverage03.dc.html">Open</a></td></tr>
+<tr><td>Memory and Tasks</td><td class="r num">46</td><td class="r num">46</td><td class="r num">0</td><td class="r num">0</td><td><a href="Coverage04.dc.html">Open</a></td></tr>
+<tr><td>Automations: Reminders, Briefings, Workflows</td><td class="r num">60</td><td class="r num">60</td><td class="r num">0</td><td class="r num">0</td><td><a href="Coverage05.dc.html">Open</a></td></tr>
+<tr><td>Inbox, Connections, Settings and app shell</td><td class="r num">51</td><td class="r num">51</td><td class="r num">0</td><td class="r num">0</td><td><a href="Coverage06.dc.html">Open</a></td></tr>
+<tr><td>Observatory: shell, Health, Problems</td><td class="r num">48</td><td class="r num">48</td><td class="r num">0</td><td class="r num">0</td><td><a href="https://claude.ai/artifact/27WA7VqgVgcLR6vf3UnLaz#artboard-Coverage07" target="_blank" rel="noopener">Open (Observatory canvas)</a></td></tr>
+<tr><td>Observatory: Quality, Experiments, More</td><td class="r num">49</td><td class="r num">49</td><td class="r num">0</td><td class="r num">0</td><td><a href="https://claude.ai/artifact/27WA7VqgVgcLR6vf3UnLaz#artboard-Coverage08" target="_blank" rel="noopener">Open (Observatory canvas)</a></td></tr>
+</tbody></table></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

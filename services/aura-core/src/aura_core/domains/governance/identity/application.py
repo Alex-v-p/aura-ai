@@ -156,25 +156,7 @@ class LoginService:
         previous_session: str | None,
         browser_binding: str | None,
     ) -> LoginCompletion:
-        saved = await self.states.consume(state)
-        if saved is None:
-            await self.audit.record_auth_audit(
-                "auth.login", "denied", metadata={"reason": "invalid_state"}
-            )
-            raise InvalidLoginState("invalid authentication state")
-        # The state is consumed before this check so a mismatched browser burns it.
-        if (
-            not browser_binding
-            or not saved.browser_binding_hash
-            or not saved.code_verifier
-            or not hmac.compare_digest(
-                browser_binding_digest(browser_binding), saved.browser_binding_hash
-            )
-        ):
-            await self.audit.record_auth_audit(
-                "auth.login", "denied", metadata={"reason": "browser_binding_mismatch"}
-            )
-            raise InvalidLoginState("invalid authentication state")
+        saved = await self._consume_bound_state(state, browser_binding)
         if not self.configuration.configured:
             await self.audit.record_auth_audit(
                 "auth.login", "denied", metadata={"reason": "provider_not_configured"}
@@ -201,6 +183,53 @@ class LoginService:
             subject=identity.subject,
         )
         return LoginCompletion(saved.return_to, session_id)
+
+    async def reject_provider_error(
+        self, state: str, browser_binding: str | None, error_code: str
+    ) -> None:
+        """Burn the pending login for a provider ``error=`` callback and audit it.
+
+        ``error_code`` must already be normalized to a closed vocabulary by the
+        caller; provider free text is never passed in. Raises
+        ``InvalidLoginState`` for an unknown, reused, or foreign-browser state.
+        """
+        extra = {"provider_error": error_code}
+        await self._consume_bound_state(state, browser_binding, extra)
+        await self.audit.record_auth_audit(
+            "auth.login",
+            "denied",
+            metadata={"reason": "provider_error", **extra},
+        )
+
+    async def _consume_bound_state(
+        self,
+        state: str,
+        browser_binding: str | None,
+        audit_metadata: dict[str, object] | None = None,
+    ) -> OidcLoginState:
+        extra = audit_metadata or {}
+        saved = await self.states.consume(state)
+        if saved is None:
+            await self.audit.record_auth_audit(
+                "auth.login", "denied", metadata={"reason": "invalid_state", **extra}
+            )
+            raise InvalidLoginState("invalid authentication state")
+        # The state is consumed before this check so a mismatched browser burns it.
+        if (
+            not browser_binding
+            or not saved.browser_binding_hash
+            or not saved.code_verifier
+            or not hmac.compare_digest(
+                browser_binding_digest(browser_binding), saved.browser_binding_hash
+            )
+        ):
+            await self.audit.record_auth_audit(
+                "auth.login",
+                "denied",
+                metadata={"reason": "browser_binding_mismatch", **extra},
+            )
+            raise InvalidLoginState("invalid authentication state")
+        return saved
 
     async def logout(self, session_id: str | None) -> None:
         session = await self.sessions.get(session_id)

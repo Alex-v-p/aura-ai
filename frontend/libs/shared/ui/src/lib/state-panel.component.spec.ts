@@ -1,3 +1,4 @@
+import { Component } from '@angular/core';
 import { getTestBed, TestBed } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -5,6 +6,13 @@ import { AURA_ICONS } from './icon.component';
 import { StatePanelComponent, resolveStateIcon, sanitizeReference } from './state-panel.component';
 
 getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
+
+@Component({
+  standalone: true,
+  imports: [StatePanelComponent],
+  template: `<aura-state-panel title="Static title" /><aura-state-panel title="Second" />`,
+})
+class StaticTitleHostComponent {}
 
 function render(inputs: Record<string, unknown>) {
   const fixture = TestBed.createComponent(StatePanelComponent);
@@ -32,6 +40,19 @@ describe('StatePanelComponent', () => {
     expect(section.getAttribute('aria-labelledby')).toBe('h1x');
     expect(el.querySelector('h2')?.textContent).toContain('Observatory unavailable');
     expect(el.querySelector('svg')?.children.length).toBe(AURA_ICONS['circle-alert'].length);
+  });
+
+  it('does not turn a static title into a host tooltip and gives each panel its own heading id', () => {
+    const fixture = TestBed.createComponent(StaticTitleHostComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const hosts = Array.from(el.querySelectorAll('aura-state-panel'));
+    expect(hosts.every((h) => !h.hasAttribute('title'))).toBe(true);
+    expect(hosts[0].querySelector('h2')?.textContent).toContain('Static title');
+    const ids = hosts.map((h) => h.querySelector('h2')?.id ?? '');
+    expect(ids.every((id) => /^state-panel-\d+$/.test(id))).toBe(true);
+    expect(new Set(ids).size).toBe(2);
+    expect(hosts[0].querySelector('section')?.getAttribute('aria-labelledby')).toBe(ids[0]);
   });
 
   it('renders the centered layout and an h3 when asked', () => {

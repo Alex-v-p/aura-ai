@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aura answering</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2chat .lnk{display:inline-flex;align-items:center;min-height:24px;padding:2px 4px;border:0;background:none;border-radius:6px;font:inherit;font-size:13px;color:var(--accent-text);cursor:pointer;white-space:nowrap}
+.w2chat .lnk:hover{background:var(--surface-subtle)}
+.w2chat a.tl{display:inline-flex;align-items:center;min-height:24px;padding:2px 4px;border-radius:6px}
+.w2chat .app{position:relative}
+.w2chat .chat{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.w2chat .chat-h{height:56px;display:flex;align-items:center;gap:10px;padding:0 24px;border-bottom:1px solid var(--border)}
+.w2chat .chat-h h1{font-size:16px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2chat .thread{flex:1;padding:28px 24px 16px;display:flex;flex-direction:column;gap:28px;max-width:760px;width:100%;margin:0 auto}
+.w2chat .u{align-self:flex-end;max-width:80%;background:var(--surface-subtle);border-radius:16px 16px 4px 16px;padding:12px 16px;font-size:15px}
+.w2chat .a{display:flex;gap:12px;align-items:flex-start}
+.w2chat .a > .brand-mark{width:28px;height:28px;flex:0 0 28px;font-size:14px}
+.w2chat .a .body{display:flex;flex-direction:column;gap:12px;min-width:0;flex:1 1 auto;font-size:15px}
+.w2chat .a .body ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.w2chat .cite{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:5px;background:var(--accent-subtle);color:var(--accent-text);font-size:11px;font-weight:700;vertical-align:2px}
+.w2chat .acts{display:flex;gap:2px;align-items:center;flex-wrap:wrap}
+.w2chat .acts button{height:30px;padding:0 8px;border:0;background:none;color:var(--text-muted);font:inherit;font-size:13px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.w2chat .acts button:hover{background:var(--surface-subtle);color:var(--text)}
+.w2chat .acts button[disabled]{opacity:.5;cursor:not-allowed}
+.w2chat .acts svg{width:15px;height:15px}
+.w2chat .step{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);font-size:14px}
+.w2chat .step > svg{width:16px;height:16px;color:var(--success);flex:0 0 16px}
+.w2chat .steps{border:1px solid var(--border);border-radius:12px;background:var(--surface);font-size:14px;overflow:hidden}
+.w2chat .steps-h{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)}
+.w2chat .steps ol{list-style:none;margin:0;padding:6px 14px 10px;display:flex;flex-direction:column;gap:2px}
+.w2chat .steps li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:start;padding:6px 0}
+.w2chat .steps li svg{width:16px;height:16px;margin-top:2px}
+.w2chat .ok-i{color:var(--success)}
+.w2chat .bad-i{color:var(--danger)}
+.w2chat .warn-i{color:var(--warning)}
+.w2chat .run-i{color:var(--info)}
+.w2chat .mut-i{color:var(--text-muted)}
+.w2chat .confirm{border:1px solid var(--control-border);border-radius:12px;padding:14px 16px;background:var(--surface);display:flex;flex-direction:column;gap:10px}
+.w2chat .composer-wrap{padding:12px 24px 20px;max-width:808px;width:100%;margin:0 auto}
+.w2chat .composer{border:1px solid var(--control-border);border-radius:16px;background:var(--surface);padding:12px 12px 10px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-sm)}
+.w2chat .composer.off{background:var(--surface-subtle);border-color:var(--border);box-shadow:none}
+.w2chat .composer textarea{border:0;resize:none;background:transparent;font:inherit;font-size:15px;color:var(--text);outline:none;min-height:48px;width:100%}
+.w2chat .composer textarea[disabled]{color:var(--text-muted)}
+.w2chat .ctool{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font:inherit;font-size:13px;color:var(--text);cursor:pointer;white-space:nowrap}
+.w2chat .ctool svg{width:15px;height:15px}
+.w2chat .ctool[disabled]{opacity:.55;cursor:not-allowed}
+.w2chat .ctool.open{border-color:var(--accent);background:var(--accent-subtle);color:var(--accent-text)}
+.w2chat .ctool .bang{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:999px;background:var(--warning);color:var(--surface);font-size:11px;font-weight:800}
+.w2chat .mem{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted);flex-wrap:wrap}
+.w2chat .mem svg{width:14px;height:14px}
+.w2chat .disc{text-align:center;margin-top:8px}
+.w2chat .vl{display:flex;align-items:center;gap:10px;padding:12px 24px;font-size:13px;font-weight:700;color:var(--text);background:var(--surface-sunken);border-bottom:1px solid var(--border);border-top:1px solid var(--border)}
+.w2chat .vl b{display:inline-flex;width:22px;height:22px;border-radius:999px;background:var(--text);color:var(--canvas);align-items:center;justify-content:center;font-size:12px}
+.w2chat .vl span{font-weight:500;color:var(--text-muted)}
+.w2chat .scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:5}
+.w2chat.dark .scrim{background:rgb(0 0 0 / .62)}
+.w2chat .dlg{position:absolute;z-index:6;left:50%;top:64px;transform:translateX(-50%);width:600px;max-width:calc(100% - 32px);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);display:flex;flex-direction:column;overflow:hidden;color:var(--text)}
+.w2chat .dlg-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px 12px}
+.w2chat .dlg-h h2{font-size:18px;font-weight:650}
+.w2chat .dlg-b{padding:4px 24px 20px;display:flex;flex-direction:column;gap:14px}
+.w2chat .dlg-f{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:14px 24px;border-top:1px solid var(--border);background:var(--surface-subtle)}
+.w2chat .pop{position:absolute;z-index:6;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column;color:var(--text)}
+.w2chat .pop.inflow{position:relative;z-index:auto}
+.w2chat .mi{display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 10px;border:0;background:none;border-radius:8px;font:inherit;font-size:14px;color:var(--text);cursor:pointer;text-align:left;width:100%}
+.w2chat .mi > svg{width:16px;height:16px;color:var(--text-muted);flex:0 0 16px}
+.w2chat .mi:hover,.w2chat .mi.hl{background:var(--surface-subtle)}
+.w2chat .mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.w2chat .mi.sel{background:var(--accent-subtle);color:var(--accent-text)}
+.w2chat .mi.sel > svg{color:var(--accent-text)}
+.w2chat .mi[disabled]{color:var(--text-muted);cursor:not-allowed}
+.w2chat .mi .tx{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.w2chat .mi .tx b{font-weight:600}
+.w2chat .mi .d{display:block;font-size:12px;color:var(--text-muted);font-weight:400}
+.w2chat .mi .tick{margin-left:auto;width:16px;height:16px;color:var(--accent-text)}
+.w2chat .msep{height:1px;background:var(--border);margin:6px 4px}
+.w2chat .mhead{font-size:12px;font-weight:600;color:var(--text-muted);padding:8px 10px 4px}
+.w2chat .attc{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 4px 0 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle);font-size:13px;max-width:260px}
+.w2chat .attc > svg{width:15px;height:15px;color:var(--text-muted);flex:0 0 15px}
+.w2chat .attc .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2chat .attc button{width:28px;height:28px;border:0;background:none;border-radius:6px;color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 28px}
+.w2chat .attc button svg{width:14px;height:14px}
+.w2chat .attc.bad{border-color:var(--danger);background:var(--danger-surface);color:var(--danger-text)}
+.w2chat .uprow{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 10px;align-items:center;font-size:13px;padding:8px 0;border-top:1px solid var(--border)}
+.w2chat .uprow:first-child{border-top:0}
+.w2chat .uprow > svg{width:16px;height:16px;color:var(--text-muted)}
+.w2chat .uprow .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2chat .uprow .sub{grid-column:2 / 4;display:flex;align-items:center;gap:10px}
+.w2chat .bar{flex:1 1 auto;height:6px;border-radius:99px;background:var(--surface-sunken);overflow:hidden;min-width:60px}
+.w2chat .bar i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.w2chat .dots{display:inline-flex;gap:4px;align-items:center}
+.w2chat .dots i{width:7px;height:7px;border-radius:999px;background:var(--text-muted);display:block}
+.w2chat .dots i:nth-child(2){opacity:.6}
+.w2chat .dots i:nth-child(3){opacity:.3}
+.w2chat .caret{display:inline-block;width:8px;height:18px;background:var(--accent);vertical-align:-3px;border-radius:2px;margin-left:2px}
+.w2chat .rcard{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.w2chat .rcard .grow{display:flex;flex-direction:column;gap:6px}
+.w2chat .srcs{display:flex;flex-direction:column;gap:8px}
+.w2chat .srcs .lbl{font-size:12px;font-weight:600;color:var(--text-muted)}
+.w2chat .wsrc{display:flex;align-items:center;gap:10px;font-size:13px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text)}
+.w2chat .wsrc svg{width:15px;height:15px;color:var(--text-muted);flex:0 0 15px}
+.w2chat .wsrc .dom{color:var(--text-muted);margin-left:auto;white-space:nowrap}
+.w2chat .wsrc.gone{background:var(--surface-subtle);color:var(--text-muted);border-style:dashed}
+.w2chat .chip.gone{border-style:dashed;color:var(--text-muted);background:var(--surface-subtle)}
+.w2chat .sw{display:inline-flex;align-items:center;gap:2px;font-size:13px;color:var(--text-muted)}
+.w2chat .sw button{width:28px;height:28px;border:0;background:none;border-radius:6px;color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.w2chat .sw button[disabled]{opacity:.4;cursor:not-allowed}
+.w2chat .sw svg{width:15px;height:15px}
+.w2chat .sw .pos{min-width:84px;text-align:center;font-variant-numeric:tabular-nums}
+.w2chat .tmark{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--text-muted)}
+.w2chat .tmark::before,.w2chat .tmark::after{content:'';flex:1;height:1px;background:var(--border)}
+.w2chat .flag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--warning-text);background:var(--warning-surface);border-radius:999px;padding:2px 10px;align-self:flex-start}
+.w2chat .flag.neutral{color:var(--text-muted);background:var(--surface-sunken)}
+.w2chat .flag svg{width:13px;height:13px}
+.w2chat .thumb{border-radius:10px;border:1px solid var(--border);overflow:hidden;background:var(--surface-sunken);display:flex;align-items:center;justify-content:center;color:var(--text-muted)}
+.w2chat .ph-img{background:linear-gradient(160deg,var(--info-surface),var(--accent-subtle))}
+.w2chat .ph-img2{background:linear-gradient(160deg,var(--success-surface),var(--warning-surface))}
+.w2chat .ph-img3{background:linear-gradient(160deg,var(--surface-sunken),var(--info-surface))}
+.w2chat .tabs-sm .tab{height:36px}
+.w2chat .dlg .tabs,.w2chat .pop .tabs,.w2chat .sheet .tabs{overflow:visible}
+.w2chat .drop{border:2px dashed var(--control-border);border-radius:var(--r-md);padding:24px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;background:var(--surface)}
+.w2chat .pickrow{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.w2chat .pickrow.on{border-color:var(--accent);background:var(--accent-subtle)}
+.w2chat .pickrow input{width:18px;height:18px;accent-color:var(--accent);flex:0 0 18px}
+.w2chat .grp{font-size:12px;font-weight:600;color:var(--text-muted);padding:16px 4px 6px}
+.w2chat .rowx{display:flex;align-items:center;gap:14px;padding:12px 16px;border-top:1px solid var(--border);min-height:60px;position:relative}
+.w2chat .rowx:first-child{border-top:0}
+.w2chat .rowx .t{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2chat .rowx .s{font-size:13px;color:var(--text-muted)}
+.w2chat .rowx.cur{background:var(--surface-subtle)}
+.w2chat .rowx.arch .t{color:var(--text-muted)}
+.w2chat .fbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.w2chat .fbar .search{flex:1 1 280px;max-width:none}
+.w2chat .fbar .search input{border:0;background:transparent;font:inherit;font-size:14px;color:var(--text);outline:none;flex:1;min-width:0}
+.w2chat .chip.act{border-color:var(--accent);background:var(--accent-subtle);color:var(--accent-text)}
+.w2chat .tgl{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:13px;font-weight:500}
+.w2chat .tgl input{width:16px;height:16px;accent-color:var(--accent)}
+.w2chat .sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--surface-raised);border-radius:var(--r-xl) var(--r-xl) 0 0;box-shadow:var(--shadow-md);display:flex;flex-direction:column;max-height:88%;color:var(--text)}
+.w2chat .sheet.full{top:0;max-height:none;border-radius:0}
+.w2chat .grab{width:40px;height:4px;border-radius:999px;background:var(--border);margin:8px auto 0}
+.w2chat .sheet-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px 10px 20px;border-bottom:1px solid var(--border)}
+.w2chat .sheet-h h2{font-size:16px;font-weight:650}
+.w2chat .sheet-b{padding:16px 20px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.w2chat .sheet .mi{min-height:48px;font-size:15px}
+.w2chat .phone{height:812px;overflow:hidden;position:relative}
+.w2chat .tipbox{position:absolute;z-index:6;background:var(--text);color:var(--canvas);font-size:12px;border-radius:6px;padding:6px 8px;box-shadow:var(--shadow-md);max-width:280px}
+.w2chat .jump{align-self:center;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface-raised);box-shadow:var(--shadow-md);font:inherit;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
+.w2chat .jump svg{width:14px;height:14px}
+.w2chat .codeb{background:var(--surface-sunken);border-radius:10px;padding:12px 14px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;overflow-x:auto;white-space:pre;margin:0;color:var(--text)}
+.w2chat .thinking{border:1px solid var(--border);border-radius:12px;background:var(--surface-subtle)}
+.w2chat .thinking summary{padding:10px 14px;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer;list-style:none;display:flex;gap:8px;align-items:center}
+.w2chat .thinking pre{margin:0;padding:0 14px 12px;font-family:inherit;font-size:13px;color:var(--text-muted);white-space:pre-wrap}
+.w2chat .note{font-size:13px;color:var(--text-muted)}
+.w2chat .rcard2{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.w2chat .kv2{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 12px;font-size:13px}
+.w2chat .kv2 dt{color:var(--text-muted)}
+.w2chat .kv2 dd{margin:0}
+.w2chat .tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.w2chat .tl li{display:flex;align-items:center;gap:8px}
+.w2chat .tl li svg{width:15px;height:15px;flex:0 0 15px}
+.w2chat .sk2{background:var(--surface-sunken);border-radius:6px;height:12px}
+.w2chat .sdot{width:8px;height:8px;border-radius:999px;background:var(--info);display:inline-block;flex:0 0 8px}
+.w2chat .center{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:64px 24px;max-width:520px;margin:0 auto}
+.w2chat .center .ico{width:56px;height:56px;border-radius:16px}
+.w2chat .center .ico svg{width:24px;height:24px}
+.w2chat .center h2{font-size:22px;font-weight:700}
+.w2chat .strip{display:flex;align-items:center;gap:10px;padding:10px 24px;font-size:14px;background:var(--warning-surface);color:var(--warning-text);border-bottom:1px solid var(--border)}
+.w2chat .strip svg{width:18px;height:18px;flex:0 0 18px}
+.w2chat .strip.info{background:var(--info-surface);color:var(--info-text)}
+.w2chat .strip.ok{background:var(--success-surface);color:var(--success-text)}
+.w2chat .toastw{position:absolute;left:50%;transform:translateX(-50%);bottom:28px;z-index:7}
+.w2chat .formrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@container (max-width: 760px){
+ .w2chat .chat-h{padding:0 12px}
+ .w2chat .thread{padding:20px 16px 12px}
+ .w2chat .composer-wrap{padding:8px 12px 12px}
+ .w2chat .u{max-width:90%}
+ .w2chat .pop.desk,.w2chat .dlg.desk,.w2chat .scrim.desk{display:none}
+ .w2chat .rowx .more{width:44px;height:44px}
+ .w2chat .vl{padding:10px 16px}
+}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="vl"><b>1</b>Aura is answering <span>· live steps, model thinking, research card, streamed text, Stop</span></div><div class="app" style="min-height: 900px"><nav class="side" aria-label="Main">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span>Aura</a>
+  <a class="btn primary" href="#" style="margin: 0 2px 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Today</a>
+  <a class="nav on" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Chats</a>
+  <div class="recent" aria-label="Recent chats"><a href="#" class="on" aria-current="page" style="padding-left: 38px; display: flex; align-items: center; gap: 8px"><span style="overflow: hidden; text-overflow: ellipsis">Best e-bikes under €2,000</span><span class="sdot" title="Answering" style="margin-left: auto"></span><span class="sr-only">, answering</span></a><a href="#" style="padding-left: 38px">Energy contract comparison</a><a href="#" style="padding-left: 38px">Plan for the garden shed</a><a href="#" style="padding-left: 38px">Summarise the board minutes</a><a href="#" style="padding-left: 38px; color: var(--text-muted)">All chats</a></div>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Library</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Automations</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Assistants</a>
+  <a class="nav" href="#" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox<span class="count">2</span></a>
+  <div class="side-foot">
+    <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    <a class="nav" href="#"><span class="avatar" style="width: 24px; height: 24px; font-size: 11px">O</span>Owner<span class="hint">Theme: automatic</span></a>
+  </div>
+</nav><main class="main" style="flex-direction: row"><section class="chat" aria-label="Chat"><header class="topbar mbar"><button class="iconbtn" aria-label="Back to Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><span style="font-weight: 650; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0">Best e-bikes under €2,000</span><button class="iconbtn" aria-label="Chat details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button><button class="iconbtn" aria-label="Chat menu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button></header><div class="chat-h hide-m"><h1>Best e-bikes under €2,000</h1><span class="pill accent plain">Researcher</span><span style="flex: 1"></span><button class="iconbtn" aria-label="Show chat details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button><button class="iconbtn" aria-label="Chat menu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button></div><div class="thread"><div class="u">Find me the best e-bikes under €2,000 for a 12 km commute with some hills. Please do a proper research.</div><div class="a"><span class="brand-mark" aria-hidden="true">✦</span><div class="body"><div class="steps" aria-live="polite"><div class="steps-h"><span class="run-i" style="display: inline-flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 16px; height: 16px"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg></span><b style="font-weight: 600">Working on it</b><span class="muted small">· 3 steps so far</span><span style="flex: 1"></span><button class="lnk" aria-expanded="true">Hide steps</button></div><ol><li><span class="ok-i"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg></span><span>Searched your files</span><span class="small muted">No matching files</span></li><li><span class="ok-i"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg></span><span>Searched the web for “commuter e-bike hills under 2000”</span><span class="small muted">8 results</span></li><li><span class="run-i"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg></span><span>Reading pages · 4 of 8</span><span class="small muted">bikeradar.com</span></li></ol></div><details class="thinking"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 15px; height: 15px"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg>Model thinking</summary><pre>Hills + 12 km: mid-drive motor matters. Check torque above 60 Nm, battery 500 Wh+, and price under €2,000 incl. lock.</pre></details><section class="rcard" aria-label="Research"><span class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><div class="grow"><div class="row between wrap" style="gap: 8px"><b style="font-size: 14px">Research: Best e-bikes under €2,000</b><span class="pill info">Running · step 3 of 5</span></div><p class="small muted">Standard depth · reading sources (4 of 12) · about 3 minutes left</p><div class="bar" style="flex: none"><i style="width: 55%"></i></div><div class="row wrap" style="gap: 8px"><a class="btn secondary sm" href="#">Open research</a><button class="btn ghost sm">Stop research</button></div></div></section><p>Here's what I've found so far. For 12 km with hills, a <b>mid-drive motor</b> matters more than battery size: it uses the bike's gears, so climbs feel easier and the battery lasts longer<span class="caret" aria-hidden="true"></span></p><p class="sr-only" role="status">Aura is answering</p></div></div></div><div class="composer-wrap"><div class="composer"><label for="msg" class="sr-only">Message Aura</label><textarea id="msg" rows="2" placeholder="Aura is answering… you can type your next message"></textarea><div class="row wrap" style="gap: 8px"><button class="ctool" aria-label="Add files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 12-8.6 8.6a5 5 0 0 1-7-7l8.5-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>Add files</button><button class="ctool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Research</button><button class="ctool" aria-haspopup="dialog" aria-label="Chat options: Researcher"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/></svg>Researcher<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span style="flex: 1"></span><button class="btn secondary sm" aria-label="Stop Aura"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button></div></div><p class="tiny muted disc">Aura can make mistakes. Check important numbers.</p></div></section></main></div><div class="vl"><b>2</b>Reply failed <span>· message restored to the box</span></div><div class="app" style="min-height: 760px"><nav class="side" aria-label="Main">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span>Aura</a>
+  <a class="btn primary" href="#" style="margin: 0 2px 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Today</a>
+  <a class="nav on" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Chats</a>
+  <div class="recent" aria-label="Recent chats"><a href="#" class="on" aria-current="page" style="padding-left: 38px; display: flex; align-items: center; gap: 8px"><span style="overflow: hidden; text-overflow: ellipsis">Best e-bikes under €2,000</span></a><a href="#" style="padding-left: 38px">Energy contract comparison</a><a href="#" style="padding-left: 38px">Plan for the garden shed</a><a href="#" style="padding-left: 38px">Summarise the board minutes</a><a href="#" style="padding-left: 38px; color: var(--text-muted)">All chats</a></div>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Library</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Automations</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Assistants</a>
+  <a class="nav" href="#" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox<span class="count">2</span></a>
+  <div class="side-foot">
+    <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    <a class="nav" href="#"><span class="avatar" style="width: 24px; height: 24px; font-size: 11px">O</span>Owner<span class="hint">Theme: automatic</span></a>
+  </div>
+</nav><main class="main" style="flex-direction: row"><section class="chat" aria-label="Chat"><header class="topbar mbar"><button class="iconbtn" aria-label="Back to Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><span style="font-weight: 650; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0">Best e-bikes under €2,000</span><button class="iconbtn" aria-label="Chat details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button><button class="iconbtn" aria-label="Chat menu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button></header><div class="chat-h hide-m"><h1>Best e-bikes under €2,000</h1><span class="pill accent plain">Researcher</span><span style="flex: 1"></span><button class="iconbtn" aria-label="Show chat details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button><button class="iconbtn" aria-label="Chat menu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button></div><div class="thread"><div class="u">Find me the best e-bikes under €2,000 for a 12 km commute with some hills. Please do a proper research.</div><div class="a"><span class="brand-mark" aria-hidden="true">✦</span><div class="body"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px; min-width: 0"><div><b>Aura couldn't answer.</b> The model didn't respond in time. Your message is back in the box, so nothing is lost.</div><div class="row wrap" style="gap: 8px"><button class="btn secondary sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><a class="small" href="#" style="color: inherit; text-decoration: underline">Details</a></div></div></div></div></div></div><div class="composer-wrap"><div class="composer"><label for="msg-v2" class="sr-only">Message Aura</label><textarea id="msg-v2" rows="2" placeholder="Reply to Aura…">Find me the best e-bikes under €2,000 for a 12 km commute with some hills. Please do a proper research.</textarea><div class="row wrap" style="gap: 8px"><button class="ctool" aria-label="Add files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 12-8.6 8.6a5 5 0 0 1-7-7l8.5-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>Add files</button><button class="ctool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Research</button><button class="ctool" aria-haspopup="dialog" aria-label="Chat options: Researcher"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/></svg>Researcher<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span style="flex: 1"></span><button class="btn primary sm" aria-label="Send message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Send</button></div></div><p class="tiny muted disc">Aura can make mistakes. Check important numbers.</p></div></section></main></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1756}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura w2chat' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
