@@ -2420,17 +2420,16 @@ aura-ai/
 │   │   └── human-feedback.md
 │   ├── adr/
 │   │   ├── README.md
-│   │   ├── 0001-use-a-modular-monolith-for-core.md
-│   │   ├── 0002-use-domain-oriented-modules.md
-│   │   ├── 0003-version-agent-configurations.md
-│   │   ├── 0004-use-scoped-memory.md
-│   │   ├── 0005-use-an-event-outbox.md
-│   │   ├── 0006-use-generated-api-clients.md
-│   │   ├── 0007-separate-observatory-from-core.md
-│   │   ├── 0008-use-opentelemetry-compatible-instrumentation.md
-│   │   ├── 0009-use-replayable-component-contracts.md
-│   │   ├── 0010-store-high-cardinality-telemetry-in-clickhouse.md
-│   │   └── 0011-make-telemetry-asynchronous.md
+│   │   ├── 0012-python-angular-tailwind-toolchain.md
+│   │   ├── 0013-postgresql-nats-valkey-garage-consistency.md
+│   │   ├── 0014-aura-owned-execution-langgraph-backend.md
+│   │   ├── 0015-authentik-bff-secrets-extensions.md
+│   │   ├── 0016-api-realtime-pwa-and-voice-protocols.md
+│   │   ├── 0017-governed-production-run-evidence.md
+│   │   ├── 0018-governed-web-research-providers.md
+│   │   ├── 0019-claude-code-development-workflow.md
+│   │   ├── 0020-continuous-integration.md
+│   │   └── 0021-observatory-insights-usage-cost-and-quality.md
 │   ├── development/
 │   │   ├── local-setup.md
 │   │   ├── testing.md
@@ -2476,22 +2475,7 @@ aura-ai/
     └── verify-instrumentation.sh
 ```
 
-The technology baseline adds these files to the target documentation tree after
-the reserved ADR-0011 record (those eleven were never written, see §20.1):
-
-```text
-docs/architecture/technology-stack.md
-docs/adr/0012-python-angular-tailwind-toolchain.md
-docs/adr/0013-postgresql-nats-valkey-garage-consistency.md
-docs/adr/0014-aura-owned-execution-langgraph-backend.md
-docs/adr/0015-authentik-bff-secrets-extensions.md
-docs/adr/0016-api-realtime-pwa-and-voice-protocols.md
-docs/adr/0017-governed-production-run-evidence.md
-docs/adr/0018-governed-web-research-providers.md
-docs/adr/0019-claude-code-development-workflow.md
-docs/adr/0020-continuous-integration.md
-docs/adr/0021-observatory-insights-usage-cost-and-quality.md
-```
+The tree above lists the ADR records that exist (0012 onward). ADRs 0001–0011 were reserved but never written and are intentionally not listed (see §20.1).
 
 ## 19. Expected internal module shape
 
