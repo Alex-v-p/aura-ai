@@ -90,7 +90,7 @@ This creates `.venv/` with Python 3.14 (uv downloads it when missing) and the de
 | Static fetcher | `services/aura-research-static-fetcher/src` | `aura_research_static_fetcher.app:app` (uvicorn, port 8080) |
 | Browser fetcher | `services/aura-research-browser-fetcher/src` | `aura_research_browser_fetcher.app:app` (uvicorn, port 8080) |
 
-`pyproject.toml` also declares the scripts `aura-core` and `aura-observatory`. The services need their databases, NATS, Valkey, Garage and OIDC configured, so the normal way to run them is the local stack (section 5); the Dockerfiles in `deploy/docker/` show the exact commands.
+`pyproject.toml` also declares the scripts `aura-core` and `aura-observatory`, but `[tool.uv] package = false` means uv does not install them and the service sources are not on `sys.path`: set `PYTHONPATH` to the service's `src` folder first (`$env:PYTHONPATH = "services/aura-core/src"` in PowerShell, `export PYTHONPATH=services/aura-core/src` in Git Bash), as the images do, then run the module, e.g. `uv run python -m aura_core.entrypoints.cli --help`. Each service README has the full list. The services need their databases, NATS, Valkey, Garage and OIDC configured, so the normal way to run them is the local stack (section 5); the Dockerfiles in `deploy/docker/` show the exact commands.
 
 Run one service's tests (one pytest process per test tree; the full map is in [checks](checks.md#test-trees)):
 
