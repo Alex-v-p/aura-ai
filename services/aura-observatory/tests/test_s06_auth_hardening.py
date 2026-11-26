@@ -119,10 +119,54 @@ async def test_login_redirect_carries_s256_challenge_and_sets_binding_cookie() -
     assert binding not in response.headers["location"]
 
 
-def test_secure_login_binding_cookie_uses_host_prefix() -> None:
-    secure = Settings.model_construct(secure_cookies=True)
-    assert secure.login_binding_cookie_name == "__Host-observatory_login"
+@pytest.mark.asyncio
+async def test_secure_login_binding_cookie_meets_host_prefix_rules() -> None:
+    origin = "https://observatory.example.invalid"
+    settings = _settings(
+        secure_cookies=True,
+        public_origin=origin,
+        oidc_redirect_uri=f"{origin}/api/v1/auth/callback",
+    )
+    assert settings.login_binding_cookie_name == "__Host-observatory_login"
     assert _settings(secure_cookies=False).login_binding_cookie_name == "observatory_login"
+    app = create_app(settings, auth=_auth(settings), testing=True)
+
+    async with _client(app, settings) as client:
+        login = await client.get("/api/v1/auth/login")
+        bare = await client.get("/api/v1/auth/callback", params={"state": "unknown"})
+
+    for response in (login, bare):
+        [cookie] = [
+            value
+            for value in response.headers.get_list("set-cookie")
+            if value.startswith("__Host-observatory_login=")
+        ]
+        assert "Secure" in cookie
+        assert "Path=/" in cookie
+        assert "domain=" not in cookie.casefold()
+
+
+@pytest.mark.asyncio
+async def test_bare_callback_without_state_keeps_a_pending_login_intact() -> None:
+    settings = _settings()
+    app = create_app(settings, auth=_auth(settings), testing=True)
+
+    async with _client(app, settings) as client:
+        response = await client.get("/api/v1/auth/callback")
+
+    assert response.headers["location"] == "/?auth_recovery=state_missing"
+    assert not any(
+        value.startswith(f"{settings.login_binding_cookie_name}=")
+        for value in response.headers.get_list("set-cookie")
+    )
+
+
+@pytest.mark.asyncio
+async def test_code_exchange_fails_closed_without_a_verifier() -> None:
+    auth = _auth(_settings())
+
+    with pytest.raises(ValueError, match="PKCE"):
+        await auth.authenticate_code("one-time-code", "nonce", "")
 
 
 @pytest.mark.asyncio
@@ -155,13 +199,16 @@ async def test_token_request_sends_the_stored_code_verifier(
 
 async def _callback_with_binding(binding: str | None) -> tuple[httpx.Response, list[str]]:
     settings = _settings()
-    auth = _auth(settings)
+    states = _CapturingLoginStates()
+    auth = _auth(settings, states=states)
     state, _nonce = await auth.begin_login("/runs", browser_binding="the-real-binding")
     calls: list[str] = []
 
     async def authenticate(
-        code: str, _nonce: str, _verifier: str | None = None
+        code: str, _nonce: str, verifier: str
     ) -> tuple[dict[str, str], Mapping[str, object]]:
+        # The callback hands the exchange exactly the verifier stored at login.
+        assert verifier == states.stored[state].code_verifier
         calls.append(code)
         return {}, {
             "iss": settings.oidc_issuer,

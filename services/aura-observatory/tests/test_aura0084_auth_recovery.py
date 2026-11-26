@@ -182,7 +182,8 @@ async def test_return_to_is_sanitized_before_login_state_persistence() -> None:
     await auth.begin_login(
         "/runs?filter=recent&from=2026-01-01&to=2026-01-02"
         "&sub=PRIVATE_SUB&token_endpoint=PRIVATE_ENDPOINT"
-        "&Body=PRIVATE_BODY&tool-arguments=PRIVATE_TOOL#fragment"
+        "&Body=PRIVATE_BODY&tool-arguments=PRIVATE_TOOL#fragment",
+        browser_binding=_BROWSER_BINDING,
     )
 
     assert login_states.return_paths == [
