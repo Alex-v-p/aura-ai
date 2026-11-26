@@ -56,15 +56,16 @@ export class ButtonComponent {
 
 /**
  * Icon-only button with a required accessible name:
- * `<button auraIconButton icon="menu" label="Open menu"></button>`. 36px (44px on touch), 20px icon.
- * `badge` shows a small count dot (include the count in `label` too).
+ * `<button auraIconButton icon="menu" aria-label="Open menu"></button>` (aria-label is required; add
+ * `title` for a tooltip). 36px (44px on touch), 20px icon. `badge` shows a small count dot; include the
+ * count in the aria-label too.
  */
 @Component({
   selector: 'button[auraIconButton], a[auraIconButton]',
   standalone: true,
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[attr.aria-label]': 'label', '[attr.title]': 'tooltip ? label : null', '[class.size-sm]': 'size === "sm"' },
+  host: { '[class.size-sm]': 'size === "sm"' },
   template: `<aura-icon [name]="icon" [size]="size === 'sm' ? 18 : 20" />@if (badge !== null && badge !== undefined && badge !== '' && badge !== 0) { <span class="badge" aria-hidden="true">{{ badgeText }}</span> }<ng-content />`,
   styles: [`
     :host { align-items: center; background: transparent; border: 0; border-radius: var(--r-sm); color: var(--text); cursor: pointer; display: inline-flex; flex: 0 0 auto; height: 36px; justify-content: center; padding: 0; position: relative; text-decoration: none; width: 36px; -webkit-tap-highlight-color: transparent; }
@@ -78,10 +79,7 @@ export class ButtonComponent {
 })
 export class IconButtonComponent {
   @Input({ required: true }) icon!: AuraIconName;
-  @Input({ required: true }) label!: string;
   @Input() size: 'md' | 'sm' = 'md';
   @Input() badge: number | string | null = null;
-  /** Also show the label as a native tooltip. */
-  @Input({ transform: booleanAttribute }) tooltip = false;
   get badgeText(): string { return typeof this.badge === 'number' && this.badge > 99 ? '99+' : String(this.badge); }
 }

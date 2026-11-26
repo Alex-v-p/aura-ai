@@ -22,7 +22,7 @@ import { IconButtonComponent } from './button.component';
             <h2 [id]="headingId">{{ title }}</h2>
             @if (description) { <p class="description" [id]="headingId + '-description'">{{ description }}</p> }
           </div>
-          <button auraIconButton type="button" icon="x" label="Close" aria-label="Close" (click)="closed.emit()"></button>
+          <button auraIconButton type="button" icon="x" aria-label="Close" (click)="closed.emit()"></button>
         </header>
         <div class="drawer-content"><ng-content /></div>
         <div class="drawer-footer"><ng-content select="[drawerFooter]" /></div>

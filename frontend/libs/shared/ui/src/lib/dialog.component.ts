@@ -22,7 +22,7 @@ let nextDialogId = 0;
       <div class="panel">
         <header class="header">
           <h2 class="title" [id]="titleId">{{ title }}</h2>
-          @if (dismissible) { <button auraIconButton type="button" class="close" icon="x" label="Close" aria-label="Close" (click)="closed.emit()"></button> }
+          @if (dismissible) { <button auraIconButton type="button" class="close" icon="x" aria-label="Close" (click)="closed.emit()"></button> }
         </header>
         @if (description) { <p class="description" [id]="descriptionId">{{ description }}</p> }
         <div class="content"><ng-content /></div>

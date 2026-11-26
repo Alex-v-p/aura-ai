@@ -50,10 +50,10 @@ const buttonsTemplate = `
       <a auraButton variant="secondary" href="#controls" icon="external-link">Link button</a>
     </div>
     <div class="aura-row">
-      <button auraIconButton type="button" icon="settings" label="Settings"></button>
-      <button auraIconButton type="button" icon="bell" label="Notifications, 3 unread" [badge]="3"></button>
-      <button auraIconButton type="button" icon="ellipsis" label="More actions" size="sm"></button>
-      <button auraIconButton type="button" icon="x" label="Close" disabled></button>
+      <button auraIconButton type="button" icon="settings" aria-label="Settings"></button>
+      <button auraIconButton type="button" icon="bell" aria-label="Notifications, 3 unread" [badge]="3"></button>
+      <button auraIconButton type="button" icon="ellipsis" aria-label="More actions" size="sm"></button>
+      <button auraIconButton type="button" icon="x" aria-label="Close" disabled></button>
     </div>
   </div>`;
 export const Buttons: Story = story(buttonsTemplate);
