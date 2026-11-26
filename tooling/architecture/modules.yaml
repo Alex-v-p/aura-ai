@@ -1106,7 +1106,8 @@ modules:
   public_api: services/aura-core/src/aura_core/providers/models/ollama/adapter.py
   python_modules:
   - aura_core.providers.models.ollama
-  dependencies: []
+  dependencies:
+  - aura-core.runtime.models.ports
 - id: aura-core.providers.embeddings
   root: services/aura-core/src/aura_core/providers/embeddings
   kind: package
@@ -2298,6 +2299,7 @@ modules:
   - aura_core.providers.models.ollama.adapter
   dependencies:
   - aura-core.domains.execution.runs.ports
+  - aura-core.providers.models.ollama
   - aura-core.runtime.models.ports
 - id: aura-core.providers.models.ollama.fake
   root: services/aura-core/src/aura_core/providers/models/ollama/fake.py
