@@ -21,13 +21,19 @@ from aura_core.domains.execution.tasks.contracts import (
     TaskListFilter,
     TaskNormalizedStatus,
     TaskSourceKind,
+    decode_cursor,
 )
 from aura_core.domains.execution.tasks.service import (
     TaskProjectionConflict,
     TaskProjectionNotFound,
     TaskProjectionService,
 )
-from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
+from aura_core.entrypoints.api.routes.dependencies import (
+    StreamSessionGuard,
+    require_csrf,
+    require_session,
+)
 from aura_core.platform.auth import Session
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["Tasks"])
@@ -68,14 +74,14 @@ def _detail_payload(  # pyright: ignore[reportUnusedFunction]
     )
 
 
+_ERROR_RULES = (
+    DomainErrorRule((TaskProjectionNotFound,), 404, "task not found"),
+    DomainErrorRule((TaskProjectionConflict,), 409),
+)
+
+
 def _error(exc: Exception) -> HTTPException:
-    if isinstance(exc, TaskProjectionNotFound):
-        return HTTPException(404, "task not found")
-    if isinstance(exc, TaskProjectionConflict):
-        return HTTPException(409, str(exc))
-    if isinstance(exc, (ValueError, TypeError)):
-        return HTTPException(422, str(exc))
-    return HTTPException(500, "task operation failed")
+    return map_domain_error(exc, _ERROR_RULES)
 
 
 def _no_store(response: Response) -> None:
@@ -95,6 +101,11 @@ async def list_tasks(
     session: Session = Depends(require_session),
 ) -> dict[str, object]:
     _no_store(response)
+    if cursor:
+        try:
+            decode_cursor(cursor)
+        except ValueError as exc:
+            raise HTTPException(422, "invalid task cursor") from exc
     try:
         rows, next_cursor = await _service(request).list(
             TaskListFilter(
@@ -132,6 +143,8 @@ async def stream_task_events(
     except TaskProjectionNotFound as exc:
         raise HTTPException(404, "task not found") from exc
 
+    guard = StreamSessionGuard(request, session)
+
     async def generate() -> AsyncIterator[str]:
         cursor = last_event_id
         for _ in range(60):
@@ -151,6 +164,9 @@ async def stream_task_events(
                 return
             yield ": keep-alive\n\n"
             await asyncio.sleep(0.5)
+            # Logout or expiry during the wait ends the stream (BUGS-2).
+            if not await guard.still_valid():
+                return
 
     return StreamingResponse(
         generate(),
