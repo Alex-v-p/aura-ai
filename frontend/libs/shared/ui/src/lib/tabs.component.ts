@@ -51,7 +51,7 @@ export interface AuraTab {
   `,
   styles: [`
     :host { display: block; min-width: 0; }
-    .tabs { align-items: stretch; border-bottom: 1px solid var(--border); display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+    .tabs { align-items: stretch; border-bottom: 1px solid var(--border); display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
     .tab { align-items: center; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-muted); cursor: pointer; display: inline-flex; flex: 0 0 auto; font: inherit; font-size: .875rem; font-weight: 500; gap: 6px; margin-bottom: -1px; min-height: 40px; padding: 0 14px; text-decoration: none; white-space: nowrap; }
     .tab:hover { color: var(--text); }
     .tab.is-active { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
