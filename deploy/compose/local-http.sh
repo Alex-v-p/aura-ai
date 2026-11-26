@@ -120,10 +120,59 @@ validate_relay_port() {
   (( 10#$port >= 1 && 10#$port <= 65535 )) || die "AURA_LOCAL_OLLAMA_RELAY_PORT must be 1-65535"
 }
 
+# Relay targets are IPv4:port or [IPv6]:port. IPv6 is needed when Ollama listens on
+# [::1] because another program holds 127.0.0.1:11434.
+relay_target_host() {
+  local target=$1
+  if [[ "$target" == \[* ]]; then
+    target=${target#\[}
+    printf '%s\n' "${target%\]:*}"
+  else
+    printf '%s\n' "${target%:*}"
+  fi
+}
+
+relay_target_port() {
+  printf '%s\n' "${1##*:}"
+}
+
+# Plain IPv6 text form: hex groups of 1-4 digits separated by ":", at most one "::",
+# exactly 8 groups without "::" and fewer with it. No zone ids, no embedded IPv4.
+is_ipv6_address() {
+  local address=$1 rest groups=0 group
+  [[ "$address" =~ ^[0-9a-f:]+$ ]] || return 1
+  [[ "$address" != *:::* ]] || return 1
+  rest=${address//::/}
+  (( ${#address} - ${#rest} <= 2 )) || return 1
+  local IFS=:
+  for group in $address; do
+    [ -z "$group" ] && continue
+    (( ${#group} <= 4 )) || return 1
+    groups=$((groups + 1))
+  done
+  if [[ "$address" == *::* ]]; then
+    (( groups <= 7 ))
+  else
+    [[ "$address" != :* && "$address" != *: ]] && (( groups == 8 ))
+  fi
+}
+
 validate_relay_target() {
   local target=$1 host port octet octet_a octet_b octet_c octet_d
+  if [[ "$target" =~ ^\[([0-9A-Fa-f:]+)\]:([0-9]{1,5})$ ]]; then
+    host=${BASH_REMATCH[1],,}
+    port=${BASH_REMATCH[2]}
+    is_ipv6_address "$host" || die "AURA_LOCAL_OLLAMA_RELAY_TARGET has an invalid IPv6 address"
+    validate_relay_port "$port"
+    case "$host" in
+      ::1|0:0:0:0:0:0:0:1) ;;
+      fc*|fd*) ;;
+      *) die "AURA_LOCAL_OLLAMA_RELAY_TARGET must be IPv6 loopback [::1] or a unique-local [fc00::/7] address" ;;
+    esac
+    return 0
+  fi
   [[ "$target" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$ ]] ||
-    die "AURA_LOCAL_OLLAMA_RELAY_TARGET must be an IPv4 address and port"
+    die "AURA_LOCAL_OLLAMA_RELAY_TARGET must be IPv4:port or [IPv6]:port"
   host=${target%:*}
   port=${target##*:}
   IFS=. read -r octet_a octet_b octet_c octet_d <<<"$host"
@@ -211,7 +260,7 @@ cleanup_interrupted_up() {
 }
 
 start_ollama_relay() {
-  local target relay_port target_host target_port target_first_octet
+  local target relay_port target_host target_port relay_upstream
   local -a relay_command
   OLLAMA_RELAY_STARTED=0
   OLLAMA_RELAY_URL=
@@ -222,12 +271,14 @@ start_ollama_relay() {
   relay_port=${relay_port:-11435}
   validate_relay_target "$target"
   validate_relay_port "$relay_port"
+  target_host=$(relay_target_host "$target")
+  target_port=$(relay_target_port "$target")
+  # The relay listens on 127.0.0.1 only, so only an IPv4 loopback target on the same
+  # port would forward to itself; [::1] on the same port is a different socket.
+  if [[ "$target_host" == 127.* ]] && (( 10#$target_port == 10#$relay_port )); then
+    die "AURA_LOCAL_OLLAMA_RELAY_TARGET must not self-forward the loopback listener"
+  fi
   if is_windows_shell && ! command -v systemd-run >/dev/null 2>&1; then
-    target_host=${target%:*}
-    target_port=${target##*:}
-    if [ "${target_host%%.*}" = 127 ] && [ "$target_port" = "$relay_port" ]; then
-      die "AURA_LOCAL_OLLAMA_RELAY_TARGET must not self-forward the loopback listener"
-    fi
     start_windows_relay "$relay_port" "$target"
     trap cleanup_failed_up ERR EXIT
     trap 'cleanup_interrupted_up 130' INT
@@ -237,16 +288,15 @@ start_ollama_relay() {
   command -v systemd-run >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires systemd-run"
   command -v systemctl >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires systemctl"
   command -v socat >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires socat"
-  target_host=${target%:*}
-  target_port=${target##*:}
-  target_first_octet=${target_host%%.*}
-  if (( 10#$target_first_octet == 127 && 10#$target_port == 10#$relay_port )); then
-    die "AURA_LOCAL_OLLAMA_RELAY_TARGET must not self-forward the loopback listener"
+  if [[ "$target_host" == *:* ]]; then
+    relay_upstream="TCP6:[${target_host}]:${target_port}"
+  else
+    relay_upstream="TCP:${target_host}:${target_port}"
   fi
   relay_command=(
     socat
     "TCP-LISTEN:${relay_port},bind=127.0.0.1,reuseaddr,fork"
-    "TCP:${target_host}:${target_port}"
+    "$relay_upstream"
   )
   systemd-run --user --quiet --unit="$OLLAMA_RELAY_UNIT" --collect \
     --property=Restart=on-failure --property=RestartSec=2s -- \
