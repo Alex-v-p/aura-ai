@@ -90,6 +90,7 @@
 - 21:00 Merged deploy-hardening follow-ups 81b4a4b (relay test message) and 980c9bb (state.py back under ceiling). Core files no longer fail any check; remaining failures are Observatory (B3) + protected-paths (Alex).
 - 21:00 S-BUGS review: safe after a small round (briefing time-zone ValueError → 422; engine hide_parameters=True so DB errors can't log bound content) → sent.
 - 21:10 Merged 434fe6d (shared CORE_STREAM_SUBJECTS for API + worker outboxes; fail-closed AST test, 46 pass). Per-topic skip-and-report in outbox dispatch deferred to the S04 state.py split (logged as open). The 20:35 core rebuild was the orchestrator's own stack agent (`up --build`). Next stack rebuild waits for the S-BUGS merge (agents fix, migration 0034) + seed switched to API-created agents (P0 session).
+- 21:12 S-BUGS fix round reviewed and MERGED. Decisions: accept duplicate uvicorn exception line (parameters hidden) — follow-up; OIDC provider-error redirects: make `code` optional in aura-v1 contract and handle `error=` callbacks (P0.2 session, next branch). New-check fallout on integration (S-BUGS predates the ratchet): Core module-registry (8 routes → errors) + module-size (6 files/3 functions) → P0.2 session `slice/core-logging`, first commit, no behaviour change; then B1 Core logging.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
