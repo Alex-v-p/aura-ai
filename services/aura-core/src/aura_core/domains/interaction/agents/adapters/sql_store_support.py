@@ -28,6 +28,7 @@ from aura_core.domains.interaction.agents.public import (
     GENERAL_PERSONAL_FIRST_MEMORY_POLICY_ID,
     GENERAL_POLICY_ID,
     GENERAL_PROFILE_ID,
+    GENERAL_RESEARCH_TOOL_POLICY_ID,
     GENERAL_SUCCESSOR_TOOL_POLICY_ID,
     GENERAL_TOOL_POLICY_ID,
     NAMESPACE,
@@ -95,16 +96,38 @@ def _policy_owner_matches(row: MemoryPolicyRevisionRow, issuer: str, subject: st
     )
 
 
+# Every blank-principal tool policy that a migration seeds for the built-in
+# Aura profile.  A migration that pins a new platform policy to that profile
+# must add its identifier here, or ``get_tool_policy`` rejects the pinned
+# revision at conversation start (0033 seeded policy 5 without doing so).
+PLATFORM_GENERAL_TOOL_POLICY_IDS: frozenset[UUID] = frozenset(
+    {
+        GENERAL_TOOL_POLICY_ID,
+        GENERAL_SUCCESSOR_TOOL_POLICY_ID,
+        GENERAL_CONVERSATIONAL_TOOL_POLICY_ID,
+        GENERAL_DOCUMENT_TOOL_POLICY_ID,
+        GENERAL_RESEARCH_TOOL_POLICY_ID,
+    }
+)
+
+
+def _is_deterministic_platform_tool_policy(policy_id: UUID, agent_profile_id: UUID) -> bool:
+    """Recognize only the blank-principal tool policies created by Aura migrations.
+
+    Built-in policies are readable only for the built-in profile they were
+    seeded for, so a copied identifier can never lend its grants to another
+    agent.
+    """
+
+    return (
+        policy_id in PLATFORM_GENERAL_TOOL_POLICY_IDS and agent_profile_id == GENERAL_PROFILE_ID
+    ) or policy_id == uuid5(NAMESPACE, f"agent-tool-policy:{agent_profile_id}:1")
+
+
 def _tool_policy_owner_matches(row: ToolPolicyRevisionRow, issuer: str, subject: str) -> bool:
     return (row.principal_issuer, row.principal_subject) == (issuer, subject) or (
         (row.principal_issuer, row.principal_subject) == ("", "")
-        and (
-            row.id == GENERAL_TOOL_POLICY_ID
-            or row.id == GENERAL_SUCCESSOR_TOOL_POLICY_ID
-            or row.id == GENERAL_CONVERSATIONAL_TOOL_POLICY_ID
-            or row.id == GENERAL_DOCUMENT_TOOL_POLICY_ID
-            or row.id == uuid5(NAMESPACE, f"agent-tool-policy:{row.agent_profile_id}:1")
-        )
+        and _is_deterministic_platform_tool_policy(row.id, row.agent_profile_id)
     )
 
 
