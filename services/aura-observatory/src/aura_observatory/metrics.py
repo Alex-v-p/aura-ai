@@ -812,6 +812,11 @@ class ObservatoryMetrics:
             "analytics",
             "workflow_monitoring",
             "run_comparison",
+            "usage",
+            "failures",
+            "run_log",
+            "health_summary",
+            "quality",
         },
         "outcome": {
             "succeeded",

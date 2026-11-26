@@ -84,6 +84,7 @@ from aura_observatory.ports import (
     EvaluationDefinitionCommandPort,
     LocalJudgeDefinitionPort,
 )
+from aura_observatory.quality_rollup import collect_quality_rollup
 
 _ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
@@ -4451,6 +4452,38 @@ def register_evaluation_routes(
             raise HTTPException(status_code=422, detail="invalid request") from exc
         except ExperimentUnavailable as exc:
             raise HTTPException(status_code=503, detail="service unavailable") from exc
+        return _no_store(result)
+
+    @app.get("/api/v1/evaluation/quality")
+    async def quality_rollup(
+        request: Request,
+        from_time: str | None = Query(default=None, alias="from"),
+        to_time: str | None = Query(default=None, alias="to"),
+        bucket: str = "day",
+    ) -> JSONResponse:
+        """ADR-0021 read-only pass-rate trend and "got worse" rollup."""
+
+        await read_owner(request)
+        try:
+            _validate_query_parameters(request, frozenset({"from", "to", "bucket"}))
+            bounds: list[datetime | None] = []
+            for label, value in (("from", from_time), ("to", to_time)):
+                if value is None:
+                    bounds.append(None)
+                    continue
+                if len(value) > 40 or not value.endswith("Z"):
+                    raise EvaluationQueryError(f"{label} is invalid")
+                bounds.append(datetime.fromisoformat(value.replace("Z", "+00:00")))
+            result = await collect_quality_rollup(
+                evaluation, from_time=bounds[0], to_time=bounds[1], bucket=bucket
+            )
+            evaluation.record_api_metric("success")
+        except (EvaluationUnavailable, ExperimentUnavailable) as exc:
+            evaluation.record_api_metric("unavailable")
+            raise HTTPException(status_code=503, detail="service unavailable") from exc
+        except (ValueError, EvaluationQueryError, ExperimentError) as exc:
+            evaluation.record_api_metric("invalid")
+            raise HTTPException(status_code=400, detail="invalid request") from exc
         return _no_store(result)
 
     @app.get("/api/v1/evaluation/regressions")
