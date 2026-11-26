@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory, Health can't check</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.obs-app{min-height:860px;background:var(--canvas);display:flex;flex-direction:column;position:relative}
+.obs-head{display:flex;align-items:center;gap:28px;height:64px;padding:0 32px;border-bottom:1px solid var(--border);background:var(--surface)}
+.obs-brand{display:flex;align-items:center;gap:10px;color:var(--text)}
+.obs-brand .brand-mark svg{width:16px;height:16px}
+.obs-brand b{display:block;font-size:16px;line-height:1.2}
+.obs-brand .sub{display:block;font-size:12px;color:var(--text-muted);line-height:1.2}
+.obs-tabs{display:flex;gap:2px;align-self:stretch}
+.obs-tab{display:inline-flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:500;color:var(--text-muted);border-bottom:2px solid transparent}
+.obs-tab svg{width:16px;height:16px}
+.obs-tab.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.obs-tab:focus-visible,.obs-bnav a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.obs-tab .count,.obs-bnav .count{font-size:11px;font-weight:700;background:var(--danger-surface);color:var(--danger-text);border-radius:999px;padding:0 7px;line-height:18px}
+.obs-meta{margin-left:auto;display:flex;align-items:center;gap:12px}
+.obs-bnav{display:none}
+.tip{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text-muted);cursor:pointer;list-style:none}
+.tip svg{width:15px;height:15px}
+details.tipd > summary{list-style:none}
+details.tipd > summary::-webkit-details-marker{display:none}
+.tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
+.tipbox li{margin:4px 0}
+.verdict{display:flex;gap:20px;align-items:flex-start}
+.verdict .big{width:64px;height:64px;flex:0 0 64px;border-radius:18px;background:var(--success-surface);color:var(--success-text);display:flex;align-items:center;justify-content:center}
+.verdict .big svg{width:34px;height:34px}
+.verdict h1{font-size:30px;line-height:1.15;font-weight:700;letter-spacing:-.01em}
+.strip{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);font-size:15px}
+.strip .sep{width:1px;height:20px;background:var(--border)}
+.tile .lbl{font-size:13px;font-weight:600;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.tile .val{font-size:26px;font-weight:700;margin-top:6px;line-height:1.2}
+.tile .val small{font-size:14px;font-weight:600;color:var(--text-muted)}
+.bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;align-items:end;height:140px;padding-top:8px}
+.bars .b{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;height:100%}
+.bars .bar{width:100%;max-width:44px;border-radius:6px 6px 2px 2px;background:var(--accent-subtle)}
+.bars .bar.today{background:var(--accent)}
+.bars .d{font-size:12px;color:var(--text-muted)}
+.bars .v{font-size:12px;font-weight:600}
+.split{display:flex;height:12px;border-radius:999px;overflow:hidden;gap:2px}
+.split span{display:block;height:100%}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-subtle)}
+.usage-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px}
+.tech{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tech .m{background:var(--surface-subtle);border-radius:var(--r-sm);padding:10px 12px}
+.tech .m p:first-child{font-size:12px;color:var(--text-muted)}
+.tech .m p:last-child{font-size:14px;font-weight:600;color:var(--text)}
+.look .li .t{font-weight:600}
+.obs-acct{width:44px;height:44px;border:0;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font:inherit}
+.obs-acct:focus-visible{outline:2px solid var(--focus);outline-offset:0}
+.obs-acct[aria-expanded="true"] .avatar{box-shadow:0 0 0 2px var(--accent)}
+@container (max-width: 760px){
+ .obs-head{padding:0 16px;gap:12px;height:56px}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub{display:none}
+ .obs-meta{gap:8px}
+ .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
+ .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
+ .obs-bnav a.on{color:var(--accent-text)}
+ .obs-bnav svg{width:22px;height:22px}
+ .obs-bnav .count{position:absolute;top:0;right:10px}
+ .obs-app{min-height:812px}
+ .verdict{gap:14px}
+ .verdict .big{width:48px;height:48px;flex-basis:48px;border-radius:14px}
+ .verdict .big svg{width:26px;height:26px}
+ .verdict h1{font-size:24px}
+ .strip{gap:10px}
+ .strip .sep{display:none}
+ .usage-grid,.tech{grid-template-columns:minmax(0,1fr)}
+ .bars{gap:6px}
+ .btn,.chip{min-height:44px}
+}
+
+.verdict .big.warn{background:var(--warning-surface);color:var(--warning-text)}
+.verdict .big.none{background:var(--surface-sunken);color:var(--text-muted)}
+.aura .btn:disabled,.aura .btn[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+.w2oh-spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:999px;flex:0 0 14px}
+.w2oh-rules{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.w2oh-rules li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:start;margin:0}
+.w2oh-rules li svg{width:18px;height:18px;margin-top:1px}
+.w2oh-rules .pass svg{color:var(--success)}
+.w2oh-rules .fail svg{color:var(--warning)}
+.w2oh-rules .unk svg{color:var(--text-muted)}
+.w2oh-rules .fail{background:var(--warning-surface);color:var(--warning-text);border-radius:8px;padding:6px 8px;margin:0 -8px}
+.w2oh-rules .now{display:block;font-size:12px;color:var(--text-muted)}
+.w2oh-rules .fail .now{color:inherit}
+.w2oh-auth{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:96px 24px 48px}
+.w2oh-authcard{max-width:520px;width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:32px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow-sm)}
+.w2oh-authcard h1,.w2oh-authcard h2{font-size:26px;font-weight:700;line-height:1.2;letter-spacing:-.01em}
+.w2oh-authcard p.msg{color:var(--text-muted);font-size:15px}
+.w2oh-authcard .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.w2oh-kick{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--text-muted)}
+.w2oh-authico{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:var(--accent-subtle);color:var(--accent-text)}
+.w2oh-authico svg{width:24px;height:24px}
+.w2oh-authico.warn{background:var(--warning-surface);color:var(--warning-text)}
+.w2oh-authico.bad{background:var(--danger-surface);color:var(--danger-text)}
+.w2oh-authico.none{background:var(--surface-sunken);color:var(--text-muted)}
+.w2oh-foot{font-size:13px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:12px;margin-top:4px}
+.w2oh-scrim{position:absolute;inset:0;background:rgb(24 16 20 / .42);z-index:5}
+.w2oh-menu{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;width:300px}
+.w2oh-menu.float{position:absolute;top:60px;right:24px;z-index:6}
+.w2oh-menu .mh{display:flex;gap:10px;align-items:center;padding:10px 10px 12px;border-bottom:1px solid var(--border);margin-bottom:4px}
+.w2oh-menu .mh .avatar{flex:0 0 32px}
+.w2oh-menu .grp-l{font-size:12px;font-weight:600;color:var(--text-muted);padding:8px 10px 6px}
+.w2oh-mi{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 10px;border-radius:var(--r-sm);font:inherit;font-size:14px;font-weight:500;color:var(--text);background:none;border:0;text-align:left;cursor:pointer}
+.w2oh-mi:hover,.w2oh-mi.hl{background:var(--surface-subtle)}
+.w2oh-mi:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.w2oh-mi svg{width:18px;height:18px;color:var(--text-muted);flex:0 0 18px}
+.w2oh-mi .aside{margin-left:auto;font-size:12px;color:var(--text-muted)}
+.aura .w2oh-mi{color:var(--text)}
+.aura .w2oh-mi[aria-disabled="true"]{color:var(--text-muted);cursor:default}
+.w2oh-sep{height:1px;background:var(--border);margin:4px 6px}
+.w2oh-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--surface-sunken);border-radius:var(--r-sm);padding:3px;margin:0 6px 6px}
+.w2oh-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer}
+.w2oh-seg button svg{width:15px;height:15px}
+.w2oh-seg button[aria-checked="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
+.w2oh-seg button:focus-visible{outline:2px solid var(--focus);outline-offset:0}
+.w2oh-trend{display:flex;align-items:flex-end;gap:4px;height:72px;padding:6px 8px 0;background:var(--surface-subtle);border-radius:var(--r-sm);border-bottom:1px solid var(--border)}
+.w2oh-trend span{flex:1;background:var(--accent-subtle);border-radius:3px 3px 0 0;min-height:3px}
+.w2oh-trend span.hi{background:var(--warning)}
+.w2oh-trend span.now{background:var(--accent)}
+.w2oh-scroll{max-height:300px;overflow:auto}
+.w2oh-scroll thead th{position:sticky;top:0;z-index:1}
+.w2oh-label{display:flex;align-items:center;gap:10px;padding:18px 32px;background:var(--surface-sunken);border-top:1px solid var(--border);border-bottom:1px solid var(--border);font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--text-muted);text-transform:uppercase}
+.w2oh-tgrp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.w2oh-tgrp h3{font-size:14px;font-weight:650;margin-bottom:8px;color:var(--text)}
+.w2oh-tgrp dl{margin:0;display:flex;flex-direction:column;gap:6px}
+.w2oh-tgrp dl div{display:flex;justify-content:space-between;gap:12px;background:var(--surface-subtle);border-radius:var(--r-sm);padding:8px 10px;font-size:13px}
+.w2oh-tgrp dt{color:var(--text-muted)}
+.w2oh-tgrp dd{margin:0;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;text-align:right}
+.w2oh-sub{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.w2oh-sub > summary{padding:12px 16px;font-weight:600;font-size:14px;cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;color:var(--text)}
+.w2oh-sub > summary::-webkit-details-marker{display:none}
+.w2oh-sub .sb{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.w2oh-nf{display:flex;flex-direction:column;align-items:flex-start;gap:14px;max-width:560px;margin:72px auto 0;padding:0 24px}
+.w2oh-nf h1{font-size:28px;font-weight:700;line-height:1.2}
+.w2oh-nf p{color:var(--text-muted)}
+.w2oh-badge .w2oh-bs{display:none}
+.w2oh-label.note{text-transform:none;letter-spacing:0;font-weight:500;border:1px dashed var(--control-border);background:var(--surface-subtle)}
+@container (max-width: 760px){
+ .w2oh-badge .w2oh-bl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+ .w2oh-badge .w2oh-bs{display:inline}
+ .obs-meta .w2oh-hreco{display:none}
+ .obs-head:has(.w2oh-badge) .w2oh-aw{display:none}
+ .w2oh-auth{padding:32px 16px 96px}
+ .w2oh-authcard{padding:24px}
+ .w2oh-authcard h1,.w2oh-authcard h2{font-size:22px}
+ .w2oh-authcard .acts .btn{width:100%}
+ .w2oh-menu.float{top:auto;bottom:0;left:0;right:0;width:auto;border-radius:16px 16px 0 0;padding:8px 8px 20px}
+ .w2oh-menu .w2oh-mi{min-height:48px}
+ .w2oh-seg button{height:44px}
+ .w2oh-tgrp{grid-template-columns:minmax(0,1fr)}
+ .w2oh-label{padding:14px 16px}
+ .w2oh-nf{margin-top:40px;padding:0 16px}
+}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="obs-app"><a class="sr-only" href="#main">Skip to content</a><header class="obs-head"><a class="obs-brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span><span><b><span class="w2oh-aw">Aura </span>Observatory</b><span class="sub">How Aura is doing</span></span></a><nav class="obs-tabs" aria-label="Observatory"><a class="obs-tab on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a><a class="obs-tab" href="#" aria-label="Problems, 1 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">1</span></a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a></nav><div class="obs-meta"><span class="pill bad w2oh-badge" title="Disconnected"><span class="w2oh-bl">Disconnected</span><span class="w2oh-bs" aria-hidden="true">Offline</span></span><button class="btn ghost sm w2oh-hreco" type="button">Reconnect</button><span class="small muted upd" role="status">Last update 10:12</span><button class="btn secondary sm" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg><span class="hide-m">Refresh</span></button><button class="obs-acct" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu"><span class="avatar" aria-hidden="true">O</span></button></div></header><main id="main" class="page wide" tabindex="-1"><div class="banner warn" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2-1.5"/><path d="M12 20h.01"/></svg><div class="col" style="gap: 8px"><div><b>Showing the last known numbers, from 10:12</b>Live updates stopped 34 minutes ago, so everything below may be out of date.</div><div class="row wrap"><button class="btn secondary sm" type="button">Reconnect live updates</button><button class="btn ghost sm" type="button">Try again</button></div></div></div><section class="card" aria-labelledby="verdict" style="padding: 28px"><div class="verdict"><div class="big none" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div class="grow col" style="gap: 6px"><h1 id="verdict">Can't check right now</h1><p class="muted">We haven't had fresh numbers for 34 minutes, so we can't tell whether Aura is working. The last check, at 10:12, said everything was working.</p><details class="tipd"><summary class="tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Based on 4 checks</summary><div class="tipbox" role="note"><p style="font-weight: 600">We could only check these with the numbers from 10:12:</p><ul class="w2oh-rules"><li class="pass"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>Fewer than 5% of answers failed in the last hour<span class="now">Now 1.0% (1 of 96)</span></span><span class="pill ok">Met</span></li><li class="pass"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>No serious alert is open<span class="now">1 warning was open at 10:12</span></span><span class="pill ok">Met</span></li><li class="unk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg><span>Background work checked in within the last 2 minutes<span class="now">Last seen 10:11</span></span><span class="pill neutral">Unknown</span></li><li class="fail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span>Our numbers are less than 5 minutes behind<span class="now">Now 34 minutes</span></span><span class="pill warn">Not met</span></li></ul><p class="muted" style="margin-top: 10px">Our numbers are 34 minutes behind and background work can't be checked, so this says "Can't check right now" instead of showing green.</p></div></details></div></div><div class="strip"><span class="muted">As of 10:12</span><span><b class="num">96</b> answers</span><span class="sep" aria-hidden="true"></span><span><b class="num" style="color: var(--danger-text)">1</b> failed</span><a class="btn secondary sm" href="#">See problems</a></div></section><section class="grid3" aria-label="Right now, last known"><div class="card tile"><p class="lbl">Speed</p><p class="val num">1.3 s <small>typical answer</small></p><p class="small muted">As of 10:12</p></div><div class="card tile"><p class="lbl">Waiting</p><p class="val num">0 <small>in the queue</small></p><p class="small muted">As of 10:12</p></div><div class="card tile"><p class="lbl">Background work</p><p class="val num">10:11 <small>last check-in we saw</small></p><p class="small"><span class="pill neutral">Unknown</span></p></div></section><section class="col" style="gap: 12px" aria-label="Needs a look"><div class="sec-h"><h2>Needs a look</h2><span class="row" style="gap: 12px"><span class="small muted">As of 10:12</span></span></div><div class="list look"><a class="li" href="#" style="color: var(--text)"><div class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div><div class="grow"><p class="t">1 warning was open at 10:12</p><p class="s">"Calendar sync retried 4 times"</p></div><span class="small muted hide-m">Problems · Alerts</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div></section><section class="card col" style="gap: 20px" aria-label="Usage, last 7 days"><div class="sec-h"><h2 style="font-size: 18px">Usage, last 7 days</h2><a class="small" href="#">Open activity charts</a></div><p class="small muted">As of 10:12. Usage refreshes when the connection is back.</p><div class="usage-grid"><div class="col" style="gap: 8px"><div class="row between wrap"><p style="font-weight: 600" title="Counted from output tokens, about 0.75 words each">Text written by Aura</p><p class="num"><b>about 41,000 words</b></p></div><p class="small muted">Busiest day was today. Word counts are estimates.</p><div class="bars" role="img" aria-label="Words written per day: Fri 5.1k, Sat 3.2k, Sun 2.8k, Mon 6.4k, Tue 7.1k, Wed 8.0k, Today 8.6k"><div class="b"><span class="v num">5.1k</span><span class="bar" style="height: 52%"></span><span class="d">Fri</span></div><div class="b"><span class="v num">3.2k</span><span class="bar" style="height: 33%"></span><span class="d">Sat</span></div><div class="b"><span class="v num">2.8k</span><span class="bar" style="height: 29%"></span><span class="d">Sun</span></div><div class="b"><span class="v num">6.4k</span><span class="bar" style="height: 66%"></span><span class="d">Mon</span></div><div class="b"><span class="v num">7.1k</span><span class="bar" style="height: 73%"></span><span class="d">Tue</span></div><div class="b"><span class="v num">8.0k</span><span class="bar" style="height: 82%"></span><span class="d">Wed</span></div><div class="b"><span class="v num">8.6k</span><span class="bar today" style="height: 88%"></span><span class="d">Today</span></div></div><details class="details" style="margin-top: 6px"><summary>Show as table</summary><div class="db"><p>Fri 5,100 · Sat 3,200 · Sun 2,800 · Mon 6,400 · Tue 7,100 · Wed 8,000 · Today 8,600 words</p></div></details></div><div class="col" style="gap: 20px"><div><p style="font-weight: 600; margin-bottom: 10px">By model</p><div class="split" role="img" aria-label="qwen3:8b 72 percent, gpt-5 28 percent"><span style="width: 72%; background: var(--accent)"></span><span style="width: 28%; background: var(--info)"></span></div><div class="legend"><span><i style="background: var(--accent)"></i><span class="mono">qwen3:8b</span> 72%</span><span><i style="background: var(--info)"></i><span class="mono">gpt-5</span> 28%</span></div></div><div class="gap"><div class="row between"><p style="font-weight: 600">Cost</p><span class="pill neutral">Not tracked yet</span></div><p class="small muted" style="margin-top: 6px">Aura only counts the text it writes, not what it reads or what each model charges.</p></div></div></div></section><details class="details"><summary><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>Show technical details</summary><div class="db"><p>How the Observatory itself is doing.</p></div></details></main><nav class="obs-bnav" aria-label="Observatory"><a class="on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a><a href="#" aria-label="Problems, 1 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">1</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a></nav></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1280}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

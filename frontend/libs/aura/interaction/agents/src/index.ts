@@ -6,3 +6,4 @@ export * from './lib/tool-policy-models';
 export * from './lib/tool-policy-api';
 export * from './lib/tool-policy-store';
 export * from './lib/tool-policy-page.component';
+export * from './lib/assistant-frame.component';

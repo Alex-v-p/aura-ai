@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quality flows</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.obs-app{min-height:860px;background:var(--canvas);display:flex;flex-direction:column;position:relative}
+.obs-head{display:flex;align-items:center;gap:28px;height:64px;padding:0 32px;border-bottom:1px solid var(--border);background:var(--surface)}
+.obs-brand{display:flex;align-items:center;gap:10px;color:var(--text)}
+.obs-brand .brand-mark svg{width:16px;height:16px}
+.obs-brand b{display:block;font-size:16px;line-height:1.2}
+.obs-brand .sub{display:block;font-size:12px;color:var(--text-muted);line-height:1.2}
+.obs-tabs{display:flex;gap:2px;align-self:stretch}
+.obs-tab{display:inline-flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:500;color:var(--text-muted);border-bottom:2px solid transparent}
+.obs-tab svg{width:16px;height:16px}
+.obs-tab.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.obs-tab:focus-visible,.obs-bnav a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.obs-tab .count,.obs-bnav .count{font-size:11px;font-weight:700;background:var(--danger-surface);color:var(--danger-text);border-radius:999px;padding:0 7px;line-height:18px}
+.obs-meta{margin-left:auto;display:flex;align-items:center;gap:12px}
+.obs-bnav{display:none}
+.tip{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text-muted);cursor:pointer;list-style:none}
+.tip svg{width:15px;height:15px}
+details.tipd > summary{list-style:none}
+details.tipd > summary::-webkit-details-marker{display:none}
+.tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
+.tipbox li{margin:4px 0}
+.obs-acct{width:44px;height:44px;border:0;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font:inherit}
+.obs-acct:focus-visible{outline:2px solid var(--focus);outline-offset:0}
+@container (max-width: 760px){
+ .obs-head{padding:0 16px;gap:12px;height:56px}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub{display:none}
+ .obs-meta{gap:8px}
+ .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
+ .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
+ .obs-bnav a.on{color:var(--accent-text)}
+ .obs-bnav svg{width:22px;height:22px}
+ .obs-bnav .count{position:absolute;top:0;right:10px}
+ .obs-app{min-height:812px}
+}
+.score{display:flex;gap:32px;align-items:center;flex-wrap:wrap}
+.score .big{font-size:44px;font-weight:700;line-height:1;letter-spacing:-.02em}
+.score .was{font-size:15px;color:var(--text-muted);margin-top:6px}
+.trend{flex:1 1 420px;min-width:0}
+.trend svg{width:100%;height:120px;display:block}
+.trend .axis{display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);margin-top:4px}
+.q-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px;align-items:start}
+.rg{display:flex;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--border);color:var(--text)}
+.rg:first-child{border-top:0}
+.rg.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.rg:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ba{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ba .side-b{border-radius:var(--r-sm);padding:12px 14px;font-size:13px}
+.ba .before{background:var(--success-surface);color:var(--success-text)}
+.ba .after{background:var(--danger-surface);color:var(--danger-text)}
+.ba .side-b b{display:block;font-size:12px;margin-bottom:4px}
+.case{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.drop{color:var(--danger-text);font-weight:700;font-variant-numeric:tabular-nums}
+.gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle)}
+.q-show-m{display:none}
+.q-inrow{border-top:1px solid var(--border);padding:16px;background:var(--surface)}
+@container (max-width: 760px){
+ .q-grid,.ba{grid-template-columns:minmax(0,1fr)}
+ .q-show-m{display:flex}
+ .q-hide-m{display:none !important}
+ .score .big{font-size:36px}
+ .btn{min-height:44px}
+}
+
+.w2q-crumb{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--text-muted);flex-wrap:wrap}
+.w2q-crumb a{display:inline-flex;align-items:center;gap:4px;min-height:24px}
+.w2q-crumb svg{width:14px;height:14px}
+.w2q-split{display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px;align-items:start}
+.w2q-sub{display:flex;flex-direction:column;gap:2px}
+.w2q-sub p{font-size:12px;font-weight:600;color:var(--text-muted);padding:14px 10px 4px}
+.w2q-sub a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:0 10px;border-radius:var(--r-sm);color:var(--text);font-size:14px;font-weight:500}
+.w2q-sub a:hover{background:var(--surface-subtle)}
+.w2q-sub a.on{background:var(--accent-subtle);color:var(--accent-text);font-weight:600}
+.w2q-sub a:focus-visible,.w2q-row:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.w2q-sub .c{font-size:12px;font-weight:600;color:var(--info-text);background:var(--info-surface);border-radius:999px;padding:0 8px;line-height:20px}
+.w2q-msel.w2q-fld{display:none}
+.w2q-main{display:flex;flex-direction:column;gap:20px;min-width:0}
+.w2q-sh{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2q-sh h2{font-size:20px;font-weight:650;line-height:1.25}
+.w2q-sh p{color:var(--text-muted);font-size:14px;margin-top:2px;max-width:70ch}
+.w2q-form{display:flex;flex-direction:column;gap:16px}
+.w2q-fs{border:1px solid var(--border);border-radius:var(--r-md);padding:16px 20px 20px;margin:0;display:flex;flex-direction:column;gap:14px;background:var(--surface);min-width:0}
+.w2q-fs legend{font-weight:650;font-size:15px;padding:0 6px}
+.w2q-fld{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;min-width:0}
+.w2q-fld .help{font-weight:400;font-size:13px;color:var(--text-muted)}
+.w2q-fld .err{font-weight:500;font-size:13px;color:var(--danger-text);display:flex;gap:6px;align-items:center}
+.w2q-fld .err svg{width:14px;height:14px;flex:0 0 14px}
+.w2q-fld .input.bad{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.w2q-fld .input[readonly]{background:var(--surface-subtle);color:var(--text-muted)}
+.w2q-check{display:flex;gap:10px;align-items:center;font-size:14px;font-weight:400;min-height:32px}
+.w2q-check input{width:18px;height:18px;flex:0 0 18px;accent-color:var(--accent);margin:0}
+.w2q-scroll{max-height:196px;overflow:auto;border:1px solid var(--border);border-radius:var(--r-sm);padding:4px 12px;background:var(--surface)}
+.w2q-row{display:flex;align-items:center;gap:14px;padding:14px 16px;border-top:1px solid var(--border);color:var(--text);min-height:60px}
+.w2q-row:first-child{border-top:0}
+.w2q-row:hover{background:var(--surface-subtle)}
+.w2q-row .t{font-weight:600;font-size:14px}
+.w2q-row .s{font-size:13px;color:var(--text-muted)}
+.w2q-row .r{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.w2q-row.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.w2q-bar{height:8px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;width:160px}
+.w2q-bar span{display:block;height:100%;background:var(--info)}
+.w2q-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.w2q-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2q-wrapid{overflow-wrap:anywhere}
+.w2q-ov{position:absolute;inset:0;background:rgb(20 14 17 / .48);display:flex;justify-content:center;align-items:flex-start;gap:24px;padding:96px 32px 32px;z-index:5}
+.w2q-dw{display:flex;flex-direction:column;gap:10px}
+.w2q-vl{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fff}
+.dark .w2q-ov{background:rgb(0 0 0 / .62)}
+.w2q-dlg{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);padding:24px;width:480px;max-width:100%;display:flex;flex-direction:column;gap:16px}
+.w2q-dlg.form{width:600px}
+.w2q-dlg h2{font-size:20px;font-weight:650;line-height:1.25}
+.w2q-dlg .acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.w2q-facts{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px 12px;font-size:14px;margin:0}
+.w2q-facts dt{color:var(--text-muted)}
+.w2q-facts dd{margin:0;min-width:0}
+.w2q-stat{display:flex;flex-direction:column;gap:2px}
+.w2q-stat .v{font-size:26px;font-weight:700;line-height:1.2}
+.w2q-stat .l{font-size:13px;color:var(--text-muted)}
+.w2q-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.w2q-note{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle);font-size:13px}
+.w2q-ba{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.w2q-ba > div{border-radius:var(--r-sm);padding:10px 12px;font-size:13px}
+.w2q-ba b{display:block;font-size:12px;margin-bottom:2px}
+.w2q-ba .before{background:var(--success-surface);color:var(--success-text)}
+.w2q-ba .after{background:var(--danger-surface);color:var(--danger-text)}
+.w2q-inl{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:var(--r-sm);background:var(--warning-surface);color:var(--warning-text);font-size:14px}
+.w2q-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--text-muted);flex-wrap:wrap}
+.w2q-down{color:var(--danger-text);font-weight:700;font-variant-numeric:tabular-nums}
+.w2q-up{color:var(--success-text);font-weight:700;font-variant-numeric:tabular-nums}
+.w2q-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2q-g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.w2q-md{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.5fr);gap:24px;align-items:start}
+.w2q-show-m{display:none}
+.w2q-inrow{border-top:1px solid var(--border);padding:12px;background:var(--surface-subtle)}
+@container (max-width: 760px){
+ .w2q-show-m{display:block}
+ .w2q-split,.w2q-md{grid-template-columns:minmax(0,1fr);gap:16px}
+ .w2q-sub{display:none}
+ .w2q-msel.w2q-fld{display:flex}
+ .w2q-sum,.w2q-g2,.w2q-g3,.w2q-ba{grid-template-columns:minmax(0,1fr)}
+ .w2q-row{flex-wrap:wrap}
+ .w2q-row .r{width:100%;justify-content:flex-start}
+ .w2q-bar{width:100%}
+ .w2q-facts{grid-template-columns:minmax(0,1fr);gap:2px}
+ .w2q-facts dd{margin-bottom:8px}
+ .w2q-ov{padding:24px 0 0;align-items:flex-end}
+ .w2q-ov .w2q-dlg{border-radius:var(--r-xl) var(--r-xl) 0 0}
+ .w2q-hide-m{display:none !important}
+ .btn,.chip{min-height:44px}
+ .input{height:44px}
+}
+
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2q-wrap{max-width:1280px;margin:0 auto;padding:40px 32px 56px;display:flex;flex-direction:column;gap:36px}
+.w2q-grp{display:flex;flex-direction:column;gap:20px}
+.w2q-grp > h2{font-size:20px;font-weight:650;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.w2q-grp > h2 .mono{font-size:12px;color:var(--text-muted);font-weight:500}
+.w2q-cell{display:flex;flex-direction:column;gap:8px}
+.w2q-lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em;text-transform:uppercase}
+.w2q-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.w2q-pair > .aura{padding:20px;border-radius:14px;border:1px solid var(--border);background:var(--canvas);display:flex;flex-direction:column;gap:12px;font-size:15px;min-width:0}
+.w2q-pair > .aura .w2q-dlg{width:100%}
+.w2q-cn{font-size:13px;color:var(--text-muted);max-width:110ch}
+.tbl td{font-size:13px;padding:9px 12px;vertical-align:top}.tbl th{padding:9px 12px}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="w2q-wrap">
+<div><p class="muted small">Observatory · Quality, Experiments and baselines</p>
+<h1 style="font-size: 32px; font-weight: 700">Quality flows · where each action leads</h1>
+<p class="muted" style="max-width: 84ch; margin-top: 6px">One table per screen. Links open the board; plain text describes in-page results. Quality "Got worse" is the plain view of a regression; Experiments and baselines › Regressions is the technical view of the same record.</p></div>
+<div class="w2q-g2" style="align-items: start">
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="ObsQuality.dc.html">Quality</a></h2><p class="mono muted">OBS-Q-01 · /quality</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Run checks now</td><td><a href="W2ObsQRunChecks.dc.html">W2ObsQRunChecks</a> (dialog)</td></tr><tr><td>Got worse row</td><td>swaps the "what changed" panel on <a href="ObsQuality.dc.html">ObsQuality</a>; deep link /quality/regressions/:id</td></tr><tr><td>Check history</td><td><a href="W2ObsQHistory.dc.html">W2ObsQHistory</a></td></tr><tr><td>Check set name in Latest checks</td><td><a href="W2ObsQRun.dc.html">W2ObsQRun</a> (its latest run)</td></tr><tr><td>Show as table (trend)</td><td>inline table under the line, same page</td></tr><tr><td>Advanced › More › Experiments and baselines</td><td><a href="W2ObsQExp.dc.html">W2ObsQExp</a></td></tr><tr><td>Refresh (header)</td><td>reloads all Quality data; states on <a href="W2ObsQStatesQuality.dc.html">W2ObsQStatesQuality</a></td></tr><tr><td>Empty: Run checks now</td><td><a href="W2ObsQRunChecks.dc.html">W2ObsQRunChecks</a></td></tr><tr><td>Error: Try again / partial: Retry all, Retry history</td><td>refetch; <a href="W2ObsQStatesQuality.dc.html">W2ObsQStatesQuality</a></td></tr><tr><td>Long: See all N check sets</td><td>expands Got worse in place</td></tr><tr><td>Not owner: Sign in</td><td>external: Observatory sign-in</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="ObsQuality.dc.html">Got worse: what changed panel</a></h2><p class="mono muted">OBS-Q-02 · panel</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Open the run behind it in Problems</td><td>Problems › run (/problems/:runId), ObsProblems</td></tr><tr><td>See all N questions</td><td><a href="W2ObsQQuestions.dc.html">W2ObsQQuestions</a></td></tr><tr><td>Select another Got worse row</td><td>swaps the panel content</td></tr><tr><td>Technical details</td><td><a href="W2ObsQExpRegression.dc.html">W2ObsQExpRegression</a> (same comparison, technical view)</td></tr><tr><td>Empty: Open the check run</td><td><a href="W2ObsQRun.dc.html">W2ObsQRun</a></td></tr><tr><td>Error: Try again</td><td>refetch the panel only</td></tr><tr><td>Phone</td><td><a href="W2ObsQQualityPhone.dc.html">W2ObsQQualityPhone</a>: the panel opens directly under the selected row, before the next row</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQQuestions.dc.html">All changed questions</a></h2><p class="mono muted">OBS-Q-03 · /quality/regressions/:id/questions</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Open the run behind it in Problems</td><td>Problems › run (/problems/:runId)</td></tr><tr><td>Back to what changed / breadcrumb</td><td><a href="ObsQuality.dc.html">ObsQuality</a> with the panel open</td></tr><tr><td>Load 50 more</td><td>appends rows</td></tr><tr><td>Technical details › Open it in Experiments and baselines</td><td><a href="W2ObsQExpRegression.dc.html">W2ObsQExpRegression</a></td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQHistory.dc.html">Check history</a></h2><p class="mono muted">OBS-Q-04 · /quality/history</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Check run row</td><td><a href="W2ObsQRun.dc.html">W2ObsQRun</a></td></tr><tr><td>Run checks now</td><td><a href="W2ObsQRunChecks.dc.html">W2ObsQRunChecks</a></td></tr><tr><td>Setup changes chip</td><td>swaps the list to setup changes (<a href="W2ObsQStatesQuality2.dc.html">W2ObsQStatesQuality2</a>)</td></tr><tr><td>All check sets filter</td><td>filters the list in place</td></tr><tr><td>Load more</td><td>appends the next page (cursor)</td></tr><tr><td>Retry history / Retry all</td><td>refetch history only / everything</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQRun.dc.html">Check run results</a></h2><p class="mono muted">OBS-Q-05 · /quality/runs/:resultId</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Open the run in Problems</td><td>Problems › run (/problems/:runId)</td></tr><tr><td>Breadcrumb Quality / Check history</td><td><a href="ObsQuality.dc.html">ObsQuality</a> / <a href="W2ObsQHistory.dc.html">W2ObsQHistory</a></td></tr><tr><td>Load 50 more (scores)</td><td>appends rows in the table box</td></tr><tr><td>How this run was made</td><td>inline disclosure</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQRunChecks.dc.html">Run checks now</a></h2><p class="mono muted">OBS-Q-06 · dialog on /quality and Check jobs</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Start checks</td><td>toast "Checks started on Using tools. See progress" → <a href="W2ObsQExpJobs.dc.html">W2ObsQExpJobs</a></td></tr><tr><td>Cancel / Esc / close</td><td>closes, focus back on Run checks now</td></tr><tr><td>Advanced runner details</td><td>expands 8 runner fields in the dialog</td></tr><tr><td>Can't start yet</td><td>Start stays off; reason shown next to it</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQStatesQuality.dc.html">Missing check data banner</a></h2><p class="mono muted">OBS-Q-17 · app state</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Retry all</td><td>refetch every part</td></tr><tr><td>Retry one part</td><td>refetch that part only</td></tr><tr><td>Live updates paused: Retry</td><td>reconnects live updates; banner hides when connected (<a href="W2ObsQStatesQuality.dc.html">W2ObsQStatesQuality</a>)</td></tr><tr><td>AI judge not running: Try again</td><td>checks the AI judge again; rule-based results stay on screen (<a href="W2ObsQStatesQuality.dc.html">W2ObsQStatesQuality</a>)</td></tr><tr><td>May be out of date: Refresh</td><td>reloads all check data</td></tr><tr><td>Session ended: Sign in</td><td>external: Observatory sign-in, then back to the same page</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="ObsQuality.dc.html">Quality Advanced</a></h2><p class="mono muted">OBS-Q-18 · inline</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Experiments and baselines</td><td><a href="W2ObsQExp.dc.html">W2ObsQExp</a></td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExp.dc.html">Experiments and baselines hub</a></h2><p class="mono muted">OBS-Q-19 · /more/experiments</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Section links (left list; phone: Section picker)</td><td><a href="W2ObsQExpSets.dc.html">Test question sets</a>, <a href="W2ObsQExpSuites.dc.html">Check suites</a>, <a href="W2ObsQExpJudges.dc.html">Judges</a>, <a href="W2ObsQExpFiles.dc.html">Check files</a>, <a href="W2ObsQExpJobs.dc.html">Check jobs</a>, <a href="W2ObsQExpReviews.dc.html">Human reviews</a>, <a href="W2ObsQExpQualify.dc.html">Judge qualification</a>, <a href="W2ObsQExpList.dc.html">Experiments</a>, <a href="W2ObsQExpBaselines.dc.html">Baselines</a>, <a href="W2ObsQExpCompare.dc.html">Compare</a>, <a href="W2ObsQExpRegression.dc.html">Regressions</a>, <a href="W2ObsQExpHistory.dc.html">History</a></td></tr><tr><td>Summary cards</td><td>the first section of each group</td></tr><tr><td>New experiment</td><td><a href="W2ObsQExpNew.dc.html">W2ObsQExpNew</a></td></tr><tr><td>Recent activity row</td><td>the matching regression, job or baseline</td></tr><tr><td>See all history</td><td><a href="W2ObsQExpHistory.dc.html">W2ObsQExpHistory</a></td></tr><tr><td>Refresh (header) / Retry sources</td><td>refetch</td></tr><tr><td>Breadcrumb More</td><td>ObsMore</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpSets.dc.html">Test question sets</a></h2><p class="mono muted">OBS-Q-07 · /more/experiments/datasets</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Create sample set</td><td>toast "Sample set created · 12 questions. See questions"</td></tr><tr><td>See questions</td><td><a href="W2ObsQExpSetCases.dc.html">W2ObsQExpSetCases</a></td></tr><tr><td>Delete (bin icon)</td><td><a href="W2ObsQConfirmSet.dc.html">W2ObsQConfirmSet</a> (confirm dialog)</td></tr><tr><td>Load more</td><td>appends</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpSetCases.dc.html">Test question set: questions</a></h2><p class="mono muted">OBS-Q-08 · /more/experiments/datasets/:id</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Back / breadcrumb</td><td><a href="W2ObsQExpSets.dc.html">W2ObsQExpSets</a></td></tr><tr><td>Delete set</td><td><a href="W2ObsQConfirmSet.dc.html">W2ObsQConfirmSet</a> → back to <a href="W2ObsQExpSets.dc.html">W2ObsQExpSets</a> with toast</td></tr><tr><td>Load 50 more</td><td>appends</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpSuites.dc.html">Check suites + new suite</a></h2><p class="mono muted">OBS-Q-09 · /more/experiments/suites, /suites/new</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>New suite</td><td><a href="W2ObsQExpSuiteNew.dc.html">W2ObsQExpSuiteNew</a></td></tr><tr><td>Create suite</td><td><a href="W2ObsQExpSuites.dc.html">W2ObsQExpSuites</a> with the "Suite created" card</td></tr><tr><td>Check what is missing</td><td>lists problems, focuses the first invalid field</td></tr><tr><td>Use this version</td><td>selects the suite for the next run; toast</td></tr><tr><td>Run checks with it</td><td><a href="W2ObsQRunChecks.dc.html">W2ObsQRunChecks</a> prefilled</td></tr><tr><td>Delete (bin icon)</td><td><a href="W2ObsQConfirmSuite.dc.html">W2ObsQConfirmSuite</a> (Delete this check suite?)</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpJudges.dc.html">Judges</a></h2><p class="mono muted">OBS-Q-10 · /more/experiments/judges</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Use this version</td><td>selects for new suites and check runs; toast</td></tr><tr><td>Load more</td><td>appends</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpJobs.dc.html">Check jobs</a></h2><p class="mono muted">OBS-Q-11 · /more/experiments/jobs</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Run checks</td><td><a href="W2ObsQRunChecks.dc.html">W2ObsQRunChecks</a></td></tr><tr><td>Cancel</td><td><a href="W2ObsQConfirm.dc.html">W2ObsQConfirm</a> (left dialog, Stop checks)</td></tr><tr><td>Delete (bin icon)</td><td><a href="W2ObsQConfirm.dc.html">W2ObsQConfirm</a> (right dialog, Delete this check job?)</td></tr><tr><td>What happened (failed or cancelled)</td><td>cause shown in place (<a href="W2ObsQStatesExp2.dc.html">W2ObsQStatesExp2</a>)</td></tr><tr><td>Run again</td><td><a href="W2ObsQRunChecks.dc.html">W2ObsQRunChecks</a> prefilled with the same suite and judge</td></tr><tr><td>Load more</td><td>appends</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpFiles.dc.html">Check files</a></h2><p class="mono muted">OBS-Q-12 · /more/experiments/artifacts</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>(read only) Load more</td><td>appends</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpReviews.dc.html">Human reviews</a></h2><p class="mono muted">OBS-Q-13 · /more/experiments/reviews</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Record review</td><td>toast "Review recorded." + new row on top</td></tr><tr><td>Load more</td><td>appends</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpQualify.dc.html">Judge qualification</a></h2><p class="mono muted">OBS-Q-14 · /more/experiments/qualification</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Qualify judge</td><td>toast + row in Qualification history</td></tr><tr><td>Revoke</td><td><a href="W2ObsQConfirmRevoke.dc.html">W2ObsQConfirmRevoke</a> (Stop trusting this judge?)</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQConfirm.dc.html">Confirm a quality action</a></h2><p class="mono muted">OBS-Q-15 · dialog</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Where each one opens</td><td><a href="W2ObsQConfirmSet.dc.html">Delete set on Test question sets</a>, <a href="W2ObsQConfirmSuite.dc.html">Delete suite on Check suites</a>, <a href="W2ObsQConfirm.dc.html">Stop checks and Delete job on Check jobs</a>, <a href="W2ObsQConfirmRevoke.dc.html">Revoke on Judge qualification</a></td></tr><tr><td>Delete set / Delete suite / Delete job / Stop checks / Revoke</td><td>runs the action; dialog closes; toast</td></tr><tr><td>Keep it / Esc / close</td><td>closes, focus back on the button</td></tr><tr><td>Error</td><td>dialog stays open with the error (<a href="W2ObsQStatesExp3.dc.html">W2ObsQStatesExp3</a>)</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQStorage.dc.html">Quality data cleanup</a></h2><p class="mono muted">OBS-Q-16 · /more/storage</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>States (deleting, error, result)</td><td><a href="W2ObsQStatesExp6.dc.html">W2ObsQStatesExp6</a></td></tr><tr><td>Delete older check data</td><td><a href="W2ObsQStorageConfirm.dc.html">W2ObsQStorageConfirm</a> (left dialog) → result banner</td></tr><tr><td>Delete all check data</td><td><a href="W2ObsQStorageConfirm.dc.html">W2ObsQStorageConfirm</a> (right dialog, type to confirm) → result banner</td></tr><tr><td>Answers and runs › Open</td><td>the run cleanup part of Storage and cleanup (other area)</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpNew.dc.html">New experiment</a></h2><p class="mono muted">OBS-Q-20 · /more/experiments/new</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Add version</td><td>adds a version card (up to 16)</td></tr><tr><td>Remove</td><td>inline confirm (OBS-Q-21)</td></tr><tr><td>Create experiment</td><td><a href="W2ObsQExpList.dc.html">W2ObsQExpList</a> + toast</td></tr><tr><td>Select all</td><td>ticks all questions</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpNew.dc.html">Remove a version</a></h2><p class="mono muted">OBS-Q-21 · inline</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Remove version</td><td>removes the card</td></tr><tr><td>Keep it</td><td>closes the confirm</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpBaselineNew.dc.html">New baseline candidate</a></h2><p class="mono muted">OBS-Q-22 · /more/experiments/baselines/new</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Create candidate</td><td><a href="W2ObsQExpBaselines.dc.html">W2ObsQExpBaselines</a> + toast</td></tr><tr><td>Empty: New experiment</td><td><a href="W2ObsQExpNew.dc.html">W2ObsQExpNew</a></td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpList.dc.html">Experiments list</a></h2><p class="mono muted">OBS-Q-23 · /more/experiments/list</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>New experiment</td><td><a href="W2ObsQExpNew.dc.html">W2ObsQExpNew</a></td></tr><tr><td>Load more</td><td>appends</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpBaselines.dc.html">Baselines</a></h2><p class="mono muted">OBS-Q-24 · /more/experiments/baselines</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Make baseline</td><td><a href="W2ObsQExpPromote.dc.html">W2ObsQExpPromote</a></td></tr><tr><td>New candidate</td><td><a href="W2ObsQExpBaselineNew.dc.html">W2ObsQExpBaselineNew</a></td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpPromote.dc.html">Make baseline</a></h2><p class="mono muted">OBS-Q-25 · dialog</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Make baseline (after typing "make baseline")</td><td>toast; row becomes "In use", locked</td></tr><tr><td>Retry safely</td><td>repeats the same request</td></tr><tr><td>Close / Esc</td><td>closes</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpCompare.dc.html">Compare with baseline</a></h2><p class="mono muted">OBS-Q-26 · /more/experiments/compare</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Compare</td><td>result card in place</td></tr><tr><td>Find the likely cause</td><td><a href="W2ObsQExpRegression.dc.html">W2ObsQExpRegression</a> with Likely cause loaded</td></tr><tr><td>Empty: Go to Baselines</td><td><a href="W2ObsQExpBaselines.dc.html">W2ObsQExpBaselines</a></td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpRegression.dc.html">Regressions</a></h2><p class="mono muted">OBS-Q-27 · /more/experiments/regressions/:id</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Regression row</td><td>swaps the detail (phone, <a href="W2ObsQExpRegressionPhone.dc.html">W2ObsQExpRegressionPhone</a>: opens directly under the selected row)</td></tr><tr><td>Likely cause (loads with the detail; Try again when empty)</td><td>inline panel</td></tr><tr><td>Quality › Got worse</td><td><a href="ObsQuality.dc.html">ObsQuality</a>: plain view of the same comparison</td></tr></tbody></table></div></section>
+<section class="col" style="gap: 8px"><h2 style="font-size: 17px; font-weight: 650"><a href="W2ObsQExpHistory.dc.html">History</a></h2><p class="mono muted">OBS-Q-28 · /more/experiments/history</p><div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Exact versions per experiment version</td><td>inline disclosures</td></tr><tr><td>Load more</td><td>appends</td></tr></tbody></table></div></section>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":4830}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
