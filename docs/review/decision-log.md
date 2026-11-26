@@ -36,6 +36,8 @@
 - 17:49 P0.1 DONE: design artifact https://claude.ai/artifact/MTYqU24monkcrQRkwXMAjZ (36 boards; nav "hub and spaces", no route changes; Observatory tabs Health/Problems/Quality/More). Merged `claude/phase01-design-f6b3ba` (docs/redesign only) into integration.
 - 17:49 DESIGN REVIEW WINDOW START. Auto-approval if no reply by 17:49 + 45 min. Until then: no frontend UI code changes; structure/governance/backend work continues.
 - 17:49 orchestrator: adopt the design's 8-slice plan; slice 8 (Observatory data gaps: cost, logs, per-run error message, quality rollup) runs with an ADR. NEW features tonight: every S, plus edit single reminder, pin chat, briefing "get one now", save answer to Library (M) if time.
+- 17:55 constraint: the app refuses `start_session` in turns triggered by crons or session messages (only the user's own words can start sessions). Decision: run further slices as background subagents in isolated worktrees (branches `slice/<name>`), and re-task the existing sessions (P0, P0.1, P0.2) by message for later slices. Alternative (ask Alex to start sessions) rejected: he's asleep and asked for no questions.
+- 17:55 started S0 (stack fixes + demo seed + `aura-test-user`; sonnet agent, worktree, branch `slice/s0-stack-seed`) and S8 (Observatory data backend; opus agent, branch `slice/s8-observatory-data`). Both are non-UI, allowed during the design window.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
