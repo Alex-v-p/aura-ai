@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+import garage_bootstrap_harness as garage
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -29,7 +29,7 @@ def _services() -> dict[str, dict[str, Any]]:
 def test_judge_garage_identity_is_distinct_read_only_and_idempotent() -> None:
     services = _services()
     bootstrap = services["observatory-judge-garage-bootstrap"]
-    command = str(bootstrap["command"])
+    environment = cast(dict[str, Any], bootstrap["environment"])
 
     assert bootstrap["profiles"] == ["observatory"]
     assert bootstrap["secrets"] == [
@@ -38,24 +38,31 @@ def test_judge_garage_identity_is_distinct_read_only_and_idempotent() -> None:
     ]
     assert bootstrap["networks"] == ["observatory-object-storage"]
     assert "observatory-garage-bootstrap" in repr(bootstrap["depends_on"])
-    assert "bucket allow --read --key" in command
-    assert "bucket deny --write --key" in command
-    assert "bucket deny --owner --key" in command
-    assert 'permission_flags}" != "R"' in command
-    assert "key import --yes" in command
-    assert "bucket info" in command
-    assert "unexpected preexisting bucket grant" in command
-    assert 'echo "$${access_key}"' not in command
+    assert environment["GARAGE_BOOTSTRAP_GRANT"] == "read-only"
+    assert environment["GARAGE_BOOTSTRAP_BUCKET_MODE"] == "existing"
 
-    rendered = cast(list[str], bootstrap["command"])[0].replace("$$", "$")
-    result = subprocess.run(
-        ["/bin/sh", "-n"],
-        input=rendered,
-        text=True,
-        capture_output=True,
-        check=False,
+    first = garage.run_bootstrap("observatory-judge-garage-bootstrap")
+    assert first.returncode == 0, first.stderr
+    assert first.final_flags == "R"
+    assert any(line.startswith("key import --yes ") for line in first.operations)
+    assert any(line.startswith("bucket allow --read --key") for line in first.operations)
+    assert any(line.startswith("bucket deny --write --key") for line in first.operations)
+    assert any(line.startswith("bucket deny --owner --key") for line in first.operations)
+    assert first.stdout == ""
+    # Idempotent: a second run reuses the key and keeps exactly R.
+    again = garage.run_bootstrap(
+        "observatory-judge-garage-bootstrap", key_exists=True, initial_flags="R"
     )
-    assert result.returncode == 0, result.stderr
+    assert again.returncode == 0, again.stderr
+    assert again.final_flags == "R"
+    assert not any(line.startswith("key import") for line in again.operations)
+    unrelated = garage.run_bootstrap(
+        "observatory-judge-garage-bootstrap",
+        key_exists=True,
+        extra_rows="R  fedcba9876543210  aura-documents",
+    )
+    assert unrelated.returncode == 78
+    assert "unexpected preexisting bucket grant" in unrelated.stderr
 
 
 def test_judge_worker_gets_only_worker_credentials_and_private_ollama_route() -> None:
