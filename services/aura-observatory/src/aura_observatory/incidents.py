@@ -10,7 +10,7 @@ from time import monotonic
 from uuid import uuid4
 
 from aura_observatory.alerting import AlertError, _evidence, _reference, _timestamp
-from aura_observatory.saved_queries import _uuid, _version, utc_now
+from aura_observatory.saved_queries import utc_now, validate_uuid, validate_version
 
 _STATES = ("open", "investigating", "mitigated", "resolved", "closed")
 _TRANSITIONS = {"open": {"investigating", "mitigated", "resolved"}, "investigating": {"mitigated", "resolved", "open"}, "mitigated": {"investigating", "resolved", "open"}, "resolved": {"closed", "investigating"}, "closed": set()}
@@ -98,7 +98,7 @@ class IncidentService:
         started = monotonic()
         try:
             if set(request) != required or request["targetState"] not in _STATES or request["impact"] not in _IMPACTS or request["resolutionNote"] is not None and (not isinstance(request["resolutionNote"], str) or len(request["resolutionNote"]) > 2000): raise IncidentError("incident transition is invalid")
-            incident_uuid = _uuid(incident_id, "incident id")
+            incident_uuid = validate_uuid(incident_id, "incident id")
         except Exception:
             self._record("transition", "failure", started=started, operation="validate", dependency=None, error_code="validation")
             raise
