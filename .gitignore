@@ -18,3 +18,24 @@ __pycache__/
 .claude/worktree-ports.json
 # Local Ollama relay pid (Windows fallback)
 .local-ollama-relay.pid
+
+# Python build, coverage and type-checker output (REPO-6)
+*.egg-info/
+build/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+
+# Local runtime state at any depth (matches .dockerignore)
+state/
+.state/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/

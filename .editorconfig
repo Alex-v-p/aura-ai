@@ -1,0 +1,27 @@
+# Editor defaults for the whole repository (https://editorconfig.org).
+# Line endings match .gitattributes (LF); Python width matches ruff (pyproject.toml),
+# frontend width matches Prettier (frontend/.prettierrc.json). frontend/.editorconfig
+# is its own root and applies inside frontend/.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.py]
+indent_size = 4
+max_line_length = 100
+
+[*.{sql,mako}]
+indent_size = 4
+
+[{Dockerfile,*.Dockerfile}]
+indent_size = 4
+
+# Two trailing spaces are a Markdown line break.
+[*.md]
+trim_trailing_whitespace = false

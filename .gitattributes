@@ -8,3 +8,20 @@
 Dockerfile text eol=lf
 *.Dockerfile text eol=lf
 deploy/** text eol=lf
+
+# Everything else: let Git detect text and store it with LF (the index holds no CRLF
+# files, so this needs no renormalization). Compose, CI and other YAML is read by
+# Linux tools, so it keeps LF in the working tree too.
+* text=auto
+*.yaml text eol=lf
+*.yml text eol=lf
+# Never touch binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
