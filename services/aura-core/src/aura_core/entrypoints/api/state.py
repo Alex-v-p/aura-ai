@@ -436,6 +436,7 @@ class AppState:
                 additional_subjects=(
                     memory_topic,
                     REMINDER_TOPIC,
+                    "aura.automation.reminder-series.v1",
                     NOTIFICATION_TOPIC,
                     APPROVAL_EVENT_TOPIC,
                     RUN_RESUME_TOPIC,
