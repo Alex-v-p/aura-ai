@@ -428,13 +428,10 @@ class AppState:
             )
             self.sql_store.agent_store = self.agent_store
             self.store = self.sql_store
-            memory_topic = str(
-                getattr(memory_public, "MEMORY_PROCESSING_TOPIC", "aura.memory.process.v1")
-            )
             self.nats = NatsOutbox(
                 self.settings.nats_url,
                 additional_subjects=(
-                    memory_topic,
+                    memory_public.MEMORY_PROCESSING_TOPIC,
                     REMINDER_TOPIC,
                     "aura.automation.reminder-series.v1",
                     NOTIFICATION_TOPIC,
@@ -686,9 +683,7 @@ class AppState:
             if isinstance(self.run_evidence, BoundedRunEvidenceRecorder):
                 connection = getattr(self.nats, "connection", None)
                 if connection is not None:
-                    self.run_evidence.bind_publisher(
-                        JetStreamRunEvidencePublisher(connection)
-                    )
+                    self.run_evidence.bind_publisher(JetStreamRunEvidencePublisher(connection))
                     await self.run_evidence.start()
             await self.nats.subscribe_events(self._ingest_event_wakeup)
             thinking_subscribe = getattr(self.nats, "subscribe_thinking_events", None)
