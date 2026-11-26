@@ -11,3 +11,8 @@ __pycache__/
 .ruff_cache/
 .pyright/
 .venv/
+
+# Claude Code: local worktrees, personal settings and per-worktree ports
+.claude/worktrees/
+.claude/settings.local.json
+.claude/worktree-ports.json

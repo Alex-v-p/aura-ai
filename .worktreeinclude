@@ -1,0 +1,5 @@
+# Gitignored files copied into every new worktree (.gitignore syntax): by Claude Code's own
+# worktrees and by `node scripts/wt.mjs new` (plain paths only). The local deployment settings
+# (copied from .env.example) come along; `.secrets/` never does: secrets stay with the main
+# checkout's stack.
+.env
