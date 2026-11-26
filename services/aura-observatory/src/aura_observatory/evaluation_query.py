@@ -124,7 +124,7 @@ def _safe_uuid(value: object, name: str) -> str:
     return value
 
 
-def _required_uuid(value: object, name: str) -> str:
+def required_stored_uuid(value: object, name: str) -> str:
     """Validate a required stored UUID instead of inventing a placeholder."""
 
     if value is None:
@@ -501,7 +501,7 @@ def project_definition(
     created_at = _project_timestamp(payload.get("createdAt"), "createdAt")
     prov = _project_provenance(payload, resource_type)
     if resource_type == "dataset":
-        dataset_id = _required_uuid(payload.get("datasetId"), "datasetId")
+        dataset_id = required_stored_uuid(payload.get("datasetId"), "datasetId")
         version = _project_version(payload.get("datasetVersion"), "datasetVersion")
         return {
             "schemaVersion": 1,
@@ -525,7 +525,7 @@ def project_definition(
             "createdAt": created_at,
         }
     if resource_type == "case":
-        case_id = _required_uuid(payload.get("caseId"), "caseId")
+        case_id = required_stored_uuid(payload.get("caseId"), "caseId")
         version = _project_version(payload.get("caseVersion"), "caseVersion")
         dataset = payload.get("dataset", {})
         if not isinstance(dataset, Mapping):
@@ -557,7 +557,7 @@ def project_definition(
         result: dict[str, object] = {
             "schemaVersion": 1,
             "resourceType": "evaluator",
-            "evaluatorId": _required_uuid(payload.get("evaluatorId"), "evaluatorId"),
+            "evaluatorId": required_stored_uuid(payload.get("evaluatorId"), "evaluatorId"),
             "evaluatorVersion": _project_version(
                 payload.get("evaluatorVersion"), "evaluatorVersion"
             ),
@@ -695,7 +695,7 @@ def project_definition(
         result: dict[str, object] = {
             "schemaVersion": 1,
             "resourceType": "suite",
-            "suiteId": _required_uuid(payload.get("suiteId"), "suiteId"),
+            "suiteId": required_stored_uuid(payload.get("suiteId"), "suiteId"),
             "suiteVersion": _project_version(payload.get("suiteVersion"), "suiteVersion"),
             "dataset": dataset_ref,
             "evaluators": evaluator_items,
@@ -828,7 +828,7 @@ class EvaluationQueryStore:
         return None
 
 
-def _json_mapping(value: object) -> dict[str, object]:
+def json_mapping(value: object) -> dict[str, object]:
     if isinstance(value, str):
         try:
             value = json.loads(value)
@@ -837,13 +837,13 @@ def _json_mapping(value: object) -> dict[str, object]:
     return dict(cast(Mapping[str, object], value)) if isinstance(value, Mapping) else {}
 
 
-def _date(value: object) -> str | None:
+def format_stored_date(value: object) -> str | None:
     if isinstance(value, datetime):
         return iso(value.astimezone(UTC))
     return str(value) if value is not None else None
 
 
-def _instant_filter(value: object, name: str) -> datetime:
+def parse_instant_filter(value: object, name: str) -> datetime:
     if not isinstance(value, str):
         raise EvaluationQueryError(f"{name} is invalid")
     try:

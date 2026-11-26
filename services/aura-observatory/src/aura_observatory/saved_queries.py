@@ -68,7 +68,7 @@ def _closed(value: object, fields: set[str], name: str) -> dict[str, object]:
     return dict(value)
 
 
-def _uuid(value: object, name: str) -> str:
+def validate_uuid(value: object, name: str) -> str:
     if not isinstance(value, str) or _ID.fullmatch(value) is None:
         raise SavedQueryError(f"{name} is invalid")
     try:
@@ -86,10 +86,15 @@ def _label(value: object, name: str, *, max_length: int = 128) -> str:
     return value
 
 
-def _version(value: object, name: str) -> str:
+def validate_version(value: object, name: str) -> str:
     if not isinstance(value, str) or _VERSION.fullmatch(value) is None or _PRIVATE.search(value):
         raise SavedQueryError(f"{name} is invalid")
     return value
+
+
+# compat aliases: alerting.py and dashboards.py still import the private names.
+_uuid = validate_uuid
+_version = validate_version
 
 
 def _window(value: object) -> str:
@@ -193,7 +198,7 @@ def normalize_definition(value: object) -> dict[str, object]:
         return result
     if kind == "run_comparison":
         item = _closed(value, {"kind", "baselineRunId", "candidateRunId"}, "run comparison definition")
-        result = dict(item); result["baselineRunId"] = _uuid(item["baselineRunId"], "baselineRunId"); result["candidateRunId"] = _uuid(item["candidateRunId"], "candidateRunId")
+        result = dict(item); result["baselineRunId"] = validate_uuid(item["baselineRunId"], "baselineRunId"); result["candidateRunId"] = validate_uuid(item["candidateRunId"], "candidateRunId")
         if result["baselineRunId"] == result["candidateRunId"]: raise SavedQueryError("comparison runs must differ")
         return result
     if kind == "regression_search":
@@ -202,7 +207,7 @@ def normalize_definition(value: object) -> dict[str, object]:
         result = dict(item); result["window"] = _window(item["window"]); result["outcomes"] = _enum_values(item["outcomes"], "outcomes", limit=6, allowed=_REGRESSION_OUTCOMES)
         refs = item["experimentReferences"]
         if not isinstance(refs, list) or len(refs) > 32: raise SavedQueryError("experiment references are invalid")
-        result["experimentReferences"] = [{"resourceId": _uuid(r.get("resourceId"), "reference id"), "resourceVersion": _version(r.get("resourceVersion"), "reference version")} for r in refs if isinstance(r, Mapping)]
+        result["experimentReferences"] = [{"resourceId": validate_uuid(r.get("resourceId"), "reference id"), "resourceVersion": validate_version(r.get("resourceVersion"), "reference version")} for r in refs if isinstance(r, Mapping)]
         if len(result["experimentReferences"]) != len(refs): raise SavedQueryError("experiment references are invalid")
         return result
     item = _closed(value, {"kind", "componentId", "componentVersion", "window", "pointLimit"}, "component health definition")
@@ -449,7 +454,7 @@ def _valid_uuid(value: object, *, nullable: bool = False) -> bool:
     if not isinstance(value, str) or _ID.fullmatch(value) is None:
         return False
     try:
-        return _uuid(value, "identifier") == value
+        return validate_uuid(value, "identifier") == value
     except SavedQueryError:
         return False
 
@@ -816,7 +821,7 @@ class SavedQueryService:
             self._record("validate", started, "failure", dependency=None, error_code="validation")
             raise
         created = _timestamp(request["createdAt"], "createdAt")
-        _version("1.0.0", "query version")
+        validate_version("1.0.0", "query version")
         query = {"queryId": str(uuid4()), "queryVersion": "1.0.0", "name": request["name"], "definition": definition, "createdAt": created}
         started = monotonic()
         try:

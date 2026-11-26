@@ -154,7 +154,7 @@ def _uuid(value: object, name: str) -> str:
     return value
 
 
-def _version(value: object, name: str) -> str:
+def validate_version(value: object, name: str) -> str:
     if not isinstance(value, str) or _VERSION.fullmatch(value) is None or _PRIVATE.search(value):
         raise ExperimentError(f"{name} is invalid")
     return value
@@ -184,7 +184,7 @@ def _digest(value: Mapping[str, object]) -> str:
     ).hexdigest()
 
 
-def _encode_experiment_cursor(
+def encode_experiment_cursor(
     *, snapshot_at: str, created_at: str, resource_id: str, version: str
 ) -> str:
     payload = {
@@ -198,7 +198,7 @@ def _encode_experiment_cursor(
     return "ex3." + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def _decode_experiment_cursor(value: str | None) -> dict[str, str | None]:
+def decode_experiment_cursor(value: str | None) -> dict[str, str | None]:
     if value is None:
         now = _utc_now().isoformat().replace("+00:00", "Z")
         return {"snapshotAt": now, "createdAt": None, "resourceId": None, "version": None}
@@ -237,7 +237,7 @@ def _closed(value: object, allowed: set[str], name: str) -> dict[str, object]:
 
 def _ref(value: object, name: str) -> dict[str, str]:
     item = _closed(value, {"id", "version"}, name)
-    return {"id": _uuid(item["id"], f"{name}.id"), "version": _version(item["version"], f"{name}.version")}
+    return {"id": _uuid(item["id"], f"{name}.id"), "version": validate_version(item["version"], f"{name}.version")}
 
 
 def _provenance(value: object, name: str = "provenance") -> dict[str, str]:
@@ -250,7 +250,7 @@ def _provenance(value: object, name: str = "provenance") -> dict[str, str]:
         raise ExperimentError(f"{name} is invalid")
     return {
         "createdByComponent": component,
-        "createdByVersion": _version(item["createdByVersion"], f"{name}.createdByVersion"),
+        "createdByVersion": validate_version(item["createdByVersion"], f"{name}.createdByVersion"),
         "sourceDigest": digest,
     }
 
@@ -260,12 +260,12 @@ def _component(value: object, name: str) -> dict[str, object]:
     component = item["componentId"]
     digest = item["imageDigest"]
     for key in ("codeRevision", "configurationRevision"):
-        _version(item[key], f"{name}.{key}")
+        validate_version(item[key], f"{name}.{key}")
     if not isinstance(component, str) or _COMPONENT.fullmatch(component) is None:
         raise ExperimentError(f"{name}.componentId is invalid")
     if not isinstance(digest, str) or _DIGEST.fullmatch(digest) is None:
         raise ExperimentError(f"{name}.imageDigest is invalid")
-    return {**item, "componentId": component, "componentVersion": _version(item["componentVersion"], f"{name}.componentVersion")}
+    return {**item, "componentId": component, "componentVersion": validate_version(item["componentVersion"], f"{name}.componentVersion")}
 
 
 def _model(value: object, name: str) -> dict[str, str]:
@@ -276,7 +276,7 @@ def _model(value: object, name: str) -> dict[str, str]:
         raise ExperimentError(f"{name}.modelId is invalid")
     if not isinstance(digest, str) or _DIGEST.fullmatch(digest) is None:
         raise ExperimentError(f"{name}.modelDigest is invalid")
-    return {"modelId": model, "modelVersion": _version(item["modelVersion"], f"{name}.modelVersion"), "modelDigest": digest}
+    return {"modelId": model, "modelVersion": validate_version(item["modelVersion"], f"{name}.modelVersion"), "modelDigest": digest}
 
 
 def _variant(value: object, index: int) -> dict[str, object]:
@@ -288,7 +288,7 @@ def _variant(value: object, index: int) -> dict[str, object]:
     variant["components"] = [_component(entry, f"variants[{index}].components[{position}]") for position, entry in enumerate(components)]
     variant["model"] = _model(item["model"], f"variants[{index}].model")
     for key in ("configurationRevision", "promptRevision", "policyRevision", "deploymentRevision"):
-        variant[key] = _version(item[key], f"variants[{index}].{key}")
+        variant[key] = validate_version(item[key], f"variants[{index}].{key}")
     return variant
 
 
@@ -320,7 +320,7 @@ def _threshold(value: object, index: int) -> dict[str, object]:
         raise ExperimentError(f"thresholds[{index}] is invalid")
     evaluator = _closed(item["evaluator"], {"evaluatorId", "evaluatorVersion", "kind"}, f"thresholds[{index}].evaluator")
     _uuid(evaluator["evaluatorId"], "threshold evaluator id")
-    _version(evaluator["evaluatorVersion"], "threshold evaluator version")
+    validate_version(evaluator["evaluatorVersion"], "threshold evaluator version")
     if evaluator["kind"] not in {"deterministic", "local_judge", "human_review"}:
         raise ExperimentError(f"thresholds[{index}].evaluator is invalid")
     number = item["thresholdValue"]
@@ -336,7 +336,7 @@ def _reproducibility(value: object) -> dict[str, object]:
     if type(item["seed"]) is not int or not 0 <= item["seed"] <= 2_147_483_647 or item["clockMode"] not in {"fixed", "recorded"} or item["timeZone"] != "UTC" or not isinstance(item["locale"], str) or len(item["locale"]) > 32:
         raise ExperimentError("reproducibility is invalid")
     for key in ("fixtureRevision", "promptRevision", "policyRevision"):
-        _version(item[key], f"reproducibility.{key}")
+        validate_version(item[key], f"reproducibility.{key}")
     return item
 
 
@@ -645,7 +645,7 @@ def _page_experiment_values(
 ) -> dict[str, object]:
     if not 1 <= limit <= 200:
         raise ExperimentError("query is invalid")
-    state = _decode_experiment_cursor(cursor)
+    state = decode_experiment_cursor(cursor)
     snapshot = str(state["snapshotAt"])
     bounded = [
         dict(value)
@@ -680,7 +680,7 @@ def _page_experiment_values(
         item = items[-1]
         identifier = str(item.get("experimentId") or item.get("baselineId") or item.get("regressionId") or item.get("historyId"))
         version = str(item.get("experimentVersion") or item.get("baselineVersion") or item.get("regressionVersion") or "")
-        next_cursor = _encode_experiment_cursor(
+        next_cursor = encode_experiment_cursor(
             snapshot_at=snapshot,
             created_at=str(item.get("createdAt") or item.get("occurredAt")),
             resource_id=identifier,
@@ -936,7 +936,7 @@ class EvaluationExperimentService:
         allowed = {"experimentId", "experimentVersion", "suite", "variants", "cohorts", "captureAuthorization", "limits", "retentionMode", "provenance", "createdAt"}
         item = _closed(body, allowed, "experiment")
         experiment_id = _uuid(item["experimentId"], "experimentId")
-        version = _version(item["experimentVersion"], "experimentVersion")
+        version = validate_version(item["experimentVersion"], "experimentVersion")
         suite = _ref(item["suite"], "suite")
         variants = item["variants"]
         if not isinstance(variants, list) or not 2 <= len(variants) <= 16:
@@ -1003,7 +1003,7 @@ class EvaluationExperimentService:
         allowed = {"baselineId", "baselineVersion", "experiment", "suite", "variantId", "cohortIds", "sourceResultIds", "sourceResultFrom", "sourceResultTo", "thresholds", "captureClassification", "reproducibility", "retentionMode", "provenance", "createdAt"}
         item = _closed(body, allowed, "baseline")
         baseline_id = _uuid(item["baselineId"], "baselineId")
-        baseline_version = _version(item["baselineVersion"], "baselineVersion")
+        baseline_version = validate_version(item["baselineVersion"], "baselineVersion")
         experiment = _ref(item["experiment"], "experiment")
         suite = _ref(item["suite"], "suite")
         variant_id = _identifier(item["variantId"], "variantId")
@@ -1092,7 +1092,7 @@ class EvaluationExperimentService:
         await self.recover_projection_outbox()
         baseline_id = _uuid(baseline_id, "baselineId")
         item = _closed(body, {"expectedCandidateVersion", "authorizationRecordId", "promotedAt"}, "promotion")
-        expected = _version(item["expectedCandidateVersion"], "expectedCandidateVersion")
+        expected = validate_version(item["expectedCandidateVersion"], "expectedCandidateVersion")
         authorization = _uuid(item["authorizationRecordId"], "authorizationRecordId")
         promoted_at = _timestamp(item["promotedAt"], "promotedAt")
         current = await self.repository.get("baselines", baseline_id, expected)
@@ -1148,7 +1148,7 @@ class EvaluationExperimentService:
         allowed = {"regressionId", "regressionVersion", "experiment", "baseline", "variantId", "cohortIds", "baselineResultIds", "candidateResultIds", "thresholds", "createdAt"}
         item = _closed(body, allowed, "regression")
         regression_id = _uuid(item["regressionId"], "regressionId")
-        regression_version = _version(item["regressionVersion"], "regressionVersion")
+        regression_version = validate_version(item["regressionVersion"], "regressionVersion")
         experiment = _ref(item["experiment"], "experiment")
         baseline = _ref(item["baseline"], "baseline")
         variant_id = _identifier(item["variantId"], "variantId")
@@ -1558,7 +1558,7 @@ class EvaluationExperimentService:
 
     async def attribution(self, regression_id: str, version: str) -> dict[str, object]:
         value = await self.repository.get(
-            "regressions", _uuid(regression_id, "regressionId"), _version(version, "version")
+            "regressions", _uuid(regression_id, "regressionId"), validate_version(version, "version")
         )
         if value is None:
             raise ExperimentNotFound("regression not found")
