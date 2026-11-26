@@ -42,13 +42,15 @@ aura-observatory = "aura_observatory.entrypoints.cli:main"
 # REPO-2/CI-5: the fetchers stay out of `include` until they are clean under strict mode
 # (2026-11: static-fetcher 3 errors, browser-fetcher 38). Strict mode stays.
 # `verify_all.py --group typecheck` runs this scope (non-blocking until the baseline is known).
-include = ["services/aura-core", "services/aura-observatory"]
+# REPO-9: the parser sandbox entrypoint lives beside its Dockerfile but runs Core parser code.
+include = ["services/aura-core", "services/aura-observatory", "deploy/docker/document_parser_service.py"]
 pythonVersion = "3.14"
 typeCheckingMode = "strict"
 venvPath = "."
 venv = ".venv"
 executionEnvironments = [
   { root = "services/aura-core", extraPaths = ["services/aura-core/src"] },
+  { root = "deploy/docker", extraPaths = ["services/aura-core/src"] },
   { root = "services/aura-observatory", extraPaths = ["services/aura-observatory/src"] },
   { root = "services/aura-research-static-fetcher", extraPaths = ["services/aura-research-static-fetcher/src"] },
   { root = "services/aura-research-browser-fetcher", extraPaths = ["services/aura-research-browser-fetcher/src"] },

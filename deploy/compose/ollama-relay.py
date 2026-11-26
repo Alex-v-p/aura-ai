@@ -1,6 +1,6 @@
 """Loopback TCP relay used by local-http.sh where systemd-run and socat do not exist.
 
-    py -3 ollama-relay.py --listen-port 11435 --target 192.168.1.20:11434
+    py -3 ollama-relay.py --listen-port 11435 --target 10.0.0.5:11434
     py -3 ollama-relay.py --listen-port 11435 --target "[::1]:11434"
 
 Listens on 127.0.0.1 only and forwards each connection to the target. Docker Desktop

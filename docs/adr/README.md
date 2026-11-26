@@ -21,8 +21,8 @@ Authority follows the repository documentation policy: the owner and the current
 | [0018](0018-governed-web-research-providers.md) | Isolated web-research providers, bounded durable research, generated text artifacts, and federated task projection | Core research, provider deployables, artifacts, Task Center |
 | [0019](0019-claude-code-development-workflow.md) | Claude Code development workflow replaces the Codex agent system; `.claude/`, `CLAUDE.md`, `.worktreeinclude` and `scripts/` top-level paths | Repository governance, agent tooling, development process |
 | [0020](0020-continuous-integration.md) | GitHub Actions CI calling the repository's own check entry points, a single required `ci-ok` gate, real PostgreSQL for DB-gated tests, and the `protected-change-approved` label; `.github/` top-level path | Repository governance, quality gates, CI |
-| [0020](0020-continuous-integration.md) | Continuous integration on GitHub Actions with a single `ci-ok` gate | Repository governance, quality gates, `.github/` |
 | [0021](0021-observatory-insights-usage-cost-and-quality.md) | Observatory insights: health summary, estimated usage and cost with a price table, failed runs, run logs, sanitized error summaries, and a read-only quality rollup | Observatory API, Core `input_tokens` measurement |
+| [0022](0022-research-provider-seccomp-profiles.md) | Two reviewed seccomp profiles for the research providers (base and browser), derived by syscall tracing; refines ADR-0018's process boundary | Research provider containers |
 
 ## Review expectation
 

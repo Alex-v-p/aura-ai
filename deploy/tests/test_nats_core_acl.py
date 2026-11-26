@@ -171,46 +171,63 @@ def _argument(node: ast.Call, index: int, keyword: str) -> ast.expr | None:
     return node.args[index] if len(node.args) > index else None
 
 
-def _topic_wrappers() -> set[str]:
-    """Functions that take a ``topic`` parameter and pass it into ``OutboxCommand``."""
-
-    wrappers = set()
-    for _path, tree in _trees():
-        for function in ast.walk(tree):
-            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            if "topic" not in {arg.arg for arg in function.args.args + function.args.kwonlyargs}:
-                continue
-            for node in ast.walk(function):
-                if isinstance(node, ast.Call) and _call_name(node) == "OutboxCommand":
-                    topic = _argument(node, 1, "topic")
-                    if isinstance(topic, ast.Name) and topic.id == "topic":
-                        wrappers.add(function.name)
-    return wrappers
+FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 
-def outbox_topics() -> tuple[dict[str, set[str]], list[str]]:
-    """Every subject handed to the transactional outbox, by call site; plus unresolved ones.
+def _params(function: FunctionNode) -> list[str]:
+    return [
+        arg.arg for arg in function.args.posonlyargs + function.args.args + function.args.kwonlyargs
+    ]
 
-    A call site passes a topic to ``OutboxCommand(id, topic, ...)`` directly or to a wrapper
-    such as ``make_aggregate_command(topic, ...)``. Pass-through parameters inside the
-    wrappers themselves and the consumer that rebuilds commands from its own ``self.subject``
-    are the only call sites allowed to stay unresolved.
+
+def _enclosing_functions(tree: ast.Module) -> dict[ast.AST, FunctionNode | None]:
+    """Map every node to its innermost enclosing function (None at module level)."""
+
+    owner: dict[ast.AST, FunctionNode | None] = {}
+
+    def visit(node: ast.AST, current: FunctionNode | None) -> None:
+        for child in ast.iter_child_nodes(node):
+            owner[child] = current
+            visit(
+                child,
+                child if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else current,
+            )
+
+    visit(tree, None)
+    return owner
+
+
+def _wrapper_argument(node: ast.Call, wrapper: tuple[str, int, bool]) -> ast.expr | None:
+    """The expression a caller passes for a wrapper's topic parameter."""
+
+    param, index, is_method = wrapper
+    for item in node.keywords:
+        if item.arg == param:
+            return item.value
+    position = index - 1 if is_method and isinstance(node.func, ast.Attribute) else index
+    return node.args[position] if 0 <= position < len(node.args) else None
+
+
+def _topic_wrappers() -> dict[str, tuple[str, int, bool]]:
+    """Functions that pass one of their own parameters into an outbox topic position.
+
+    ``name -> (parameter, positional index, is_method)``. A function is a wrapper when that
+    parameter reaches ``OutboxCommand``'s topic, or another wrapper's topic parameter, so
+    wrappers of wrappers are found too. Their callers are then scanned with that parameter.
     """
 
-    wrappers = _topic_wrappers()
-    topics: dict[str, set[str]] = {}
-    unresolved: list[str] = []
-    for path, tree in _trees():
-        for function in [
-            tree,
-            *(n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))),
-        ]:
-            params = (
-                {arg.arg for arg in function.args.args + function.args.kwonlyargs}
-                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
-                else set()
-            )
+    functions = [
+        (function, _params(function))
+        for _path, tree in _trees()
+        for function in ast.walk(tree)
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+    wrappers: dict[str, tuple[str, int, bool]] = {}
+    candidates: dict[str, set[tuple[str, int, bool]]] = {}
+    changed = True
+    while changed:
+        changed = False
+        for function, params in functions:
             for node in ast.walk(function):
                 if not isinstance(node, ast.Call):
                     continue
@@ -218,22 +235,75 @@ def outbox_topics() -> tuple[dict[str, set[str]], list[str]]:
                 if name == "OutboxCommand":
                     topic = _argument(node, 1, "topic")
                 elif name in wrappers:
-                    topic = _argument(node, 0, "topic")
+                    topic = _wrapper_argument(node, wrappers[name])
                 else:
                     continue
-                if topic is None:
-                    continue
-                where = f"{path.relative_to(ROOT).as_posix()}:{node.lineno}"
                 if isinstance(topic, ast.Name) and topic.id in params:
-                    continue  # a wrapper passing its own parameter through
-                if isinstance(topic, ast.Attribute) and ast.unparse(topic) == "self.subject":
-                    continue  # consumer re-creating commands for its configured subject
-                resolved = RESOLVER.resolve(topic)
-                if resolved is None:
-                    unresolved.append(f"{where} {ast.unparse(topic)}")
-                else:
-                    for subject in resolved:
-                        topics.setdefault(subject, set()).add(where)
+                    is_method = bool(params) and params[0] in {"self", "cls"}
+                    signature = (topic.id, params.index(topic.id), is_method)
+                    seen = candidates.setdefault(function.name, set())
+                    if signature not in seen:
+                        seen.add(signature)
+                        changed = True
+                    wrappers.setdefault(function.name, signature)
+                    break
+    # Wrappers are matched at call sites by bare name. Same-named wrappers that take the
+    # topic in different positions would be read at the wrong argument, so they must agree.
+    AMBIGUOUS_WRAPPERS.update(
+        {name: sorted(found) for name, found in candidates.items() if len(found) > 1}
+    )
+    return wrappers
+
+
+AMBIGUOUS_WRAPPERS: dict[str, list[tuple[str, int, bool]]] = {}
+
+
+def outbox_topics() -> tuple[dict[str, set[str]], list[str]]:
+    """Every subject handed to the transactional outbox, by call site; plus unresolved ones.
+
+    A call site passes a topic to ``OutboxCommand(id, topic, ...)`` directly or to a wrapper
+    (any function whose own parameter reaches a topic position, e.g.
+    ``make_aggregate_command(topic, ...)``). Inside a wrapper that parameter is a pass-through;
+    its callers are scanned instead. The consumer that rebuilds commands from its own
+    ``self.subject`` is the only other call site allowed to stay unresolved.
+    """
+
+    wrappers = _topic_wrappers()
+    topics: dict[str, set[str]] = {}
+    unresolved: list[str] = []
+    for path, tree in _trees():
+        enclosing = _enclosing_functions(tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            name = _call_name(node)
+            if name == "OutboxCommand":
+                topic = _argument(node, 1, "topic")
+            elif name in wrappers:
+                topic = _wrapper_argument(node, wrappers[name])
+            else:
+                continue
+            if topic is None:
+                continue
+            where = f"{path.relative_to(ROOT).as_posix()}:{node.lineno}"
+            function = enclosing.get(node)
+            if (
+                isinstance(topic, ast.Name)
+                and function is not None
+                and topic.id in _params(function)
+            ):
+                if wrappers.get(function.name, ("",))[0] == topic.id:
+                    continue  # the wrapper's own pass-through; its callers are scanned
+                unresolved.append(f"{where} {topic.id} (parameter of {function.name})")
+                continue
+            if isinstance(topic, ast.Attribute) and ast.unparse(topic) == "self.subject":
+                continue  # consumer re-creating commands for its configured subject
+            resolved = RESOLVER.resolve(topic)
+            if resolved is None:
+                unresolved.append(f"{where} {ast.unparse(topic)}")
+            else:
+                for subject in resolved:
+                    topics.setdefault(subject, set()).add(where)
     return topics, unresolved
 
 
@@ -302,6 +372,58 @@ def test_every_outbox_topic_is_resolved() -> None:
         "outbox topics the scan cannot resolve (make them a constant or literal): "
         + "; ".join(UNRESOLVED_OUTBOX_TOPICS)
     )
+
+
+def test_wrapper_detection_follows_any_parameter_name_and_wrappers_of_wrappers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = (
+        "SUBJECT = 'aura.synthetic.events.v1'\n"
+        "def emit(command_id, subject):\n"
+        "    return OutboxCommand(command_id, subject, None)\n"
+        "class Stage:\n"
+        "    def publish(self, item, channel):\n"
+        "        return emit(item, channel)\n"
+        "def caller(stage):\n"
+        "    stage.publish(1, SUBJECT)\n"
+        "    emit(2, 'aura.synthetic.direct.v1')\n"
+        "def leaky(subject):\n"
+        "    OutboxCommand(3, subject.lower(), None)\n"
+    )
+    module = ast.parse(source)
+    fake = ROOT / "services/aura-core/src/aura_core/_synthetic.py"
+    monkeypatch.setattr(__import__(__name__), "_trees", lambda: [(fake, module)])
+    monkeypatch.setattr(__import__(__name__), "RESOLVER", Resolver())
+    wrappers = _topic_wrappers()
+    assert wrappers["emit"] == ("subject", 1, False)
+    assert wrappers["publish"] == ("channel", 2, True)
+    topics, unresolved = outbox_topics()
+    assert set(topics) == {"aura.synthetic.events.v1", "aura.synthetic.direct.v1"}
+    assert len(unresolved) == 1 and "subject.lower()" in unresolved[0]
+
+
+def test_same_named_outbox_wrappers_take_the_topic_in_the_same_position() -> None:
+    _topic_wrappers()
+    assert not AMBIGUOUS_WRAPPERS, (
+        "same-named outbox wrappers take the topic at different positions; rename one so "
+        f"callers are read correctly: {AMBIGUOUS_WRAPPERS}"
+    )
+
+
+def test_ambiguous_wrapper_names_are_detected(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = (
+        "def make(command_id, topic):\n"
+        "    return OutboxCommand(command_id, topic, None)\n"
+        "class Other:\n"
+        "    def make(self, topic, command_id):\n"
+        "        return OutboxCommand(command_id, topic, None)\n"
+    )
+    fake = ROOT / "services/aura-core/src/aura_core/_synthetic.py"
+    monkeypatch.setattr(__import__(__name__), "_trees", lambda: [(fake, ast.parse(source))])
+    monkeypatch.setattr(__import__(__name__), "AMBIGUOUS_WRAPPERS", {})
+    _topic_wrappers()
+    module = __import__(__name__)
+    assert set(module.AMBIGUOUS_WRAPPERS) == {"make"}
 
 
 def test_scan_finds_the_known_outbox_topics() -> None:

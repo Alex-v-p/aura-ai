@@ -19,7 +19,7 @@ services:
     profiles: [local-identity]
     # Authentik's supported Compose deployment uses PostgreSQL 16. Keep its
     # database version independent from Core's PostgreSQL lifecycle.
-    image: ${AUTHENTIK_POSTGRES_IMAGE:-postgres:16-alpine}
+    image: ${AUTHENTIK_POSTGRES_IMAGE:-postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d}
     environment:
       POSTGRES_DB: ${AUTHENTIK_POSTGRES_DB:-authentik}
       POSTGRES_USER: ${AUTHENTIK_POSTGRES_USER:-authentik}
@@ -41,7 +41,7 @@ services:
   authentik-server:
     profiles: [local-identity]
     # Operators must supply an immutable, digest-qualified image reference.
-    image: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
+    image: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server:2026.5.7@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
     entrypoint: [/bin/sh, -ec]
     command:
       - >-
@@ -54,7 +54,7 @@ services:
         case "$${AUTHENTIK_IMAGE}" in *@sha256:*) ;; *) echo 'AUTHENTIK_IMAGE must use a sha256 digest' >&2; exit 64 ;; esac;
         exec ak server
     environment:
-      AUTHENTIK_IMAGE: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
+      AUTHENTIK_IMAGE: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server:2026.5.7@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: ${AUTHENTIK_POSTGRES_DB:-authentik}
       AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_POSTGRES_USER:-authentik}
@@ -99,7 +99,7 @@ services:
 
   authentik-worker:
     profiles: [local-identity]
-    image: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
+    image: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server:2026.5.7@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
     entrypoint: [/bin/sh, -ec]
     command:
       - >-
@@ -110,7 +110,7 @@ services:
         case "$${AUTHENTIK_IMAGE}" in *@sha256:*) ;; *) echo 'AUTHENTIK_IMAGE must use a sha256 digest' >&2; exit 64 ;; esac;
         exec ak worker
     environment:
-      AUTHENTIK_IMAGE: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
+      AUTHENTIK_IMAGE: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server:2026.5.7@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: ${AUTHENTIK_POSTGRES_DB:-authentik}
       AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_POSTGRES_USER:-authentik}
@@ -130,15 +130,26 @@ services:
 
   authentik-valkey:
     profiles: [local-identity]
-    image: ${AUTHENTIK_VALKEY_IMAGE:-valkey/valkey:8.1-alpine}
+    image: ${AUTHENTIK_VALKEY_IMAGE:-valkey/valkey:8.1-alpine@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc}
+    # Same no-secrets-on-argv start as compose.yaml's aura-valkey: requirepass
+    # lives in a 0600 config file on a private tmpfs, the healthcheck uses
+    # REDISCLI_AUTH.
     entrypoint: [/bin/sh, -ec]
     command:
       - >-
-        export VALKEY_PASSWORD="$$(cat /run/secrets/authentik-valkey-password)";
-        exec valkey-server --save "" --appendonly no --requirepass "$$VALKEY_PASSWORD"
+        umask 077;
+        password="$$(cat "$${VALKEY_PASSWORD_FILE}")";
+        case "$${password}" in ''|*[[:cntrl:]]*) echo 'Valkey password must be non-empty single-line text' >&2; exit 78 ;; esac;
+        printf 'requirepass "%s"\n' "$$(printf '%s' "$${password}" | sed 's/[\\"]/\\&/g')" > /run/valkey/valkey.conf;
+        unset password;
+        exec valkey-server /run/valkey/valkey.conf --save "" --appendonly no
+    environment:
+      VALKEY_PASSWORD_FILE: /run/secrets/authentik-valkey-password
     secrets: [authentik-valkey-password]
+    tmpfs:
+      - /run/valkey:rw,noexec,nosuid,nodev,size=64k,mode=0700
     healthcheck:
-      test: [CMD-SHELL, "valkey-cli -a \"$$(cat /run/secrets/authentik-valkey-password)\" ping | grep -q PONG"]
+      test: [CMD-SHELL, "REDISCLI_AUTH=\"$$(cat \"$${VALKEY_PASSWORD_FILE}\")\" valkey-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
