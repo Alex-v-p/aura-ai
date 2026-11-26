@@ -117,7 +117,7 @@ This convention documents context selection only. It does not define or implemen
 
 ## Future instruction and agent constraints
 
-- Do not copy either canonical deep reference into `AGENTS.md`.
+- Do not copy either canonical deep reference into `CLAUDE.md`.
 - Do not configure either canonical reference as an automatically loaded instruction file.
 - Do not tell every agent to read all files under `/docs`.
 - Do not embed the full repository tree in root instructions.

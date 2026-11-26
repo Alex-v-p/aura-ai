@@ -19,16 +19,16 @@ and frontend product-boundary rules.
 Common commands:
 
 ```bash
-python3 tooling/architecture/validate-work-item.py work-items/templates/work-item.yaml
-python3 tooling/architecture/validate-changed-paths.py --work-item work-items/archived/AURA-0001.yaml
+python3 tooling/architecture/validate-work-item.py docs/history/work-items/templates/work-item.yaml
+python3 tooling/architecture/validate-changed-paths.py --work-item docs/history/work-items/archived/AURA-0001.yaml
 python3 tooling/architecture/validate-repository-shape.py
 python3 tooling/architecture/validate-import-boundaries.py
 python3 tooling/architecture/validate-service-isolation.py
 python3 tooling/architecture/validate-frontend-boundaries.py
-python3 tooling/architecture/validate-contract-changes.py --work-item work-items/archived/AURA-0001.yaml
+python3 tooling/architecture/validate-contract-changes.py --work-item docs/history/work-items/archived/AURA-0001.yaml
 python3 tooling/architecture/validate-generated-sync.py
-python3 tooling/architecture/validate-observability.py --work-item work-items/archived/AURA-0001.yaml
-python3 tooling/architecture/validate-baseline-protection.py --work-item work-items/archived/AURA-0001.yaml
+python3 tooling/architecture/validate-observability.py --work-item docs/history/work-items/archived/AURA-0001.yaml
+python3 tooling/architecture/validate-baseline-protection.py --work-item docs/history/work-items/archived/AURA-0001.yaml
 python3 tooling/architecture/validate-module-registry.py
 python3 -m unittest discover -s tooling/architecture/tests -v
 ```

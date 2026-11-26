@@ -6,9 +6,8 @@ from pathlib import Path
 from common import ROOT, emit
 
 ALLOWED_TOP_LEVEL = {
-    ".agents",
     ".aura-work-item",
-    ".codex",
+    ".claude",
     ".dockerignore",
     ".devcontainer",
     ".github",
@@ -17,7 +16,8 @@ ALLOWED_TOP_LEVEL = {
     ".env.example",
     ".pre-commit-config.yaml",
     ".python-version",
-    "AGENTS.md",
+    ".worktreeinclude",
+    "CLAUDE.md",
     "ARCHITECTURE.md",
     "CODEOWNERS",
     "CONTRIBUTING.md",
@@ -42,7 +42,6 @@ ALLOWED_TOP_LEVEL = {
     "tests",
     "tooling",
     "uv.lock",
-    "work-items",
 }
 # These are disposable, local-only runtime inputs/state. They are intentionally
 # kept outside the repository module allowlist and are ignored before shape

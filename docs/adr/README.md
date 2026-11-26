@@ -6,7 +6,7 @@ This directory contains accepted, durable architecture decisions. ADRs refine th
 
 The handover reserved ADR numbers `0001`–`0011` for earlier decisions that are not present in this documentation-only repository snapshot. New accepted records therefore begin at `0012`. Do not reuse a number or infer that an absent reserved record has been superseded. A new decision that materially changes one of these records must add a new ADR and update the handover and affected focused specifications.
 
-Authority follows the repository documentation policy: the current user/work item, accepted ADRs and approved specifications, then implementation guidance. The feature catalogue remains envisioned context and never becomes implementation scope through an ADR.
+Authority follows the repository documentation policy: the owner and the current task brief, accepted ADRs and approved specifications, then implementation guidance. The feature catalogue remains envisioned context and never becomes implementation scope through an ADR.
 
 ## Accepted records
 
@@ -19,6 +19,7 @@ Authority follows the repository documentation policy: the current user/work ite
 | [0016](0016-api-realtime-pwa-and-voice-protocols.md) | API/realtime, generated clients, PWA, gRPC/WebRTC, and local voice | Web, Wall, satellites, Core API |
 | [0017](0017-governed-production-run-evidence.md) | Owner-enabled full production run evidence on a separate governed channel | Core evidence export, Observatory storage and inspection |
 | [0018](0018-governed-web-research-providers.md) | Isolated web-research providers, bounded durable research, generated text artifacts, and federated task projection | Core research, provider deployables, artifacts, Task Center |
+| [0019](0019-claude-code-development-workflow.md) | Claude Code development workflow replaces the Codex agent system; `.claude/`, `CLAUDE.md`, `.worktreeinclude` and `scripts/` top-level paths | Repository governance, agent tooling, development process |
 
 ## Review expectation
 
