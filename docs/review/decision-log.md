@@ -28,6 +28,7 @@
 - 20:23 — weekly 15%, 5-hour 54% (watchdog; normal)
 - 20:38 — weekly 15%, 5-hour 57% (watchdog; normal)
 - 20:53 — weekly 16%, 5-hour 60% (watchdog; normal)
+- 21:08 — weekly 17%, 5-hour 64% (watchdog; normal)
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
