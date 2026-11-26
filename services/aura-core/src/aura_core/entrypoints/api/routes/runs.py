@@ -26,11 +26,18 @@ from aura_core.domains.interaction.conversations.public import (
     VersionConflict,
 )
 from aura_core.entrypoints.api.routes.conversations import conversation_payload, state
-from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.routes.dependencies import (
+    StreamSessionGuard,
+    require_csrf,
+    require_session,
+)
 from aura_core.platform.auth import Session
 from aura_core.platform.telemetry import Stopwatch, new_span_id
 
 router = APIRouter(prefix="/api/v1/runs", tags=["Runs"])
+# Run streams can deliver many deltas per second, so the per-event session
+# re-check (BUGS-2) reads the session store at most once per interval.
+RUN_STREAM_SESSION_RECHECK_SECONDS = 1.0
 
 
 class RegenerateRunRequest(BaseModel):
@@ -672,6 +679,10 @@ async def stream_run_events(
             conversation_id=str(conversation.id),
         )
 
+    guard = StreamSessionGuard(
+        request, session, min_interval_seconds=RUN_STREAM_SESSION_RECHECK_SECONDS
+    )
+
     async def generate() -> AsyncIterator[str]:
         # This event is reconstructed from authoritative persisted run state
         # on every connection. It intentionally has no SSE id so it cannot
@@ -706,6 +717,9 @@ async def stream_run_events(
         ):
             return
         async for event in publisher.stream(run_id, last_event_id):
+            # Logout or expiry while streaming ends the stream (BUGS-2).
+            if not await guard.still_valid():
+                return
             delivery_timer = Stopwatch()
             try:
                 payload = json.dumps(event.payload(), separators=(",", ":"))

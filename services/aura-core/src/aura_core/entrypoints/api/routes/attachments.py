@@ -52,6 +52,14 @@ def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
+def _binary_headers(response: Response, disposition: Literal["attachment", "inline"]) -> None:
+    # User-supplied bytes must never be content-sniffed into an executable
+    # type, and raw content always downloads instead of rendering (BUGS-3).
+    _no_store(response)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Disposition"] = disposition
+
+
 def _payload(item: object) -> dict[str, object]:
     failure = getattr(item, "failure_code", None)
     return {
@@ -226,7 +234,7 @@ async def get_content(
     except AttachmentNotFound as exc:
         raise HTTPException(status_code=404, detail="attachment not found") from exc
     stream = StreamingResponse(iter((data,)), media_type="application/octet-stream")
-    _no_store(stream)
+    _binary_headers(stream, "attachment")
     return stream
 
 
@@ -244,5 +252,5 @@ async def get_preview(
     except AttachmentNotFound as exc:
         raise HTTPException(status_code=404, detail="attachment not found") from exc
     stream = StreamingResponse(iter((data,)), media_type=item.media_type)
-    _no_store(stream)
+    _binary_headers(stream, "inline")
     return stream
