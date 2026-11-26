@@ -24,6 +24,8 @@
 - 17:10 P0 session reported BLOCKED on budget (it read the outdated abort note). Orchestrator: told it to proceed under the pre-reset rule; added a Budget section to run-rules.md and warned P0.1/P0.2. Alternative (re-brief on another model) rejected.
 - 17:01 P0.1 and P0.2 also reported BLOCKED on the outdated abort note; both told to proceed. Added `overnight-run-RESUMED.md` to the notes folder.
 - 17:02 Alex (relayed by the parent session): "work locally until it finishes". No push, no draft PR tonight; the login is no longer a blocker. Slices commit locally; orchestrator reviews and merges locally. Before hand-off: gitleaks + work-name grep on `origin/dev...feature/overnight-redesign`; HANDOFF.md gets the PowerShell push + `gh pr create --base dev` commands with title/description. Auditor told to check local branches.
+- 17:30 P0 DONE (branch `claude/phase0-claude-setup-90fcf1` @ 89e81ab). Independent opus reviewer started before merge.
+- 17:32 orchestrator: installed `uv` (PyPI, `--user`) and `gitleaks` (winget) — the prompt's checks need both and neither was installed. Not added to PATH (no system setting change); paths are in run-rules.md.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
