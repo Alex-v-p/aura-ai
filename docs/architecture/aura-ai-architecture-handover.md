@@ -1,10 +1,10 @@
 ---
 title: Aura AI Architecture and Repository Handover
 status: Current architecture baseline
-version: 0.3
-last_updated: 2026-10-25
+version: 0.4
+last_updated: 2026-11-26
 audience:
-  - Codex
+  - Claude Code and other coding agents
   - future contributors
   - architecture and specification work
 ---
@@ -13,7 +13,7 @@ audience:
 
 ## 1. Purpose and scope
 
-This document captures the current architectural direction for **Aura AI** and the separate **Aura Observatory** service. It consolidates the design decisions established through the project discussions into one handover suitable for Codex and future contributors.
+This document captures the current architectural direction for **Aura AI** and the separate **Aura Observatory** service. It consolidates the design decisions established through the project discussions into one handover suitable for coding agents (Claude Code) and future contributors.
 
 It defines:
 
@@ -2420,17 +2420,16 @@ aura-ai/
 │   │   └── human-feedback.md
 │   ├── adr/
 │   │   ├── README.md
-│   │   ├── 0001-use-a-modular-monolith-for-core.md
-│   │   ├── 0002-use-domain-oriented-modules.md
-│   │   ├── 0003-version-agent-configurations.md
-│   │   ├── 0004-use-scoped-memory.md
-│   │   ├── 0005-use-an-event-outbox.md
-│   │   ├── 0006-use-generated-api-clients.md
-│   │   ├── 0007-separate-observatory-from-core.md
-│   │   ├── 0008-use-opentelemetry-compatible-instrumentation.md
-│   │   ├── 0009-use-replayable-component-contracts.md
-│   │   ├── 0010-store-high-cardinality-telemetry-in-clickhouse.md
-│   │   └── 0011-make-telemetry-asynchronous.md
+│   │   ├── 0012-python-angular-tailwind-toolchain.md
+│   │   ├── 0013-postgresql-nats-valkey-garage-consistency.md
+│   │   ├── 0014-aura-owned-execution-langgraph-backend.md
+│   │   ├── 0015-authentik-bff-secrets-extensions.md
+│   │   ├── 0016-api-realtime-pwa-and-voice-protocols.md
+│   │   ├── 0017-governed-production-run-evidence.md
+│   │   ├── 0018-governed-web-research-providers.md
+│   │   ├── 0019-claude-code-development-workflow.md
+│   │   ├── 0020-continuous-integration.md
+│   │   └── 0021-observatory-insights-usage-cost-and-quality.md
 │   ├── development/
 │   │   ├── local-setup.md
 │   │   ├── testing.md
@@ -2476,18 +2475,7 @@ aura-ai/
     └── verify-instrumentation.sh
 ```
 
-The technology baseline adds these files to the target documentation tree after
-the reserved ADR-0011 record:
-
-```text
-docs/architecture/technology-stack.md
-docs/adr/0012-python-angular-tailwind-toolchain.md
-docs/adr/0013-postgresql-nats-valkey-garage-consistency.md
-docs/adr/0014-aura-owned-execution-langgraph-backend.md
-docs/adr/0015-authentik-bff-secrets-extensions.md
-docs/adr/0016-api-realtime-pwa-and-voice-protocols.md
-docs/adr/0017-governed-production-run-evidence.md
-```
+The tree above lists the ADR records that exist (0012 onward). ADRs 0001–0011 were reserved but never written and are intentionally not listed (see §20.1).
 
 ## 19. Expected internal module shape
 
@@ -2552,7 +2540,7 @@ Provider-specific choices remain adapters unless explicitly described as service
 
 ### 20.1 Accepted technology ADRs
 
-The reserved ADR range `0001`–`0011` remains reserved by the handover. The accepted records added after that range are:
+The ADR range `0001`–`0011` was reserved by this handover for the earliest decisions (modular monolith, domain modules, versioned agent configurations, scoped memory, event outbox, generated clients, Observatory separation, OpenTelemetry-compatible instrumentation, replayable component contracts, ClickHouse for high-cardinality telemetry, asynchronous telemetry). Those records were never written: the ADR files do not exist, and the decisions are carried by this handover itself. The number range stays closed rather than being filled in retroactively. The accepted records added after that range are:
 
 - [ADR-0012 — Python, Angular, Tailwind, workspace, and test toolchain](../adr/0012-python-angular-tailwind-toolchain.md).
 - [ADR-0013 — PostgreSQL, NATS JetStream, Valkey, Garage, scheduling, and consistency](../adr/0013-postgresql-nats-valkey-garage-consistency.md).
@@ -2562,7 +2550,30 @@ The reserved ADR range `0001`–`0011` remains reserved by the handover. The acc
 - [ADR-0017 — Governed production run evidence](../adr/0017-governed-production-run-evidence.md).
 - [ADR-0018 — Governed web research providers and durable research boundaries](../adr/0018-governed-web-research-providers.md).
 - [ADR-0019 — Claude Code development workflow replaces the Codex agent system](../adr/0019-claude-code-development-workflow.md).
-- [ADR-0020 — Continuous integration](../adr/0020-continuous-integration.md).
+- [ADR-0020 — Continuous integration on GitHub Actions with a single `ci-ok` gate](../adr/0020-continuous-integration.md).
+- [ADR-0021 — Observatory insights: health, usage and cost, failures, run logs and quality](../adr/0021-observatory-insights-usage-cost-and-quality.md).
+
+### 20.2 Development workflow
+
+The earlier Codex agent system (`.codex/`, `AGENTS.md` files, a required `AURA_WORK_ITEM` for nontrivial writes, an ownership-zone handoff lifecycle) was replaced by a Claude Code setup under [ADR-0019](../adr/0019-claude-code-development-workflow.md):
+
+- `CLAUDE.md` at the repository root holds the non-negotiable rules; nested `CLAUDE.md` files (for example `services/CLAUDE.md`) add the rules for their area.
+- `.claude/` holds `settings.json`, the hooks (`guard`, `format`, `session-mode`, `docs-only`, `read-only`), the custom agents (`implementer`, `reviewer`, `test-runner`, `drift-checker`, `ux-evaluator`) and the skills.
+- `.worktreeinclude` and `scripts/` (worktree script `scripts/wt.mjs`, blast-radius check `scripts/check-changed.mjs`) support one worktree per task.
+- Work items are no longer required. The archived work items, handoffs and the old process documents live in `docs/history/` (`docs/history/work-items/`), read-only. Older ADRs and specifications still cite `AURA-NNNN` identifiers; those refer to the archived items.
+- CI is described in [ADR-0020](../adr/0020-continuous-integration.md); the full suites run there, not in local sessions.
+
+The architectural rules in this document are unchanged by the move; only how work is organized and checked changed.
+
+### 20.3 Observatory insights
+
+[ADR-0021](../adr/0021-observatory-insights-usage-cost-and-quality.md) adds read-only, owner-session, metadata-only operations to `observatory-v1` that answer four questions: is Aura healthy, what is it using and costing, what failed, and how good are the answers.
+
+- `GET /api/v1/insights/health`, `/insights/usage`, `/insights/model-prices` and `/insights/failures`, plus `GET /api/v1/runs/{run_id}/log` and `GET /api/v1/evaluation/quality`.
+- Cost is an estimate: Observatory holds a configured price table (`AURA_OBSERVATORY_MODEL_PRICE_TABLE_FILE` or `_JSON`) and multiplies it with token counts.
+- Core emits one extra measurement for this, `aura.runtime.model_inference` / `input_tokens`: a count-only estimate (`ceil(characters / 4)`) of the compiled provider messages. Only the count leaves Core.
+- Failure explanations come from a fixed sentence catalogue keyed by Core's closed error classes. No producer or exception text is shown.
+- Isolation is unchanged: Core only emits, Observatory owns its data.
 
 ## 21. Intentionally unresolved decisions
 
@@ -2586,9 +2597,9 @@ The following remain design decisions rather than hidden assumptions:
 - Exact provider discovery and extension sandbox policy within the isolated process/container boundary.
 - Alert delivery provider selection beyond the initial Web Push and Home Assistant channels.
 
-Codex must not silently choose these decisions while performing unrelated work.
+Agents must not silently choose these decisions while performing unrelated work.
 
-## 22. Interpretation rules for Codex and future contributors
+## 22. Interpretation rules for agents and future contributors
 
 - Treat this document as the current architectural handover, not a complete product specification.
 - Preserve the separation between Aura Core and Aura Observatory.
