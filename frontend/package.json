@@ -16,7 +16,11 @@
     "storybook": "nx run storybook:storybook",
     "build-storybook": "nx run storybook:build-storybook",
     "e2e": "playwright test",
-    "pwa:inject": "node --input-type=module -e \"import config from './workbox-config.mjs'; import { injectManifest } from 'workbox-build'; await injectManifest(config);\""
+    "pwa:inject": "node --input-type=module -e \"import config from './workbox-config.mjs'; import { injectManifest } from 'workbox-build'; await injectManifest(config);\"",
+    "wt:new": "node ../scripts/wt.mjs new",
+    "wt:rm": "node ../scripts/wt.mjs rm",
+    "check:changed": "node ../scripts/check-changed.mjs",
+    "secrets:check": "node ../scripts/gitleaks.mjs branch"
   },
   "dependencies": {
     "@angular/animations": "^22.0.0",
