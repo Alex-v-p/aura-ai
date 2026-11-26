@@ -53,6 +53,8 @@
 - 18:21 Wrote 11 ready session briefs to the notes folder `briefs/` (UI1–UI7, B1–B4) with start conditions; waiting for the parent/Alex on who starts sessions.
 - 18:28 S-GOV DONE (`slice/governance-checks-ci` @ af3cdbb): check.py (9 checks), verify_all/check_changed per-tree pytest with fail-on-skip, protected-paths base-ref check, ci.yml + ADR-0020. Removed: work-item validators, validate-baseline-protection/contract-changes (folded into validate-protected-paths), validate-frontend-boundaries, path-ownership.yaml, critical-paths.yaml (full list in notes `sgov-done.md`). Independent review started.
 - 18:28 S8 DONE (`slice/s8-observatory-data` @ e114acb): 6 additive Observatory endpoints (insights health/usage/model-prices/failures, run log, evaluation quality), Core emits input_tokens, ADR-0021, no breaking changes; regenerated Observatory TS client. Independent review started.
+- 18:36 S-GOV review: 2 blockers (rule files unprotected + patterns read from HEAD; self-applied ack trailer) + 5 should-fix → one fix round to the P0 session (`sgov-review-findings.md`). CODEOWNERS = repo owner; enabling code-owner review is an owner action for the hand-off.
+- 18:36 S8 review: 1 blocker (quality rollup reads the wrong provenance key → always empty in prod) + 5 should-fix (newest rows dropped at cap, run-log status from truncated rows, unbounded ClickHouse scans, unpriced cost counted as 0, empty provider = free) → one fix round to the S8 agent. Privacy/authz/isolation clean.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
