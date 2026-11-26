@@ -25,6 +25,7 @@ dependencies = [
 [dependency-groups]
 dev = [
   "hypothesis>=6.140,<7",
+  "jsonschema>=4.23,<5",
   "pre-commit>=4,<5",
   "pyright>=1.1.400,<2",
   "pytest>=8.4,<9",
