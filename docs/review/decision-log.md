@@ -44,6 +44,7 @@
 - 17:55 P0 re-verified by the same reviewer (all fixed) and MERGED into integration. Post-merge checks: guard 19/19, validators repository-shape/import-boundaries/service-isolation/observability/module-registry passed.
 - 17:55 P0 session re-tasked as "S-GOV Governance, checks + CI" on `slice/governance-checks-ci` (review S07–S10, GOVE-1 code; CI workflow + ADR because the review rated CI high). work-items stay moved, not deleted.
 - 17:56 CHANGE REQUEST from Alex (relayed by the parent session) at the design gate: the design is incomplete; the 18:35 auto-approval is cancelled (cron deleted) and the design time-box dropped. Design session reopened with a coverage checklist (`docs/redesign/coverage.md`, every screen × state × action), shown in the artifact. New 45-min window opens when it reports complete. Foundation/UI build held until then; non-UI Phase 1 continues.
+- 17:59 Alex (relayed): no time-boxes until the core Phase 1 build starts — not the ~20-min rule, not design limits, not self-set ones. "It has to do it good and get it right." Passed to the design, S-GOV and S-BUGS sessions and run-rules.md; the S0/S8 agents had no time-box beyond the ~40-min stack one (done). Budget limits and 07:00/08:30 still apply.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
