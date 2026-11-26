@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import (
 
 
 def make_engine(database_url: str) -> AsyncEngine:
-    return create_async_engine(database_url, pool_pre_ping=True)
+    # hide_parameters keeps bound values (owner memory/reminder content) out of DB error
+    # text, which the API's unhandled-exception handler logs with exc_info.
+    return create_async_engine(database_url, pool_pre_ping=True, hide_parameters=True)
 
 
 def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

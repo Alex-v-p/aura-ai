@@ -151,3 +151,37 @@ async def test_capability_endpoint_requires_owner_session_and_is_no_store(
         "sourceGrants",
         "runtime",
     } & set(response.json())
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("time_zone", ["/UTC", "../x"])
+async def test_create_schedule_with_malformed_time_zone_is_422_not_500(
+    briefing_app: FastAPI, time_zone: str
+) -> None:
+    client, csrf = await _client(briefing_app)
+    async with client:
+        response = await client.post(
+            "/api/v1/briefing-schedules",
+            headers={
+                "X-CSRF-Token": csrf,
+                "Idempotency-Key": "6a1f3c1e-5b0e-4c3a-9a51-2f0d7f7a9b10",
+            },
+            json={
+                "displayName": "Morning briefing",
+                "cadence": {"kind": "daily", "localTime": "07:00:00", "timeZone": time_zone},
+                "sources": {
+                    "includeReminders": True,
+                    "calendarIds": ["0d6f0a8e-3b7a-4f4c-8a8d-1d2c3b4a5f60"],
+                    "documentIds": [],
+                },
+                "agentRevisionId": "5f3b2a1c-0e9d-4c8b-a7f6-e5d4c3b2a190",
+                "executionPolicies": {
+                    "executionPolicyRevisionId": "e80e8c61-575a-5a8c-862e-0c7cc91baa61",
+                    "promptBundleRevisionId": "1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9",
+                    "modelPolicyRevisionId": "2c3d4e5f-6071-4829-93a4-b5c6d7e8f901",
+                    "toolPolicyRevisionId": "3d4e5f60-7182-4930-a4b5-c6d7e8f90112",
+                },
+            },
+        )
+    assert response.status_code == 422
+    assert "timeZone" in response.text

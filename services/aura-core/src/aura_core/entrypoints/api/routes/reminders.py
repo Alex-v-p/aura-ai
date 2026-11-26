@@ -30,6 +30,7 @@ from aura_core.domains.automation.reminders.public import (
     ReminderView,
     as_payload,
 )
+from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
 from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
@@ -118,33 +119,25 @@ def _state(request: Request) -> AppState:
     return request.app.state.aura
 
 
-def _error(exc: Exception) -> HTTPException:
-    if isinstance(exc, (ReminderNotFound, ReminderSeriesNotFound)):
-        return HTTPException(404, "reminder not found")
-    if isinstance(
-        exc,
+_ERROR_RULES = (
+    DomainErrorRule((ReminderNotFound, ReminderSeriesNotFound), 404, "reminder not found"),
+    DomainErrorRule(
         (
             ReminderVersionConflict,
             ReminderIdempotencyConflict,
             ReminderSeriesVersionConflict,
             ReminderSeriesIdempotencyConflict,
+            ReminderTransitionError,
+            ReminderSeriesTransitionError,
         ),
-    ):
-        return HTTPException(409, str(exc))
-    if isinstance(exc, (ReminderTransitionError, ReminderSeriesTransitionError)):
-        return HTTPException(409, str(exc))
-    if isinstance(
-        exc,
-        (
-            ReminderValidationError,
-            ReminderSeriesError,
-            RecurrenceValidationError,
-            ValueError,
-            TypeError,
-        ),
-    ):
-        return HTTPException(422, str(exc))
-    return HTTPException(500, "reminder operation failed")
+        409,
+    ),
+    DomainErrorRule((ReminderValidationError, ReminderSeriesError, RecurrenceValidationError), 422),
+)
+
+
+def _error(exc: Exception) -> HTTPException:
+    return map_domain_error(exc, _ERROR_RULES)
 
 
 @router.get("/api/v1/reminders")

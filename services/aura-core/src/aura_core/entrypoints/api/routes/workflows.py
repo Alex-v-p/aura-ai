@@ -44,7 +44,12 @@ from aura_core.domains.automation.workflows.public import (
     WorkflowValueType,
     WorkflowVersionConflict,
 )
-from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
+from aura_core.entrypoints.api.routes.dependencies import (
+    StreamSessionGuard,
+    require_csrf,
+    require_session,
+)
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
 
@@ -437,6 +442,18 @@ def _revision(
 def _workflow_parts(
     body: CreateWorkflowRequest,
 ) -> tuple[tuple[InputField, ...], tuple[WorkflowStep, ...]]:
+    """Parse the owner-supplied definition; malformed input is a public validation error."""
+    try:
+        return _parse_workflow_parts(body)
+    except WorkflowValidationError:
+        raise
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowValidationError("workflow definition is invalid") from exc
+
+
+def _parse_workflow_parts(
+    body: CreateWorkflowRequest,
+) -> tuple[tuple[InputField, ...], tuple[WorkflowStep, ...]]:
     fields = tuple(
         InputField(str(item["name"]), WorkflowValueType(str(item.get("valueType", item.get("value_type")))))
         for item in body.input_fields
@@ -455,20 +472,24 @@ def _workflow_parts(
     return fields, tuple(steps)
 
 
+_ERROR_RULES = (
+    DomainErrorRule((WorkflowNotFound,), 404, "workflow resource not found"),
+    DomainErrorRule((WorkflowAdmissionUnavailable,), 503, "workflow admission is disabled"),
+    DomainErrorRule(
+        (WorkflowLifecycleCursorNotFound,), 404, "workflow lifecycle cursor was not found"
+    ),
+    DomainErrorRule(
+        (WorkflowLifecycleCursorExpired,), 410, "workflow lifecycle cursor has expired"
+    ),
+    DomainErrorRule(
+        (WorkflowTransitionError, WorkflowVersionConflict, WorkflowIdempotencyConflict), 409
+    ),
+    DomainErrorRule((WorkflowValidationError,), 422),
+)
+
+
 def _error(exc: Exception) -> HTTPException:
-    if isinstance(exc, WorkflowNotFound):
-        return HTTPException(404, "workflow resource not found")
-    if isinstance(exc, WorkflowAdmissionUnavailable):
-        return HTTPException(503, "workflow admission is disabled")
-    if isinstance(exc, WorkflowLifecycleCursorNotFound):
-        return HTTPException(404, "workflow lifecycle cursor was not found")
-    if isinstance(exc, WorkflowLifecycleCursorExpired):
-        return HTTPException(410, "workflow lifecycle cursor has expired")
-    if isinstance(exc, (WorkflowTransitionError, WorkflowVersionConflict, WorkflowIdempotencyConflict)):
-        return HTTPException(409, str(exc))
-    if isinstance(exc, (WorkflowValidationError, ValueError, TypeError)):
-        return HTTPException(422, str(exc))
-    return HTTPException(500, "workflow operation failed")
+    return map_domain_error(exc, _ERROR_RULES)
 
 
 def _service(request: Request) -> AdmissionGatedWorkflowApplication:
@@ -547,6 +568,8 @@ async def stream_workflow_events(
         )
     except Exception as exc:
         raise _error(exc) from exc
+    guard = StreamSessionGuard(request, session)
+
     async def generate() -> AsyncIterator[str]:
         replay_cursor: object | None = cursor
         try:
@@ -563,9 +586,16 @@ async def stream_workflow_events(
                     payload = _event_public(event)
                     yield f"id: {event_id}\nevent: {payload.get('eventType', 'workflow.lifecycle')}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
                     await asyncio.sleep(0)
-                if not await state.workflow_lifecycle.wait(15.0):
+                woke = await state.workflow_lifecycle.wait(15.0)
+                # Logout or expiry during the wait, or while the heartbeat was
+                # being sent, ends the stream before any later event (BUGS-2).
+                if not await guard.still_valid():
+                    return
+                if not woke:
                     heartbeat = {"schemaVersion": 1, "eventType": "heartbeat", "occurredAt": datetime.now(UTC).isoformat()}
                     yield f"event: heartbeat\ndata: {json.dumps(heartbeat, separators=(',', ':'))}\n\n"
+                    if not await guard.still_valid():
+                        return
         except asyncio.CancelledError:
             raise
     return StreamingResponse(
