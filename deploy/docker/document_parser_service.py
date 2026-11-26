@@ -37,7 +37,7 @@ class ParserHandler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(PARSE_TIMEOUT_SECONDS)
 
-    def log_message(self, _format: str, *_args: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:
         # Document metadata and parse failures must not enter ordinary logs.
         return
 
@@ -71,7 +71,7 @@ class ParserHandler(BaseHTTPRequestHandler):
             parsed = parse_document(
                 self.rfile.read(length), filename=filename, media_type=media_type
             )
-        except (_ParseTimeout, DocumentParseError, ValueError):
+        except _ParseTimeout, DocumentParseError, ValueError:
             self._send_json(422, {"error": "document parsing failed"})
             return
         finally:
