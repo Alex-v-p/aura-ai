@@ -4,7 +4,7 @@
 // number of changed files, so a session doesn't spend its first tool calls finding that out.
 // Never blocks: on any error the session starts without the extra context.
 
-import { execSync } from "node:child_process";
+import { execSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 let input = {};
@@ -38,13 +38,19 @@ const state = [
   `Session mode: ${remote ? "web app (orchestration)" : "local (quick changes)"}.`,
   `Branch: ${branch}; ${changed} changed file(s) in the working tree${changed ? " (possibly another session's work: leave them alone)" : ""}.`,
   "Docs: start at the doc map in CLAUDE.md. Architecture rules: docs/architecture/aura-ai-architecture-handover.md and docs/adr/. The envisioned feature catalogue is context, not scope.",
-].join("\n");
+];
+// The guard's secret scan lets commits and pushes through when gitleaks cannot run: say so up front.
+const scanner = spawnSync(process.execPath, [`${dir}/scripts/gitleaks.mjs`, "--check"], { cwd: dir, timeout: 10000 });
+if (scanner.status !== 0)
+  state.push(
+    "WARNING: gitleaks is not available, so the guard's secret scan is skipped for commits, pushes and PRs. Install it (`winget install gitleaks`) and check staged diffs for secrets yourself until then.",
+  );
 
 process.stdout.write(
   JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "SessionStart",
-      additionalContext: `${state}\n\n${workflow}`,
+      additionalContext: `${state.join("\n")}\n\n${workflow}`,
     },
   }),
 );

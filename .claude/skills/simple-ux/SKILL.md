@@ -1,6 +1,6 @@
 ---
 name: simple-ux
-description: Keeps apps easy for non-technical users while keeping all of their features. Use whenever you build, change or review a user-facing screen, form, dashboard, settings page, first-run flow, admin panel, error message or UI copy, especially for business users, citizens, public-sector staff or other people who aren't developers. Also use when the user says the UI is too complex, cluttered, confusing, too technical, overwhelming or "not user friendly", or asks to simplify, declutter or make something easier, more intuitive or accessible. Moves complexity out of the user's way instead of removing it.
+description: Keeps apps easy for non-technical users while keeping all of their features. Use whenever you build, change or review a user-facing screen, form, dashboard, settings page, first-run flow, admin panel, error message or UI copy, especially for everyday users or other people who aren't developers. Also use when the user says the UI is too complex, cluttered, confusing, too technical, overwhelming or "not user friendly", or asks to simplify, declutter or make something easier, more intuitive or accessible. Moves complexity out of the user's way instead of removing it.
 ---
 
 # Simple UX: hide complexity, keep capability
@@ -17,14 +17,15 @@ sensible default on it, or automate it.
 Before you write or change a screen, write down briefly (in your reasoning or a comment for the
 user when it isn't obvious):
 
-1. **Who** the primary user is, in plain terms (e.g. "a municipal clerk who uses this twice a
-   week", not "the user"). If unknown, assume an **internal civil servant**: uses the tool
-   regularly for work, isn't technical, and doesn't read manuals. Apps often also serve
-   citizens, companies/partners and admins/content editors. Then design the main flow for the
+1. **Who** the primary user is, in plain terms (e.g. "someone at home asking their
+   personal assistant to plan a trip", not "the user"). If unknown, assume a **non-technical
+   person using their personal AI assistant**: uses it regularly, isn't technical, and doesn't
+   read manuals. Aura also serves operators inspecting runs and evaluations in Observatory, and
+   people adjusting settings or agents. Then design the main flow for the
    primary group and give the others their own entry points or role-based views, not one screen
    that tries to please everyone.
-   - *Frequent internal users:* efficiency counts. Fewer clicks, keyboard support, saved filters, bulk actions, a predictable layout.
-   - *Occasional users (citizens, partners):* guidance counts. One task per page, step-by-step, explanations, help nearby.
+   - *Frequent power users (operators in Observatory):* efficiency counts. Fewer clicks, keyboard support, saved filters, bulk actions, a predictable layout.
+   - *Occasional users (first-time or infrequent assistant users):* guidance counts. One task per page, step-by-step, explanations, help nearby.
 2. **The top 1–3 tasks** they come to this screen for. These get the most visual weight.
 3. **The words they use.** Use their domain language, never the data model's
    ("request", not `ticket_entity`; "send", not "submit payload").
@@ -55,7 +56,7 @@ correct it.
 
 **Layout and flow**
 - **One primary action per screen**, visually dominant. The other actions are secondary (outline/link style).
-- Organize navigation around **tasks** ("Apply for a permit"), not around database tables or system modules.
+- Organize navigation around **tasks** ("Start a research task"), not around database tables or system modules.
 - Use a **step-by-step flow (wizard)** for long, rare or high-stakes processes. Use a **single form** for frequent, short ones. Show progress ("Step 2 of 4").
 - **Group** related fields under clear headings. Aim for ≤ 7 visible fields per group. Split or disclose the rest.
 - Lists and tables: show the 3–5 columns people actually scan. Put the rest in a column picker or a detail view.
@@ -70,7 +71,7 @@ correct it.
 **Language: UI text is plain language (B1 level)**, in the language the project sets
 - Short sentences (max ~15–20 words). Active voice. Everyday words.
 - Address the reader directly and **consistently**: follow the tone the project already uses. Never mix tones in one app.
-- No jargon, English tech terms, codes, IDs, stack traces or internal names in the UI. See the
+- No jargon, tech terms, codes, IDs, stack traces or internal names in the UI. See the
   rewrite table in [references/patterns.md](references/patterns.md).
 - Buttons say what happens: "Send request", "Save changes", "Delete 3 files". Never "OK", "Submit" or "Execute".
 - Every error message says **what went wrong and how to fix it**, in human terms, next to the field it concerns.
@@ -82,7 +83,7 @@ correct it.
 - **Undo beats confirmation dialogs** for routine actions. Keep confirmations for truly irreversible or high-impact actions, and state the consequence ("This permanently deletes 12 records").
 - Prevent errors before you handle them: disable impossible options and explain why on hover/focus.
 
-**Accessibility (not optional, and legally required for the public sector, EN 301 549 / WCAG 2.1 AA)**
+**Accessibility (not optional, target WCAG 2.2 AA)**
 - Use semantic HTML, label every input, make everything keyboard-reachable with visible focus, and keep contrast ≥ 4.5:1.
 - Don't convey meaning with color alone. Click targets ≥ 24×24 px (44 px on touch).
 
@@ -121,7 +122,7 @@ live, so the user can check the trade-offs.
 - Raw errors: `Error 500`, `NullReferenceException`, `Validation failed: field_x`.
 - Modal stacks (a dialog opening a dialog) and nesting three or more levels deep.
 - "Simplifying" by removing features, hardcoding values experts need, or weakening validation.
-- Asking the user for something the system already knows (their name, today's date, their organization).
+- Asking the user for something the system already knows (their name, today's date, their timezone).
 
 See [references/patterns.md](references/patterns.md) for concrete before/after patterns
 (forms, tables, dashboards, settings, errors, first use).

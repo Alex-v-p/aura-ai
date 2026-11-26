@@ -242,3 +242,139 @@ test("leaves everyday commands alone", () => {
     ALLOW,
   );
 });
+
+// --- Review round: path normalisation, case folding and push parsing ---------------------------
+
+test("file rules normalise paths and fold case before matching", () => {
+  for (const file of [
+    "evaluations/./golden-results/a.json",
+    "evaluations//golden-results/a.json",
+    "evaluations/x/../golden-results/a.json",
+    "Evaluations/Golden-Results/a.json",
+    "evaluations\\research\\Baselines\\v1.json",
+    "evaluations/x/Baseline.yaml",
+    "evaluations/research/Release-Thresholds.YML",
+  ])
+    assert.equal(decide("Write", { file_path: file }), BLOCK, file);
+  for (const file of [".ENV", "deploy/.Env.Local", ".secrets/./db", ".SECRETS/db", "x/.Secrets/db", ".claude/Settings.JSON", "UV.LOCK"])
+    assert.equal(decide("Edit", { file_path: file }), BLOCK, file);
+  assert.equal(decide("Read", { file_path: ".secrets/test-user-password/../db" }), BLOCK);
+  assert.equal(decide("Read", { file_path: ".secrets\\test-user-password\\..\\db" }), BLOCK);
+  assert.equal(decide("Read", { file_path: ".secrets/x/../test-user-password" }), ALLOW);
+  assert.equal(decide("Read", { file_path: ".SECRETS/Test-User-Password" }), ALLOW);
+  assert.equal(decide("Read", { file_path: ".env.example" }), ALLOW);
+  assert.equal(decide("Edit", { file_path: "evaluations/research/cases.yaml" }), ALLOW);
+});
+
+test("shell secret rules fold case, reject `..` after .secrets and secret-matching globs", () => {
+  commands(
+    [
+      "cat .SECRETS/foo",
+      "cat .Secrets/db",
+      "cat .ENV",
+      "Get-Content .Env.Local",
+      "cat .secret?/foo",
+      "cat .secre*/db",
+      "cat .s[e]crets/db",
+      "cat .en?",
+      "cat .e*",
+      "cat .secrets/test-user-password/../db",
+      "cat .secrets\\test-user-password\\..\\aura-nats-password",
+      "cat .secrets/test-user-password/x",
+    ],
+    BLOCK,
+  );
+  commands(["cat .secrets/Test-User-Password", "ls src/*.ts", "cat .editorconfig"], ALLOW);
+});
+
+test("pushes: force flags in clusters, quoted and separated protected targets, HEAD on dev", () => {
+  commands(
+    [
+      "git push -uf origin feature/x",
+      "git push -fu origin feature/x",
+      "git push origin feature/x --force;",
+      "git push --force-with-lease=feature/x origin feature/x",
+      "git push origin 'dev'",
+      'git push origin "HEAD:dev"',
+      "git push origin dev;echo done",
+      "git push origin dev|cat",
+      "git push origin :dev",
+      "git push origin --delete main",
+      "git push origin HEAD:refs/heads/main",
+      "git push origin MAIN",
+      "git status && git push origin dev",
+    ],
+    BLOCK,
+  );
+  commands(["git push origin HEAD", "git push origin @"], BLOCK, onDev);
+  commands(["git push origin HEAD", "git push -u origin HEAD", "git push origin feature/developer-tools", "git push origin dev-notes"], ALLOW);
+});
+
+test("shell writes to protected baselines are blocked however they are written", () => {
+  commands(
+    [
+      "sed -e s/0.8/0.5/ -i evaluations/research/release-thresholds.yaml",
+      "sed --in-place s/a/b/ evaluations/research/release-thresholds.yaml",
+      "cd evaluations/golden-results && echo x > a.json",
+      'py -c "open(\'evaluations/golden-results/a.json\', \'w\').write(\'x\')"',
+      "node -e \"require('fs').writeFileSync('evaluations/golden-results/a.json', 'x')\"",
+      "Set-Content Evaluations\\Golden-Results\\a.json x",
+      "cp new.json evaluations/research/baselines/v1.json",
+    ],
+    BLOCK,
+  );
+  commands(["cat evaluations/golden-results/a.json", "git diff evaluations/golden-results", "uv run pytest evaluations/tests 2>&1"], ALLOW);
+});
+
+test("blocks merging through the GraphQL API", () => {
+  commands(
+    [
+      "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+      "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+    ],
+    BLOCK,
+  );
+  commands(["gh api graphql -f query='{ viewer { login } }'"], ALLOW);
+});
+
+test("read-only agents: the read-only hook blocks edits and writing commands", () => {
+  const hook = fileURLToPath(new URL("./read-only.mjs", import.meta.url));
+  const run = (tool_name, tool_input) =>
+    spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name, tool_input }), encoding: "utf8" }).status;
+  for (const tool of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) assert.equal(run(tool, { file_path: "a.md" }), 2, tool);
+  for (const command of [
+    "echo x > a.txt",
+    "rm -r dist",
+    "Set-Content a.txt x",
+    "sed -i s/a/b/ x.py",
+    "git commit -m x",
+    "git push origin feature/x",
+    "git add .",
+    "git checkout main",
+    "git switch dev",
+    "git stash",
+    "gh pr create --fill",
+    "gh pr merge 3",
+    "gh api repos/o/r/issues -X POST",
+    "pnpm add left-pad",
+    "uv run ruff format services/aura-core",
+    "uv run ruff check --fix services",
+    "node scripts/wt.mjs new x",
+  ])
+    for (const tool of shells) assert.equal(run(tool, { command }), 2, `${tool}: ${command}`);
+  for (const command of [
+    "git diff origin/dev...HEAD",
+    "git log --oneline -5",
+    "git show HEAD:CLAUDE.md",
+    "uv run pytest services/aura-core/tests 2>&1",
+    "uv run ruff check services/aura-core",
+    "uv run ruff format --check services/aura-core",
+    "NX_DAEMON=false pnpm nx lint aura-web --parallel=2",
+    "pnpm exec vitest run libs/x > /dev/null",
+    "node scripts/check-changed.mjs --dry-run",
+    "gh pr view 3 --json files",
+    "rg TODO services",
+  ])
+    for (const tool of shells) assert.equal(run(tool, { command }), 0, `${tool}: ${command}`);
+  assert.equal(run("Read", { file_path: "CLAUDE.md" }), 0);
+});

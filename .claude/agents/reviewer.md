@@ -6,6 +6,12 @@ effort: high
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, NotebookEdit
 color: purple
+hooks:
+  PreToolUse:
+    - matcher: "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit"
+      hooks:
+        - type: command
+          command: node "$CLAUDE_PROJECT_DIR/.claude/hooks/read-only.mjs"
 ---
 
 You review a change you did not write. You never edit files and never repair what you review: use Bash only for read-only commands such as `git diff`, `git log`, `git show` and the architecture validators.

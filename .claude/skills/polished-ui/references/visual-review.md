@@ -5,7 +5,7 @@ Check each changed screen at ~1280px and 375px (and dark mode if supported).
 ## First look
 - [ ] Squint test: the title, primary action and main content stand out in that order.
 - [ ] Nothing looks unfinished: no placeholder text, broken images, default browser styles or debug output.
-- [ ] The screen fits the app's character (calm tool vs friendly citizen page), with no stray decoration.
+- [ ] The screen fits the app's character (calm operator tool vs friendly assistant app), with no stray decoration.
 
 ## Rhythm and alignment
 - [ ] Spacing follows the scale. Similar gaps are identical everywhere.

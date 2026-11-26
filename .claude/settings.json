@@ -68,12 +68,14 @@
       "Edit(./**/.env.*.local)",
       "Edit(./**/.env.local-http)",
       "Edit(./**/.env.production)",
+      "Edit(./**/.env.development)",
       "Edit(./**/.secrets/**)",
       "Write(./**/.env)",
       "Write(./**/.env.local)",
       "Write(./**/.env.*.local)",
       "Write(./**/.env.local-http)",
       "Write(./**/.env.production)",
+      "Write(./**/.env.development)",
       "Write(./**/.secrets/**)"
     ]
   },

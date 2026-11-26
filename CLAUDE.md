@@ -36,7 +36,7 @@ Source-of-truth order: Alex's decisions, accepted ADRs and approved specificatio
 
 - **Checks.** While working, run only `node scripts/check-changed.mjs` (the blast radius: ruff and the tests next to changed Python files, vitest and `nx lint` for changed frontend projects, the architecture validators when `tooling/architecture/` changed, the hook and script tests). Never full suites or `evaluations/` locally; CI runs the full verify on the PR. Frontend commands run in `frontend/` with `NX_DAEMON=false` and `--parallel=2`.
 - **Architecture validators:** `uv run python tooling/architecture/validate-<name>.py` (repository-shape, import-boundaries, service-isolation, frontend-boundaries, contract-changes, generated-sync, observability, module-registry). Run the ones your change touches.
-- **Worktrees.** Never work in the main checkout. `node scripts/wt.mjs new <name>` makes `.claude/worktrees/<name>` from fresh `origin/dev` with the gitignored env files from `.worktreeinclude` and its own dev ports; `node scripts/wt.mjs rm <name>` when done. Before handing over a dev-server URL, state its branch, commit and database.
+- **Worktrees.** Never work in the main checkout. `node scripts/wt.mjs new <name>` makes `.claude/worktrees/<name>` from fresh `origin/dev` with the gitignored env files from `.worktreeinclude` and its own dev ports; `node scripts/wt.mjs rm <name>` when done. Claude Code's own worktrees use `worktree.baseRef: head` (settings.json): they branch from the current HEAD, so a session started from a feature branch builds on that branch. Before handing over a dev-server URL, state its branch, commit and database.
 - **Parallelism and shared pieces.** Split agents by file ownership. Before two agents work in related areas, name the one that builds the shared piece (a contract, a shared UI component, a migration, a fixture).
 - **Done means** you used the feature in the browser yourself, as a non-technical user would; every hand-off ends with a **"Not verified:"** list.
 - Secrets: never read, print or edit `.env*` (except `.env.example`) or `.secrets/` (except the two test-login files below). The guard hook enforces this and runs gitleaks before commits, pushes and PRs.
@@ -57,7 +57,14 @@ Alex starts them in bypass or auto mode; agents never edit `.claude/settings*.js
 The local stack's Authentik has two test accounts. You may read these two password files to sign in to the local stack (and only to the local `*.localhost` login pages); never put the values in commits, chat, docs or artifacts:
 
 - `aura-owner` (admin): `C:\Users\alexa\Pictures\Personal_Projects\aura-ai\.claude\worktrees\stack\.secrets\authentik-owner-password`
-- the seeded non-admin test user (username in the demo seed): `C:\Users\alexa\Pictures\Personal_Projects\aura-ai\.claude\worktrees\stack\.secrets\test-user-password`
+- `aura-test-user` (non-admin, created by the demo seed): `C:\Users\alexa\Pictures\Personal_Projects\aura-ai\.claude\worktrees\stack\.secrets\test-user-password`
+
+Signing in on the local stack (Aura Web `http://aura.localhost:4200`, Observatory `http://observatory.localhost:4300`, Authentik `http://authentik.localhost:9000`):
+
+- Authentik asks for the username and the password on two separate screens.
+- The first sign-in to each app shows a one-time consent screen: choose "Continue".
+- After one app, the other reuses the Authentik session (no second password).
+- The Authentik form lives in a shadow DOM: `read_page` and `find` can't see its fields. Use a screenshot and click by coordinates, then type.
 
 ## Design
 
