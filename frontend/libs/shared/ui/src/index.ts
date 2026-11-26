@@ -6,3 +6,4 @@ export * from './lib/page-header.component';
 export * from './lib/state-panel.component';
 export * from './lib/tabs.component';
 export * from './lib/drawer.component';
+export * from './lib/icon.component';
