@@ -38,6 +38,11 @@ from aura_core.platform.auth import Session
 from aura_core.platform.telemetry import new_span_id
 
 router = APIRouter(prefix="/api/v1/approvals", tags=["Approvals"])
+# Outcome for a stream ended by the session re-check (logout or expiry). The
+# closed telemetry outcome vocabulary has no "revoked" label (it would be
+# dropped), so the bounded "denied" value marks an authorization-ended stream,
+# distinct from a client cancel ("canceled") or a delivery failure ("error").
+STREAM_SESSION_REVOKED_OUTCOME = "denied"
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -124,10 +129,12 @@ async def stream_approval_events(
                 # Logout or expiry during the wait, or while the heartbeat was
                 # being sent, ends the stream before any later event (BUGS-2).
                 if not await guard.still_valid():
+                    outcome = STREAM_SESSION_REVOKED_OUTCOME
                     return
                 if not woke:
                     yield f"event: heartbeat\ndata: {json.dumps({'schemaVersion': 1, 'eventType': 'heartbeat', 'occurredAt': datetime.now(UTC).isoformat()}, separators=(',', ':'))}\n\n"
                     if not await guard.still_valid():
+                        outcome = STREAM_SESSION_REVOKED_OUTCOME
                         return
         except asyncio.CancelledError:
             outcome = "canceled"

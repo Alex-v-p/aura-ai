@@ -582,30 +582,3 @@ class BrowserFetcher:
             await route.abort()
         except Exception:
             await route.abort()
-
-    @staticmethod
-    async def _route(route: Any) -> None:
-        request_url = route.request.url.lower()
-        if not request_url.startswith("https://"):
-            await route.abort()
-            return
-        try:
-            await validate_public_https_url_async(route.request.url)
-        except DestinationBlocked:
-            await route.abort()
-            return
-        redirected_from = getattr(route.request, "redirected_from", None)
-        redirects = 0
-        while redirected_from is not None:
-            redirects += 1
-            if redirects > MAX_REDIRECTS:
-                await route.abort()
-                return
-            redirected_from = getattr(redirected_from, "redirected_from", None)
-        # Images, fonts, media, downloads, and websocket endpoints are not
-        # evidence and create unnecessary browser attack surface.
-        resource_type = route.request.resource_type
-        if resource_type in {"image", "font", "media", "websocket"}:
-            await route.abort()
-            return
-        await route.continue_()

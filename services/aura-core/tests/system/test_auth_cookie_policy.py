@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from aura_core.domains.governance.identity.application import (
+    IdentityValidationError,
     browser_binding_digest,
     pkce_s256_challenge,
 )
@@ -232,9 +233,73 @@ async def test_callback_without_matching_browser_binding_is_rejected(
             params={"code": "authorization-code", "state": "login-state"},
         )
         assert callback.status_code == 400
-        assert "set-cookie" not in callback.headers
+        assert callback.headers["content-type"].startswith("application/problem+json")
+        assert callback.json()["code"] == "BAD_REQUEST"
+        set_cookies = callback.headers.get_list("set-cookie")
+        # No session is issued; only the single-use binding cookie is cleared.
+        assert all(not value.startswith("__Host-aura_session=") for value in set_cookies)
+        assert len(set_cookies) == 1
+        assert set_cookies[0].startswith(f"{settings.login_binding_cookie.name}=")
+        assert "Max-Age=0" in set_cookies[0]
         assert provider.verifiers == []
         # The state is single-use even when the browser binding is wrong.
         assert await app.state.aura.oidc_states.consume("login-state") is None
+    finally:
+        await client.aclose()
+
+
+class FailingIdentityProvider(IdentityProvider):
+    async def exchange(
+        self, *, code: str, expected_nonce: str, code_verifier: str
+    ) -> ValidatedIdentity:
+        raise IdentityValidationError("token exchange failed")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("state", "provider_factory", "expected_status", "expected_code"),
+    [
+        ("unknown-state", IdentityProvider, 400, "BAD_REQUEST"),
+        ("login-state", FailingIdentityProvider, 403, "FORBIDDEN"),
+    ],
+)
+async def test_failed_callback_clears_browser_binding_cookie(
+    state: str,
+    provider_factory: type[IdentityProvider],
+    expected_status: int,
+    expected_code: str,
+) -> None:
+    origin = "https://aura.example"
+    settings = _settings(secure=True, origin=origin)
+    app = create_app(settings, testing=True)
+    app.state.aura.login.provider = provider_factory()
+    await _put_login_state(app, "browser-binding")
+    binding = settings.login_binding_cookie
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=origin, headers={"Origin": origin}
+    )
+    client.cookies.set(binding.name, "browser-binding")
+    try:
+        callback = await client.get(
+            "/api/v1/auth/callback",
+            params={"code": "authorization-code", "state": state},
+        )
+        assert callback.status_code == expected_status
+        assert callback.headers["content-type"].startswith("application/problem+json")
+        envelope = callback.json()
+        assert envelope["code"] == expected_code
+        assert envelope["status"] == expected_status
+        assert envelope["traceId"]
+        assert envelope["resource"] == "/api/v1/auth/callback"
+        set_cookies = callback.headers.get_list("set-cookie")
+        assert len(set_cookies) == 1
+        cleared = set_cookies[0]
+        assert cleared.startswith(f"{binding.name}=")
+        assert "Max-Age=0" in cleared
+        assert "Path=/" in cleared
+        assert "Secure" in cleared
+        assert "HttpOnly" in cleared
+        assert "SameSite=lax" in cleared
+        assert callback.cookies.get(settings.session_cookie.name) is None
     finally:
         await client.aclose()
