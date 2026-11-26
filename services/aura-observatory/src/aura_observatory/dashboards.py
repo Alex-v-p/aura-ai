@@ -10,7 +10,9 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
-from aura_observatory.saved_queries import SavedQueryError, _uuid, _version, utc_now
+from aura_observatory.saved_queries import SavedQueryError, utc_now
+from aura_observatory.saved_queries import validate_uuid as _uuid
+from aura_observatory.saved_queries import validate_version as _version
 
 _VISUALIZATIONS = {"line", "area", "bar", "stat", "table", "trace", "comparison", "regression"}
 _SIZES = {"small", "medium", "large", "full_width"}

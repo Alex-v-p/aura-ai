@@ -26,8 +26,8 @@ from uuid import UUID, uuid4
 _ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 _LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,127}$")
-_SAFE_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
-_COMPONENT_ID = re.compile(r"^aura\.[a-z][a-z0-9_.-]{0,90}$")
+SAFE_LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
+COMPONENT_ID_RE = re.compile(r"^aura\.[a-z][a-z0-9_.-]{0,90}$")
 _MODEL_ID = re.compile(r"^(?!.*(?:owner|identity|credential|bearer|token|secret|password|private|content|hash|digest|endpoint))[a-z0-9][a-z0-9._+-]{0,127}(?::[a-z0-9._+-]+)?$")
 _PRIVATE = re.compile(r"(?:prompt|response|memory|document|filename|credential|bearer|token|secret|password|endpoint|owner|identity|argument|result)", re.I)
 _KINDS = {"analytics", "run_search", "trace_search", "run_comparison", "regression_search", "component_health"}
@@ -92,11 +92,6 @@ def validate_version(value: object, name: str) -> str:
     return value
 
 
-# compat aliases: alerting.py and dashboards.py still import the private names.
-_uuid = validate_uuid
-_version = validate_version
-
-
 def _window(value: object) -> str:
     if isinstance(value, str):
         if value not in _WINDOWS:
@@ -124,13 +119,13 @@ def _enum_values(value: object, name: str, *, limit: int, allowed: set[str]) -> 
 
 
 def _safe(value: object, name: str, *, max_length: int = 128) -> str:
-    if not isinstance(value, str) or not 1 <= len(value) <= max_length or _SAFE_LABEL.fullmatch(value) is None or _PRIVATE.search(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= max_length or SAFE_LABEL_RE.fullmatch(value) is None or _PRIVATE.search(value):
         raise SavedQueryError(f"{name} is invalid")
     return value
 
 
 def _component(value: object, name: str) -> str:
-    if not isinstance(value, str) or _COMPONENT_ID.fullmatch(value) is None or _PRIVATE.search(value):
+    if not isinstance(value, str) or COMPONENT_ID_RE.fullmatch(value) is None or _PRIVATE.search(value):
         raise SavedQueryError(f"{name} is invalid")
     return value
 
@@ -480,7 +475,7 @@ def _valid_label(value: object, *, component: bool = False, nullable: bool = Fal
         return nullable
     if not isinstance(value, str) or _PRIVATE_VALUE.search(value):
         return False
-    return (_COMPONENT_ID.fullmatch(value) if component else _SAFE_LABEL.fullmatch(value)) is not None
+    return (COMPONENT_ID_RE.fullmatch(value) if component else SAFE_LABEL_RE.fullmatch(value)) is not None
 
 
 def _valid_identifier(value: object) -> bool:
@@ -488,7 +483,7 @@ def _valid_identifier(value: object) -> bool:
 
 
 def _valid_safe_label(value: object) -> bool:
-    return isinstance(value, str) and 1 <= len(value) <= 128 and _SAFE_LABEL.fullmatch(value) is not None and not _PRIVATE_VALUE.search(value)
+    return isinstance(value, str) and 1 <= len(value) <= 128 and SAFE_LABEL_RE.fullmatch(value) is not None and not _PRIVATE_VALUE.search(value)
 
 
 def _valid_digest(value: object) -> bool:
@@ -542,7 +537,7 @@ def _valid_facet(name: object, value: object) -> bool:
     if not isinstance(name, str) or not isinstance(value, str) or _PRIVATE_VALUE.search(value):
         return False
     if name == "component":
-        return _COMPONENT_ID.fullmatch(value) is not None
+        return COMPONENT_ID_RE.fullmatch(value) is not None
     if name == "serviceRole":
         return value in {"api", "worker", "scheduler", "cli"}
     if name == "outcome":
@@ -559,7 +554,7 @@ def _valid_facet(name: object, value: object) -> bool:
             return True
         except SavedQueryError:
             return False
-    return _SAFE_LABEL.fullmatch(value) is not None
+    return SAFE_LABEL_RE.fullmatch(value) is not None
 
 
 def _valid_cursor(value: object) -> bool:
@@ -661,7 +656,7 @@ def _valid_regression(value: object) -> bool:
     if not isinstance(components, list) or not 1 <= len(components) <= 32:
         return False
     for component in components:
-        if not isinstance(component, Mapping) or set(component) != {"componentId", "componentVersion", "codeRevision", "imageDigest", "configurationRevision"} or not isinstance(component["componentId"], str) or _COMPONENT_ID.fullmatch(component["componentId"]) is None or not isinstance(component["componentVersion"], str) or _VERSION.fullmatch(component["componentVersion"]) is None or not _valid_revision(component["codeRevision"]) or not _valid_digest(component["imageDigest"]) or not _valid_revision(component["configurationRevision"]):
+        if not isinstance(component, Mapping) or set(component) != {"componentId", "componentVersion", "codeRevision", "imageDigest", "configurationRevision"} or not isinstance(component["componentId"], str) or COMPONENT_ID_RE.fullmatch(component["componentId"]) is None or not isinstance(component["componentVersion"], str) or _VERSION.fullmatch(component["componentVersion"]) is None or not _valid_revision(component["codeRevision"]) or not _valid_digest(component["imageDigest"]) or not _valid_revision(component["configurationRevision"]):
             return False
     model = variant["model"]
     if not isinstance(model, Mapping) or set(model) != {"modelId", "modelVersion", "modelDigest"} or not _valid_identifier(model["modelId"]) or not isinstance(model["modelVersion"], str) or _VERSION.fullmatch(model["modelVersion"]) is None or not _valid_digest(model["modelDigest"]):
@@ -686,7 +681,7 @@ def _valid_regression(value: object) -> bool:
         return False
     candidate_keys = {"rank", "bindingKind", "componentId", "beforeRevision", "afterRevision", "affectedCohortIds", "unaffectedCohortIds", "evidence"}
     for candidate in attribution["candidates"]:
-        if not isinstance(candidate, Mapping) or set(candidate) != candidate_keys or not isinstance(candidate["rank"], int) or isinstance(candidate["rank"], bool) or not 1 <= candidate["rank"] <= 64 or candidate["bindingKind"] not in _EVALUATION_BINDING_KINDS or (candidate["componentId"] is not None and (not isinstance(candidate["componentId"], str) or _COMPONENT_ID.fullmatch(candidate["componentId"]) is None)) or not _valid_revision(candidate["beforeRevision"]) or not _valid_revision(candidate["afterRevision"]) or not _valid_string_list(candidate["affectedCohortIds"], limit=64, minimum=1, validator=_valid_identifier) or not _valid_string_list(candidate["unaffectedCohortIds"], limit=64, validator=_valid_identifier) or not isinstance(candidate["evidence"], list) or not 1 <= len(candidate["evidence"]) <= 128 or any(not _valid_evidence_reference(item) for item in candidate["evidence"]):
+        if not isinstance(candidate, Mapping) or set(candidate) != candidate_keys or not isinstance(candidate["rank"], int) or isinstance(candidate["rank"], bool) or not 1 <= candidate["rank"] <= 64 or candidate["bindingKind"] not in _EVALUATION_BINDING_KINDS or (candidate["componentId"] is not None and (not isinstance(candidate["componentId"], str) or COMPONENT_ID_RE.fullmatch(candidate["componentId"]) is None)) or not _valid_revision(candidate["beforeRevision"]) or not _valid_revision(candidate["afterRevision"]) or not _valid_string_list(candidate["affectedCohortIds"], limit=64, minimum=1, validator=_valid_identifier) or not _valid_string_list(candidate["unaffectedCohortIds"], limit=64, validator=_valid_identifier) or not isinstance(candidate["evidence"], list) or not 1 <= len(candidate["evidence"]) <= 128 or any(not _valid_evidence_reference(item) for item in candidate["evidence"]):
             return False
     return True
 
@@ -705,7 +700,7 @@ def _valid_health_summary(value: object) -> bool:
 
 def _valid_component_health(value: Mapping[str, object], definition: Mapping[str, object] | None = None) -> bool:
     component_id = value.get("componentId")
-    if not isinstance(component_id, str) or _COMPONENT_ID.fullmatch(component_id) is None or not _valid_health_summary(value.get("summary")):
+    if not isinstance(component_id, str) or COMPONENT_ID_RE.fullmatch(component_id) is None or not _valid_health_summary(value.get("summary")):
         return False
     points = value.get("points")
     point_limit = int(definition["pointLimit"]) if isinstance(definition, Mapping) and isinstance(definition.get("pointLimit"), int) else 200
@@ -727,7 +722,7 @@ def _valid_marker_comparison(value: object) -> bool:
 
 
 def _valid_comparable_span(value: object) -> bool:
-    return isinstance(value, Mapping) and set(value) == {"spanId", "parentSpanId", "componentId", "componentVersion", "operation", "startedAt", "durationMs", "outcome", "partial"} and isinstance(value["spanId"], str) and _SPAN_ID.fullmatch(value["spanId"]) is not None and (value["parentSpanId"] is None or (isinstance(value["parentSpanId"], str) and _SPAN_ID.fullmatch(value["parentSpanId"]) is not None)) and isinstance(value["componentId"], str) and _COMPONENT_ID.fullmatch(value["componentId"]) is not None and _valid_safe_label(value["componentVersion"]) and isinstance(value["operation"], str) and re.fullmatch(r"^[a-z][a-z0-9_.-]{0,95}$", value["operation"]) is not None and _valid_timestamp(value["startedAt"]) and _finite_number(value["durationMs"], minimum=0, maximum=604800000) and value["outcome"] in _OUTCOMES and isinstance(value["partial"], bool)
+    return isinstance(value, Mapping) and set(value) == {"spanId", "parentSpanId", "componentId", "componentVersion", "operation", "startedAt", "durationMs", "outcome", "partial"} and isinstance(value["spanId"], str) and _SPAN_ID.fullmatch(value["spanId"]) is not None and (value["parentSpanId"] is None or (isinstance(value["parentSpanId"], str) and _SPAN_ID.fullmatch(value["parentSpanId"]) is not None)) and isinstance(value["componentId"], str) and COMPONENT_ID_RE.fullmatch(value["componentId"]) is not None and _valid_safe_label(value["componentVersion"]) and isinstance(value["operation"], str) and re.fullmatch(r"^[a-z][a-z0-9_.-]{0,95}$", value["operation"]) is not None and _valid_timestamp(value["startedAt"]) and _finite_number(value["durationMs"], minimum=0, maximum=604800000) and value["outcome"] in _OUTCOMES and isinstance(value["partial"], bool)
 
 
 def _valid_aligned_span(value: object) -> bool:
@@ -735,7 +730,7 @@ def _valid_aligned_span(value: object) -> bool:
 
 
 def _valid_component_comparison(value: object) -> bool:
-    if not isinstance(value, Mapping) or set(value) != {"componentId", "operation", "alignment", "left", "right", "measurements"} or not isinstance(value["componentId"], str) or _COMPONENT_ID.fullmatch(value["componentId"]) is None or not isinstance(value["operation"], str) or re.fullmatch(r"^[a-z][a-z0-9_.-]{0,95}$", value["operation"]) is None or value["alignment"] not in _COMPARISON_ALIGNMENT or not isinstance(value["measurements"], list) or len(value["measurements"]) > 128:
+    if not isinstance(value, Mapping) or set(value) != {"componentId", "operation", "alignment", "left", "right", "measurements"} or not isinstance(value["componentId"], str) or COMPONENT_ID_RE.fullmatch(value["componentId"]) is None or not isinstance(value["operation"], str) or re.fullmatch(r"^[a-z][a-z0-9_.-]{0,95}$", value["operation"]) is None or value["alignment"] not in _COMPARISON_ALIGNMENT or not isinstance(value["measurements"], list) or len(value["measurements"]) > 128:
         return False
     for side in (value["left"], value["right"]):
         if side is not None and (not isinstance(side, Mapping) or set(side) != {"componentVersion", "durationMs", "outcome", "spanCount", "partial"} or not _valid_marker(side["componentVersion"]) or (side["durationMs"] is not None and not _finite_number(side["durationMs"], minimum=0, maximum=604800000)) or side["outcome"] not in _OUTCOMES or not isinstance(side["spanCount"], int) or isinstance(side["spanCount"], bool) or not 0 <= side["spanCount"] <= 5000 or not isinstance(side["partial"], bool)):
@@ -752,7 +747,7 @@ def _valid_comparison(value: Mapping[str, object]) -> bool:
         return False
     side_keys = {"role", "runId", "evidence", "status", "outcome", "startedAt", "finishedAt", "durationMs", "traceId", "modelId", "modelVersion", "deploymentId", "gitCommit", "imageVersion", "configurationVersion", "agentRevision", "promptBundleRevision", "policyRevision", "componentVersions", "partial"}
     for side, role in ((value.get("left"), "left"), (value.get("right"), "right")):
-        if not isinstance(side, Mapping) or set(side) != side_keys or side["role"] != role or not _valid_uuid(side["runId"]) or side["evidence"] not in _COMPARISON_AVAILABILITY or side["status"] not in _RUN_STATUSES or side["outcome"] not in _OUTCOMES or not _valid_timestamp(side["startedAt"], nullable=True) or not _valid_timestamp(side["finishedAt"], nullable=True) or (side["durationMs"] is not None and not _finite_number(side["durationMs"], minimum=0, maximum=604800000)) or (side["traceId"] is not None and (not isinstance(side["traceId"], str) or _TRACE_ID.fullmatch(side["traceId"]) is None)) or not _valid_marker(side["modelId"], model=True) or not _valid_marker(side["modelVersion"]) or not _valid_marker(side["deploymentId"]) or not _valid_marker(side["gitCommit"]) or not _valid_marker(side["imageVersion"]) or not _valid_marker(side["configurationVersion"]) or not _valid_marker(side["agentRevision"]) or not _valid_marker(side["promptBundleRevision"], prompt_bundle=True) or not _valid_marker(side["policyRevision"]) or not isinstance(side["componentVersions"], list) or len(side["componentVersions"]) > 256 or any(not isinstance(component, Mapping) or set(component) != {"componentId", "version"} or not isinstance(component["componentId"], str) or _COMPONENT_ID.fullmatch(component["componentId"]) is None or not _valid_marker(component["version"]) for component in side["componentVersions"]) or not isinstance(side["partial"], bool):
+        if not isinstance(side, Mapping) or set(side) != side_keys or side["role"] != role or not _valid_uuid(side["runId"]) or side["evidence"] not in _COMPARISON_AVAILABILITY or side["status"] not in _RUN_STATUSES or side["outcome"] not in _OUTCOMES or not _valid_timestamp(side["startedAt"], nullable=True) or not _valid_timestamp(side["finishedAt"], nullable=True) or (side["durationMs"] is not None and not _finite_number(side["durationMs"], minimum=0, maximum=604800000)) or (side["traceId"] is not None and (not isinstance(side["traceId"], str) or _TRACE_ID.fullmatch(side["traceId"]) is None)) or not _valid_marker(side["modelId"], model=True) or not _valid_marker(side["modelVersion"]) or not _valid_marker(side["deploymentId"]) or not _valid_marker(side["gitCommit"]) or not _valid_marker(side["imageVersion"]) or not _valid_marker(side["configurationVersion"]) or not _valid_marker(side["agentRevision"]) or not _valid_marker(side["promptBundleRevision"], prompt_bundle=True) or not _valid_marker(side["policyRevision"]) or not isinstance(side["componentVersions"], list) or len(side["componentVersions"]) > 256 or any(not isinstance(component, Mapping) or set(component) != {"componentId", "version"} or not isinstance(component["componentId"], str) or COMPONENT_ID_RE.fullmatch(component["componentId"]) is None or not _valid_marker(component["version"]) for component in side["componentVersions"]) or not isinstance(side["partial"], bool):
             return False
     trace = value["trace"]
     trace_keys = {"leftTraceId", "rightTraceId", "leftEvidence", "rightEvidence", "leftIntegrity", "rightIntegrity", "alignedSpans", "partial"}
