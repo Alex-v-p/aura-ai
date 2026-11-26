@@ -59,19 +59,17 @@ ceilings:
     services/aura-observatory/src/aura_observatory/adapters/evaluation_query.py: 1466
     services/aura-observatory/src/aura_observatory/adapters/evaluation_storage.py: 1662
     services/aura-observatory/src/aura_observatory/adapters/postgres.py: 2104
-    services/aura-observatory/src/aura_observatory/adapters/query.py: 4035
+    services/aura-observatory/src/aura_observatory/adapters/query.py: 2692
     services/aura-observatory/src/aura_observatory/composition.py: 1100
-    services/aura-observatory/src/aura_observatory/entrypoints/api/app.py: 2442
-    services/aura-observatory/src/aura_observatory/evaluation_api.py: 4536
     services/aura-observatory/src/aura_observatory/evaluation_calibration.py: 3183
     services/aura-observatory/src/aura_observatory/evaluation_definitions.py: 2058
     services/aura-observatory/src/aura_observatory/evaluation_evaluators.py: 1495
     services/aura-observatory/src/aura_observatory/evaluation_experiments.py: 1584
     services/aura-observatory/src/aura_observatory/evaluation_judges.py: 2098
-    services/aura-observatory/src/aura_observatory/evaluation_orchestration.py: 2315
+    services/aura-observatory/src/aura_observatory/evaluation_orchestration.py: 2301
     services/aura-observatory/src/aura_observatory/evaluation_storage.py: 1622
-    services/aura-observatory/src/aura_observatory/metrics.py: 1591
-    services/aura-observatory/src/aura_observatory/query.py: 3906
+    services/aura-observatory/src/aura_observatory/metrics.py: 1411
+    services/aura-observatory/src/aura_observatory/query.py: 2180
     services/aura-observatory/src/aura_observatory/run_evidence.py: 1220
     services/aura-observatory/src/aura_observatory/saved_queries.py: 1198
   functions:
@@ -86,8 +84,4 @@ ceilings:
     services/aura-core/src/aura_core/entrypoints/worker/app.py::_resume_approval: 137
     services/aura-core/src/aura_core/entrypoints/worker/app.py::emit_memory_activity: 172
     services/aura-core/src/aura_core/entrypoints/worker/app.py::run_forever: 567
-    services/aura-observatory/src/aura_observatory/entrypoints/api/app.py::_register_operations_routes: 321
-    services/aura-observatory/src/aura_observatory/entrypoints/api/app.py::create_app: 1226
-    services/aura-observatory/src/aura_observatory/entrypoints/api/app.py::create_app.events: 174
-    services/aura-observatory/src/aura_observatory/entrypoints/api/app.py::create_app.events.stream: 147
     services/aura-observatory/src/aura_observatory/entrypoints/evaluation_worker.py::run: 195

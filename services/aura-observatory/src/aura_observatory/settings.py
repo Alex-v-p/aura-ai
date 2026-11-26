@@ -235,6 +235,12 @@ class Settings(BaseSettings):
             return self.session_cookie_name
         return self.session_cookie_name.removeprefix("__Host-")
 
+    @property
+    def login_binding_cookie_name(self) -> str:
+        """Short-lived cookie binding a pending OIDC login to the initiating browser."""
+
+        return "__Host-observatory_login" if self.secure_cookies else "observatory_login"
+
 
 def read_secret(value: str, file_path: Path | None) -> str:
     """Read a Docker/SOPS file secret without putting its value in settings files."""
