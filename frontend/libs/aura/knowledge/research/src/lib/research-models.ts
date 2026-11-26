@@ -1,7 +1,7 @@
 import { InjectionToken } from '@angular/core';
 import type {
-  ActiveResearchDetail, AuraOperationInput, CreateResearchRequest, ResearchAdmission, ResearchBudget, ResearchDetail,
-  ResearchEvidencePage, ResearchMode, ResearchPage, ResearchSettings, ResearchSummary, ReplaceResearchSettingsRequest, TaskStreamEvent,
+  AuraOperationInput, CreateResearchRequest, GeneratedArtifactDetail, GeneratedArtifactPreview, ResearchAdmission, ResearchBudget, ResearchDetail,
+  ResearchEvidencePage, ResearchMode, ResearchPage, ResearchSettings, ReplaceResearchSettingsRequest, TaskStreamEvent,
 } from '@aura/aura-api-client';
 
 export type { ActiveResearchDetail, CreateResearchRequest, ResearchAdmission, ResearchBudget, ResearchDetail, ResearchEvidencePage, ResearchMode, ResearchPage, ResearchSettings, ResearchSummary, ReplaceResearchSettingsRequest, TaskStreamEvent as ResearchTaskStreamEvent } from '@aura/aura-api-client';
@@ -22,6 +22,9 @@ export interface ResearchApi {
   delete(id: string, expectedVersion: number, deleteLinkedArtifacts: boolean, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
   retryCleanup(id: string, expectedVersion: number, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
   reconcileCleanup(id: string, expectedVersion: number, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
+  /** Optional so older test doubles keep working; the real client implements both. */
+  artifact?(artifactId: string, signal?: AbortSignal): Promise<GeneratedArtifactDetail>;
+  artifactPreview?(artifactId: string, signal?: AbortSignal): Promise<GeneratedArtifactPreview>;
   subscribe(taskId: string, lastEventId: string | null, onEvent: (event: ResearchStreamEvent) => void, onState: (state: 'connected' | 'disconnected' | 'unauthorized' | 'malformed' | 'gap') => void): () => void;
 }
 
