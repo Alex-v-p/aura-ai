@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, effect, inject, signal, untracked, Injector } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { AuraShellComponent } from './shell/aura-shell.component';
-import { ThemePreference } from '@aura/shared/ui';
+import { AuraThemeService, ThemePreference } from '@aura/shared/ui';
 import { AURA_MANAGEMENT_SESSION, ConversationStore, type ConversationListFilters } from '@aura/aura/interaction/conversations';
 import { AgentStore } from '@aura/aura/interaction/agents';
 import type { ShellConversationAction, ShellConversationFilters, ShellConversationSummary } from './shell/aura-shell.component';
@@ -20,7 +20,8 @@ export class AppComponent implements OnDestroy {
   private readonly injector = inject(Injector);
   private readonly managementSession = inject(AURA_MANAGEMENT_SESSION);
   private readonly lazyResetDisposers = new Map<string, () => void>();
-  readonly theme = signal<ThemePreference>(this.readTheme());
+  private readonly themeService = inject(AuraThemeService);
+  readonly theme = this.themeService.preference;
   readonly navCollapsed = signal(false);
   readonly mobileNavigationOpen = signal(false);
   readonly conversationSummaries = (): ReadonlyArray<ShellConversationSummary> => this.store.conversations().filter((conversation) => !conversation.id.startsWith('draft-')).map((conversation) => ({
@@ -41,9 +42,6 @@ export class AppComponent implements OnDestroy {
   private readonly routeSubscription = this.router.events.subscribe((event) => { if (event instanceof NavigationEnd) { this.routeSyncSequence += 1; this.routeSyncReady.set(false); this.routedConversationId.set(this.conversationIdFromUrl(event.urlAfterRedirects)); void this.registerLazyResetHandler(event.urlAfterRedirects); } });
   private readonly routeEffect = effect(() => { const routeId = this.routedConversationId(); const sequence = this.routeSyncSequence; if (routeId === undefined || this.store.loading()) return; untracked(() => { void this.syncConversationRoute(routeId, sequence); }); });
   private readonly persistedRouteEffect = effect(() => { const selectedId = this.store.selectedId(); const routeId = this.routedConversationId(); const persistedDraftId = this.store.lastPersistedDraftId(); const bareConversationRoute = routeId === null && this.router.url.split('?')[0] === '/conversation'; const matchingDraftRoute = routeId !== undefined && routeId === persistedDraftId; if (!this.routeSyncReady() || selectedId.startsWith('draft-') || (!bareConversationRoute && !matchingDraftRoute)) return; void this.router.navigate(['/conversation', selectedId], { replaceUrl: true }); });
-  private readonly mediaQuery = typeof window === 'undefined' ? null : window.matchMedia('(prefers-color-scheme: dark)');
-  private readonly mediaListener = (): void => { if (this.theme() === 'system') this.applyTheme('system'); };
-  private readonly themeEffect = effect(() => this.applyTheme(this.theme()));
 
   constructor() {
     this.mediaQuery?.addEventListener('change', this.mediaListener);
@@ -51,7 +49,7 @@ export class AppComponent implements OnDestroy {
       this.store.failNextLocalReply();
     }
   }
-  setTheme(preference: ThemePreference): void { this.theme.set(preference); if (preference === 'system') localStorage.removeItem('aura-theme'); else localStorage.setItem('aura-theme', preference); }
+  setTheme(preference: ThemePreference): void { this.themeService.setPreference(preference); }
   createConversation(): void { this.store.create(); void this.router.navigateByUrl('/conversation'); }
   applyLibraryFilters(filters: ShellConversationFilters): void { this.store.setLibraryFilters(filters as ConversationListFilters); }
   handleConversationAction(action: ShellConversationAction): void {
@@ -62,9 +60,7 @@ export class AppComponent implements OnDestroy {
       void this.router.navigate(['/conversation', action.id]).then(() => this.store.openRunInspector(action.id, action.focusId ?? null));
     }
   }
-  ngOnDestroy(): void { this.mediaQuery?.removeEventListener('change', this.mediaListener); this.routeSubscription.unsubscribe(); this.themeEffect.destroy(); this.routeEffect.destroy(); this.persistedRouteEffect.destroy(); for (const dispose of this.lazyResetDisposers.values()) dispose(); this.lazyResetDisposers.clear(); }
-  private readTheme(): ThemePreference { if (typeof localStorage === 'undefined') return 'system'; const value = localStorage.getItem('aura-theme'); return value === 'light' || value === 'dark' ? value : 'system'; }
-  private applyTheme(preference: ThemePreference): void { if (typeof document === 'undefined') return; const mode = preference === 'system' ? (this.mediaQuery?.matches ? 'dark' : 'light') : preference; document.documentElement.dataset['theme'] = mode; document.documentElement.style.colorScheme = mode; }
+  ngOnDestroy(): void { this.routeSubscription.unsubscribe(); this.routeEffect.destroy(); this.persistedRouteEffect.destroy(); for (const dispose of this.lazyResetDisposers.values()) dispose(); this.lazyResetDisposers.clear(); }
   private async syncConversationRoute(routeId: string | null, sequence: number): Promise<void> {
     const isCurrent = (): boolean => sequence === this.routeSyncSequence && this.routedConversationId() === routeId;
     if (!isCurrent()) return;
