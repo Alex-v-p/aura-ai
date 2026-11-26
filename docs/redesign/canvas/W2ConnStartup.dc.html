@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Starting Aura</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2c-rel{position:relative}
+.aura a.tab{color:var(--text-muted)}
+.aura a.tab.on{color:var(--text)}
+.w2c-cell{container-type:normal;padding:20px;border-radius:16px;border:1px solid var(--border);background:var(--canvas);display:flex;flex-direction:column;gap:12px;min-width:0}
+.w2c-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2c-st{display:flex;flex-direction:column;gap:8px}
+.w2c-st > .lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.w2c-st > .note{font-size:13px;color:var(--text-muted);max-width:110ch}
+.w2c-grp{font-size:20px;font-weight:650;margin-top:12px;padding-top:20px;border-top:1px solid var(--border)}
+.w2c-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:5}
+.w2c-center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:6;padding:16px}
+.w2c-dialog{width:500px;max-width:100%;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:16px}
+.w2c-dialog h2{font-size:20px;font-weight:700}
+.w2c-dialog ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.w2c-menu{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;min-width:240px;display:flex;flex-direction:column}
+.w2c-abs{position:absolute;z-index:6}
+.w2c-mi{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 10px;border-radius:8px;font:inherit;font-size:14px;color:var(--text);background:none;border:0;text-align:left;cursor:pointer;width:100%}
+.w2c-mi:hover,.w2c-mi.hov{background:var(--surface-subtle)}
+.w2c-mi.danger{color:var(--danger-text)}
+.w2c-mi svg{width:16px;height:16px;flex:0 0 16px;color:var(--text-muted)}
+.w2c-mi.danger svg{color:var(--danger-text)}
+.w2c-sep{height:1px;background:var(--border);margin:6px 4px}
+.w2c-vl{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--text-muted);padding:20px 24px 10px;background:var(--canvas)}
+.w2c-cb{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--border);min-height:52px;font-size:14px}
+.w2c-cb:first-child{border-top:0}
+.w2c-cb input{width:20px;height:20px;accent-color:var(--accent);flex:0 0 20px;margin:0}
+.w2c-ev{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--border);font-size:14px}
+.w2c-ev:first-child{border-top:0}
+.w2c-ev .tm{font-weight:600;color:var(--text-muted);font-size:13px}
+.w2c-tr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.w2c-seg{display:inline-flex;gap:4px;padding:4px;border-radius:10px;background:var(--surface-sunken);border:1px solid var(--border)}
+.w2c-seg label{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:7px;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer}
+.w2c-seg label.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
+.w2c-seg input{position:absolute;opacity:0;width:1px;height:1px}
+.w2c-seg svg{width:15px;height:15px}
+.w2c-choice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.w2c-opt{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);cursor:pointer}
+.w2c-opt.on{border:2px solid var(--accent);padding:13px}
+.w2c-opt .pv{height:72px;border-radius:8px;border:1px solid var(--border)}
+.w2c-opt .row input{accent-color:var(--accent);width:18px;height:18px;margin:0}
+.w2c-strip{display:flex;align-items:center;gap:10px;padding:8px 24px;font-size:13px;border-bottom:1px solid var(--border)}
+.w2c-strip svg{width:16px;height:16px;flex:0 0 16px}
+.w2c-strip.warn{background:var(--warning-surface);color:var(--warning-text)}
+.w2c-strip.info{background:var(--info-surface);color:var(--info-text)}
+.w2c-strip.neutral{background:var(--surface-subtle);color:var(--text-muted)}
+.w2c-strip .btn{margin-left:auto}
+.w2c-switch{position:relative;width:44px;height:26px;border-radius:999px;background:var(--control-border);flex:0 0 44px;border:0}
+.w2c-switch::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:999px;background:var(--surface)}
+.w2c-switch.on{background:var(--accent)}
+.w2c-switch.on::after{left:21px}
+.w2c-setrow{display:flex;align-items:center;gap:16px;padding:16px 0;border-top:1px solid var(--border)}
+.w2c-setrow:first-of-type{border-top:0}
+.w2c-saved{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--success-text)}
+.w2c-saved svg{width:16px;height:16px}
+.w2c-toasts{position:absolute;right:24px;bottom:24px;display:flex;flex-direction:column;gap:8px;align-items:flex-end;z-index:6;width:380px}
+.w2c-toast{display:flex;align-items:flex-start;gap:12px;padding:12px 12px 12px 16px;border-radius:var(--r-md);background:var(--text);color:var(--canvas);font-size:14px;box-shadow:var(--shadow-md);width:100%}
+.w2c-toast p{flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-top:4px}
+.w2c-toast .ta{color:var(--canvas);font-weight:700;text-decoration:underline;background:none;border:0;font:inherit;font-size:14px;cursor:pointer;padding:4px 6px;white-space:nowrap}
+.w2c-toast .tx{width:28px;height:28px;border:0;background:none;color:var(--canvas);display:inline-flex;align-items:center;justify-content:center;border-radius:6px;cursor:pointer;flex:0 0 28px}
+.w2c-toast .tx svg{width:16px;height:16px}
+.w2c-tip{position:absolute;z-index:6;background:var(--text);color:var(--canvas);font-size:13px;font-weight:600;padding:6px 10px;border-radius:6px;box-shadow:var(--shadow-md);white-space:nowrap}
+.w2c-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:stretch}
+.w2c-step{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.w2c-step .n{width:24px;height:24px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.w2c-ext{border:1px dashed var(--control-border);border-radius:10px;padding:12px;background:var(--surface-subtle);font-size:13px;color:var(--text-muted)}
+.w2c-flow td{vertical-align:top;font-size:14px}
+.w2c-flow td:first-child{width:38%;font-weight:600}
+.w2c-flow h3{font-size:16px;font-weight:650}
+.w2c-cal{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:start}
+.w2c-skrow{display:flex;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--border)}
+.w2c-skrow:first-child{border-top:0}
+@container (max-width: 760px){
+ .w2c-cal{grid-template-columns:minmax(0,1fr)}
+ .w2c-toasts{left:16px;right:16px;bottom:88px;width:auto}
+ .w2c-choice{grid-template-columns:minmax(0,1fr)}
+ .w2c-steps{grid-template-columns:minmax(0,1fr)}
+ .w2c-strip{padding:8px 16px}
+ .w2c-hm{display:none !important}
+}
+.w2c-auth{min-height:820px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 16px;background:var(--canvas)}
+.w2c-auth .box{width:420px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-xl);padding:32px;display:flex;flex-direction:column;gap:18px;box-shadow:var(--shadow-sm)}
+.w2c-auth .box h1{font-size:24px;font-weight:700}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="w2c-vl">STARTING · app boot skeleton (after 8s adds 'Still loading…')</div><div class="app" aria-busy="true"><div class="side" aria-hidden="true"><span class="brand"><span class="brand-mark">✦</span>Aura</span><div class="sk" style="height: 38px; border-radius: 8px; margin: 0 2px 8px"></div><div class="row" style="gap: 10px; padding: 10px"><div class="sk" style="width: 18px; height: 18px"></div><div class="sk" style="width: 40%"></div></div><div class="row" style="gap: 10px; padding: 10px"><div class="sk" style="width: 18px; height: 18px"></div><div class="sk" style="width: 35%"></div></div><div class="row" style="gap: 10px; padding: 10px"><div class="sk" style="width: 18px; height: 18px"></div><div class="sk" style="width: 50%"></div></div><div class="row" style="gap: 10px; padding: 10px"><div class="sk" style="width: 18px; height: 18px"></div><div class="sk" style="width: 60%"></div></div><div class="row" style="gap: 10px; padding: 10px"><div class="sk" style="width: 18px; height: 18px"></div><div class="sk" style="width: 55%"></div></div><div class="row" style="gap: 10px; padding: 10px"><div class="sk" style="width: 18px; height: 18px"></div><div class="sk" style="width: 38%"></div></div></div><main class="main"><div class="page"><div class="col" style="gap: 10px"><div class="sk" style="width: 140px; height: 12px"></div><div class="sk" style="width: 280px; height: 28px"></div></div><div class="grid2"><div class="card col" style="gap: 10px"><div class="sk" style="width: 40%; height: 14px"></div><div class="sk" style="width: 85%"></div><div class="sk" style="width: 65%"></div></div><div class="card col" style="gap: 10px"><div class="sk" style="width: 40%; height: 14px"></div><div class="sk" style="width: 85%"></div><div class="sk" style="width: 65%"></div></div><div class="card col" style="gap: 10px"><div class="sk" style="width: 40%; height: 14px"></div><div class="sk" style="width: 85%"></div><div class="sk" style="width: 65%"></div></div><div class="card col" style="gap: 10px"><div class="sk" style="width: 40%; height: 14px"></div><div class="sk" style="width: 85%"></div><div class="sk" style="width: 65%"></div></div></div><p class="small muted" role="status">Loading Aura…</p></div></main></div><div class="w2c-vl">COULDN'T START · no sidebar, because nothing loaded</div><div class="w2c-auth" style="min-height: 760px"><div class="box" role="alert"><span class="brand" style="padding: 0"><span class="brand-mark" aria-hidden="true">✦</span>Aura</span><div class="col" style="gap: 6px"><h1>We couldn't load Aura</h1><p class="muted">Nothing was lost. Aura's server didn't answer; this is usually over in a minute.</p></div><div class="row" style="gap: 10px"><button class="btn primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>Try again</button><details class="small" style="color: var(--text-muted)"><summary style="cursor: pointer">Details</summary><p class="mono" style="margin-top: 6px">Reference: boot-7F3K2Q · 26 Nov 14:05</p></details></div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

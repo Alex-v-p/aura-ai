@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory states, Alerts and incidents</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.obs-app{min-height:860px;background:var(--canvas);display:flex;flex-direction:column;position:relative}
+.obs-head{display:flex;align-items:center;gap:28px;height:64px;padding:0 32px;border-bottom:1px solid var(--border);background:var(--surface)}
+.obs-brand{display:flex;align-items:center;gap:10px;color:var(--text)}
+.obs-brand .brand-mark svg{width:16px;height:16px}
+.obs-brand b{display:block;font-size:16px;line-height:1.2}
+.obs-brand .sub{display:block;font-size:12px;color:var(--text-muted);line-height:1.2}
+.obs-tabs{display:flex;gap:2px;align-self:stretch}
+.obs-tab{display:inline-flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:500;color:var(--text-muted);border-bottom:2px solid transparent}
+.obs-tab svg{width:16px;height:16px}
+.obs-tab.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.obs-tab:focus-visible,.obs-bnav a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.obs-tab .count,.obs-bnav .count{font-size:11px;font-weight:700;background:var(--danger-surface);color:var(--danger-text);border-radius:999px;padding:0 7px;line-height:18px}
+.obs-meta{margin-left:auto;display:flex;align-items:center;gap:12px}
+.obs-bnav{display:none}
+.tip{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text-muted);cursor:pointer;list-style:none}
+.tip svg{width:15px;height:15px}
+details.tipd > summary{list-style:none}
+details.tipd > summary::-webkit-details-marker{display:none}
+.tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
+.tipbox li{margin:4px 0}
+@container (max-width: 760px){
+ .obs-head{padding:0 16px;gap:12px;height:56px}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub,.obs-meta .avatar{display:none}
+ .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
+ .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
+ .obs-bnav a.on{color:var(--accent-text)}
+ .obs-bnav svg{width:22px;height:22px}
+ .obs-bnav .count{position:absolute;top:0;right:10px}
+ .obs-app{min-height:812px}
+}
+.w2m-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--accent-text);min-height:24px}
+.w2m-crumb svg{width:16px;height:16px}
+.w2m-sum{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.w2m-sum .t{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);padding:10px 12px}
+.w2m-sum .t b{display:block;font-size:20px;line-height:1.2;font-variant-numeric:tabular-nums}
+.w2m-sum .t span{font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.w2m-sum .t span i{width:8px;height:8px;border-radius:999px;display:inline-block}
+.w2m-ctrl{display:grid;grid-template-columns:minmax(0,1fr) 240px auto;gap:12px;align-items:end;background:var(--surface-subtle);border-radius:var(--r-md);padding:14px 16px}
+.w2m-ctrl .field label{font-size:13px}
+.w2m-inwrap{position:relative}
+.w2m-inwrap svg{position:absolute;left:12px;top:12px;width:16px;height:16px;color:var(--text-muted)}
+.w2m-inwrap .input{padding-left:36px}
+.w2m-sel{height:32px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:13px;padding:0 8px;max-width:150px}
+.w2m-prow{display:grid;grid-template-columns:36px minmax(0,1.5fr) minmax(0,1.2fr) 130px 140px 78px;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid var(--border);min-height:64px;color:var(--text)}
+.w2m-prow:first-child{border-top:0}
+.w2m-prow .t{font-weight:600;font-size:14px}
+.w2m-prow .id{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.w2m-prow .m{font-size:13px;color:var(--text-muted)}
+.w2m-prow.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.w2m-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.w2m-clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.w2m-split{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:24px;align-items:start}
+.w2m-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.w2m-ph{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
+.w2m-ph h2{font-size:20px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.w2m-ps{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:12px}
+.w2m-ps:last-child{border-bottom:0}
+.w2m-ps h3{font-size:15px;font-weight:650}
+.w2m-stats{display:flex;gap:28px;flex-wrap:wrap}
+.w2m-stats div b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.w2m-stats div span{font-size:12px;color:var(--text-muted)}
+.w2m-bars{display:flex;align-items:flex-end;gap:4px;height:96px;padding:6px 6px 0;background:var(--surface-subtle);border-radius:var(--r-sm);border-bottom:2px solid var(--control-border)}
+.w2m-bars span{flex:1;min-width:3px;background:var(--accent);border-radius:3px 3px 0 0;display:block}
+.w2m-bars span.bad{background:var(--danger)}
+.w2m-bars.tall{height:140px}
+.w2m-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);margin-top:4px}
+.w2m-deps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-dep{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);min-height:48px}
+.w2m-dep:hover{background:var(--surface-subtle)}
+.w2m-dep .t{font-size:14px;font-weight:600}
+.w2m-dep .id{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}
+.w2m-win{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface-subtle);border-radius:var(--r-md);padding:12px 16px}
+.w2m-win .lbl{font-size:13px;font-weight:600}
+.w2m-applied{font-size:13px;color:var(--text-muted)}
+.w2m-tile .lbl{font-size:13px;font-weight:600;color:var(--text-muted)}
+.w2m-tile .val{font-size:26px;font-weight:700;margin-top:4px;line-height:1.2;font-variant-numeric:tabular-nums}
+.w2m-tile .val small{font-size:14px;font-weight:600;color:var(--text-muted)}
+.w2m-lat .m{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
+.w2m-lat .m p:first-child{font-size:12px;color:var(--text-muted)}
+.w2m-lat .m p:last-child{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+.w2m-gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle)}
+.w2m-only-m{display:none !important}
+.w2m-sumbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.w2m-sumbar .bits{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.w2m-sumbar .bits span{color:var(--text-muted)}
+.w2m-sumbar .bits b{color:var(--text);font-weight:600}
+.w2m-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
+.w2m-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.w2m-dim{position:absolute;inset:0;background:rgb(24 14 19 / .55);z-index:5}
+.dark .w2m-dim{background:rgb(0 0 0 / .65)}
+.w2m-under{filter:saturate(.9)}
+.w2m-dlg{position:absolute;z-index:6;left:50%;transform:translateX(-50%);width:520px;max-width:calc(100% - 32px);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.w2m-dlg.static{position:relative;left:auto;transform:none;margin:0 auto;z-index:auto}
+.w2m-dh{padding:20px 24px 0;display:flex;align-items:flex-start;gap:12px}
+.w2m-dh h2{font-size:18px;font-weight:700;line-height:1.3}
+.w2m-db{padding:14px 24px 20px;display:flex;flex-direction:column;gap:14px;font-size:14px}
+.w2m-df{padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.w2m-sheet{position:absolute;z-index:6;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--surface-raised);border-left:1px solid var(--border);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.w2m-sheet .w2m-db{overflow:auto;flex:1}
+.w2m-radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);min-height:44px;cursor:pointer}
+.w2m-radio.on{border-color:var(--accent);background:var(--accent-subtle)}
+.w2m-radio input{margin-top:3px;accent-color:var(--accent)}
+.w2m-radio b{display:block;font-size:14px}
+.w2m-radio span{font-size:13px;color:var(--text-muted)}
+.w2m-check{display:flex;gap:10px;align-items:center;min-height:36px;font-size:14px}
+.w2m-check input{width:18px;height:18px;accent-color:var(--accent)}
+.w2m-life{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--text-muted)}
+.w2m-life span{padding:2px 8px;border-radius:999px;background:var(--surface-sunken)}
+.w2m-life span.done{background:var(--success-surface);color:var(--success-text)}
+.w2m-life span.now{background:var(--accent);color:var(--on-accent);font-weight:700}
+.w2m-life svg{width:12px;height:12px}
+.w2m-pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-pnl{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.w2m-pnl h3{font-size:15px;font-weight:650}
+.w2m-line{width:100%;height:120px;display:block;background:var(--surface-subtle);border-radius:var(--r-sm);border-bottom:2px solid var(--control-border)}
+.w2m-line polyline{fill:none;stroke:var(--accent);stroke-width:2.5}
+.w2m-line polygon{fill:var(--accent);fill-opacity:.16;stroke:none}
+.w2m-tblsm td,.w2m-tblsm th{padding:8px 12px;font-size:13px}
+.w2m-danger{border:1px solid var(--danger);border-radius:var(--r-md);background:var(--surface);padding:20px}
+.btn.w2m-dout{background:var(--surface);color:var(--danger-text);border-color:var(--danger)}
+.w2m-typed{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-weight:600;background:var(--surface-sunken);padding:1px 6px;border-radius:4px}
+.w2m-addr{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;background:var(--surface-sunken);font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted)}
+.w2m-stack{display:flex;flex-direction:column;gap:0}
+.w2m-variant{position:relative;overflow:hidden;border-bottom:8px solid var(--surface-sunken)}
+.w2m-vlabel{position:absolute;top:12px;left:12px;z-index:9;font-size:12px;font-weight:700;letter-spacing:.04em;background:var(--text);color:var(--canvas);border-radius:6px;padding:3px 8px}
+.w2m-busy{display:inline-block;width:14px;height:14px;border-radius:999px;border:2px solid currentColor;border-right-color:transparent}
+.w2m-doc{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:36px;background:var(--canvas)}
+.w2m-doc h1{font-size:32px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.w2m-doc > section > h2{font-size:20px;font-weight:700;margin-bottom:4px}
+.w2m-doc > section > p.sub{font-size:14px;color:var(--text-muted);margin-bottom:16px}
+.w2m-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+.w2m-cell{display:flex;flex-direction:column;gap:8px}
+.w2m-lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em;text-transform:uppercase}
+.w2m-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-th{background:var(--canvas);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0;position:relative;overflow:hidden}
+.w2m-tl{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.06em;text-transform:uppercase}
+.w2m-flow td:first-child{font-weight:600;width:40%}
+.w2m-flow code,.w2m-doc code{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px}
+@container (max-width: 760px){
+ .w2m-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .w2m-ctrl{grid-template-columns:minmax(0,1fr)}
+ .w2m-prow{grid-template-columns:36px minmax(0,1fr) auto;gap:4px 12px}
+ .w2m-prow .w2m-c-m{grid-column:2 / 4}
+ .w2m-prow .w2m-c-v{grid-column:2}
+ .w2m-prow .w2m-c-s{grid-column:3;grid-row:1}
+ .w2m-prow .w2m-c-a{grid-column:3}
+ .w2m-split{grid-template-columns:minmax(0,1fr)}
+ .w2m-split > .w2m-listcol{display:none}
+ .w2m-deps,.w2m-pgrid{grid-template-columns:minmax(0,1fr)}
+ .w2m-ph,.w2m-ps{padding:16px}
+ .w2m-only-m{display:flex !important}
+ .w2m-sheet{width:100%}
+ .w2m-win .chips{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
+ .w2m-hub-tabs{display:none !important}
+ .tbl-box.w2m-cardify{display:none}
+ .obs-app .btn,.obs-app .chip,.obs-app .w2m-sel{min-height:44px}
+}
+</style>
+</helmet>
+<div class="aura">
+<div class="w2m-doc">
+  <header>
+    <p class="small muted">Observatory › More and Problems · states</p>
+    <h1>Alerts, incidents, quiet periods and notes: every state</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">Alert triage and incidents in Problems, quiet periods, notes and the confirm dialogs. Full screens: <a href="W2ObsMAlertTriage.dc.html">W2ObsMAlertTriage</a>, <a href="W2ObsMIncidents.dc.html">W2ObsMIncidents</a>, <a href="W2ObsMQuiet.dc.html">W2ObsMQuiet</a>, <a href="W2ObsMNotes.dc.html">W2ObsMNotes</a>, <a href="W2ObsMConfirm.dc.html">W2ObsMConfirm</a>.</p>
+  </header>
+
+  <section aria-labelledby="s-14">
+    <h2 id="s-14">OBS-M-14 · Problems › Alerts (triage)</h2>
+    <p class="sub">Route /problems/alerts. Owned by the Problems area; drawn here because it shares code with this area.</p>
+    <div class="w2m-grid">
+<div class="w2m-cell"><p class="w2m-lbl">Empty</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="empty"><div class="ico ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></div><h3>No alerts firing</h3><p>All quiet. Alerts show up here when something needs a look.</p></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="empty"><div class="ico ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></div><h3>No alerts firing</h3><p>All quiet. Alerts show up here when something needs a look.</p></div>
+</div></div><p class="small muted">No alerts firing. A calm, positive state.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Loading</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="list" aria-busy="true"><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="list" aria-busy="true"><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div></div>
+</div></div><p class="small muted">Row skeletons; tabs and the When filter stay.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Error</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load alerts</b>Nothing was lost. Try again in a moment.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load alerts</b>Nothing was lost. Try again in a moment.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div>
+</div></div><p class="small muted">Couldn't load alerts.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Success</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="col" style="gap: 10px"><div class="toast" role="status">Acknowledged "Answers failing".</div><div class="list"><div class="li"><div class="grow"><p class="t">Answers failing</p><p class="s">Error · acknowledged · Known issue</p></div><span class="pill ok">Recovered</span></div><div class="li"><div class="grow"><p class="t">Calendar sync retried 4 times</p><p class="s">Warning · paused</p></div><span class="pill bad">Firing</span></div></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="col" style="gap: 10px"><div class="toast" role="status">Acknowledged "Answers failing".</div><div class="list"><div class="li"><div class="grow"><p class="t">Answers failing</p><p class="s">Error · acknowledged · Known issue</p></div><span class="pill ok">Recovered</span></div><div class="li"><div class="grow"><p class="t">Calendar sync retried 4 times</p><p class="s">Warning · paused</p></div><span class="pill bad">Firing</span></div></div></div>
+</div></div><p class="small muted">After Acknowledge: toast, and the row shows who-knows-what. Firing stays until it recovers.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Long content</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="tbl-box" tabindex="0" role="region" aria-label="Alerts, scrolls" style="max-height: 170px"><table class="tbl w2m-tblsm" style="min-width: 520px"><thead><tr><th scope="col">Alert</th><th scope="col">How serious</th><th scope="col">Status</th></tr></thead><tbody><tr><td>Slow answers in the last hour</td><td>Warning</td><td>Firing</td></tr><tr><td>Calendar sync retried 4 times</td><td>Warning</td><td>Firing · paused</td></tr><tr><td>Answers failing</td><td>Error</td><td>Recovered</td></tr><tr><td>Queue backing up</td><td>Info</td><td>Recovered</td></tr><tr><td>Memory reindex behind</td><td>Info</td><td>Recovered</td></tr></tbody></table></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="tbl-box" tabindex="0" role="region" aria-label="Alerts, scrolls" style="max-height: 170px"><table class="tbl w2m-tblsm" style="min-width: 520px"><thead><tr><th scope="col">Alert</th><th scope="col">How serious</th><th scope="col">Status</th></tr></thead><tbody><tr><td>Slow answers in the last hour</td><td>Warning</td><td>Firing</td></tr><tr><td>Calendar sync retried 4 times</td><td>Warning</td><td>Firing · paused</td></tr><tr><td>Answers failing</td><td>Error</td><td>Recovered</td></tr><tr><td>Queue backing up</td><td>Info</td><td>Recovered</td></tr><tr><td>Memory reindex behind</td><td>Info</td><td>Recovered</td></tr></tbody></table></div>
+</div></div><p class="small muted">Many alerts: the table scrolls in its box; firing ones first.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-15">
+    <h2 id="s-15">OBS-M-15 · Quiet periods</h2>
+    <p class="sub">Route /more/alerts/quiet. There is no editor for alert rules, so this tab only lists and clears pauses.</p>
+    <div class="w2m-grid">
+<div class="w2m-cell"><p class="w2m-lbl">Empty</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.7 3.9A6 6 0 0 1 18 8c0 3 .7 5 1.5 6.5M17 17H3s3-2 3-9c0-.6.1-1.1.2-1.6"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0M2 2l20 20"/></svg></div><h3>No quiet periods</h3><p>You haven't paused any alerts. Pause a noisy one from Problems › Alerts.</p><div class="row"><a class="btn secondary" href="#">Open Problems › Alerts</a></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.7 3.9A6 6 0 0 1 18 8c0 3 .7 5 1.5 6.5M17 17H3s3-2 3-9c0-.6.1-1.1.2-1.6"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0M2 2l20 20"/></svg></div><h3>No quiet periods</h3><p>You haven't paused any alerts. Pause a noisy one from Problems › Alerts.</p><div class="row"><a class="btn secondary" href="#">Open Problems › Alerts</a></div></div>
+</div></div><p class="small muted">Nothing paused.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Loading</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="list" aria-busy="true"><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="list" aria-busy="true"><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div></div></div>
+</div></div><p class="small muted">Row skeletons.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Error</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load quiet periods</b>Try again in a moment.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load quiet periods</b>Try again in a moment.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div>
+</div></div><p class="small muted">Couldn't load quiet periods.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Success</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="col" style="gap: 10px"><div class="toast" role="status">Pause cleared. You'll be warned again.</div><div class="list"><div class="li"><div class="grow"><p class="t">Calendar sync retried 4 times</p><p class="s">This group of alerts · cleared just now</p></div><span class="pill neutral">Cleared</span></div></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="col" style="gap: 10px"><div class="toast" role="status">Pause cleared. You'll be warned again.</div><div class="list"><div class="li"><div class="grow"><p class="t">Calendar sync retried 4 times</p><p class="s">This group of alerts · cleared just now</p></div><span class="pill neutral">Cleared</span></div></div></div>
+</div></div><p class="small muted">After Clear: toast; the row turns to Cleared and loses its button.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Long content</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="list"><div class="li"><div class="grow" style="min-width: 0"><p class="t">Slow answers in the last hour</p><p class="s" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Testing a bigger model all week for the research comparison, so slow answers are expected until Friday evening when the test ends and we switch back</p></div><span class="pill info">Paused</span></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="list"><div class="li"><div class="grow" style="min-width: 0"><p class="t">Slow answers in the last hour</p><p class="s" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Testing a bigger model all week for the research comparison, so slow answers are expected until Friday evening when the test ends and we switch back</p></div><span class="pill info">Paused</span></div></div>
+</div></div><p class="small muted">Long reasons clamp to 2 lines; the table scrolls.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-16">
+    <h2 id="s-16">OBS-M-16 · Problems › Incidents</h2>
+    <p class="sub">Route /problems/incidents. Owned by the Problems area.</p>
+    <div class="w2m-grid">
+<div class="w2m-cell"><p class="w2m-lbl">Empty</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h11l-1.5 4L16 12H5"/></svg></div><h3>No incidents</h3><p>Open one when several alerts are about the same problem, so you can track it until it's fixed.</p></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h11l-1.5 4L16 12H5"/></svg></div><h3>No incidents</h3><p>Open one when several alerts are about the same problem, so you can track it until it's fixed.</p></div>
+</div></div><p class="small muted">No incidents yet.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Opening (busy)</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="row"><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2m-busy" aria-hidden="true"></span>Opening…</button></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="row"><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2m-busy" aria-hidden="true"></span>Opening…</button></div>
+</div></div><p class="small muted">The form locks while the incident is created.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Error: needs a firing alert</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="col" style="gap: 10px"><fieldset class="col" style="gap: 4px; border: 1px solid var(--border); border-radius: var(--r-sm); padding: 10px 12px; margin: 0"><legend class="small" style="font-weight: 600; padding: 0 4px">Related alerts that are firing</legend><p class="small muted">No alerts are firing right now.</p></fieldset><p class="small" role="alert" style="color: var(--danger-text)">An incident needs at least one firing alert. Come back when one fires.</p><div class="row"><button class="btn primary" type="button" disabled>Open incident</button></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="col" style="gap: 10px"><fieldset class="col" style="gap: 4px; border: 1px solid var(--border); border-radius: var(--r-sm); padding: 10px 12px; margin: 0"><legend class="small" style="font-weight: 600; padding: 0 4px">Related alerts that are firing</legend><p class="small muted">No alerts are firing right now.</p></fieldset><p class="small" role="alert" style="color: var(--danger-text)">An incident needs at least one firing alert. Come back when one fires.</p><div class="row"><button class="btn primary" type="button" disabled>Open incident</button></div></div>
+</div></div><p class="small muted">Nothing is firing, so the form explains why it can't be used.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Error: request failed</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div><b>Couldn't open the incident</b>One of the alerts recovered while you were filling this in. Refresh and pick again.</div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div><b>Couldn't open the incident</b>One of the alerts recovered while you were filling this in. Refresh and pick again.</div></div>
+</div></div><p class="small muted">Input kept.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Success</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="col" style="gap: 10px"><div class="toast" role="status">"Slow answers in the evening" moved to Contained.</div><div class="w2m-life"><span class="done">Open</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="done">Looking into it</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="now">Contained</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span>Fixed</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span>Closed</span></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="col" style="gap: 10px"><div class="toast" role="status">"Slow answers in the evening" moved to Contained.</div><div class="w2m-life"><span class="done">Open</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="done">Looking into it</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="now">Contained</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span>Fixed</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span>Closed</span></div></div>
+</div></div><p class="small muted">After Move: toast and the step bar moves on.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Long content</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="row between small"><span class="muted">Showing 10 of 23 incidents</span><button class="btn secondary sm" type="button">Show older incidents</button></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="row between small"><span class="muted">Showing 10 of 23 incidents</span><button class="btn secondary sm" type="button">Show older incidents</button></div>
+</div></div><p class="small muted">Older incidents load in pages.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-17">
+    <h2 id="s-17">OBS-M-17 · Confirm alert actions</h2>
+    <p class="sub">The 5 dialogs on <a href="W2ObsMConfirm.dc.html">W2ObsMConfirm</a> share these states.</p>
+    <div class="w2m-grid">
+<div class="w2m-cell"><p class="w2m-lbl">Busy</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="w2m-dlg static" role="dialog" aria-label="Acknowledge alert" style="width: 100%"><div class="w2m-dh"><h2>Acknowledge "Slow answers in the last hour"?</h2></div><div class="w2m-db"><p class="small muted" role="status">Working…</p></div><div class="w2m-df"><button class="btn ghost" type="button" disabled>Cancel</button><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2m-busy" aria-hidden="true"></span>Acknowledging…</button></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="w2m-dlg static" role="dialog" aria-label="Acknowledge alert" style="width: 100%"><div class="w2m-dh"><h2>Acknowledge "Slow answers in the last hour"?</h2></div><div class="w2m-db"><p class="small muted" role="status">Working…</p></div><div class="w2m-df"><button class="btn ghost" type="button" disabled>Cancel</button><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2m-busy" aria-hidden="true"></span>Acknowledging…</button></div></div>
+</div></div><p class="small muted">Buttons lock; the dialog can't be closed until the reply.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Error</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="w2m-dlg static" role="dialog" aria-label="Delete note" style="width: 100%"><div class="w2m-dh"><h2>Delete this note?</h2></div><div class="w2m-db"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div><b>Couldn't delete the note</b>It was changed somewhere else. Close this, refresh and try again.</div></div></div><div class="w2m-df"><button class="btn ghost" type="button">Cancel</button><button class="btn danger" type="button">Try again</button></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="w2m-dlg static" role="dialog" aria-label="Delete note" style="width: 100%"><div class="w2m-dh"><h2>Delete this note?</h2></div><div class="w2m-db"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div><b>Couldn't delete the note</b>It was changed somewhere else. Close this, refresh and try again.</div></div></div><div class="w2m-df"><button class="btn ghost" type="button">Cancel</button><button class="btn danger" type="button">Try again</button></div></div>
+</div></div><p class="small muted">Shown inside the dialog. The choice is kept so you can try again.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Success</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="col" style="gap: 8px; align-items: flex-start"><div class="toast" role="status">Alerts paused. <a href="#">See quiet periods</a></div><div class="toast" role="status">Note deleted.</div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="col" style="gap: 8px; align-items: flex-start"><div class="toast" role="status">Alerts paused. <a href="#">See quiet periods</a></div><div class="toast" role="status">Note deleted.</div></div>
+</div></div><p class="small muted">The dialog closes, focus goes back to the button that opened it, and a toast confirms.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-18">
+    <h2 id="s-18">OBS-M-18 · Notes</h2>
+    <p class="sub">Route /more/alerts/notes.</p>
+    <div class="w2m-grid">
+<div class="w2m-cell"><p class="w2m-lbl">Empty</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5Z"/><path d="M15 3v4h4M8 12h8M8 16h5"/></svg></div><h3>No notes yet</h3><p>Write down what you found about a run, release or incident, so you remember it next time.</p></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5Z"/><path d="M15 3v4h4M8 12h8M8 16h5"/></svg></div><h3>No notes yet</h3><p>Write down what you found about a run, release or incident, so you remember it next time.</p></div>
+</div></div><p class="small muted">No notes yet; the form next to it stays.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Saving (busy)</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="row"><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2m-busy" aria-hidden="true"></span>Saving…</button></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="row"><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2m-busy" aria-hidden="true"></span>Saving…</button></div>
+</div></div><p class="small muted">Form locks while saving.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Error</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="col" style="gap: 10px"><label class="field"><span style="font-size: 14px; font-weight: 600">Which run?</span><select class="input" aria-invalid="true" style="border-color: var(--danger)"><option>Choose a run</option></select><span class="small" style="color: var(--danger-text)">Choose which run the note is about.</span></label><label class="field"><span style="font-size: 14px; font-weight: 600">Note</span><textarea class="input" rows="2" aria-invalid="true" style="border-color: var(--danger)"></textarea><span class="small" style="color: var(--danger-text)">Write a note first.</span></label></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="col" style="gap: 10px"><label class="field"><span style="font-size: 14px; font-weight: 600">Which run?</span><select class="input" aria-invalid="true" style="border-color: var(--danger)"><option>Choose a run</option></select><span class="small" style="color: var(--danger-text)">Choose which run the note is about.</span></label><label class="field"><span style="font-size: 14px; font-weight: 600">Note</span><textarea class="input" rows="2" aria-invalid="true" style="border-color: var(--danger)"></textarea><span class="small" style="color: var(--danger-text)">Write a note first.</span></label></div>
+</div></div><p class="small muted">Field errors say exactly what's missing. Text is kept.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Success</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="col" style="gap: 10px"><div class="toast" role="status">Note saved.</div><div class="list"><div class="li" style="background: var(--accent-subtle)"><div class="grow"><p class="t" style="font-weight: 400">qwen3:8b times out on long contract PDFs…</p><p class="s">Run · today 10:42 · just now</p></div></div></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="col" style="gap: 10px"><div class="toast" role="status">Note saved.</div><div class="list"><div class="li" style="background: var(--accent-subtle)"><div class="grow"><p class="t" style="font-weight: 400">qwen3:8b times out on long contract PDFs…</p><p class="s">Run · today 10:42 · just now</p></div></div></div></div>
+</div></div><p class="small muted">Toast; the new note is first in the list.</p></div>
+<div class="w2m-cell"><p class="w2m-lbl">Long content</p><div class="w2m-pair"><div class="aura w2m-th"><p class="w2m-tl">Light</p>
+<div class="list"><div class="li" style="align-items: flex-start"><div class="grow col" style="gap: 4px"><p class="w2m-clamp" style="font-size: 14px">Calendar sync failures line up with Google's status page outage. Nothing to fix on our side; paused the alert group until it recovers. Check again tomorrow morning and clear the pause if retries stop. If they don't stop by Friday, open an incident and look at the token refresher, because the last time this happened the refresh handler kept a stale token for two days.</p><button class="btn ghost sm" type="button" style="align-self: flex-start; padding: 0">Show all</button></div></div></div>
+</div><div class="aura dark w2m-th"><p class="w2m-tl">Dark</p>
+<div class="list"><div class="li" style="align-items: flex-start"><div class="grow col" style="gap: 4px"><p class="w2m-clamp" style="font-size: 14px">Calendar sync failures line up with Google's status page outage. Nothing to fix on our side; paused the alert group until it recovers. Check again tomorrow morning and clear the pause if retries stop. If they don't stop by Friday, open an incident and look at the token refresher, because the last time this happened the refresh handler kept a stale token for two days.</p><button class="btn ghost sm" type="button" style="align-self: flex-start; padding: 0">Show all</button></div></div></div>
+</div></div><p class="small muted">Notes clamp to 3 lines with "Show all"; up to 2,000 characters.</p></div>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":7547}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

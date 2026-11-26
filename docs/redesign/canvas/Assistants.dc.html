@@ -35,9 +35,18 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
 .pers input{position:absolute;opacity:0;width:1px;height:1px}
 .pers label:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 .formfoot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:16px}
+.as-picker{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 12px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface);font:inherit;color:var(--text);text-align:left;cursor:pointer}
+.as-picker .grow b{display:block;font-size:14px;font-weight:600}
+.as-picker .grow span{display:block;font-size:13px;color:var(--text-muted)}
+.as-picker .chev{width:18px;height:18px;color:var(--text-muted)}
+.as-picker:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @container (max-width: 760px){
  .as-grid{grid-template-columns:minmax(0,1fr)}
  .pers{grid-template-columns:minmax(0,1fr)}
+ .aura .tabs{flex-wrap:nowrap}
+ .formfoot{position:sticky;bottom:0;z-index:1;background:var(--surface);margin:0 -20px -20px;padding:12px 20px;border-radius:0 0 var(--r-md) var(--r-md);box-shadow:0 -6px 16px rgb(0 0 0 / .06)}
+ .formfoot > p{display:none}
+ .formfoot > .row{width:100%;justify-content:flex-end}
 }
 </style>
 </helmet>
@@ -115,15 +124,11 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
           <input class="input" id="as-for" value="Keeps track of the house: bills, repairs, the heat pump project and the garden.">
           <p class="help">One sentence. Shown on its card and in the assistant picker.</p>
         </div>
-        <fieldset class="field" style="border: 0; padding: 0; margin: 0">
-          <legend style="font-size: 14px; font-weight: 600; margin-bottom: 6px">Personality</legend>
-          <div class="pers">
-            <label class="on"><input type="radio" name="pers" checked>Calm and practical<span>Short, clear, no fuss</span></label>
-            <label><input type="radio" name="pers">Friendly coach<span>Warm, encouraging</span></label>
-            <label><input type="radio" name="pers">Straight to the point<span>Bullet points only</span></label>
-          </div>
-          <a class="small" href="#" style="margin-top: 4px">Manage personalities</a>
-        </fieldset>
+        <div class="field">
+          <label for="as-pers">Personality</label>
+          <button class="as-picker" type="button" id="as-pers" aria-haspopup="listbox" aria-expanded="false"><span class="ico accent" style="width: 32px; height: 32px; flex-basis: 32px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg></span><span class="grow"><b>Calm and practical</b><span>Short, clear, no fuss</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <p class="help">How it talks. It doesn't change what it can do. <a href="#">Manage personalities</a></p>
+        </div>
         <div class="field">
           <label for="as-ins">Instructions</label>
           <textarea class="input" id="as-ins" rows="6">Help me run the house. When I ask about bills, check my files first (energy contract, Rental contract.pdf). For repairs, suggest who to call and draft the message, but never book anything without asking me. Use euros and metric units.</textarea>

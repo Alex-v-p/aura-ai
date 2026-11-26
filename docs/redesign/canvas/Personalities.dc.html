@@ -27,7 +27,24 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
 .bub.me{align-self:flex-end;background:var(--accent-subtle);color:var(--text)}
 .bub.ai{align-self:flex-start;background:var(--surface);border:1px solid var(--border)}
 .formfoot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:16px}
-@container (max-width: 760px){.pe-grid{grid-template-columns:minmax(0,1fr)}}
+.pe-back{display:none;align-items:center;gap:6px;font-size:13px;font-weight:600;min-height:44px}
+.pe-back svg{width:14px;height:14px}
+.pe-used{display:flex;flex-direction:column}
+.pe-used a{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--border);color:var(--text);min-height:44px}
+.pe-used a:first-of-type{border-top:0}
+.pe-old{background:var(--surface-subtle);border-radius:var(--r-sm);padding:10px 12px;color:var(--text);font-size:13px;margin-top:6px}
+@container (max-width: 760px){
+ .pe-grid{grid-template-columns:minmax(0,1fr)}
+ .aura .tabs{flex-wrap:nowrap}
+ .pv-list .pe-detail{display:none}
+ .pv-list .plist a.on{background:none;box-shadow:none}
+ .pv-list .ph .actions .btn.secondary{display:inline-flex}
+ .pv-detail .plist,.pv-detail .pe-intro{display:none}
+ .pv-detail .pe-back{display:inline-flex}
+ .formfoot{position:sticky;bottom:0;z-index:1;background:var(--surface);margin:0 -20px -20px;padding:12px 20px;border-radius:0 0 var(--r-md) var(--r-md);box-shadow:0 -6px 16px rgb(0 0 0 / .06)}
+ .formfoot > p{display:none}
+ .formfoot > .row{width:100%;justify-content:flex-end}
+}
 </style>
 </helmet>
 <div class="{{cls}}">
@@ -74,9 +91,10 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
       </div>
     </div>
 
-    <p class="muted">How an assistant talks. Change one here and every assistant using it follows.</p>
+    <p class="muted pe-intro">How an assistant talks. Change one here and every assistant using it follows.</p>
 
     <div class="pe-grid">
+      <a class="pe-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All personalities</a>
       <nav class="list plist" aria-label="Personalities">
         <a class="on" href="#" aria-current="true"><span class="t">Calm and practical</span><span class="s">Used by 2 assistants</span></a>
         <a href="#"><span class="t">Friendly coach</span><span class="s">Used by 2 assistants</span></a>
@@ -84,7 +102,7 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
         <a href="#"><span class="t">Gentle explainer</span><span class="s">Not used · <span style="color: var(--text-muted)">Turned off</span></span></a>
       </nav>
 
-      <form class="card col" style="gap: 18px" aria-labelledby="pe-h">
+      <form class="card col pe-detail" style="gap: 18px" aria-labelledby="pe-h">
         <div class="row between wrap" style="align-items: flex-start">
           <div><h2 id="pe-h" style="font-size: 20px">Calm and practical</h2><p class="small muted" style="margin-top: 2px">Used by <a href="#">Home helper</a> and <a href="#">Money check</a></p></div>
           <div class="row" style="gap: 8px"><span class="pill ok">Turned on</span><button class="btn ghost sm" type="button">Turn off</button></div>
@@ -121,12 +139,20 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
         <details class="details">
           <summary><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>History</summary>
           <div class="db col" style="gap: 6px">
-            <p>Version 3 · saved 18 Nov (current)</p>
-            <p>Version 2 · saved 2 Oct</p>
-            <p>Version 1 · created 14 Sep</p>
+            <p>Version 3 · saved 18 Nov <span class="pill accent" style="margin-left: 4px">Current</span></p>
+            <details open><summary style="cursor: pointer; min-height: 24px">Version 2 · saved 2 Oct</summary><p class="pe-old">Be calm and plain-spoken. Lead with the answer, then give steps if needed. Keep a friendly tone and add a short encouragement at the end.</p></details>
+            <details><summary style="cursor: pointer; min-height: 24px">Version 1 · created 14 Sep</summary><p class="pe-old">Be warm and encouraging. Celebrate small wins and end with a question.</p></details>
             <a class="small" href="#">Compare versions</a>
           </div>
         </details>
+
+        <section class="col" style="gap: 4px" aria-labelledby="pe-used-h">
+          <h3 id="pe-used-h">Used by</h3>
+          <div class="pe-used">
+            <a href="#"><span style="font-weight: 600; font-size: 14px">Home helper</span><span class="pill ok">Turned on</span></a>
+            <a href="#"><span style="font-weight: 600; font-size: 14px">Money check</span><span class="pill ok">Turned on</span></a>
+          </div>
+        </section>
 
         <div class="formfoot">
           <p class="small muted">Saving updates Home helper and Money check. Old versions stay in History.</p>
@@ -139,10 +165,10 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"view":{"editor":"enum","options":["split","list","detail"],"default":"split"},"$preview":{"width":1280,"height":1440}}'>
 class Component extends DCLogic {
   renderVals() {
-    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') + ' pv-' + (this.props.view ?? 'split') };
   }
 }
 </script>

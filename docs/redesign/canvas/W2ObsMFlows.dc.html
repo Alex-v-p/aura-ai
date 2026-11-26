@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory More, flows</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.w2m-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--accent-text);min-height:24px}
+.w2m-crumb svg{width:16px;height:16px}
+.w2m-sum{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.w2m-sum .t{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);padding:10px 12px}
+.w2m-sum .t b{display:block;font-size:20px;line-height:1.2;font-variant-numeric:tabular-nums}
+.w2m-sum .t span{font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.w2m-sum .t span i{width:8px;height:8px;border-radius:999px;display:inline-block}
+.w2m-ctrl{display:grid;grid-template-columns:minmax(0,1fr) 240px auto;gap:12px;align-items:end;background:var(--surface-subtle);border-radius:var(--r-md);padding:14px 16px}
+.w2m-ctrl .field label{font-size:13px}
+.w2m-inwrap{position:relative}
+.w2m-inwrap svg{position:absolute;left:12px;top:12px;width:16px;height:16px;color:var(--text-muted)}
+.w2m-inwrap .input{padding-left:36px}
+.w2m-sel{height:32px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:13px;padding:0 8px;max-width:150px}
+.w2m-prow{display:grid;grid-template-columns:36px minmax(0,1.5fr) minmax(0,1.2fr) 130px 140px 78px;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid var(--border);min-height:64px;color:var(--text)}
+.w2m-prow:first-child{border-top:0}
+.w2m-prow .t{font-weight:600;font-size:14px}
+.w2m-prow .id{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.w2m-prow .m{font-size:13px;color:var(--text-muted)}
+.w2m-prow.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.w2m-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.w2m-clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.w2m-split{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:24px;align-items:start}
+.w2m-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.w2m-ph{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
+.w2m-ph h2{font-size:20px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.w2m-ps{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:12px}
+.w2m-ps:last-child{border-bottom:0}
+.w2m-ps h3{font-size:15px;font-weight:650}
+.w2m-stats{display:flex;gap:28px;flex-wrap:wrap}
+.w2m-stats div b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.w2m-stats div span{font-size:12px;color:var(--text-muted)}
+.w2m-bars{display:flex;align-items:flex-end;gap:4px;height:96px;padding:6px 6px 0;background:var(--surface-subtle);border-radius:var(--r-sm);border-bottom:2px solid var(--control-border)}
+.w2m-bars span{flex:1;min-width:3px;background:var(--accent);border-radius:3px 3px 0 0;display:block}
+.w2m-bars span.bad{background:var(--danger)}
+.w2m-bars.tall{height:140px}
+.w2m-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);margin-top:4px}
+.w2m-deps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-dep{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);min-height:48px}
+.w2m-dep:hover{background:var(--surface-subtle)}
+.w2m-dep .t{font-size:14px;font-weight:600}
+.w2m-dep .id{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}
+.w2m-win{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface-subtle);border-radius:var(--r-md);padding:12px 16px}
+.w2m-win .lbl{font-size:13px;font-weight:600}
+.w2m-applied{font-size:13px;color:var(--text-muted)}
+.w2m-tile .lbl{font-size:13px;font-weight:600;color:var(--text-muted)}
+.w2m-tile .val{font-size:26px;font-weight:700;margin-top:4px;line-height:1.2;font-variant-numeric:tabular-nums}
+.w2m-tile .val small{font-size:14px;font-weight:600;color:var(--text-muted)}
+.w2m-lat .m{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
+.w2m-lat .m p:first-child{font-size:12px;color:var(--text-muted)}
+.w2m-lat .m p:last-child{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+.w2m-gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle)}
+.w2m-only-m{display:none !important}
+.w2m-sumbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.w2m-sumbar .bits{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.w2m-sumbar .bits span{color:var(--text-muted)}
+.w2m-sumbar .bits b{color:var(--text);font-weight:600}
+.w2m-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
+.w2m-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.w2m-dim{position:absolute;inset:0;background:rgb(24 14 19 / .55);z-index:5}
+.dark .w2m-dim{background:rgb(0 0 0 / .65)}
+.w2m-under{filter:saturate(.9)}
+.w2m-dlg{position:absolute;z-index:6;left:50%;transform:translateX(-50%);width:520px;max-width:calc(100% - 32px);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.w2m-dlg.static{position:relative;left:auto;transform:none;margin:0 auto;z-index:auto}
+.w2m-dh{padding:20px 24px 0;display:flex;align-items:flex-start;gap:12px}
+.w2m-dh h2{font-size:18px;font-weight:700;line-height:1.3}
+.w2m-db{padding:14px 24px 20px;display:flex;flex-direction:column;gap:14px;font-size:14px}
+.w2m-df{padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.w2m-sheet{position:absolute;z-index:6;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--surface-raised);border-left:1px solid var(--border);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.w2m-sheet .w2m-db{overflow:auto;flex:1}
+.w2m-radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);min-height:44px;cursor:pointer}
+.w2m-radio.on{border-color:var(--accent);background:var(--accent-subtle)}
+.w2m-radio input{margin-top:3px;accent-color:var(--accent)}
+.w2m-radio b{display:block;font-size:14px}
+.w2m-radio span{font-size:13px;color:var(--text-muted)}
+.w2m-check{display:flex;gap:10px;align-items:center;min-height:36px;font-size:14px}
+.w2m-check input{width:18px;height:18px;accent-color:var(--accent)}
+.w2m-life{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--text-muted)}
+.w2m-life span{padding:2px 8px;border-radius:999px;background:var(--surface-sunken)}
+.w2m-life span.done{background:var(--success-surface);color:var(--success-text)}
+.w2m-life span.now{background:var(--accent);color:var(--on-accent);font-weight:700}
+.w2m-life svg{width:12px;height:12px}
+.w2m-pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-pnl{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.w2m-pnl h3{font-size:15px;font-weight:650}
+.w2m-line{width:100%;height:120px;display:block;background:var(--surface-subtle);border-radius:var(--r-sm);border-bottom:2px solid var(--control-border)}
+.w2m-line polyline{fill:none;stroke:var(--accent);stroke-width:2.5}
+.w2m-line polygon{fill:var(--accent);fill-opacity:.16;stroke:none}
+.w2m-tblsm td,.w2m-tblsm th{padding:8px 12px;font-size:13px}
+.w2m-danger{border:1px solid var(--danger);border-radius:var(--r-md);background:var(--surface);padding:20px}
+.btn.w2m-dout{background:var(--surface);color:var(--danger-text);border-color:var(--danger)}
+.w2m-typed{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-weight:600;background:var(--surface-sunken);padding:1px 6px;border-radius:4px}
+.w2m-addr{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;background:var(--surface-sunken);font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted)}
+.w2m-stack{display:flex;flex-direction:column;gap:0}
+.w2m-variant{position:relative;overflow:hidden;border-bottom:8px solid var(--surface-sunken)}
+.w2m-vlabel{position:absolute;top:12px;left:12px;z-index:9;font-size:12px;font-weight:700;letter-spacing:.04em;background:var(--text);color:var(--canvas);border-radius:6px;padding:3px 8px}
+.w2m-busy{display:inline-block;width:14px;height:14px;border-radius:999px;border:2px solid currentColor;border-right-color:transparent}
+.w2m-doc{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:36px;background:var(--canvas)}
+.w2m-doc h1{font-size:32px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.w2m-doc > section > h2{font-size:20px;font-weight:700;margin-bottom:4px}
+.w2m-doc > section > p.sub{font-size:14px;color:var(--text-muted);margin-bottom:16px}
+.w2m-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+.w2m-cell{display:flex;flex-direction:column;gap:8px}
+.w2m-lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em;text-transform:uppercase}
+.w2m-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2m-th{background:var(--canvas);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0;position:relative;overflow:hidden}
+.w2m-tl{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.06em;text-transform:uppercase}
+.w2m-flow td:first-child{font-weight:600;width:40%}
+.w2m-flow code,.w2m-doc code{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px}
+@container (max-width: 760px){
+ .w2m-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .w2m-ctrl{grid-template-columns:minmax(0,1fr)}
+ .w2m-prow{grid-template-columns:36px minmax(0,1fr) auto;gap:4px 12px}
+ .w2m-prow .w2m-c-m{grid-column:2 / 4}
+ .w2m-prow .w2m-c-v{grid-column:2}
+ .w2m-prow .w2m-c-s{grid-column:3;grid-row:1}
+ .w2m-prow .w2m-c-a{grid-column:3}
+ .w2m-split{grid-template-columns:minmax(0,1fr)}
+ .w2m-split > .w2m-listcol{display:none}
+ .w2m-deps,.w2m-pgrid{grid-template-columns:minmax(0,1fr)}
+ .w2m-ph,.w2m-ps{padding:16px}
+ .w2m-only-m{display:flex !important}
+ .w2m-sheet{width:100%}
+ .w2m-win .chips{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
+ .w2m-hub-tabs{display:none !important}
+ .tbl-box.w2m-cardify{display:none}
+ .obs-app .btn,.obs-app .chip,.obs-app .w2m-sel{min-height:44px}
+}
+</style>
+</helmet>
+<div class="aura">
+<div class="w2m-doc">
+  <header>
+    <p class="small muted">Observatory › More · flows</p>
+    <h1>Where each action leads</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">Every action on the More area screens, plus the alert and incident screens that share their code. "Leads to" is a board, or a plain description of what happens. The header tabs, Refresh and the phone bottom bar work the same everywhere: Health, Problems, Quality, More.</p>
+  </header>
+  <section>
+    <h2>OBS-M-01 · More hub</h2>
+    <p class="sub"><code>/more</code> · screen: <a href="ObsMore.dc.html">ObsMore</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Activity charts card</td><td><a href="W2ObsMCharts.dc.html">W2ObsMCharts</a></td></tr>
+      <tr><td>Compare two runs card</td><td>/more/compare (Problems area boards)</td></tr>
+      <tr><td>Experiments and baselines card</td><td>/more/experiments (Quality area boards)</td></tr>
+      <tr><td>Alerts and dashboards card</td><td><a href="W2ObsMAlerts.dc.html">W2ObsMAlerts</a></td></tr>
+      <tr><td>Parts of Aura card</td><td><a href="W2ObsMParts.dc.html">W2ObsMParts</a></td></tr>
+      <tr><td>Automations card</td><td><a href="W2ObsMAutomations.dc.html">W2ObsMAutomations</a></td></tr>
+      <tr><td>Storage and cleanup card</td><td><a href="W2ObsMStorage.dc.html">W2ObsMStorage</a></td></tr>
+      <tr><td>Signed out</td><td>Observatory sign-in (Health area); comes back to /more after sign-in</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-02 · Parts of Aura</h2>
+    <p class="sub"><code>/more/parts</code> · screen: <a href="W2ObsMParts.dc.html">W2ObsMParts</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Back "More"</td><td><a href="ObsMore.dc.html">ObsMore</a></td></tr>
+      <tr><td>Open (on a part)</td><td><a href="W2ObsMPartDetail.dc.html">W2ObsMPartDetail</a> for the chosen version</td></tr>
+      <tr><td>Version menu on a row</td><td>changes which version Open shows; no reload</td></tr>
+      <tr><td>Search / Show</td><td>filters the list in place, see <a href="W2ObsMStatesParts.dc.html">W2ObsMStatesParts</a> (OBS-M-03)</td></tr>
+      <tr><td>Show 10 more</td><td>next 10 parts appended</td></tr>
+      <tr><td>"No details" on a part</td><td>nothing (tooltip: no description on file)</td></tr>
+      <tr><td>Try again (error or stale)</td><td>reloads the catalogue</td></tr>
+      <tr><td>Refresh (header)</td><td>reloads the catalogue</td></tr>
+      <tr><td>About these parts</td><td>disclosure opens in place</td></tr>
+      <tr><td>Signed out</td><td>Observatory sign-in (Health area), then back here</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-03 · Search and Show filter</h2>
+    <p class="sub"><code>on /more/parts</code> · screen: <a href="W2ObsMStatesParts.dc.html">W2ObsMStatesParts</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Type in Search</td><td>list filters as you type; count updates</td></tr>
+      <tr><td>Show: All / Has a description / Seen in use only / Description missing</td><td>list filters in place</td></tr>
+      <tr><td>Clear / Clear search and filter</td><td>full list, <a href="W2ObsMParts.dc.html">W2ObsMParts</a></td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-04 · Part detail</h2>
+    <p class="sub"><code>/more/parts/:id/:version</code> · screen: <a href="W2ObsMPartDetail.dc.html">W2ObsMPartDetail</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Close / back "Parts of Aura"</td><td><a href="W2ObsMParts.dc.html">W2ObsMParts</a>; focus returns to the Open button</td></tr>
+      <tr><td>Version menu</td><td>reloads the panel for that version (link changes)</td></tr>
+      <tr><td>A part under Uses or Used by</td><td>that part's <a href="W2ObsMPartDetail.dc.html">W2ObsMPartDetail</a></td></tr>
+      <tr><td>Show as table / Advanced</td><td>disclosure in place</td></tr>
+      <tr><td>Try again (error or partial)</td><td>reloads this part's details</td></tr>
+      <tr><td>Show 1.4.0 (empty version)</td><td>reloads the panel for the running version</td></tr>
+      <tr><td>Another part in the left list</td><td>its detail, same board</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-05 · How parts connect</h2>
+    <p class="sub"><code>section of part detail</code> · screen: <a href="W2ObsMPartDetail.dc.html">W2ObsMPartDetail</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Dependency card</td><td>that part's <a href="W2ObsMPartDetail.dc.html">W2ObsMPartDetail</a></td></tr>
+      <tr><td>All connections (n)</td><td>disclosure with the scrollable table</td></tr>
+      <tr><td>Try again</td><td>reloads connections only</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-06 · Automations</h2>
+    <p class="sub"><code>/more/automations</code> · screen: <a href="W2ObsMAutomations.dc.html">W2ObsMAutomations</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Period chips / Pick dates…</td><td>reloads, see <a href="W2ObsMStatesAutomations.dc.html">W2ObsMStatesAutomations</a> (OBS-M-07)</td></tr>
+      <tr><td>Open run</td><td>/problems/:runId (Problems area run page)</td></tr>
+      <tr><td>Open steps</td><td>/problems/:runId/steps (Problems area run page, Steps tab)</td></tr>
+      <tr><td>Open Aura › Workflows</td><td>external: Aura app /workflows</td></tr>
+      <tr><td>Refresh (header) / Refresh now</td><td>reloads the snapshot</td></tr>
+      <tr><td>Try again</td><td>reloads the snapshot</td></tr>
+      <tr><td>Sign in again</td><td>Observatory sign-in, then back here</td></tr>
+      <tr><td>Show last 7 days (empty)</td><td>reloads with last 7 days</td></tr>
+      <tr><td>Show as table / 9 more kinds of step / Show technical details</td><td>disclosures in place</td></tr>
+      <tr><td>Back "More"</td><td><a href="ObsMore.dc.html">ObsMore</a></td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-07 · Automations period</h2>
+    <p class="sub"><code>on /more/automations</code> · screen: <a href="W2ObsMStatesAutomations.dc.html">W2ObsMStatesAutomations</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Preset chip</td><td>reloads with that period</td></tr>
+      <tr><td>Pick dates… then Show</td><td>reloads with the custom period, or shows the period error</td></tr>
+      <tr><td>Back to last 7 days</td><td>reloads with the default</td></tr>
+      <tr><td>Cancel (custom dates)</td><td>closes, keeps the current period</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-08 · Activity charts</h2>
+    <p class="sub"><code>/more/charts</code> · screen: <a href="W2ObsMCharts.dc.html">W2ObsMCharts</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Area chips (Everything, Models, Waiting in line, Finding documents, Tools, Memory, Automations)</td><td>reloads with that area's default measurement</td></tr>
+      <tr><td>Change</td><td><a href="W2ObsMChartsQuery.dc.html">W2ObsMChartsQuery</a> (A · chart options)</td></tr>
+      <tr><td>Save view</td><td><a href="W2ObsMChartsQuery.dc.html">W2ObsMChartsQuery</a> (B · save dialog)</td></tr>
+      <tr><td>Saved views</td><td><a href="W2ObsMSavedViews.dc.html">W2ObsMSavedViews</a></td></tr>
+      <tr><td>Refresh (header) / Try again</td><td>reloads the charts</td></tr>
+      <tr><td>Show last 7 days (empty)</td><td>reloads with last 7 days</td></tr>
+      <tr><td>Show as table / Show technical details</td><td>disclosures in place</td></tr>
+      <tr><td>Back "More"</td><td><a href="ObsMore.dc.html">ObsMore</a></td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-09 · Chart options</h2>
+    <p class="sub"><code>sheet on /more/charts</code> · screen: <a href="W2ObsMChartsQuery.dc.html">W2ObsMChartsQuery</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>What to measure / Split into lines by / Period / Value per point / One point every</td><td>choices in the sheet; nothing reloads yet</td></tr>
+      <tr><td>Show</td><td>sheet closes, charts reload; summary bar updates</td></tr>
+      <tr><td>Reset</td><td>back to the area's defaults (sheet stays open)</td></tr>
+      <tr><td>Close (X) / Esc</td><td>sheet closes, nothing changes</td></tr>
+      <tr><td>Dates out of range then Show</td><td>range error in the sheet, see <a href="W2ObsMStatesCharts.dc.html">W2ObsMStatesCharts</a></td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-10 · Saved views</h2>
+    <p class="sub"><code>/more/charts/saved</code> · screen: <a href="W2ObsMSavedViews.dc.html">W2ObsMSavedViews</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>New saved view</td><td><a href="W2ObsMChartsQuery.dc.html">W2ObsMChartsQuery</a> (B · save dialog)</td></tr>
+      <tr><td>Save view (dialog)</td><td>toast: Saved "name" · Use in a dashboard; row added</td></tr>
+      <tr><td>Use in a dashboard</td><td><a href="W2ObsMNewDashboard.dc.html">W2ObsMNewDashboard</a> with that view chosen</td></tr>
+      <tr><td>Back "Activity charts"</td><td><a href="W2ObsMCharts.dc.html">W2ObsMCharts</a></td></tr>
+      <tr><td>Open Activity charts (empty)</td><td><a href="W2ObsMCharts.dc.html">W2ObsMCharts</a></td></tr>
+      <tr><td>Cancel (dialog)</td><td>closes, nothing saved</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-11 · Alerts and dashboards hub</h2>
+    <p class="sub"><code>/more/alerts</code> · screen: <a href="W2ObsMAlerts.dc.html">W2ObsMAlerts</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Tab Dashboards</td><td><a href="W2ObsMAlerts.dc.html">W2ObsMAlerts</a></td></tr>
+      <tr><td>Tab Quiet periods</td><td><a href="W2ObsMQuiet.dc.html">W2ObsMQuiet</a></td></tr>
+      <tr><td>Tab Notes</td><td><a href="W2ObsMNotes.dc.html">W2ObsMNotes</a></td></tr>
+      <tr><td>Live alerts and incidents card</td><td><a href="W2ObsMAlertTriage.dc.html">W2ObsMAlertTriage</a> (Problems › Alerts); incidents tab: <a href="W2ObsMIncidents.dc.html">W2ObsMIncidents</a></td></tr>
+      <tr><td>Show menu (phone)</td><td>same three tabs</td></tr>
+      <tr><td>Refresh (header) / Try again / Reconnect</td><td>reloads the hub</td></tr>
+      <tr><td>Back "More"</td><td><a href="ObsMore.dc.html">ObsMore</a></td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-12 · Dashboards list and New dashboard</h2>
+    <p class="sub"><code>/more/alerts/dashboards</code> · screen: <a href="W2ObsMAlerts.dc.html">W2ObsMAlerts</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>New dashboard</td><td><a href="W2ObsMNewDashboard.dc.html">W2ObsMNewDashboard</a></td></tr>
+      <tr><td>Create dashboard</td><td>toast: Dashboard "name" created · Open it; row added</td></tr>
+      <tr><td>A dashboard row / Ready-made card</td><td><a href="W2ObsMDashboard.dc.html">W2ObsMDashboard</a></td></tr>
+      <tr><td>Make a saved view in Activity charts / Open Activity charts</td><td><a href="W2ObsMCharts.dc.html">W2ObsMCharts</a></td></tr>
+      <tr><td>Show more</td><td>next 20 dashboards appended</td></tr>
+      <tr><td>Cancel</td><td>closes, nothing created</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-13 · Dashboard view</h2>
+    <p class="sub"><code>/more/alerts/dashboards/:id</code> · screen: <a href="W2ObsMDashboard.dc.html">W2ObsMDashboard</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Open run (run or trace table panel)</td><td>/problems/:runId (Problems area run page)</td></tr>
+      <tr><td>Retry panel</td><td>reloads that panel only</td></tr>
+      <tr><td>Back "Alerts and dashboards" / Back to dashboards (empty)</td><td><a href="W2ObsMAlerts.dc.html">W2ObsMAlerts</a></td></tr>
+      <tr><td>Advanced</td><td>disclosure in place</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-14 · Problems › Alerts</h2>
+    <p class="sub"><code>/problems/alerts</code> · screen: <a href="W2ObsMAlertTriage.dc.html">W2ObsMAlertTriage</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Acknowledge</td><td><a href="W2ObsMConfirm.dc.html">W2ObsMConfirm</a> (1)</td></tr>
+      <tr><td>Pause</td><td><a href="W2ObsMConfirm.dc.html">W2ObsMConfirm</a> (2)</td></tr>
+      <tr><td>See quiet periods</td><td><a href="W2ObsMQuiet.dc.html">W2ObsMQuiet</a></td></tr>
+      <tr><td>Failed / Slow / Incidents tabs</td><td>Problems area boards; Incidents: <a href="W2ObsMIncidents.dc.html">W2ObsMIncidents</a></td></tr>
+      <tr><td>When menu</td><td>reloads alerts for that period</td></tr>
+      <tr><td>Try again</td><td>reloads alerts</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-15 · Quiet periods</h2>
+    <p class="sub"><code>/more/alerts/quiet</code> · screen: <a href="W2ObsMQuiet.dc.html">W2ObsMQuiet</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Clear</td><td><a href="W2ObsMConfirm.dc.html">W2ObsMConfirm</a> (3)</td></tr>
+      <tr><td>Problems › Alerts link</td><td><a href="W2ObsMAlertTriage.dc.html">W2ObsMAlertTriage</a></td></tr>
+      <tr><td>Try again</td><td>reloads quiet periods</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-16 · Problems › Incidents</h2>
+    <p class="sub"><code>/problems/incidents</code> · screen: <a href="W2ObsMIncidents.dc.html">W2ObsMIncidents</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Open incident</td><td>toast: Incident opened; card added at the top</td></tr>
+      <tr><td>Move (with Move to)</td><td><a href="W2ObsMConfirm.dc.html">W2ObsMConfirm</a> (5), then toast: moved to the new step</td></tr>
+      <tr><td>Show older incidents</td><td>next page appended</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-17 · Confirm alert actions</h2>
+    <p class="sub"><code>dialogs</code> · screen: <a href="W2ObsMConfirm.dc.html">W2ObsMConfirm</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Acknowledge / Pause alerts / Clear pause / Delete note / Close incident</td><td>runs the action, dialog closes, toast; errors stay in the dialog</td></tr>
+      <tr><td>Cancel / Esc</td><td>closes; focus returns to the button that opened it</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-18 · Notes</h2>
+    <p class="sub"><code>/more/alerts/notes</code> · screen: <a href="W2ObsMNotes.dc.html">W2ObsMNotes</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Save note</td><td>toast: Note saved; note added on top</td></tr>
+      <tr><td>Delete</td><td><a href="W2ObsMConfirm.dc.html">W2ObsMConfirm</a> (4)</td></tr>
+      <tr><td>Show 2 more</td><td>older notes appended</td></tr>
+      <tr><td>Show all (long note)</td><td>note expands in place</td></tr>
+      <tr><td>What is it about? / Which one?</td><td>picker updates in place; Advanced shows the exact ID and version</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-19 · Storage and cleanup</h2>
+    <p class="sub"><code>/more/storage</code> · screen: <a href="W2ObsMStorage.dc.html">W2ObsMStorage</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Delete older records…</td><td><a href="W2ObsMCleanupConfirm.dc.html">W2ObsMCleanupConfirm</a> (A)</td></tr>
+      <tr><td>Delete all records…</td><td><a href="W2ObsMCleanupConfirm.dc.html">W2ObsMCleanupConfirm</a> (B)</td></tr>
+      <tr><td>Clean up quality data</td><td>Quality data cleanup (Quality area, OBS-Q-16)</td></tr>
+      <tr><td>What's always kept</td><td>tooltip in place</td></tr>
+      <tr><td>Try again (failed)</td><td>reopens the same confirm dialog</td></tr>
+      <tr><td>Back "More"</td><td><a href="ObsMore.dc.html">ObsMore</a></td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-20 · Confirm cleanup</h2>
+    <p class="sub"><code>dialog on /more/storage</code> · screen: <a href="W2ObsMCleanupConfirm.dc.html">W2ObsMCleanupConfirm</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Delete records / Delete everything (after typing)</td><td>dialog closes, page shows "Deleting…", then the result, see <a href="W2ObsMStatesStorage.dc.html">W2ObsMStatesStorage</a></td></tr>
+      <tr><td>Cancel (focused first) / Esc / Close</td><td>closes, nothing deleted</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-21 · Old links</h2>
+    <p class="sub"><code>/components, /workflows, /analytics, /operations, /retention, /evaluations, /experiments</code> · screen: <a href="W2ObsMNotFound.dc.html">W2ObsMNotFound</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>/components</td><td><a href="W2ObsMParts.dc.html">W2ObsMParts</a></td></tr>
+      <tr><td>/workflows</td><td><a href="W2ObsMAutomations.dc.html">W2ObsMAutomations</a></td></tr>
+      <tr><td>/analytics</td><td><a href="W2ObsMCharts.dc.html">W2ObsMCharts</a></td></tr>
+      <tr><td>/operations</td><td><a href="W2ObsMAlertTriage.dc.html">W2ObsMAlertTriage</a> (live alerts); setup lives at <a href="W2ObsMAlerts.dc.html">W2ObsMAlerts</a></td></tr>
+      <tr><td>/retention</td><td><a href="W2ObsMStorage.dc.html">W2ObsMStorage</a></td></tr>
+      <tr><td>/evaluations</td><td>/quality (<a href="ObsQuality.dc.html">ObsQuality</a>)</td></tr>
+      <tr><td>/experiments</td><td>/more/experiments (Quality area boards)</td></tr>
+      <tr><td>Unknown link</td><td><a href="W2ObsMNotFound.dc.html">W2ObsMNotFound</a></td></tr>
+      <tr><td>Go to Health / Open More (not found)</td><td><a href="ObsHealth.dc.html">ObsHealth</a> / <a href="ObsMore.dc.html">ObsMore</a></td></tr>
+      <tr><td>A row in "It moved"</td><td>that page</td></tr>
+    </tbody></table></div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":8863}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

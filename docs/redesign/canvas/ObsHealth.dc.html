@@ -58,9 +58,12 @@ details.tipd > summary::-webkit-details-marker{display:none}
 .tech .m p:first-child{font-size:12px;color:var(--text-muted)}
 .tech .m p:last-child{font-size:14px;font-weight:600;color:var(--text)}
 .look .li .t{font-weight:600}
+.obs-acct{width:44px;height:44px;border:0;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font:inherit}
+.obs-acct:focus-visible{outline:2px solid var(--focus);outline-offset:0}
 @container (max-width: 760px){
  .obs-head{padding:0 16px;gap:12px;height:56px}
- .obs-tabs,.obs-meta .upd,.obs-brand .sub,.obs-meta .avatar{display:none}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub{display:none}
+ .obs-meta{gap:8px}
  .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
  .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
  .obs-bnav a.on{color:var(--accent-text)}
@@ -93,7 +96,7 @@ details.tipd > summary::-webkit-details-marker{display:none}
     <span class="pill ok upd">Working</span>
     <span class="small muted upd">Updated 2 min ago</span>
     <button class="btn secondary sm" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg><span class="hide-m">Refresh</span></button>
-    <a class="avatar" href="#" aria-label="Account: Owner">O</a>
+    <button class="obs-acct" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu"><span class="avatar" aria-hidden="true">O</span></button>
   </div>
 </header>
 
@@ -174,9 +177,9 @@ details.tipd > summary::-webkit-details-marker{display:none}
     <div class="sec-h"><h2 id="usage" style="font-size: 18px">Usage, last 7 days</h2><a class="small" href="#">Open activity charts</a></div>
     <div class="usage-grid">
       <div class="col" style="gap: 8px">
-        <div class="row between wrap"><p style="font-weight: 600">Text written by Aura</p><p class="num"><b>about 41,000 words</b></p></div>
-        <p class="small muted">Busiest day was today. Counted from output tokens (about 0.75 words each).</p>
-        <div class="bars" role="img" aria-label="Words written per day: Fri 5.1k, Sat 3.2k, Sun 2.8k, Mon 6.4k, Tue 7.1k, Wed 8.0k, Thu 8.6k">
+        <div class="row between wrap"><p style="font-weight: 600" title="Counted from output tokens, about 0.75 words each">Text written by Aura</p><p class="num"><b>about 41,000 words</b></p></div>
+        <p class="small muted">Busiest day was today. Word counts are estimates.</p>
+        <div class="bars" role="img" aria-label="Words written per day: Fri 5.1k, Sat 3.2k, Sun 2.8k, Mon 6.4k, Tue 7.1k, Wed 8.0k, Today 8.6k">
           <div class="b"><span class="v num">5.1k</span><span class="bar" style="height: 52%"></span><span class="d">Fri</span></div>
           <div class="b"><span class="v num">3.2k</span><span class="bar" style="height: 33%"></span><span class="d">Sat</span></div>
           <div class="b"><span class="v num">2.8k</span><span class="bar" style="height: 29%"></span><span class="d">Sun</span></div>
@@ -198,9 +201,7 @@ details.tipd > summary::-webkit-details-marker{display:none}
         </div>
         <div class="gap">
           <div class="row between"><p style="font-weight: 600">Cost</p><span class="pill neutral">Not tracked yet</span></div>
-          <p class="small muted" style="margin-top: 6px">Aura only counts the text it writes, not what it reads or what each model charges.</p>
-          <p class="tiny muted" style="margin-top: 4px">Needs backend work: input tokens and a price list.</p>
-        </div>
+          <p class="small muted" style="margin-top: 6px">Aura only counts the text it writes, not what it reads or what each model charges.</p>        </div>
       </div>
     </div>
   </section>
@@ -217,10 +218,10 @@ details.tipd > summary::-webkit-details-marker{display:none}
         <div class="m"><p>Query latest / P50 / P95</p><p class="num">48 / 35 / 120 ms</p></div>
         <div class="m"><p>Pending receipts · oldest</p><p class="num">0 · none</p></div>
         <div class="m"><p>Rejected today</p><p class="num">2 malformed · 0 duplicates</p></div>
-        <div class="m"><p>Storage failures</p><p class="num">0</p></div>
-        <div class="m"><p>Health state</p><p><span class="mono">healthy</span></p></div>
+        <div class="m"><p>Storage failures today</p><p class="num">0</p></div>
+        <div class="m"><p>Intake state</p><p><span class="pill ok">Healthy</span></p></div>
       </div>
-      <div class="row wrap" style="gap: 16px"><a class="small" href="#">Rejection reasons</a><a class="small" href="#">Health history (last 24 hours)</a><a class="small" href="#">Reconnect live updates</a></div>
+      <div class="row wrap" style="gap: 16px"><a class="small" href="#">Rejection reasons</a><a class="small" href="#">Health history (recent snapshots)</a><a class="small" href="#">Reconnect live updates</a></div>
     </div>
   </details>
 </div>

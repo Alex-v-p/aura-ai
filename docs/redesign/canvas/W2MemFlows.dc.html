@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Memory flows</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2m .tabs{overflow-y:hidden}
+.w2m .app{position:relative}
+.w2m .drawer{width:440px;flex:0 0 440px}
+.w2m .drawer-h h2{font-size:15px;font-weight:650}
+.w2m .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.w2m .li.sel{background:var(--surface-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.w2m .li a.t{color:var(--text)}
+.w2m .li.off a.t{color:var(--text-muted)}
+.w2m .li .s a{font-weight:600}
+.w2m-tool{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.w2m-search{flex:1 1 240px;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface)}
+.w2m-search svg{width:16px;height:16px;color:var(--text-muted);flex:0 0 16px}
+.field .w2m-search,.w2m-menu .w2m-search{flex:0 0 auto}
+.w2m-search input{border:0;background:transparent;font:inherit;font-size:14px;color:var(--text);outline:none;flex:1;min-width:0}
+.w2m-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700}
+.w2m-cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:12px;font-weight:700}
+.chip.on .w2m-cnt{background:var(--canvas);color:var(--text)}
+.w2m-sub{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2m-sec{display:flex;flex-direction:column;gap:8px}
+.w2m-sec h3{font-size:14px;font-weight:650}
+.w2m-src{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;display:flex;flex-direction:column;gap:6px;background:var(--surface-subtle);font-size:13px}
+.w2m-src .q{font-size:14px;color:var(--text)}
+.w2m-src .hd{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--text)}
+.w2m-src .hd svg{width:16px;height:16px;color:var(--text-muted)}
+.w2m-hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.w2m-hist li{display:grid;grid-template-columns:12px 1fr;gap:10px;padding:6px 0;font-size:13px}
+.w2m-hist li::before{content:'';width:8px;height:8px;border-radius:999px;background:var(--control-border);margin-top:6px}
+.w2m-hist li.now::before{background:var(--accent)}
+.w2m-hist b{font-weight:600}
+.w2m-dim{position:absolute;inset:0;background:rgb(18 12 16 / .5);z-index:5}
+.w2m-dlg{position:absolute;z-index:6;left:50%;transform:translateX(-50%);width:min(540px,calc(100% - 32px));background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:16px;color:var(--text)}
+.w2m-dlg.st{position:static;transform:none;width:100%}
+.w2m-dlg h2{font-size:20px;font-weight:650;line-height:1.3}
+.w2m-dlg-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.w2m-dlg-f{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;align-items:center}
+.w2m-menu{position:absolute;z-index:6;width:240px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.w2m-menu.st{position:static}
+.w2m-mi{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border-radius:6px;border:0;background:none;font:inherit;font-size:14px;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.w2m-mi svg{width:16px;height:16px;color:var(--text-muted);flex:0 0 16px}
+.w2m-mi:hover,.w2m-mi.hl{background:var(--surface-subtle)}
+.w2m-mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.w2m-mi.dng,.w2m-mi.dng svg{color:var(--danger-text)}
+.w2m-sep{height:1px;background:var(--border);margin:4px 0}
+.w2m-toggle{appearance:none;-webkit-appearance:none;width:44px;height:24px;flex:0 0 44px;border-radius:999px;background:var(--surface-sunken);border:1px solid var(--control-border);position:relative;cursor:pointer;margin:0}
+.w2m-toggle::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:999px;background:var(--text-muted)}
+.w2m-toggle:checked{background:var(--accent);border-color:var(--accent)}
+.w2m-toggle:checked::after{left:22px;background:var(--on-accent)}
+.w2m-toggle:disabled{opacity:.5}
+.w2m-sw{display:flex;align-items:flex-start;gap:12px;padding:14px 0;border-top:1px solid var(--border)}
+.w2m-sw:first-of-type{border-top:0}
+.w2m-sw .txt{flex:1 1 auto;min-width:0}
+.w2m-sw .txt label,.w2m-sw .txt .lbl{font-weight:600;font-size:14px;display:block}
+.w2m-sw .txt p{font-size:13px;color:var(--text-muted)}
+.w2m-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.w2m-opts.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.w2m-opts label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;cursor:pointer;background:var(--surface);font-size:14px}
+.w2m-opts label b{display:block;font-weight:600}
+.w2m-opts label span{font-size:13px;color:var(--text-muted)}
+.w2m-opts label.on{border-color:var(--accent);background:var(--accent-subtle);box-shadow:inset 0 0 0 1px var(--accent)}
+.w2m-opts input{margin:3px 0 0;accent-color:var(--accent);width:16px;height:16px;flex:0 0 16px}
+.w2m-prog{height:8px;border-radius:999px;background:var(--surface-sunken);overflow:hidden}
+.w2m-prog span{display:block;height:100%;background:var(--accent);border-radius:999px}
+.w2m-dock{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:7}
+.w2m-panel{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);display:flex;flex-direction:column;overflow:hidden}
+.w2m-vl{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);padding:20px 40px 8px;background:var(--surface-sunken);border-top:1px solid var(--border)}
+.w2m-vl:first-child{border-top:0}
+.w2m-cb{width:20px;height:20px;accent-color:var(--accent);flex:0 0 20px;margin:0}
+.w2m-grp{font-size:12px;font-weight:600;color:var(--text-muted);padding:8px 16px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.w2m-grp:first-child{border-top:0}
+.w2m-bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 8px 8px 16px;border-radius:var(--r-md);background:var(--text);color:var(--canvas);font-size:14px;font-weight:600}
+.w2m-bulk .btn{height:32px;padding:0 12px;font-size:13px}
+.w2m-bulk .btn.inv{background:var(--canvas);color:var(--text)}
+.w2m-bulk .btn.ghost{color:var(--canvas)}
+.w2m-res{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--border);font-size:14px;cursor:pointer}
+.w2m-res:first-child{border-top:0}
+.w2m-res.on{background:var(--accent-subtle)}
+.w2m-res input{margin:3px 0 0;accent-color:var(--accent);width:16px;height:16px;flex:0 0 16px}
+.w2m-res .m{font-size:12px;color:var(--text-muted)}
+.w2m-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;min-height:24px}
+.w2m-crumb svg{width:14px;height:14px}
+.w2m-ph-icon{width:48px;height:48px;flex-basis:48px;border-radius:14px}
+.w2m-as{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.w2m-ver{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--border);font-size:13px}
+.w2m-ver:first-of-type{border-top:0}
+.w2m-chiprm{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 6px 0 12px;border-radius:999px;background:var(--surface-sunken);font-size:13px;font-weight:600}
+.w2m-chiprm button{width:24px;height:24px;border:0;background:none;border-radius:999px;color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.w2m-chiprm svg{width:14px;height:14px}
+.w2m-range{width:100%;accent-color:var(--accent)}
+.w2m-models{display:flex;flex-direction:column}
+.w2m-models .r{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border);font-size:14px}
+.w2m-models .r:first-child{border-top:0}
+.w2m-center{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:48px 24px}
+.w2m-center .ico{width:48px;height:48px;border-radius:14px}
+.w2m-center h2{font-size:18px;font-weight:650}
+.w2m-center p{color:var(--text-muted);max-width:40ch;font-size:14px}
+.w2m-pts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.w2m-pts div{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-muted)}
+.w2m-pts b{color:var(--text);font-size:14px}
+.w2m-req{color:var(--danger-text);font-size:13px}
+.w2m-detail{display:flex;flex-direction:column;gap:20px}
+.w2m-detail h2.mt{font-size:19px;font-weight:650;line-height:1.35}
+@container (max-width: 760px){
+ .w2m .ph .actions .btn.secondary{display:inline-flex}
+ .w2m-as{grid-template-columns:minmax(0,1fr)}
+ .w2m-opts,.w2m-opts.three,.w2m-pts{grid-template-columns:minmax(0,1fr)}
+ .w2m .tool-more{display:none}
+}
+.w2m-states{padding:40px;display:flex;flex-direction:column;gap:36px}
+.w2m-states > header h1{font-size:30px;font-weight:700;letter-spacing:-.01em}
+.w2m-states > header p{color:var(--text-muted);max-width:80ch;margin-top:6px}
+.w2m-gh{display:flex;flex-direction:column;gap:4px;border-bottom:1px solid var(--border);padding-bottom:10px}
+.w2m-gh h2{font-size:22px;font-weight:650}
+.w2m-gh p{color:var(--text-muted);font-size:14px}
+.w2m-st{display:flex;flex-direction:column;gap:10px}
+.w2m-st > h3{font-size:16px;font-weight:650;display:flex;align-items:center;gap:8px}
+.w2m-st > p{font-size:13px;color:var(--text-muted)}
+.w2m-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.w2m-c{border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--canvas);position:relative;display:flex;flex-direction:column;gap:12px}
+.w2m-c > .w2m-tag{position:absolute;top:8px;right:12px;font-size:11px;font-weight:600;color:var(--text-muted)}
+.w2m-scrim{background:rgb(18 12 16 / .5);border-radius:12px;padding:20px}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="w2m-states">
+  <header><h1>Memory flows</h1><p>Where every action on the memory screens leads. Links open the board; plain text describes toasts and in-place changes. States live on <a href="W2MemStatesSaved.dc.html">W2MemStatesSaved</a>, <a href="W2MemStatesDetail.dc.html">W2MemStatesDetail</a>, <a href="W2MemStatesActions.dc.html">W2MemStatesActions</a>, <a href="W2MemStatesDialogs.dc.html">W2MemStatesDialogs</a>, <a href="W2MemStatesReview.dc.html">W2MemStatesReview</a>, <a href="W2MemStatesOptions.dc.html">W2MemStatesOptions</a> and <a href="W2MemStatesAgent.dc.html">W2MemStatesAgent</a>.</p></header>
+<div class="grid2" style="gap: 28px 24px; align-items: start">
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-01">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-01" style="font-size: 18px; font-weight: 650">MEM-01 · Saved list</h2><span class="mono muted">/memory</span><span class="small muted">Screen: <a href="W2MemSaved.dc.html">W2MemSaved</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click a memory row</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> (drawer opens, URL /memory/:id); phone: <a href="W2MemDetailPhone.dc.html">W2MemDetailPhone</a></td></tr><tr><td>+ Add memory</td><td><a href="W2MemAdd.dc.html">W2MemAdd</a></td></tr><tr><td>Row … menu</td><td><a href="W2MemMenus.dc.html">W2MemMenus</a> (A)</td></tr><tr><td>To review chip</td><td><a href="W2MemReview.dc.html">W2MemReview</a> (/memory/candidates)</td></tr><tr><td>Options chip</td><td><a href="W2MemOptions.dc.html">W2MemOptions</a> (/memory/settings); not set up: <a href="W2MemSetup.dc.html">W2MemSetup</a></td></tr><tr><td>Assistant name in a row (e.g. Home helper)</td><td><a href="W2MemAgent.dc.html">W2MemAgent</a> (/agents/:id/memory)</td></tr><tr><td>Load 50 more</td><td>Same list, 50 more rows appended</td></tr><tr><td>Group by topic</td><td>Same list with topic headers (<a href="W2MemStatesSaved.dc.html">W2MemStatesSaved</a>, Long content)</td></tr><tr><td>Try again (error)</td><td>Reloads the list; <a href="W2MemStatesSaved.dc.html">W2MemStatesSaved</a></td></tr><tr><td>Undo in toast</td><td>Reverts the last pin / turn off / archive; toast: Undone</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-02">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-02" style="font-size: 18px; font-weight: 650">MEM-02 · First use</h2><span class="mono muted">/memory (not set up)</span><span class="small muted">Screen: <a href="W2MemFirstUse.dc.html">W2MemFirstUse</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Turn on memory</td><td><a href="W2MemSetup.dc.html">W2MemSetup</a> (/memory/settings)</td></tr><tr><td>Add one yourself / + Add memory</td><td><a href="W2MemAdd.dc.html">W2MemAdd</a></td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-03">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-03" style="font-size: 18px; font-weight: 650">MEM-03 · Search and Status</h2><span class="mono muted">/memory?q=&amp;status=</span><span class="small muted">Screen: <a href="W2MemFilters.dc.html">W2MemFilters</a> (B)</span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Type in Search memory</td><td>List filters as you type; URL ?q= updates</td></tr><tr><td>Status chip</td><td>Menu: Active · Turned off · Archived · All (<a href="W2MemFilters.dc.html">W2MemFilters</a> B)</td></tr><tr><td>Pick Turned off / Archived</td><td><a href="W2MemOffArchived.dc.html">W2MemOffArchived</a></td></tr><tr><td>Clear filters</td><td>Resets search, status and more filters; full list</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-04">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-04" style="font-size: 18px; font-weight: 650">MEM-04 · More filters</h2><span class="mono muted">(panel on /memory)</span><span class="small muted">Screen: <a href="W2MemFilters.dc.html">W2MemFilters</a> (A)</span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>More filters</td><td>Panel opens under the toolbar</td></tr><tr><td>Change Assistant / Who can use it / Type / Where it came from / Saved between / At least this sure</td><td>List reloads with the filter; badge count on the button</td></tr><tr><td>Also show replaced and contradicted memories</td><td>List includes Replaced / Contradicted rows</td></tr><tr><td>Clear filters</td><td>All filters off; badge gone</td></tr><tr><td>Esc or close</td><td>Panel folds back to the toolbar; focus returns to More filters</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-05">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-05" style="font-size: 18px; font-weight: 650">MEM-05 · Memory details drawer</h2><span class="mono muted">/memory/:id</span><span class="small muted">Screen: <a href="W2MemSaved.dc.html">W2MemSaved</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Pin / Unpin</td><td>Inline; toast: Pinned. Undo</td></tr><tr><td>Correct</td><td><a href="W2MemCorrect.dc.html">W2MemCorrect</a></td></tr><tr><td>More actions</td><td><a href="W2MemMenus.dc.html">W2MemMenus</a> (B)</td></tr><tr><td>Turn off / Turn back on</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-12)</td></tr><tr><td>Archive</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-13)</td></tr><tr><td>Link to another memory…</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-14)</td></tr><tr><td>Delete forever…</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-15)</td></tr><tr><td>Open chat at this message (Why Aura knows this)</td><td>Chat page scrolled to that message (Chat area board)</td></tr><tr><td>Open file / Open research (source)</td><td>Library › Files or Research detail</td></tr><tr><td>Close (×) or Esc</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> without drawer; URL back to /memory with filters</td></tr><tr><td>Retry details (error)</td><td>Reloads the drawer; <a href="W2MemStatesDetail.dc.html">W2MemStatesDetail</a></td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-06">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-06" style="font-size: 18px; font-weight: 650">MEM-06 · Details › Advanced</h2><span class="mono muted">(section on /memory/:id)</span><span class="small muted">Screen: <a href="W2MemSaved.dc.html">W2MemSaved</a> (Advanced open)</span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Advanced</td><td>Section unfolds in place</td></tr><tr><td>Linked memory link</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> with that memory in the drawer (/memory/:otherId)</td></tr><tr><td>Show all versions</td><td>Version list expands in place</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-07">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-07" style="font-size: 18px; font-weight: 650">MEM-07 · Details on a phone</h2><span class="mono muted">/memory/:id (phone)</span><span class="small muted">Screen: <a href="W2MemDetailPhone.dc.html">W2MemDetailPhone</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Back to memory</td><td><a href="W2MemSavedPhone.dc.html">W2MemSavedPhone</a> keeping search and filters</td></tr><tr><td>All drawer actions</td><td>Same as MEM-05; dialogs open as full-width sheets</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-08">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-08" style="font-size: 18px; font-weight: 650">MEM-08 · Add memory</h2><span class="mono muted">(dialog on /memory)</span><span class="small muted">Screen: <a href="W2MemAdd.dc.html">W2MemAdd</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Save</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> with the new memory open (/memory/:newId); toast: Memory saved.</td></tr><tr><td>Cancel / × / Esc</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a>; draft discarded</td></tr><tr><td>Who can use it: Only one assistant</td><td>Assistant picker appears</td></tr><tr><td>Advanced</td><td>Type, How sure, Importance, How long to keep</td></tr><tr><td>Save again (not sure it saved)</td><td>Retries safely; <a href="W2MemStatesActions.dc.html">W2MemStatesActions</a></td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-09">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-09" style="font-size: 18px; font-weight: 650">MEM-09 · Correct memory</h2><span class="mono muted">(inline on /memory/:id)</span><span class="small muted">Screen: <a href="W2MemCorrect.dc.html">W2MemCorrect</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Save correction</td><td>Drawer with new text, History +1; toast: Correction saved.</td></tr><tr><td>Cancel</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> (drawer view)</td></tr><tr><td>Advanced</td><td>Type, How sure, Importance, Fades after</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-10">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-10" style="font-size: 18px; font-weight: 650">MEM-10 · Row … menu</h2><span class="mono muted">(menu on /memory)</span><span class="small muted">Screen: <a href="W2MemMenus.dc.html">W2MemMenus</a> (A)</span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Pin / Unpin</td><td>Inline; toast with Undo</td></tr><tr><td>Correct…</td><td><a href="W2MemCorrect.dc.html">W2MemCorrect</a></td></tr><tr><td>Turn off / Turn back on</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a></td></tr><tr><td>Archive</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a></td></tr><tr><td>Link to another memory…</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a></td></tr><tr><td>Delete forever…</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a></td></tr><tr><td>Esc / click outside</td><td>Menu closes; focus back on …</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-11">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-11" style="font-size: 18px; font-weight: 650">MEM-11 · More actions menu</h2><span class="mono muted">(menu on /memory/:id)</span><span class="small muted">Screen: <a href="W2MemMenus.dc.html">W2MemMenus</a> (B)</span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Turn off / Turn back on</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-12)</td></tr><tr><td>Archive</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-13)</td></tr><tr><td>Link to another memory…</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-14)</td></tr><tr><td>Delete forever…</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-15)</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-12">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-12" style="font-size: 18px; font-weight: 650">MEM-12 · Turn off / Turn back on</h2><span class="mono muted">(dialog)</span><span class="small muted">Screen: <a href="W2MemDialogs.dc.html">W2MemDialogs</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Turn off</td><td>Drawer with Turned off pill (<a href="W2MemOffArchived.dc.html">W2MemOffArchived</a> A); toast: Turned off. Undo</td></tr><tr><td>Turn back on</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> (pill gone); toast: Turned back on.</td></tr><tr><td>Cancel / Esc</td><td>Drawer unchanged</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-13">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-13" style="font-size: 18px; font-weight: 650">MEM-13 · Archive</h2><span class="mono muted">(dialog)</span><span class="small muted">Screen: <a href="W2MemDialogs.dc.html">W2MemDialogs</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Archive</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> without the row, drawer closed; toast: Archived. Undo</td></tr><tr><td>Cancel</td><td>Drawer unchanged</td></tr><tr><td>Archive it instead (from Delete dialog)</td><td>This dialog</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-14">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-14" style="font-size: 18px; font-weight: 650">MEM-14 · Link to another memory</h2><span class="mono muted">(dialog)</span><span class="small muted">Screen: <a href="W2MemDialogs.dc.html">W2MemDialogs</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Replaces / Contradicts + pick a memory + Link</td><td>Drawer; link shown under Advanced; toast: Linked.</td></tr><tr><td>Type in search</td><td>Results update (loading / no matches on <a href="W2MemStatesDialogs.dc.html">W2MemStatesDialogs</a>)</td></tr><tr><td>Cancel</td><td>Drawer unchanged</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-15">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-15" style="font-size: 18px; font-weight: 650">MEM-15 · Delete forever</h2><span class="mono muted">(dialog)</span><span class="small muted">Screen: <a href="W2MemDialogs.dc.html">W2MemDialogs</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Type DELETE, then Delete forever</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> without the row; toast: Deleted forever. (no Undo)</td></tr><tr><td>Archive it instead</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (Archive)</td></tr><tr><td>Cancel</td><td>Drawer unchanged</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-16">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-16" style="font-size: 18px; font-weight: 650">MEM-16 · Turned off / archived view</h2><span class="mono muted">/memory/:id</span><span class="small muted">Screen: <a href="W2MemOffArchived.dc.html">W2MemOffArchived</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Turn back on</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (Turn back on)</td></tr><tr><td>Bring back (archived)</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> with it active again; toast: Brought back.</td></tr><tr><td>Delete forever</td><td><a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-15)</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-17">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-17" style="font-size: 18px; font-weight: 650">MEM-17 · Memory not found</h2><span class="mono muted">/memory/:badId</span><span class="small muted">Screen: <a href="W2MemNotFound.dc.html">W2MemNotFound</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Back to memory</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> (/memory)</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-18">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-18" style="font-size: 18px; font-weight: 650">MEM-18 · To review list</h2><span class="mono muted">/memory/candidates</span><span class="small muted">Screen: <a href="W2MemReview.dc.html">W2MemReview</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click a suggestion</td><td><a href="W2MemReview.dc.html">W2MemReview</a> (drawer, ?selected=:id); phone: <a href="W2MemSuggestionPhone.dc.html">W2MemSuggestionPhone</a></td></tr><tr><td>Tick checkboxes / Select all</td><td><a href="W2MemBulk.dc.html">W2MemBulk</a></td></tr><tr><td>Saved chip</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a></td></tr><tr><td>Options chip</td><td><a href="W2MemOptions.dc.html">W2MemOptions</a></td></tr><tr><td>Load more</td><td>20 more suggestions appended</td></tr><tr><td>Retry (error)</td><td>Reloads; <a href="W2MemStatesReview.dc.html">W2MemStatesReview</a></td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-19">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-19" style="font-size: 18px; font-weight: 650">MEM-19 · Suggestion details</h2><span class="mono muted">(drawer on /memory/candidates)</span><span class="small muted">Screen: <a href="W2MemReview.dc.html">W2MemReview</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Keep</td><td>Next suggestion opens; toast: Saved to memory. Undo</td></tr><tr><td>Edit and keep</td><td><a href="W2MemReviewEdit.dc.html">W2MemReviewEdit</a> (A)</td></tr><tr><td>Don't keep</td><td><a href="W2MemReviewEdit.dc.html">W2MemReviewEdit</a> (B)</td></tr><tr><td>Open chat at this message</td><td>Chat page at that message</td></tr><tr><td>Replaced memory link (If you keep it)</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> with that memory open</td></tr><tr><td>Advanced</td><td>How sure, Sensitivity, Based on, Suggestion type, Valid until</td></tr><tr><td>Close / Back to To review (phone)</td><td><a href="W2MemReview.dc.html">W2MemReview</a></td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-20">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-20" style="font-size: 18px; font-weight: 650">MEM-20 · Edit and keep</h2><span class="mono muted">(inline)</span><span class="small muted">Screen: <a href="W2MemReviewEdit.dc.html">W2MemReviewEdit</a> (A)</span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Keep</td><td>Next suggestion; toast: Kept with your edits. Undo</td></tr><tr><td>Keep reviewing</td><td><a href="W2MemReview.dc.html">W2MemReview</a> (details view)</td></tr><tr><td>Advanced: What this does / Related memory Change… / Type / Valid until</td><td>Related memory opens the same search picker as <a href="W2MemDialogs.dc.html">W2MemDialogs</a> (MEM-14)</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-21">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-21" style="font-size: 18px; font-weight: 650">MEM-21 · Don't keep</h2><span class="mono muted">(inline)</span><span class="small muted">Screen: <a href="W2MemReviewEdit.dc.html">W2MemReviewEdit</a> (B)</span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Pick a reason chip (optional)</td><td>Reason selected; 'Not worth keeping' is preselected</td></tr><tr><td>Don't keep</td><td>Next suggestion; toast: Not kept.</td></tr><tr><td>Cancel</td><td><a href="W2MemReview.dc.html">W2MemReview</a> (details view)</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-22">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-22" style="font-size: 18px; font-weight: 650">MEM-22 · Several at once (NEW)</h2><span class="mono muted">(bar on /memory/candidates)</span><span class="small muted">Screen: <a href="W2MemBulk.dc.html">W2MemBulk</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Keep selected</td><td>Progress in the bar, then list refreshes; toast: Kept 6 memories. Undo</td></tr><tr><td>Don't keep selected</td><td>Same, with reason 'Not worth keeping'; toast: 6 not kept.</td></tr><tr><td>Clear selection</td><td><a href="W2MemReview.dc.html">W2MemReview</a></td></tr><tr><td>Try again (some failed)</td><td>Retries only the failed ones; <a href="W2MemStatesReview.dc.html">W2MemStatesReview</a></td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-23">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-23" style="font-size: 18px; font-weight: 650">MEM-23 · Incomplete suggestion</h2><span class="mono muted">(state on /memory/candidates)</span><span class="small muted">Screen: <a href="W2MemReviewEdit.dc.html">W2MemReviewEdit</a> (C)</span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Don't keep</td><td>Next suggestion; toast: Not kept.</td></tr><tr><td>Skip</td><td>Next suggestion; this one stays in the list</td></tr><tr><td>Open chat</td><td>Chat page</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-24">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-24" style="font-size: 18px; font-weight: 650">MEM-24 · Options</h2><span class="mono muted">/memory/settings</span><span class="small muted">Screen: <a href="W2MemOptions.dc.html">W2MemOptions</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Let Aura remember things from chats (toggle)</td><td>Saved at once; toast: Saved.</td></tr><tr><td>Open assistants</td><td>Assistants › All assistants</td></tr><tr><td>See in Tasks</td><td>Inbox › Tasks, the memory search task (/tasks/:id)</td></tr><tr><td>Advanced: models</td><td>Section unfolds (MEM-27)</td></tr><tr><td>Saved / To review chips</td><td><a href="W2MemSaved.dc.html">W2MemSaved</a> / <a href="W2MemReview.dc.html">W2MemReview</a></td></tr><tr><td>Retry (error)</td><td>Reloads; <a href="W2MemStatesOptions.dc.html">W2MemStatesOptions</a></td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-25">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-25" style="font-size: 18px; font-weight: 650">MEM-25 · First-time setup</h2><span class="mono muted">/memory/settings (not set up)</span><span class="small muted">Screen: <a href="W2MemSetup.dc.html">W2MemSetup</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Choose different models</td><td>Two model pickers unfold</td></tr><tr><td>Tick 'I understand…' then Save and turn on</td><td>Verifying… then <a href="W2MemOptions.dc.html">W2MemOptions</a>; toast: Memory is on.</td></tr><tr><td>Check again (no models)</td><td>Re-reads installed models</td></tr><tr><td>How to install Ollama</td><td>external: Ollama download page</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-26">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-26" style="font-size: 18px; font-weight: 650">MEM-26 · Memory search (rebuild)</h2><span class="mono muted">(card on /memory/settings)</span><span class="small muted">Screen: <a href="W2MemOptions.dc.html">W2MemOptions</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Resume (stopped)</td><td>Progress continues</td></tr><tr><td>See in Tasks</td><td>Inbox › Tasks (/tasks/:id)</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-27">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-27" style="font-size: 18px; font-weight: 650">MEM-27 · Options › Advanced: models</h2><span class="mono muted">(section on /memory/settings)</span><span class="small muted">Screen: <a href="W2MemOptions.dc.html">W2MemOptions</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Change model for memory search</td><td>Warning banner: rebuild needed</td></tr><tr><td>Save models</td><td>Toast: Saved. Memory search is updating. See in Tasks; card shows progress (MEM-26)</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-28">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-28" style="font-size: 18px; font-weight: 650">MEM-28 · Assistant › What it remembers</h2><span class="mono muted">/agents/:id/memory</span><span class="small muted">Screen: <a href="W2MemAgent.dc.html">W2MemAgent</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Off / Automatic, the three switches, Advanced fields</td><td>Form changes, not saved yet</td></tr><tr><td>Add assistant (Also look in…)</td><td>Assistant picker with find box (<a href="W2MemStatesAgent.dc.html">W2MemStatesAgent</a>)</td></tr><tr><td>Save</td><td>Toast: Saved. Home helper now uses version 4.; Past versions +1</td></tr><tr><td>Cancel</td><td>Form resets</td></tr><tr><td>All assistants (back)</td><td>Assistants list</td></tr><tr><td>See them in Memory</td><td><a href="W2MemFilters.dc.html">W2MemFilters</a> filtered to Home helper</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-29">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-29" style="font-size: 18px; font-weight: 650">MEM-29 · Past versions</h2><span class="mono muted">(card on /agents/:id/memory)</span><span class="small muted">Screen: <a href="W2MemAgent.dc.html">W2MemAgent</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Use this version</td><td>Toast: Home helper now uses version 2. Undo; pill moves</td></tr><tr><td>All history</td><td>Assistant History tab</td></tr></tbody></table></div>
+  </section>
+  <section class="col" style="gap: 10px" aria-labelledby="f-MEM-30">
+    <div class="row wrap" style="gap: 10px"><h2 id="f-MEM-30" style="font-size: 18px; font-weight: 650">MEM-30 · Signed out</h2><span class="mono muted">/memory* (401)</span><span class="small muted">Screen: <a href="W2MemSignedOut.dc.html">W2MemSignedOut</a></span></div>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col" style="width: 40%">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Sign in</td><td>Sign-in page, then back to the same memory page</td></tr></tbody></table></div>
+  </section>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":6384}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura w2m' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

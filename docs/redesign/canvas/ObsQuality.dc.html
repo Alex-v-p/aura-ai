@@ -32,9 +32,12 @@ details.tipd > summary{list-style:none}
 details.tipd > summary::-webkit-details-marker{display:none}
 .tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
 .tipbox li{margin:4px 0}
+.obs-acct{width:44px;height:44px;border:0;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font:inherit}
+.obs-acct:focus-visible{outline:2px solid var(--focus);outline-offset:0}
 @container (max-width: 760px){
  .obs-head{padding:0 16px;gap:12px;height:56px}
- .obs-tabs,.obs-meta .upd,.obs-brand .sub,.obs-meta .avatar{display:none}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub{display:none}
+ .obs-meta{gap:8px}
  .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
  .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
  .obs-bnav a.on{color:var(--accent-text)}
@@ -61,8 +64,12 @@ details.tipd > summary::-webkit-details-marker{display:none}
 .case{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
 .drop{color:var(--danger-text);font-weight:700;font-variant-numeric:tabular-nums}
 .gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle)}
+.q-show-m{display:none}
+.q-inrow{border-top:1px solid var(--border);padding:16px;background:var(--surface)}
 @container (max-width: 760px){
  .q-grid,.ba{grid-template-columns:minmax(0,1fr)}
+ .q-show-m{display:flex}
+ .q-hide-m{display:none !important}
  .score .big{font-size:36px}
  .btn{min-height:44px}
 }
@@ -82,7 +89,7 @@ details.tipd > summary::-webkit-details-marker{display:none}
     <span class="pill ok upd">Working</span>
     <span class="small muted upd">Updated 2 min ago</span>
     <button class="btn secondary sm" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg><span class="hide-m">Refresh</span></button>
-    <a class="avatar" href="#" aria-label="Account: Owner">O</a>
+    <button class="obs-acct" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu"><span class="avatar" aria-hidden="true">O</span></button>
   </div>
 </header>
 
@@ -118,13 +125,35 @@ details.tipd > summary::-webkit-details-marker{display:none}
       <div class="sec-h"><h2 id="worse">Got worse</h2><span class="small muted">2 check sets</span></div>
       <div class="list">
         <a class="rg sel" href="#" aria-current="true"><div class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></div><div class="grow"><p style="font-weight: 600; font-size: 14px">Using tools</p><p class="small muted">7 questions now fail</p></div><span class="drop">88% → 81%</span></a>
-        <a class="rg" href="#"><div class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg></div><div class="grow"><p style="font-weight: 600; font-size: 14px">Remembering facts</p><p class="small muted">3 questions now fail</p></div><span class="drop">96% → 93%</span></a>
+        <section class="q-show-m q-inrow col" style="gap: 14px" aria-labelledby="rd-m">
+          <div class="row between"><h2 id="rd-m" style="font-size: 17px">Using tools: what changed</h2><span class="pill bad">7 newly failing</span></div>
+          <p class="small muted">Compared with the check run on Wed 25 Nov. The AI model used for tool questions changed.</p>
+          <p style="font-weight: 600; font-size: 14px">Example questions</p>
+          <div class="case">
+            <p style="font-size: 14px; font-weight: 600">"When is the boiler service due? It's in my rental contract."</p>
+            <div class="ba">
+              <div class="side-b before"><b>Before: passed</b>Searched "Rental contract.pdf" and answered "15 March, yearly".</div>
+              <div class="side-b after"><b>Now: failed</b>Answered from memory without searching the file. Date was wrong.</div>
+            </div>
+            <a class="small" href="#">Open the run behind it in Problems</a>
+          </div>
+          <div class="case">
+            <p style="font-size: 14px; font-weight: 600">"Remind me to compare heat pump quotes on Friday."</p>
+            <div class="ba">
+              <div class="side-b before"><b>Before: passed</b>Created a reminder for Fri 29 Nov.</div>
+              <div class="side-b after"><b>Now: failed</b>Said it would remind you, but made no reminder.</div>
+            </div>
+            <a class="small" href="#">Open the run behind it in Problems</a>
+          </div>
+          <div class="row between wrap"><a class="small" href="#">See all 7 questions</a><a class="small" href="#">Technical details</a></div>
+        </section>
+        <a class="rg" href="#"><div class="ico warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg></div><div class="grow"><p style="font-weight: 600; font-size: 14px">Remembering facts</p><p class="small muted">3 questions now fail · compared with Tue 24 Nov, the last finished run</p></div><span class="drop">96% → 93%</span></a>
       </div>
     </section>
 
-    <section class="card col" style="gap: 14px" aria-labelledby="rd">
+    <section class="card col q-hide-m" style="gap: 14px" aria-labelledby="rd">
       <div class="row between"><h2 id="rd">Using tools: what changed</h2><span class="pill bad">7 newly failing</span></div>
-      <p class="small muted">Compared with the check run on Wed 25 Nov. The model changed from <span class="mono">gpt-5</span> to <span class="mono">qwen3:8b</span> for tool questions.</p>
+      <p class="small muted">Compared with the check run on Wed 25 Nov. The AI model used for tool questions changed.</p>
       <p style="font-weight: 600; font-size: 14px">Example questions</p>
       <div class="case">
         <p style="font-size: 14px; font-weight: 600">"When is the boiler service due? It's in my rental contract."</p>
@@ -142,7 +171,7 @@ details.tipd > summary::-webkit-details-marker{display:none}
         </div>
         <a class="small" href="#">Open the run behind it in Problems</a>
       </div>
-      <a class="small" href="#">See all 7 questions</a>
+      <div class="row between wrap"><a class="small" href="#">See all 7 questions</a><a class="small" href="#">Technical details</a></div>
     </section>
   </div>
 
@@ -152,11 +181,11 @@ details.tipd > summary::-webkit-details-marker{display:none}
       <table class="tbl">
         <thead><tr><th scope="col">Check set</th><th scope="col">Last run</th><th scope="col" class="r">Passed</th><th scope="col">Result</th><th scope="col" class="r">Change</th></tr></thead>
         <tbody>
-          <tr><td style="font-weight: 600">Answers in chat</td><td>Today 06:00</td><td class="r num">196 / 200</td><td><span class="pill ok">Passing</span></td><td class="r num muted">no change</td></tr>
-          <tr><td style="font-weight: 600">Using tools</td><td>Today 06:00</td><td class="r num">81 / 100</td><td><span class="pill bad">Below target (85%)</span></td><td class="r num drop">−7 pts</td></tr>
-          <tr><td style="font-weight: 600">Remembering facts</td><td>Today 06:00</td><td class="r num">93 / 100</td><td><span class="pill ok">Passing</span></td><td class="r num drop">−3 pts</td></tr>
-          <tr><td style="font-weight: 600">Research reports</td><td>Today 06:00</td><td class="r num">45 / 50</td><td><span class="pill ok">Passing</span></td><td class="r num" style="color: var(--success-text)">+2 pts</td></tr>
-          <tr><td style="font-weight: 600">Safe replies</td><td>Today 06:00</td><td class="r num">45 / 50</td><td><span class="pill warn">4 need review</span></td><td class="r num muted">no change</td></tr>
+          <tr><td style="font-weight: 600"><a href="#" title="Open this check set's latest run">Answers in chat</a></td><td>Today 06:00</td><td class="r num">196 / 200</td><td><span class="pill ok">Passing</span></td><td class="r num muted">no change</td></tr>
+          <tr><td style="font-weight: 600"><a href="#" title="Open this check set's latest run">Using tools</a></td><td>Today 06:00</td><td class="r num">81 / 100</td><td><span class="pill bad">Below target (85%)</span></td><td class="r num drop">−7 pts</td></tr>
+          <tr><td style="font-weight: 600"><a href="#" title="Open this check set's latest run">Remembering facts</a></td><td>Today 06:00</td><td class="r num">93 / 100</td><td><span class="pill ok">Passing</span></td><td class="r num drop" title="Compared with Tue 24 Nov, the last finished run">−3 pts</td></tr>
+          <tr><td style="font-weight: 600"><a href="#" title="Open this check set's latest run">Research reports</a></td><td>Today 06:00</td><td class="r num">45 / 50</td><td><span class="pill ok">Passing</span></td><td class="r num" style="color: var(--success-text)">+2 pts</td></tr>
+          <tr><td style="font-weight: 600"><a href="#" title="Open this check set's latest run">Safe replies</a></td><td>Today 06:00</td><td class="r num">45 / 50</td><td><span class="pill warn">4 need review</span></td><td class="r num muted">no change</td></tr>
         </tbody>
       </table>
     </div>

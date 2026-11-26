@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory, New experiment</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.obs-app{min-height:860px;background:var(--canvas);display:flex;flex-direction:column;position:relative}
+.obs-head{display:flex;align-items:center;gap:28px;height:64px;padding:0 32px;border-bottom:1px solid var(--border);background:var(--surface)}
+.obs-brand{display:flex;align-items:center;gap:10px;color:var(--text)}
+.obs-brand .brand-mark svg{width:16px;height:16px}
+.obs-brand b{display:block;font-size:16px;line-height:1.2}
+.obs-brand .sub{display:block;font-size:12px;color:var(--text-muted);line-height:1.2}
+.obs-tabs{display:flex;gap:2px;align-self:stretch}
+.obs-tab{display:inline-flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:500;color:var(--text-muted);border-bottom:2px solid transparent}
+.obs-tab svg{width:16px;height:16px}
+.obs-tab.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.obs-tab:focus-visible,.obs-bnav a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.obs-tab .count,.obs-bnav .count{font-size:11px;font-weight:700;background:var(--danger-surface);color:var(--danger-text);border-radius:999px;padding:0 7px;line-height:18px}
+.obs-meta{margin-left:auto;display:flex;align-items:center;gap:12px}
+.obs-bnav{display:none}
+.tip{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text-muted);cursor:pointer;list-style:none}
+.tip svg{width:15px;height:15px}
+details.tipd > summary{list-style:none}
+details.tipd > summary::-webkit-details-marker{display:none}
+.tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
+.tipbox li{margin:4px 0}
+.obs-acct{width:44px;height:44px;border:0;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font:inherit}
+.obs-acct:focus-visible{outline:2px solid var(--focus);outline-offset:0}
+@container (max-width: 760px){
+ .obs-head{padding:0 16px;gap:12px;height:56px}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub{display:none}
+ .obs-meta{gap:8px}
+ .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
+ .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
+ .obs-bnav a.on{color:var(--accent-text)}
+ .obs-bnav svg{width:22px;height:22px}
+ .obs-bnav .count{position:absolute;top:0;right:10px}
+ .obs-app{min-height:812px}
+}
+.score{display:flex;gap:32px;align-items:center;flex-wrap:wrap}
+.score .big{font-size:44px;font-weight:700;line-height:1;letter-spacing:-.02em}
+.score .was{font-size:15px;color:var(--text-muted);margin-top:6px}
+.trend{flex:1 1 420px;min-width:0}
+.trend svg{width:100%;height:120px;display:block}
+.trend .axis{display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);margin-top:4px}
+.q-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px;align-items:start}
+.rg{display:flex;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--border);color:var(--text)}
+.rg:first-child{border-top:0}
+.rg.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.rg:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ba{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ba .side-b{border-radius:var(--r-sm);padding:12px 14px;font-size:13px}
+.ba .before{background:var(--success-surface);color:var(--success-text)}
+.ba .after{background:var(--danger-surface);color:var(--danger-text)}
+.ba .side-b b{display:block;font-size:12px;margin-bottom:4px}
+.case{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.drop{color:var(--danger-text);font-weight:700;font-variant-numeric:tabular-nums}
+.gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle)}
+.q-show-m{display:none}
+.q-inrow{border-top:1px solid var(--border);padding:16px;background:var(--surface)}
+@container (max-width: 760px){
+ .q-grid,.ba{grid-template-columns:minmax(0,1fr)}
+ .q-show-m{display:flex}
+ .q-hide-m{display:none !important}
+ .score .big{font-size:36px}
+ .btn{min-height:44px}
+}
+
+.w2q-crumb{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--text-muted);flex-wrap:wrap}
+.w2q-crumb a{display:inline-flex;align-items:center;gap:4px;min-height:24px}
+.w2q-crumb svg{width:14px;height:14px}
+.w2q-split{display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px;align-items:start}
+.w2q-sub{display:flex;flex-direction:column;gap:2px}
+.w2q-sub p{font-size:12px;font-weight:600;color:var(--text-muted);padding:14px 10px 4px}
+.w2q-sub a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:0 10px;border-radius:var(--r-sm);color:var(--text);font-size:14px;font-weight:500}
+.w2q-sub a:hover{background:var(--surface-subtle)}
+.w2q-sub a.on{background:var(--accent-subtle);color:var(--accent-text);font-weight:600}
+.w2q-sub a:focus-visible,.w2q-row:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.w2q-sub .c{font-size:12px;font-weight:600;color:var(--info-text);background:var(--info-surface);border-radius:999px;padding:0 8px;line-height:20px}
+.w2q-msel.w2q-fld{display:none}
+.w2q-main{display:flex;flex-direction:column;gap:20px;min-width:0}
+.w2q-sh{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2q-sh h2{font-size:20px;font-weight:650;line-height:1.25}
+.w2q-sh p{color:var(--text-muted);font-size:14px;margin-top:2px;max-width:70ch}
+.w2q-form{display:flex;flex-direction:column;gap:16px}
+.w2q-fs{border:1px solid var(--border);border-radius:var(--r-md);padding:16px 20px 20px;margin:0;display:flex;flex-direction:column;gap:14px;background:var(--surface);min-width:0}
+.w2q-fs legend{font-weight:650;font-size:15px;padding:0 6px}
+.w2q-fld{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;min-width:0}
+.w2q-fld .help{font-weight:400;font-size:13px;color:var(--text-muted)}
+.w2q-fld .err{font-weight:500;font-size:13px;color:var(--danger-text);display:flex;gap:6px;align-items:center}
+.w2q-fld .err svg{width:14px;height:14px;flex:0 0 14px}
+.w2q-fld .input.bad{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.w2q-fld .input[readonly]{background:var(--surface-subtle);color:var(--text-muted)}
+.w2q-check{display:flex;gap:10px;align-items:center;font-size:14px;font-weight:400;min-height:32px}
+.w2q-check input{width:18px;height:18px;flex:0 0 18px;accent-color:var(--accent);margin:0}
+.w2q-scroll{max-height:196px;overflow:auto;border:1px solid var(--border);border-radius:var(--r-sm);padding:4px 12px;background:var(--surface)}
+.w2q-row{display:flex;align-items:center;gap:14px;padding:14px 16px;border-top:1px solid var(--border);color:var(--text);min-height:60px}
+.w2q-row:first-child{border-top:0}
+.w2q-row:hover{background:var(--surface-subtle)}
+.w2q-row .t{font-weight:600;font-size:14px}
+.w2q-row .s{font-size:13px;color:var(--text-muted)}
+.w2q-row .r{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.w2q-row.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.w2q-bar{height:8px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;width:160px}
+.w2q-bar span{display:block;height:100%;background:var(--info)}
+.w2q-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.w2q-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2q-wrapid{overflow-wrap:anywhere}
+.w2q-ov{position:absolute;inset:0;background:rgb(20 14 17 / .55);display:flex;justify-content:center;align-items:flex-start;gap:24px;padding:96px 32px 32px;z-index:5}
+.w2q-dw{display:flex;flex-direction:column;gap:10px}
+.w2q-vl{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fff}
+.w2q-dlg{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);padding:24px;width:520px;max-width:100%;display:flex;flex-direction:column;gap:16px}
+.w2q-dlg h2{font-size:20px;font-weight:650;line-height:1.25}
+.w2q-dlg .acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.w2q-facts{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px 12px;font-size:14px;margin:0}
+.w2q-facts dt{color:var(--text-muted)}
+.w2q-facts dd{margin:0;min-width:0}
+.w2q-stat{display:flex;flex-direction:column;gap:2px}
+.w2q-stat .v{font-size:26px;font-weight:700;line-height:1.2}
+.w2q-stat .l{font-size:13px;color:var(--text-muted)}
+.w2q-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.w2q-note{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle);font-size:13px}
+.w2q-ba{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.w2q-ba > div{border-radius:var(--r-sm);padding:10px 12px;font-size:13px}
+.w2q-ba b{display:block;font-size:12px;margin-bottom:2px}
+.w2q-ba .before{background:var(--success-surface);color:var(--success-text)}
+.w2q-ba .after{background:var(--danger-surface);color:var(--danger-text)}
+.w2q-inl{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:var(--r-sm);background:var(--warning-surface);color:var(--warning-text);font-size:14px}
+.w2q-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--text-muted);flex-wrap:wrap}
+.w2q-down{color:var(--danger-text);font-weight:700;font-variant-numeric:tabular-nums}
+.w2q-up{color:var(--success-text);font-weight:700;font-variant-numeric:tabular-nums}
+.w2q-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2q-g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.w2q-md{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.5fr);gap:24px;align-items:start}
+.w2q-show-m{display:none}
+.w2q-inrow{border-top:1px solid var(--border);padding:12px;background:var(--surface-subtle)}
+@container (max-width: 760px){
+ .w2q-show-m{display:block}
+ .w2q-split,.w2q-md{grid-template-columns:minmax(0,1fr);gap:16px}
+ .w2q-sub{display:none}
+ .w2q-msel.w2q-fld{display:flex}
+ .w2q-sum,.w2q-g2,.w2q-g3,.w2q-ba{grid-template-columns:minmax(0,1fr)}
+ .w2q-row{flex-wrap:wrap}
+ .w2q-row .r{width:100%;justify-content:flex-start}
+ .w2q-bar{width:100%}
+ .w2q-facts{grid-template-columns:minmax(0,1fr);gap:2px}
+ .w2q-facts dd{margin-bottom:8px}
+ .w2q-ov{padding:24px 12px}
+ .w2q-hide-m{display:none !important}
+ .btn,.chip{min-height:44px}
+ .input{height:44px}
+}
+ .obs-app{min-height:1720px}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="obs-app">
+<header class="obs-head">
+  <a class="obs-brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span><span><b>Aura Observatory</b><span class="sub">How Aura is doing</span></span></a>
+  <nav class="obs-tabs" aria-label="Observatory">
+    <a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a>
+    <a class="obs-tab" href="#" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a>
+    <a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a>
+    <a class="obs-tab on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a>
+  </nav>
+  <div class="obs-meta">
+    <span class="pill ok upd">Working</span>
+    <span class="small muted upd">Updated 2 min ago</span>
+    <button class="btn secondary sm" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg><span class="hide-m">Refresh</span></button>
+    <button class="obs-acct" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu"><span class="avatar" aria-hidden="true">O</span></button>
+  </div>
+</header>
+
+<div class="page wide">
+<nav class="w2q-crumb" aria-label="Breadcrumb"><a href="#">More</a><span aria-hidden="true">›</span><a href="#">Experiments and baselines</a><span aria-hidden="true">›</span><span>Experiments</span></nav>
+<div class="ph"><div><h1>Experiments and baselines</h1><p>Test a change against a known-good version, and manage the test questions and judges behind Quality.</p></div></div>
+<div class="w2q-split"><nav class="w2q-sub" aria-label="Experiments and baselines sections"><a href="#"><span>Overview</span></a><p>Test setup</p><a href="#"><span>Test question sets</span></a><a href="#"><span>Check suites</span></a><a href="#"><span>Judges</span></a><a href="#"><span>Check files</span></a><p>Running checks</p><a href="#"><span>Check jobs</span><span class="c">1 running</span></a><p>Checking the judges</p><a href="#"><span>Human reviews</span></a><a href="#"><span>Judge qualification</span></a><p>Experiments</p><a href="#" class="on" aria-current="page"><span>Experiments</span></a><a href="#"><span>Baselines</span></a><a href="#"><span>Compare with baseline</span></a><a href="#"><span>Regressions</span></a><a href="#"><span>History</span></a></nav><div class="w2q-main"><label class="w2q-msel w2q-fld">Section<select class="input"><option>Experiments</option></select></label><div class="w2q-sh"><div><a class="small row" style="gap: 4px" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16"><path d="m15 18-6-6 6-6"/></svg>Experiments</a><h2>New experiment</h2><p>Pick the questions, then the versions of Aura to compare.</p></div></div><form class="w2q-form" aria-label="New experiment"><fieldset class="w2q-fs"><legend>1. What to test on</legend><div class="w2q-g2"><label class="w2q-fld">Check suite<select class="input "><option>Using tools · version 1.4.0 · Tool questions 1.3.0</option></select></label><label class="w2q-fld">Question group name<input class="input" type="text" value="tools-core"><span class="help">A short name for the questions you pick below.</span></label></div><div class="col" style="gap: 6px"><div class="row between"><p style="font-weight: 600; font-size: 14px">Questions to include</p><span class="small muted">60 of 100 selected · <a href="#">Select all</a></span></div><div class="w2q-scroll"><label class="w2q-check"><input type="checkbox" checked> <span>Question 1 · <span class="mono">3f9a12c4…</span></span></label><label class="w2q-check"><input type="checkbox" checked> <span>Question 2 · <span class="mono">7b0e55d1…</span></span></label><label class="w2q-check"><input type="checkbox" checked> <span>Question 3 · <span class="mono">a21c9f07…</span></span></label><label class="w2q-check"><input type="checkbox"> <span>Question 4 · <span class="mono">c4d8e2b9…</span></span></label><label class="w2q-check"><input type="checkbox" checked> <span>Question 5 · <span class="mono">0e6f3a7c…</span></span></label><label class="w2q-check"><input type="checkbox" checked> <span>Question 6 · <span class="mono">91b4d0e2…</span></span></label></div></div></fieldset><fieldset class="w2q-fs"><legend>2. Versions to compare <span class="muted" style="font-weight: 400">· 3 of 16, at least 2</span></legend><div class="card flat col" style="gap: 12px; padding: 16px"><div class="row between"><h3>Version 1</h3><button class="btn ghost sm" type="button">Remove</button></div><div class="w2q-g2"><label class="w2q-fld">Version name<input class="input" type="text" value="current-gpt5"><span class="help">Short, no spaces. Like current-gpt5.</span></label><label class="w2q-fld">Based on check run<select class="input "><option>Using tools · Wed 25 Nov 06:00 · gpt-5 · finished</option></select><span class="help">Model, prompt and settings are copied from this run.</span></label></div><p class="small muted">gpt-5 · prompt rev 17 · policy rev 9 · deployment 41</p></div><div class="card flat col" style="gap: 12px; padding: 16px"><div class="row between"><h3>Version 2</h3><button class="btn ghost sm" type="button">Remove</button></div><div class="w2q-g2"><label class="w2q-fld">Version name<input class="input" type="text" value="try-qwen3"><span class="help">Short, no spaces. Like current-gpt5.</span></label><label class="w2q-fld">Based on check run<select class="input "><option>Using tools · Thu 26 Nov 06:00 · qwen3:8b · finished</option></select><span class="help">Model, prompt and settings are copied from this run.</span></label></div><p class="small muted">qwen3:8b · prompt rev 17 · policy rev 9 · deployment 42</p></div><div class="card flat col" style="gap: 12px; padding: 16px"><div class="row between"><h3>Version 3</h3><button class="btn ghost sm" type="button">Remove</button></div><div class="w2q-g2"><label class="w2q-fld">Version name<input class="input" type="text" value="qwen3-new-prompt"><span class="help">Short, no spaces. Like current-gpt5.</span></label><label class="w2q-fld">Based on check run<select class="input "><option>Using tools · Thu 26 Nov 08:15 · qwen3:8b · finished</option></select><span class="help">Model, prompt and settings are copied from this run.</span></label></div><p class="small muted">qwen3:8b · prompt rev 18 · policy rev 9 · deployment 42</p><div class="w2q-inl" role="alert"><span class="grow">Remove version 3? You can add it back with the same check run.</span><button class="btn secondary sm" type="button">Remove version</button><button class="btn ghost sm" type="button">Keep it</button></div></div><div class="row wrap"><button class="btn secondary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add version</button><span class="small muted">Each version must use a different check run.</span></div></fieldset><details class="details"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16"><path d="m9 6 6 6-6 6"/></svg>Advanced: experiment ID and version</summary><div class="db"><div class="w2q-g2"><label class="w2q-fld">Experiment ID<input class="input mono" type="text" value="2c7e9a10-4b1d-4e3f-9a52-77d01f3c6b88"><span class="help">Made for you. Change only to re-create a known experiment.</span></label><label class="w2q-fld">Version<input class="input mono" type="text" value="1.0.0"></label></div></div></details><div class="row" style="justify-content: flex-end"><button class="btn primary" type="submit">Create experiment</button></div></form></div></div>
+</div>
+
+<nav class="obs-bnav" aria-label="Observatory">
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a>
+  <a href="#" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a>
+  <a class="on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a>
+</nav>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

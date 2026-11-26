@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Task detail states, part 2</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.tk{display:flex;flex:1 1 auto;min-height:0;align-items:stretch}
+.tk > .page{flex:1 1 auto;min-width:0;padding:28px 32px 48px;gap:20px}
+.tk .drawer{width:400px;flex:0 0 400px}
+.tk-h{display:flex;flex-direction:column;gap:16px}
+.tk-h .tabs{overflow-y:hidden}
+.tk-h .tab .cnt{font-size:12px;font-weight:700;background:var(--accent-subtle);color:var(--accent-text);border-radius:999px;padding:0 7px;line-height:20px}
+.tk-tip{display:inline-flex;color:var(--text-muted)}
+.tk-tip svg{width:15px;height:15px}
+.tk-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tk-tools .chip .n{font-variant-numeric:tabular-nums;font-weight:700}
+.tk-badge{min-width:20px;height:20px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.tk-grp{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.03em;padding:14px 16px 6px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.tk-grp:first-child{border-top:0}
+.tk-li{align-items:center}
+.tk-li .grow{min-width:0}
+.aura .tk-title{display:block;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tk-line.bad{color:var(--danger-text)}
+.tk-st{display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:132px;flex:0 0 132px}
+.tk-act{display:flex;align-items:center;gap:4px;flex:0 0 auto;justify-content:flex-end;min-width:118px}
+.tk-li.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.tk-pbar{display:flex;align-items:center;gap:8px;width:100%}
+.tk-bar{height:6px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;flex:1 1 auto}
+.tk-bar i{display:block;height:100%;background:var(--info);border-radius:999px}
+.tk-bar.wait i{background:var(--warning)}
+.dlabel{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.02em}
+.tk-tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.tk-tl li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;position:relative;padding-bottom:14px}
+.tk-tl li::before{content:'';position:absolute;left:11px;top:26px;bottom:2px;width:2px;background:var(--border)}
+.tk-tl li.d::before{background:var(--success)}
+.tk-tl li:last-child::before{display:none}
+.tk-tl li:last-child{padding-bottom:0}
+.tk-tl .st{font-size:14px;font-weight:600}
+.tk-tl .sm{font-size:13px;color:var(--text-muted)}
+.tk-tl li.todo .st{color:var(--text-muted);font-weight:500}
+.tk-m{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;border:2px solid var(--border);background:var(--surface);color:var(--text-muted)}
+.tk-m svg{width:13px;height:13px}
+.tk-m.done{background:var(--success-surface);border-color:var(--success);color:var(--success-text)}
+.tk-m.now{border-color:var(--info);background:var(--info-surface)}
+.tk-m.now::after{content:'';width:8px;height:8px;border-radius:999px;background:var(--info)}
+.tk-m.fail{background:var(--danger-surface);border-color:var(--danger);color:var(--danger-text)}
+.tk-m.stop{background:var(--surface-sunken);border-color:var(--control-border);color:var(--text-muted)}
+.tk-collapse{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--accent-text);padding:0;cursor:pointer;text-align:left}
+.tk-back{display:none}
+.tk-fix{border:1px solid var(--border);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-subtle);display:flex;flex-direction:column;gap:8px;font-size:14px}
+.tk-fix ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.tk-idrow{display:flex;align-items:flex-start;gap:6px}
+.tk-idrow .mono{overflow-wrap:anywhere;word-break:break-all;font-size:12px;color:var(--text)}
+.tk-copy{width:28px;height:28px;flex:0 0 28px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.tk-copy svg{width:14px;height:14px}
+.tk-frame{position:relative}
+.tk-frame + .tk-frame{border-top:6px solid var(--surface-sunken)}
+.tk-flabel{position:absolute;top:12px;right:16px;z-index:5;background:var(--text);color:var(--canvas);font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px}
+.tk-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .45);z-index:2}
+.tk-pop{position:absolute;z-index:3;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md)}
+.tk-menu{padding:6px;width:220px;display:flex;flex-direction:column}
+.tk-mi{display:flex;gap:10px;align-items:center;width:100%;min-height:40px;padding:0 12px;border:0;background:none;font:inherit;font-size:14px;color:var(--text);border-radius:8px;text-align:left;cursor:pointer}
+.tk-mi svg{width:16px;height:16px;color:var(--text-muted)}
+.tk-mi:hover,.tk-mi.hl{background:var(--surface-subtle)}
+.tk-mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.tk-mi[disabled]{color:var(--text-muted);cursor:not-allowed}
+.tk-msep{height:1px;background:var(--border);margin:6px 4px}
+.tk-panel{width:380px;padding:18px;display:flex;flex-direction:column;gap:16px}
+.tk-panel fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.tk-panel legend{font-size:14px;font-weight:600;padding:0;margin-bottom:8px}
+.tk-radio{display:flex;flex-wrap:wrap;gap:8px}
+.tk-radio label{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:999px;font-size:13px;font-weight:500;cursor:pointer;background:var(--surface)}
+.tk-radio label.on{border-color:var(--text);background:var(--text);color:var(--canvas)}
+.tk-radio input{accent-color:var(--accent);margin:0}
+.tk-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tk-dlg{z-index:3;left:50%;top:150px;transform:translateX(-50%);width:460px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.tk-dlg h2{font-size:18px;font-weight:700}
+.tk-sheet-grab{display:none}
+@container (max-width: 760px){
+ .tk > .page{padding:20px 16px 88px}
+ .tk-li{flex-wrap:wrap;align-items:flex-start}
+ .tk-li > .grow{flex:1 1 calc(100% - 50px)}
+ .tk-st{flex:1 1 0;min-width:0;width:auto;flex-direction:row;align-items:center;margin-left:50px}
+ .tk-act{min-width:0;align-self:center;margin-left:auto}
+ .tk-st .tk-pbar{flex:1 1 auto;width:auto;min-width:64px}
+ .tk-bar{min-width:48px}
+ .tk-tools .tk-hint{display:none}
+ .tk.det > .page{display:none}
+ .tk.det .drawer{display:flex;width:100%;flex:1 1 auto;border-left:0;background:var(--canvas)}
+ .tk.det .drawer-h{padding:12px 16px}
+ .tk.det .drawer-b{padding:16px 16px 32px}
+ .tk-back{display:inline-flex}
+ .tk-close{display:none}
+ .tk-pop.tk-menu,.tk-pop.tk-panel{left:0 !important;right:0 !important;top:auto !important;bottom:0 !important;width:auto;border-radius:20px 20px 0 0;padding-bottom:24px}
+ .tk-sheet-grab{display:block;width:40px;height:4px;border-radius:999px;background:var(--border);margin:4px auto 8px}
+ .tk-mi{min-height:48px}
+ .tk-flabel{top:64px}
+ .tk-dlg{width:calc(100% - 32px);top:180px}
+ .tk-dates{grid-template-columns:1fr}
+ .tk-ov{max-height:812px;overflow:hidden}
+}
+
+.tk-sb{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:44px}
+.tk-sec{display:flex;flex-direction:column;gap:20px}
+.tk-sec > .hd{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px}
+.tk-sec > .hd h2{font-size:22px;font-weight:700}
+.tk-sec > .hd .rid{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-muted)}
+.tk-cell{display:flex;flex-direction:column;gap:10px}
+.tk-cell > .lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.tk-cell > .note{font-size:13px;color:var(--text-muted);max-width:90ch}
+.tk-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.tk-pair.phone{grid-template-columns:375px 375px;justify-content:start}
+.aura.tk-side{container-type:normal;background:var(--canvas);border:1px solid var(--border);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;position:relative;color:var(--text);min-width:0}
+.aura.tk-side.ph{container-type:inline-size;padding:0;overflow:hidden;width:375px}
+.tk-side .tk-pop{position:static;transform:none;box-shadow:var(--shadow-md)}
+.tk-side .tk-dlg{width:100%}
+.tk-side .tk{width:100%}
+.tk-side .tk .drawer{flex:1 1 100%;border:0;border-radius:0}
+.tk-side .drawer{flex:0 0 auto;width:100%;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.tk-side .tk-tools + p{display:none}
+.tk-menus{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.tk-menus .tk-menu{width:230px}
+.tk-tag{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.03em}
+.tk-na{font-size:13px;color:var(--text-muted);border:1px dashed var(--border);border-radius:12px;padding:12px 14px}
+.tk-side .tk-st{width:112px;flex-basis:112px}
+.tk-side .tk-act{min-width:0}
+.tk-map td,.tk-map th{font-size:13px;padding:9px 12px}
+</style>
+</helmet>
+<div class="aura">
+<div class="tk-sb">
+  <div>
+    <p class="muted small">Inbox › Tasks · states</p>
+    <h1 style="font-size: 32px; font-weight: 700">Task detail states, part 2</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">States of a single task, part 2: failure reasons, live updates, missing sources, signed out, not found and the phone page, in light and dark.</p>
+  </div>
+  <section class="tk-sec">
+    <div class="hd"><h2>Failed task with reason</h2><span class="rid">TASK-09</span><span class="small muted">/tasks/:id (failed)</span></div>
+    <div class="tk-cell">
+      <p class="lbl">ERROR · REASON AND NEXT STEP</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div style="display: block"><aside class="drawer" aria-labelledby="tk-dh2-l36">
+    <div class="drawer-h">
+      <a class="btn ghost sm tk-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Tasks</a>
+      <span class="dlabel tk-close">TASK</span>
+      <a class="more tk-close" href="#" aria-label="Close task details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+    </div>
+    <div class="drawer-b">
+      <div class="row" style="gap: 12px; align-items: flex-start">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+        <div class="grow col" style="gap: 6px">
+          <p class="small muted">File · uploaded today 10:41</p>
+          <h2 id="tk-dh2-l36" tabindex="-1" style="font-size: 18px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere">Scan bike receipt.pdf</h2>
+          <div class="row" style="gap: 8px"><span class="pill bad">Failed</span><span class="small muted">Failed at step 2 of 3</span></div>
+        </div>
+      </div>
+      <div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div><b>Couldn't finish: the file is password-protected</b>Aura can't open files that need a password, so it couldn't read the text.</div></div>
+      <div class="tk-fix">
+        <b>What you can do</b>
+        <ol>
+          <li>Open the PDF on your device and save a copy without a password.</li>
+          <li>Upload that copy with Upload a new copy below. Aura reads it from the start.</li>
+        </ol>
+      </div>
+      <section class="col" style="gap: 10px" aria-label="Steps">
+        <h3 class="dlabel">STEPS</h3>
+        <ol class="tk-tl"><li class="d"><span class="tk-m done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><div><p class="st"><span class="sr-only">Done: </span>Uploaded</p><p class="sm">10:41 · 5.2 MB</p></div></li><li class=""><span class="tk-m fail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span><div><p class="st"><span class="sr-only">Failed: </span>Reading the file</p><p class="sm">10:42 · needs a password</p></div></li><li class="todo"><span class="tk-m"></span><div><p class="st"><span class="sr-only">Not yet: </span>Ready to search</p></div></li></ol>
+      </section>
+      <div class="col" style="gap: 8px">
+        <a class="btn primary" href="#" style="width: 100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>Upload a new copy</a>
+        <div class="row" style="gap: 8px"><button class="btn secondary" type="button" style="flex: 1" aria-describedby="tk-retry-why-0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><a class="btn ghost" href="#" style="flex: 1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open file</a></div>
+        <p class="tiny muted" id="tk-retry-why-0">Trying again with the same file will fail again until the password is gone.</p>
+      </div>
+      <details class="details">
+        <summary><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary>
+        <div class="db col" style="gap: 12px">
+          <dl class="kv" style="grid-template-columns: 110px minmax(0,1fr); font-size: 13px"><dt>Task id</dt><dd><div class="tk-idrow"><span class="mono">b93f0e27-6c4d-4a18-8e5b-1f7a2c9d0e63</span><button class="tk-copy" type="button" aria-label="Copy task id"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div></dd><dt>From</dt><dd>document_processing<br><div class="tk-idrow"><span class="mono">4d8a1c6e-2f37-49b0-a5e1-c0b9f3e7d218</span><button class="tk-copy" type="button" aria-label="Copy source id"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div></dd><dt>Status</dt><dd class="mono" style="font-size: 12px">failed · source: failed</dd><dt>Outcome</dt><dd class="mono" style="font-size: 12px">extraction_failed</dd><dt>Reason code</dt><dd class="mono" style="font-size: 12px">encrypted_pdf</dd><dt>Version</dt><dd class="num">6</dd><dt>Attempts</dt><dd class="num">1</dd><dt>Created</dt><dd>26 Nov 2026, 10:41:03</dd><dt>Updated</dt><dd>26 Nov 2026, 10:42:19</dd></dl>
+          <p class="tiny muted">For support. You don't need these to use Aura.</p>
+        </div>
+      </details>
+    </div>
+  </aside></div></div>
+        <div class="aura dark tk-side"><div style="display: block"><aside class="drawer" aria-labelledby="tk-dh2-d36">
+    <div class="drawer-h">
+      <a class="btn ghost sm tk-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Tasks</a>
+      <span class="dlabel tk-close">TASK</span>
+      <a class="more tk-close" href="#" aria-label="Close task details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+    </div>
+    <div class="drawer-b">
+      <div class="row" style="gap: 12px; align-items: flex-start">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+        <div class="grow col" style="gap: 6px">
+          <p class="small muted">File · uploaded today 10:41</p>
+          <h2 id="tk-dh2-d36" tabindex="-1" style="font-size: 18px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere">Scan bike receipt.pdf</h2>
+          <div class="row" style="gap: 8px"><span class="pill bad">Failed</span><span class="small muted">Failed at step 2 of 3</span></div>
+        </div>
+      </div>
+      <div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div><b>Couldn't finish: the file is password-protected</b>Aura can't open files that need a password, so it couldn't read the text.</div></div>
+      <div class="tk-fix">
+        <b>What you can do</b>
+        <ol>
+          <li>Open the PDF on your device and save a copy without a password.</li>
+          <li>Upload that copy with Upload a new copy below. Aura reads it from the start.</li>
+        </ol>
+      </div>
+      <section class="col" style="gap: 10px" aria-label="Steps">
+        <h3 class="dlabel">STEPS</h3>
+        <ol class="tk-tl"><li class="d"><span class="tk-m done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><div><p class="st"><span class="sr-only">Done: </span>Uploaded</p><p class="sm">10:41 · 5.2 MB</p></div></li><li class=""><span class="tk-m fail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span><div><p class="st"><span class="sr-only">Failed: </span>Reading the file</p><p class="sm">10:42 · needs a password</p></div></li><li class="todo"><span class="tk-m"></span><div><p class="st"><span class="sr-only">Not yet: </span>Ready to search</p></div></li></ol>
+      </section>
+      <div class="col" style="gap: 8px">
+        <a class="btn primary" href="#" style="width: 100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>Upload a new copy</a>
+        <div class="row" style="gap: 8px"><button class="btn secondary" type="button" style="flex: 1" aria-describedby="tk-retry-why-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><a class="btn ghost" href="#" style="flex: 1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open file</a></div>
+        <p class="tiny muted" id="tk-retry-why-1">Trying again with the same file will fail again until the password is gone.</p>
+      </div>
+      <details class="details">
+        <summary><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary>
+        <div class="db col" style="gap: 12px">
+          <dl class="kv" style="grid-template-columns: 110px minmax(0,1fr); font-size: 13px"><dt>Task id</dt><dd><div class="tk-idrow"><span class="mono">b93f0e27-6c4d-4a18-8e5b-1f7a2c9d0e63</span><button class="tk-copy" type="button" aria-label="Copy task id"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div></dd><dt>From</dt><dd>document_processing<br><div class="tk-idrow"><span class="mono">4d8a1c6e-2f37-49b0-a5e1-c0b9f3e7d218</span><button class="tk-copy" type="button" aria-label="Copy source id"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button></div></dd><dt>Status</dt><dd class="mono" style="font-size: 12px">failed · source: failed</dd><dt>Outcome</dt><dd class="mono" style="font-size: 12px">extraction_failed</dd><dt>Reason code</dt><dd class="mono" style="font-size: 12px">encrypted_pdf</dd><dt>Version</dt><dd class="num">6</dd><dt>Attempts</dt><dd class="num">1</dd><dt>Created</dt><dd>26 Nov 2026, 10:41:03</dd><dt>Updated</dt><dd>26 Nov 2026, 10:42:19</dd></dl>
+          <p class="tiny muted">For support. You don't need these to use Aura.</p>
+        </div>
+      </details>
+    </div>
+  </aside></div></div>
+      </div>
+      <p class="note">Reason in plain words, numbered next steps and the failed step marked in the timeline. The fix for a password-protected file happens elsewhere, so the primary action is that fix: Upload a new copy (Library › Files upload). Try again is secondary, with a line saying it fails until the password is gone. Full page: W2TaskFailed.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">LONG · REASON CLAMPS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 6px"><b>Couldn't finish: the calendar connection expired</b><p style="display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden">Aura was reading this week's events from your Google Calendar when the connection expired. The summary step had nothing to work with, so the workflow stopped before sending anything. Nothing was sent to anyone, and the draft summary was not saved.</p><button class="tk-collapse" type="button" aria-expanded="false" style="color: inherit; text-decoration: underline">Show full reason</button></div></div>
+      <div class="tk-fix"><b>What you can do</b><ol><li>Reconnect your calendar in Settings › Connections.</li><li>Come back here and try again.</li></ol></div></div>
+        <div class="aura dark tk-side"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 6px"><b>Couldn't finish: the calendar connection expired</b><p style="display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden">Aura was reading this week's events from your Google Calendar when the connection expired. The summary step had nothing to work with, so the workflow stopped before sending anything. Nothing was sent to anyone, and the draft summary was not saved.</p><button class="tk-collapse" type="button" aria-expanded="false" style="color: inherit; text-decoration: underline">Show full reason</button></div></div>
+      <div class="tk-fix"><b>What you can do</b><ol><li>Reconnect your calendar in Settings › Connections.</li><li>Come back here and try again.</li></ol></div></div>
+      </div>
+      <p class="note">Three lines, then "Show full reason". The fix steps never clamp.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · TRYING AGAIN HELPS (TIMEOUT)</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b">
+      <div class="row" style="gap: 12px; align-items: flex-start"><div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><div class="grow col" style="gap: 6px"><p class="small muted">Research · started today 09:12</p><h2 style="font-size: 18px; font-weight: 700">Compare e-bike insurance</h2><div class="row" style="gap: 8px"><span class="pill bad">Failed</span><span class="small muted">Failed at step 3 of 5</span></div></div></div>
+      <div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div><b>Couldn't finish: the websites took too long to answer</b>Three of the sites Aura was reading didn't respond in time. This usually passes by itself.</div></div>
+      <div class="tk-fix"><b>What you can do</b><ol><li>Try again. This fixes it most of the time.</li><li>If it fails again, wait a few minutes and try once more.</li></ol></div>
+      <section class="col" style="gap: 10px" aria-label="Steps"><h3 class="dlabel">STEPS</h3><ol class="tk-tl"><li class="d"><span class="tk-m done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><div><p class="st"><span class="sr-only">Done: </span>Planning the search</p><p class="sm">09:12</p></div></li><li class="d"><span class="tk-m done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><div><p class="st"><span class="sr-only">Done: </span>Searching the web</p><p class="sm">09:13 · 14 results found</p></div></li><li class=""><span class="tk-m fail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span><div><p class="st"><span class="sr-only">Failed: </span>Reading sources</p><p class="sm">09:19 · sites didn't answer in time</p></div></li><li class="todo"><span class="tk-m"></span><div><p class="st"><span class="sr-only">Not yet: </span>Checking the facts</p></div></li><li class="todo"><span class="tk-m"></span><div><p class="st"><span class="sr-only">Not yet: </span>Writing the report</p></div></li></ol></section>
+      <div class="col" style="gap: 8px"><button class="btn primary" type="button" style="width: 100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><a class="btn secondary" href="#" style="width: 100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open research</a></div>
+    </div></div></div>
+        <div class="aura dark tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b">
+      <div class="row" style="gap: 12px; align-items: flex-start"><div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><div class="grow col" style="gap: 6px"><p class="small muted">Research · started today 09:12</p><h2 style="font-size: 18px; font-weight: 700">Compare e-bike insurance</h2><div class="row" style="gap: 8px"><span class="pill bad">Failed</span><span class="small muted">Failed at step 3 of 5</span></div></div></div>
+      <div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div><b>Couldn't finish: the websites took too long to answer</b>Three of the sites Aura was reading didn't respond in time. This usually passes by itself.</div></div>
+      <div class="tk-fix"><b>What you can do</b><ol><li>Try again. This fixes it most of the time.</li><li>If it fails again, wait a few minutes and try once more.</li></ol></div>
+      <section class="col" style="gap: 10px" aria-label="Steps"><h3 class="dlabel">STEPS</h3><ol class="tk-tl"><li class="d"><span class="tk-m done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><div><p class="st"><span class="sr-only">Done: </span>Planning the search</p><p class="sm">09:12</p></div></li><li class="d"><span class="tk-m done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><div><p class="st"><span class="sr-only">Done: </span>Searching the web</p><p class="sm">09:13 · 14 results found</p></div></li><li class=""><span class="tk-m fail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span><div><p class="st"><span class="sr-only">Failed: </span>Reading sources</p><p class="sm">09:19 · sites didn't answer in time</p></div></li><li class="todo"><span class="tk-m"></span><div><p class="st"><span class="sr-only">Not yet: </span>Checking the facts</p></div></li><li class="todo"><span class="tk-m"></span><div><p class="st"><span class="sr-only">Not yet: </span>Writing the report</p></div></li></ol></section>
+      <div class="col" style="gap: 8px"><button class="btn primary" type="button" style="width: 100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><a class="btn secondary" href="#" style="width: 100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open research</a></div>
+    </div></div></div>
+      </div>
+      <p class="note">When the cause passes by itself (sites too slow, a short outage), nothing needs fixing elsewhere, so Try again is the one primary action and Open research is secondary. Rule: the primary button is always the thing most likely to make the task succeed.</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Live updates</h2><span class="rid">TASK-10</span><span class="small muted">banner in /tasks/:id</span></div>
+    <div class="tk-cell">
+      <p class="lbl">LOADING · RECONNECTING</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span></div></div><div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><div class="col" style="gap: 6px"><div><b>Reconnecting…</b>Live updates paused for a moment. What you see may be a few seconds old.</div></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+        <div class="aura dark tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span></div></div><div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><div class="col" style="gap: 6px"><div><b>Reconnecting…</b>Live updates paused for a moment. What you see may be a few seconds old.</div></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+      </div>
+      <p class="note">Was: "reconnecting; authoritative refresh is in progress". Shown after 3s without updates, never flashes.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · CONNECTION LOST</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span></div></div><div class="banner warn" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l20 20"/><path d="M5.8 5.8A7 7 0 0 0 7 19h10.5a4.5 4.5 0 0 0 2.4-.7"/><path d="M21.7 15.3A4.5 4.5 0 0 0 17.5 10h-1.3A7 7 0 0 0 9.5 5.2"/></svg><div class="col" style="gap: 6px"><div><b>Live updates are paused</b>Aura refreshes this task by itself until the connection is back. Nothing you need to do.</div></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+        <div class="aura dark tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span></div></div><div class="banner warn" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l20 20"/><path d="M5.8 5.8A7 7 0 0 0 7 19h10.5a4.5 4.5 0 0 0 2.4-.7"/><path d="M21.7 15.3A4.5 4.5 0 0 0 17.5 10h-1.3A7 7 0 0 0 9.5 5.2"/></svg><div class="col" style="gap: 6px"><div><b>Live updates are paused</b>Aura refreshes this task by itself until the connection is back. Nothing you need to do.</div></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+      </div>
+      <p class="note">Was: "Live updates are reconnecting" (disconnected).</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · MISSED OR BROKEN UPDATES</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span></div></div><div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><div class="col" style="gap: 6px"><div><b>Catching up</b>Some updates were missed, so Aura is reloading this task.</div></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+        <div class="aura dark tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span></div></div><div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><div class="col" style="gap: 6px"><div><b>Catching up</b>Some updates were missed, so Aura is reloading this task.</div></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+      </div>
+      <p class="note">Was: "reconciling after a cursor gap" and "recovering from an invalid event". Both become one plain message.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">SUCCESS · BANNER CLEARS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span><span class="pill ok">Live</span></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+        <div class="aura dark tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span><span class="pill ok">Live</span></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+      </div>
+      <p class="note">When updates flow again the banner goes away and a small Live pill shows for running tasks. No toast.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">NO PERMISSION · SIGNED OUT</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span></div></div><div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div class="col" style="gap: 6px"><div><b>Sign in for live updates</b>You were signed out, so this task stopped updating. The work itself keeps going.</div><div class="row"><a class="btn secondary sm" href="#">Sign in</a></div></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+        <div class="aura dark tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b"><div class="col" style="gap: 6px"><p class="small muted">Research · started today 14:05</p><h2 style="font-size: 18px; font-weight: 700">Best e-bikes under €2,000</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span><span class="small muted">Step 3 of 5</span></div></div><div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div class="col" style="gap: 6px"><div><b>Sign in for live updates</b>You were signed out, so this task stopped updating. The work itself keeps going.</div><div class="row"><a class="btn secondary sm" href="#">Sign in</a></div></div></div><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Research progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div></div></div>
+      </div>
+      <p class="note">Was: "Signed out. Live task updates require sign-in."</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Source not available</h2><span class="rid">TASK-11</span><span class="small muted">inline on /tasks/:id</span></div>
+    <div class="tk-cell">
+      <p class="lbl">ERROR · SOURCE DELETED</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="row" style="gap: 10px; align-items: flex-start; font-size: 14px" role="status"><span class="muted" style="display: inline-flex; margin-top: 2px"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><div class="col" style="gap: 4px"><p>The file this task was reading has been deleted, so there's nothing to open.</p></div></div></div>
+        <div class="aura dark tk-side"><div class="row" style="gap: 10px; align-items: flex-start; font-size: 14px" role="status"><span class="muted" style="display: inline-flex; margin-top: 2px"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><div class="col" style="gap: 4px"><p>The file this task was reading has been deleted, so there's nothing to open.</p></div></div></div>
+      </div>
+      <p class="note">Takes the place of the Open button.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · NO PAGE OF ITS OWN</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="row" style="gap: 10px; align-items: flex-start; font-size: 14px" role="status"><span class="muted" style="display: inline-flex; margin-top: 2px"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><div class="col" style="gap: 4px"><p>Workflow runs don't open from here. Find this run under Friday wrap-up › Run history.</p><a class="small" href="#">Go to Workflows</a></div></div></div>
+        <div class="aura dark tk-side"><div class="row" style="gap: 10px; align-items: flex-start; font-size: 14px" role="status"><span class="muted" style="display: inline-flex; margin-top: 2px"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><div class="col" style="gap: 4px"><p>Workflow runs don't open from here. Find this run under Friday wrap-up › Run history.</p><a class="small" href="#">Go to Workflows</a></div></div></div>
+      </div>
+      <p class="note">Workflow runs, briefings and memory refreshes that can't be linked directly point to where they live instead. Was: "recovery remains available through its owning service".</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · UNKNOWN SOURCE</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="row" style="gap: 10px; align-items: flex-start; font-size: 14px" role="status"><span class="muted" style="display: inline-flex; margin-top: 2px"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><div class="col" style="gap: 4px"><p>Aura can't find where this task came from. It may have been removed.</p></div></div></div>
+        <div class="aura dark tk-side"><div class="row" style="gap: 10px; align-items: flex-start; font-size: 14px" role="status"><span class="muted" style="display: inline-flex; margin-top: 2px"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><div class="col" style="gap: 4px"><p>Aura can't find where this task came from. It may have been removed.</p></div></div></div>
+      </div>
+      <p class="note">Was: "The source detail route is unavailable until the owning service provides a verified route."</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Signed out</h2><span class="rid">TASK-12</span><span class="small muted">/tasks (401)</span></div>
+    <div class="tk-cell">
+      <p class="lbl">NO PERMISSION · SIGN-IN PROMPT</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="empty" style="border-style: solid" role="status"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><h3>You're signed out</h3><p>Sign in to see what Aura is working on. Work that already started keeps going.</p><div class="row"><a class="btn primary" href="#">Sign in</a></div><p class="tiny muted">You'll come back to Tasks after signing in.</p></div></div>
+        <div class="aura dark tk-side"><div class="empty" style="border-style: solid" role="status"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><h3>You're signed out</h3><p>Sign in to see what Aura is working on. Work that already started keeps going.</p><div class="row"><a class="btn primary" href="#">Sign in</a></div><p class="tiny muted">You'll come back to Tasks after signing in.</p></div></div>
+      </div>
+      <p class="note">Replaces the list. Full page: W2TaskGone (top frame).</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · SIGNED OUT WHILE A TASK WAS OPEN</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div class="col" style="gap: 6px"><div><b>You're signed out</b>Sign in to keep seeing this task. It keeps running.</div><div class="row"><a class="btn secondary sm" href="#">Sign in</a></div></div></div></div>
+        <div class="aura dark tk-side"><div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div class="col" style="gap: 6px"><div><b>You're signed out</b>Sign in to keep seeing this task. It keeps running.</div><div class="row"><a class="btn secondary sm" href="#">Sign in</a></div></div></div></div>
+      </div>
+      <p class="note">Was: "Signed out. Sign in again to view the Task Center." Sign in returns to the same page.</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Task not found</h2><span class="rid">TASK-13</span><span class="small muted">/tasks/:badId</span></div>
+    <div class="tk-cell">
+      <p class="lbl">ERROR · NO LONGER EXISTS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div style="display: block"><aside class="drawer" aria-labelledby="tk-nf-l48">
+    <div class="drawer-h">
+      <a class="btn ghost sm tk-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Tasks</a>
+      <span class="dlabel tk-close">TASK</span>
+      <a class="more tk-close" href="#" aria-label="Close task details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+    </div>
+    <div class="drawer-b">
+      <div class="empty" style="border-style: solid">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></div>
+        <h3 id="tk-nf-l48" tabindex="-1">This task no longer exists</h3>
+        <p>It may have been cleared after it finished, or the link is wrong.</p>
+        <div class="row"><a class="btn secondary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to tasks</a></div>
+      </div>
+    </div>
+  </aside></div></div>
+        <div class="aura dark tk-side"><div style="display: block"><aside class="drawer" aria-labelledby="tk-nf-d48">
+    <div class="drawer-h">
+      <a class="btn ghost sm tk-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Tasks</a>
+      <span class="dlabel tk-close">TASK</span>
+      <a class="more tk-close" href="#" aria-label="Close task details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+    </div>
+    <div class="drawer-b">
+      <div class="empty" style="border-style: solid">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></div>
+        <h3 id="tk-nf-d48" tabindex="-1">This task no longer exists</h3>
+        <p>It may have been cleared after it finished, or the link is wrong.</p>
+        <div class="row"><a class="btn secondary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to tasks</a></div>
+      </div>
+    </div>
+  </aside></div></div>
+      </div>
+      <p class="note">Was: a generic error with Retry. Now: no Retry (it wouldn't help), Back to tasks. Full page: W2TaskGone (bottom frame).</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Task detail on a phone</h2><span class="rid">TASK-14</span><span class="small muted">/tasks/:id (phone)</span></div>
+    <div class="tk-cell">
+      <p class="lbl">LOADING</p>
+      <div class="tk-pair phone">
+        <div class="aura tk-side ph"><div class="tk det"><aside class="drawer" aria-busy="true" aria-label="Loading task">
+    <div class="drawer-h">
+      <a class="btn ghost sm tk-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Tasks</a>
+      <span class="dlabel tk-close">TASK</span>
+      <a class="more tk-close" href="#" aria-label="Close task details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+    </div>
+    <div class="drawer-b">
+      <div class="row" style="gap: 12px; align-items: flex-start"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 40%; height: 10px"></div><div class="sk" style="width: 75%; height: 16px"></div><div class="sk" style="width: 30%; height: 20px; border-radius: 999px"></div></div></div>
+      <div class="sk" style="height: 6px"></div>
+      <div class="col" style="gap: 14px"><div class="row" style="gap: 12px"><div class="sk" style="width: 24px; height: 24px; border-radius: 999px"></div><div class="sk" style="width: 50%"></div></div><div class="row" style="gap: 12px"><div class="sk" style="width: 24px; height: 24px; border-radius: 999px"></div><div class="sk" style="width: 42%"></div></div><div class="row" style="gap: 12px"><div class="sk" style="width: 24px; height: 24px; border-radius: 999px"></div><div class="sk" style="width: 58%"></div></div><div class="row" style="gap: 12px"><div class="sk" style="width: 24px; height: 24px; border-radius: 999px"></div><div class="sk" style="width: 36%"></div></div></div>
+      <p class="sr-only" role="status">Loading task</p>
+    </div>
+  </aside></div></div>
+        <div class="aura dark tk-side ph"><div class="tk det"><aside class="drawer" aria-busy="true" aria-label="Loading task">
+    <div class="drawer-h">
+      <a class="btn ghost sm tk-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Tasks</a>
+      <span class="dlabel tk-close">TASK</span>
+      <a class="more tk-close" href="#" aria-label="Close task details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+    </div>
+    <div class="drawer-b">
+      <div class="row" style="gap: 12px; align-items: flex-start"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 40%; height: 10px"></div><div class="sk" style="width: 75%; height: 16px"></div><div class="sk" style="width: 30%; height: 20px; border-radius: 999px"></div></div></div>
+      <div class="sk" style="height: 6px"></div>
+      <div class="col" style="gap: 14px"><div class="row" style="gap: 12px"><div class="sk" style="width: 24px; height: 24px; border-radius: 999px"></div><div class="sk" style="width: 50%"></div></div><div class="row" style="gap: 12px"><div class="sk" style="width: 24px; height: 24px; border-radius: 999px"></div><div class="sk" style="width: 42%"></div></div><div class="row" style="gap: 12px"><div class="sk" style="width: 24px; height: 24px; border-radius: 999px"></div><div class="sk" style="width: 58%"></div></div><div class="row" style="gap: 12px"><div class="sk" style="width: 24px; height: 24px; border-radius: 999px"></div><div class="sk" style="width: 36%"></div></div></div>
+      <p class="sr-only" role="status">Loading task</p>
+    </div>
+  </aside></div></div>
+      </div>
+      <p class="note">Full page with ← Tasks; same skeleton.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR</p>
+      <div class="tk-pair phone">
+        <div class="aura tk-side ph"><div class="tk det"><aside class="drawer" aria-label="Task">
+    <div class="drawer-h">
+      <a class="btn ghost sm tk-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Tasks</a>
+      <span class="dlabel tk-close">TASK</span>
+      <a class="more tk-close" href="#" aria-label="Close task details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+    </div>
+    <div class="drawer-b"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load this task</b>If it was running, it still is. Nothing was lost.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div>
+  </aside></div></div>
+        <div class="aura dark tk-side ph"><div class="tk det"><aside class="drawer" aria-label="Task">
+    <div class="drawer-h">
+      <a class="btn ghost sm tk-back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Tasks</a>
+      <span class="dlabel tk-close">TASK</span>
+      <a class="more tk-close" href="#" aria-label="Close task details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+    </div>
+    <div class="drawer-b"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load this task</b>If it was running, it still is. Nothing was lost.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div>
+  </aside></div></div>
+      </div>
+      <p class="note">Same message; ← Tasks always works.</p>
+    </div><div class="tk-cell"><p class="lbl">SUCCESS · LONG</p><p class="tk-na">Full page with back and normal page scroll: W2TaskDetailPhone. Long step lists collapse as on desktop; Advanced stays at the bottom.</p></div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":6314}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
