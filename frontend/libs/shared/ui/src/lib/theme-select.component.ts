@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { SegmentedComponent, type AuraSegmentedOption } from './segmented.component';
 
+let nextId = 0;
+
 export type ThemePreference = 'system' | 'light' | 'dark';
 
 /**
@@ -54,7 +56,7 @@ export class ThemeSelectComponent {
   @Input({ required: true }) value: ThemePreference = 'system';
   @Input() variant: 'segmented' | 'cards' = 'segmented';
   @Input() label = 'Theme';
-  @Input() name = `aura-theme-${Math.random().toString(36).slice(2, 9)}`;
+  @Input() name = `aura-theme-${nextId++}`;
   @Output() readonly preferenceChange = new EventEmitter<ThemePreference>();
   readonly segmentOptions: ReadonlyArray<AuraSegmentedOption> = [
     { value: 'system', label: 'Auto', icon: 'monitor' },
