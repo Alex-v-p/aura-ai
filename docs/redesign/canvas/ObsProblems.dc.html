@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory, Problems</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.obs-app{min-height:860px;background:var(--canvas);display:flex;flex-direction:column;position:relative}
+.obs-head{display:flex;align-items:center;gap:28px;height:64px;padding:0 32px;border-bottom:1px solid var(--border);background:var(--surface)}
+.obs-brand{display:flex;align-items:center;gap:10px;color:var(--text)}
+.obs-brand .brand-mark svg{width:16px;height:16px}
+.obs-brand b{display:block;font-size:16px;line-height:1.2}
+.obs-brand .sub{display:block;font-size:12px;color:var(--text-muted);line-height:1.2}
+.obs-tabs{display:flex;gap:2px;align-self:stretch}
+.obs-tab{display:inline-flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:500;color:var(--text-muted);border-bottom:2px solid transparent}
+.obs-tab svg{width:16px;height:16px}
+.obs-tab.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.obs-tab:focus-visible,.obs-bnav a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.obs-tab .count,.obs-bnav .count{font-size:11px;font-weight:700;background:var(--danger-surface);color:var(--danger-text);border-radius:999px;padding:0 7px;line-height:18px}
+.obs-meta{margin-left:auto;display:flex;align-items:center;gap:12px}
+.obs-bnav{display:none}
+.tip{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text-muted);cursor:pointer;list-style:none}
+.tip svg{width:15px;height:15px}
+details.tipd > summary{list-style:none}
+details.tipd > summary::-webkit-details-marker{display:none}
+.tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
+.tipbox li{margin:4px 0}
+@container (max-width: 760px){
+ .obs-head{padding:0 16px;gap:12px;height:56px}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub,.obs-meta .avatar{display:none}
+ .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
+ .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
+ .obs-bnav a.on{color:var(--accent-text)}
+ .obs-bnav svg{width:22px;height:22px}
+ .obs-bnav .count{position:absolute;top:0;right:10px}
+ .obs-app{min-height:812px}
+}
+.split2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:24px;align-items:start}
+.grp-h{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.grp-h:first-child{border-top:0}
+.grp-h h3{font-size:14px;font-weight:650}
+.prow{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--border);color:var(--text);min-height:56px}
+.prow:hover{background:var(--surface-subtle)}
+.prow.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.prow .t{font-size:14px;font-weight:600}
+.prow .s{font-size:13px;color:var(--text-muted)}
+.prow:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.panel-h{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.panel-h h2{font-size:20px;font-weight:700;line-height:1.25}
+.panel-sec{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:12px}
+.panel-sec:last-child{border-bottom:0}
+.panel-sec h3{font-size:15px;font-weight:650}
+.steps{display:flex;flex-direction:column}
+.step{display:grid;grid-template-columns:28px minmax(0,1fr) 64px;gap:12px;align-items:start;padding:10px 0;position:relative}
+.step .dot{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:var(--success-surface);color:var(--success-text);position:relative;z-index:1}
+.step .dot svg{width:14px;height:14px}
+.step .dot.bad{background:var(--danger-surface);color:var(--danger-text)}
+.step .dot.skip{background:var(--surface-sunken);color:var(--text-muted)}
+.step::before{content:'';position:absolute;left:11px;top:0;bottom:0;width:2px;background:var(--border)}
+.step:first-child::before{top:20px}
+.step:last-child::before{bottom:calc(100% - 20px)}
+.step .dur{text-align:right;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.step .barw{height:6px;border-radius:999px;background:var(--surface-sunken);margin-top:6px;overflow:hidden}
+.step .barw span{display:block;height:100%;background:var(--success)}
+.step.fail .barw span{background:var(--danger)}
+.step-open{margin-top:8px;padding:12px 14px;border-radius:var(--r-sm);background:var(--danger-surface);color:var(--danger-text);font-size:13px}
+.gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-subtle)}
+.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sel-box{height:36px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:14px;padding:0 10px}
+@container (max-width: 760px){
+ .split2{grid-template-columns:minmax(0,1fr)}
+ .btn,.chip,.sel-box{min-height:44px}
+}
+.tabs{overflow-y:hidden}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="obs-app">
+<header class="obs-head">
+  <a class="obs-brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span><span><b>Aura Observatory</b><span class="sub">How Aura is doing</span></span></a>
+  <nav class="obs-tabs" aria-label="Observatory">
+    <a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a>
+    <a class="obs-tab on" href="#" aria-current="page" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a>
+    <a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a>
+    <a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a>
+  </nav>
+  <div class="obs-meta">
+    <span class="pill ok upd">Working</span>
+    <span class="small muted upd">Updated 2 min ago</span>
+    <button class="btn secondary sm" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg><span class="hide-m">Refresh</span></button>
+    <a class="avatar" href="#" aria-label="Account: Owner">O</a>
+  </div>
+</header>
+
+<div class="page wide">
+  <div class="ph">
+    <div><h1>Problems</h1><p>Answers that failed or were slow, and alerts that need a look.</p></div>
+    <div class="filters">
+      <label for="when" class="small" style="font-weight: 600">When</label>
+      <select id="when" class="sel-box"><option>Today</option><option>Last 7 days</option><option>Last 30 days</option><option>Pick dates…</option></select>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="Kind of problem">
+    <button class="tab on" role="tab" aria-selected="true" type="button">Failed <span class="pill bad plain">3</span></button>
+    <button class="tab" role="tab" aria-selected="false" type="button">Slow <span class="pill neutral plain">5</span></button>
+    <button class="tab" role="tab" aria-selected="false" type="button">Alerts <span class="pill warn plain">2</span></button>
+    <button class="tab" role="tab" aria-selected="false" type="button">Incidents <span class="pill neutral plain">0</span></button>
+  </div>
+
+  <div class="split2">
+    <section class="col" style="gap: 12px" aria-label="Failed answers today">
+      <div class="list" style="gap: 0">
+        <div class="grp-h"><div class="ico bad" style="width: 28px; height: 28px; flex-basis: 28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><h3 class="grow">The model took too long to reply</h3><span class="small muted num">2 today</span></div>
+        <a class="prow sel" href="#" aria-current="true">
+          <div class="grow"><p class="t">Reply failed in "Energy contract comparison"</p><p class="s">10:42 · chat · <span class="mono">qwen3:8b</span> · stopped after 30 s</p></div>
+          <span class="pill bad">Failed</span>
+        </a>
+        <a class="prow" href="#">
+          <div class="grow"><p class="t">Reply failed in "Summarise the board minutes"</p><p class="s">09:15 · chat · <span class="mono">qwen3:8b</span> · stopped after 30 s</p></div>
+          <span class="pill bad">Failed</span>
+        </a>
+        <div class="grp-h"><div class="ico bad" style="width: 28px; height: 28px; flex-basis: 28px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></div><h3 class="grow">A tool stopped working</h3><span class="small muted num">1 today</span></div>
+        <a class="prow" href="#">
+          <div class="grow"><p class="t">Research step failed in "Best e-bikes under €2,000"</p><p class="s">08:03 · research · web page reader · after 12 s</p></div>
+          <span class="pill bad">Failed</span>
+        </a>
+      </div>
+      <p class="small muted">Grouped by kind of error. Each group's raw name (for example <span class="mono">model_timeout</span>) is under Advanced on the run.</p>
+      <a class="btn ghost sm" href="#" style="align-self: flex-start">See all runs<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+      <p class="tiny muted" style="margin-top: -8px">The full list, with filters for status, part of Aura, model, deployment and date.</p>
+    </section>
+
+    <article class="panel" aria-labelledby="run-title">
+      <div class="panel-h">
+        <div class="row between"><span class="pill bad">Failed</span><button class="iconbtn" type="button" aria-label="Close details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+        <h2 id="run-title">Reply failed: the model took too long</h2>
+        <p class="small muted">Today 10:42 · chat "Energy contract comparison" · took 30.4 s</p>
+      </div>
+
+      <section class="panel-sec" aria-labelledby="wh">
+        <h3 id="wh">What happened</h3>
+        <p style="font-size: 14px">Aura searched your files and found 4 that matched. It then asked <span class="mono">qwen3:8b</span> to write the answer, but no reply came within 30 seconds, so Aura stopped. The chat showed an error instead of an answer.</p>
+        <p class="small muted">The same thing happened once more today, 09:15. Related alert: <a href="#">Slow answers in the last hour</a>.</p>
+      </section>
+
+      <section class="panel-sec" aria-labelledby="st">
+        <div class="sec-h"><h3 id="st">Steps</h3><span class="small muted">4 steps · 30.4 s in total</span></div>
+        <ol class="steps" style="list-style: none; margin: 0; padding: 0">
+          <li class="step"><span class="dot" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4 10-10"/></svg></span><div><p style="font-size: 14px; font-weight: 600">Searched your files <span class="sr-only">done</span></p><p class="small muted">Found 4 matches, including "Rental contract.pdf"</p><div class="barw"><span style="width: 3%"></span></div></div><span class="dur">0.6 s</span></li>
+          <li class="step"><span class="dot" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4 10-10"/></svg></span><div><p style="font-size: 14px; font-weight: 600">Used a tool: search memory <span class="sr-only">done</span></p><p class="small muted">1 saved fact used</p><div class="barw"><span style="width: 2%"></span></div></div><span class="dur">0.3 s</span></li>
+          <li class="step fail"><span class="dot bad" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></span><div><p style="font-size: 14px; font-weight: 600">Writing the answer <span class="pill bad" style="margin-left: 6px">Failed here</span></p><p class="small muted">Model <span class="mono">qwen3:8b</span> · 0 words written</p><div class="barw"><span style="width: 96%"></span></div>
+            <div class="step-open"><b>No reply from the model in time.</b> Aura waits up to 30 seconds. The exact error message is not recorded yet, only the kind of error.</div></div><span class="dur" style="color: var(--danger-text)">29.5 s</span></li>
+          <li class="step"><span class="dot skip" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></span><div><p style="font-size: 14px; font-weight: 600">Follow-up work <span class="pill neutral" style="margin-left: 6px">Skipped</span></p><p class="small muted">Not started because the answer failed</p></div><span class="dur muted">–</span></li>
+        </ol>
+        <details class="details"><summary>Show all steps</summary><div class="db">The full step tree (12 records), with trace and span IDs, parent links and how complete the record is. Trace <span class="mono">7f3a…c21e</span>.</div></details>
+      </section>
+
+      <section class="panel-sec" aria-labelledby="dt">
+        <h3 id="dt">Details</h3>
+        <dl class="kv"><dt>Recorded</dt><dd>12 records, 1 partial</dd><dt>Part of Aura</dt><dd>Chat answers</dd><dt>Deployment</dt><dd>Home server, Nov 24 update</dd></dl>
+        <div class="gap"><div class="row between"><p style="font-weight: 600; font-size: 14px">Logs</p><span class="pill neutral">Not collected yet</span></div><p class="tiny muted" style="margin-top: 4px">Needs backend work: Aura doesn't send log lines to the Observatory yet.</p></div>
+        <details class="details"><summary>Advanced</summary><div class="db"><p>Error kind: <span class="mono">model_timeout</span> · Run status: <span class="mono">failed</span></p><p>Run <span class="mono">run_01JD8K2V6Q</span> · evidence manifests (3), completeness reasons</p></div></details>
+      </section>
+
+      <section class="panel-sec">
+        <div class="row wrap" style="gap: 12px"><button class="btn primary" type="button">Compare with a good run</button><a class="small" href="#">Open this chat in Aura</a></div>
+        <p class="tiny muted">Picks a recent run that worked, with the same model and part of Aura.</p>
+      </section>
+    </article>
+  </div>
+</div>
+
+<nav class="obs-bnav" aria-label="Observatory">
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a>
+  <a class="on" href="#" aria-current="page" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a>
+</nav>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1540}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
