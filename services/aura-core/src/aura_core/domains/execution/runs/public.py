@@ -9,6 +9,7 @@ from aura_core.domains.execution.runs.models import (
     WorkflowAgentRunResult,
     WorkflowRunLineage,
 )
+from aura_core.domains.execution.runs.payloads import message_payload, run_payload
 from aura_core.domains.execution.runs.ports import (
     ChatCompletionPort,
     ChatMessage,
@@ -26,8 +27,6 @@ from aura_core.domains.execution.runs.repository import (
 from aura_core.domains.execution.runs.service import (
     RunCoordinator,
     RunCoordinatorWorkflowAdapter,
-    message_payload,
-    run_payload,
 )
 
 __all__ = [

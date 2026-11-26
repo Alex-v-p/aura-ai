@@ -1448,6 +1448,7 @@ modules:
   dependencies:
   - aura-core.domains.execution.runs.dto
   - aura-core.domains.execution.runs.models
+  - aura-core.domains.execution.runs.payloads
   - aura-core.domains.execution.runs.ports
   - aura-core.domains.execution.runs.repository
   - aura-core.domains.execution.runs.service
@@ -1463,6 +1464,15 @@ modules:
   - aura-core.domains.execution.runs.models
   - aura-core.domains.execution.runs.persistence
   - aura-core.domains.interaction.conversations.dto
+- id: aura-core.domains.execution.runs.payloads
+  root: services/aura-core/src/aura_core/domains/execution/runs/payloads.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/domains/execution/runs/payloads.py
+  python_modules:
+  - aura_core.domains.execution.runs.payloads
+  dependencies:
+  - aura-core.domains.execution.runs.dto
+  - aura-core.domains.interaction.conversations.public
 - id: aura-core.domains.execution.runs.service
   root: services/aura-core/src/aura_core/domains/execution/runs/service.py
   kind: python
@@ -1474,6 +1484,7 @@ modules:
   - aura-core.domains.execution.runs.dto
   - aura-core.domains.execution.runs.events
   - aura-core.domains.execution.runs.models
+  - aura-core.domains.execution.runs.payloads
   - aura-core.domains.execution.runs.ports
   - aura-core.domains.interaction.conversations.public
   - aura-core.domains.interaction.research-delivery.public
@@ -2230,13 +2241,21 @@ modules:
   - aura_core.platform.readiness
   dependencies:
   - aura-core.bootstrap.health
+- id: aura-core.platform.telemetry-research
+  root: services/aura-core/src/aura_core/platform/telemetry_research.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/platform/telemetry_research.py
+  python_modules:
+  - aura_core.platform.telemetry_research
+  dependencies: []
 - id: aura-core.platform.telemetry
   root: services/aura-core/src/aura_core/platform/telemetry.py
   kind: python
   public_api: services/aura-core/src/aura_core/platform/telemetry.py
   python_modules:
   - aura_core.platform.telemetry
-  dependencies: []
+  dependencies:
+  - aura-core.platform.telemetry-research
 - id: aura-core.providers.models.ollama.adapter
   root: services/aura-core/src/aura_core/providers/models/ollama/adapter.py
   kind: python
