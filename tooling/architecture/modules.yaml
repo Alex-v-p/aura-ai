@@ -827,6 +827,18 @@ modules:
   - aura-core.platform.database.base
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
+- id: aura-core.bootstrap.outbox-subjects
+  root: services/aura-core/src/aura_core/bootstrap/outbox_subjects.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/bootstrap/outbox_subjects.py
+  python_modules:
+  - aura_core.bootstrap.outbox_subjects
+  dependencies:
+  - aura-core.domains.automation.notifications
+  - aura-core.domains.automation.reminders
+  - aura-core.domains.execution.tasks.contracts
+  - aura-core.domains.knowledge.memory.public
+  - aura-core.platform.outbox
 - id: aura-core.bootstrap.reminder_uow
   root: services/aura-core/src/aura_core/bootstrap/reminder_uow.py
   kind: python
@@ -1981,6 +1993,7 @@ modules:
   - aura-core.bootstrap.health
   - aura-core.bootstrap.memory-uow
   - aura-core.bootstrap.notification_uow
+  - aura-core.bootstrap.outbox-subjects
   - aura-core.bootstrap.reminder_uow
   - aura-core.bootstrap.research-providers
   - aura-core.bootstrap.research-uow
@@ -2108,6 +2121,7 @@ modules:
   - aura-core.bootstrap.document-uow
   - aura-core.bootstrap.memory-uow
   - aura-core.bootstrap.notification_uow
+  - aura-core.bootstrap.outbox-subjects
   - aura-core.bootstrap.reminder_uow
   - aura-core.bootstrap.research-providers
   - aura-core.bootstrap.research-uow

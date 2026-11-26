@@ -16,6 +16,7 @@ from aura_core.bootstrap.conversation_uow import SqlConversationStore
 from aura_core.bootstrap.document_uow import SqlDocumentCommandSink, document_service
 from aura_core.bootstrap.health import ReadinessService
 from aura_core.bootstrap.notification_uow import notification_repository, notification_service
+from aura_core.bootstrap.outbox_subjects import CORE_STREAM_SUBJECTS
 from aura_core.bootstrap.reminder_uow import reminder_repository, reminder_service
 from aura_core.bootstrap.research_providers import load_research_provider_settings
 from aura_core.bootstrap.research_uow import research_service
@@ -37,12 +38,10 @@ from aura_core.domains.automation.briefings.public import (
 )
 from aura_core.domains.automation.notifications.public import (
     NOTIFICATION_COMPONENT,
-    NOTIFICATION_TOPIC,
     NotificationApplicationService,
     NotificationRepository,
 )
 from aura_core.domains.automation.reminders.public import (
-    REMINDER_TOPIC,
     ReminderApplicationService,
     ReminderRepository,
 )
@@ -97,10 +96,7 @@ from aura_core.platform.auth import (
 from aura_core.platform.database.engine import make_engine, session_factory
 from aura_core.platform.oidc import OidcClient
 from aura_core.platform.outbox import (
-    APPROVAL_EVENT_TOPIC,
-    ATTACHMENT_EVENT_TOPIC,
     RUN_RESUME_TOPIC,
-    WORKFLOW_WAKE_TOPIC,
     InMemoryOutbox,
     OutboxCommand,
     TransactionalOutboxTransport,
@@ -430,17 +426,7 @@ class AppState:
             self.store = self.sql_store
             self.nats = NatsOutbox(
                 self.settings.nats_url,
-                additional_subjects=(
-                    memory_public.MEMORY_PROCESSING_TOPIC,
-                    REMINDER_TOPIC,
-                    "aura.automation.reminder-series.v1",
-                    NOTIFICATION_TOPIC,
-                    APPROVAL_EVENT_TOPIC,
-                    RUN_RESUME_TOPIC,
-                    "aura.knowledge.documents.events.v1",
-                    ATTACHMENT_EVENT_TOPIC,
-                    WORKFLOW_WAKE_TOPIC,
-                ),
+                additional_subjects=CORE_STREAM_SUBJECTS,
                 metrics=self.metrics,
             )
             self.outbox = TransactionalOutboxTransport()
