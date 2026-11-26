@@ -106,6 +106,7 @@
 - 22:08 B2 deploy hardening (independently reviewed in-slice) MERGED: nginx CSP/security headers + loopback-only /health/ready, seccomp profiles derived by tracing (ADR-0022), one fail-closed Garage bootstrap script, deploy/images.env digest-pinned list, cached Dockerfiles, real healthchecks, Valkey password off argv, runbooks. Integration: only protected-paths fails.
 - 22:08 PUSH BLOCKER found: all 174 new commits carry the machine's work-domain git email (origin/dev uses the personal address). Asked Alex (via parent) A: leave history, HANDOFF gives rewrite commands; or B: authorize repo-local email + author rewrite of the unpushed branch. Default A meanwhile.
 - 22:10 Alex chose A on the author email ("A, I'll fix it"): history and git config untouched, no push; HANDOFF.md gets the exact PowerShell rewrite commands.
+- 22:20 Design and P0 sessions found idle mid-tool-call (both stopped ~22:20, around the 5-hour window reset); both nudged to continue.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
