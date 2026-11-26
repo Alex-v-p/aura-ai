@@ -15,7 +15,7 @@
 // (or a .mjs stub in hook tests). GITLEAKS_BASE (space-separated refs) replaces the branch-scan
 // bases. A config at scripts/gitleaks.toml is used when it exists.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const CLEAN = 0
@@ -74,7 +74,29 @@ const args = [
   root,
 ]
 
-const bin = process.env.GITLEAKS_BIN || 'gitleaks'
+/**
+ * The gitleaks binary: GITLEAKS_BIN, else `gitleaks` on PATH, else (Windows) a winget install, which
+ * puts gitleaks.exe under %LOCALAPPDATA%\Microsoft\WinGet (Links or Packages) without always
+ * updating the PATH of already-running processes.
+ */
+export function findGitleaks(env = process.env, platform = process.platform) {
+  if (env.GITLEAKS_BIN) return env.GITLEAKS_BIN
+  const onPath = spawnSync('gitleaks', ['version'], { stdio: 'ignore' })
+  if (!onPath.error) return 'gitleaks'
+  if (platform !== 'win32' || !env.LOCALAPPDATA) return 'gitleaks'
+  const winget = join(env.LOCALAPPDATA, 'Microsoft', 'WinGet')
+  const link = join(winget, 'Links', 'gitleaks.exe')
+  if (existsSync(link)) return link
+  try {
+    for (const entry of readdirSync(join(winget, 'Packages'))) {
+      const exe = join(winget, 'Packages', entry, 'gitleaks.exe')
+      if (entry.startsWith('Gitleaks.Gitleaks') && existsSync(exe)) return exe
+    }
+  } catch {}
+  return 'gitleaks'
+}
+
+const bin = findGitleaks()
 const [cmd, cmdArgs] = bin.endsWith('.mjs') ? [process.execPath, [bin, ...args]] : [bin, args]
 // No shell: the binary is a real executable (gitleaks.exe on Windows), found through PATH.
 const scan = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit' })
