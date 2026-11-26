@@ -22,8 +22,23 @@ router = RouteTable()
 
 @router.get("/api/v1/auth/login")
 async def login(request: Request, return_to: str = "/") -> RedirectResponse:
+    resolved = context.settings(request)
     auth_service = context.auth(request)
-    return RedirectResponse(await auth_service.authorization_url(return_to), status_code=307)
+    started = await auth_service.start_login(return_to)
+    redirect = RedirectResponse(started.url, status_code=307)
+    # Browser binding (BUGS-5): only the browser that started this login can
+    # complete it.  SameSite=Lax keeps the cookie on the provider's top-level
+    # GET redirect back to the callback.
+    redirect.set_cookie(
+        resolved.login_binding_cookie_name,
+        started.browser_binding,
+        max_age=resolved.login_state_ttl_seconds,
+        httponly=True,
+        secure=resolved.secure_cookies,
+        samesite="lax",
+        path="/",
+    )
+    return redirect
 
 
 @router.get("/api/v1/auth/callback", include_in_schema=False)
@@ -51,79 +66,49 @@ async def callback(
     login_state = None
     if state:
         try:
-            login_state = await auth_service.login_states.consume(state)
+            login_state = await auth_service.consume_login_state(
+                state, request.cookies.get(resolved.login_binding_cookie_name)
+            )
         except Exception:
             # Provider/state backend details never cross the callback
             # boundary. Treat malformed or unavailable state as a local
             # recovery, with no return path because it cannot be trusted.
-            return recover(
-                "state_invalid",
-                stage="login_state_store",
-                outcome="unavailable",
-            )
+            return recover("state_invalid", stage="login_state_store", outcome="unavailable")
     if login_state is None:
+        # A state bound to another browser (or with no PKCE verifier) is
+        # indistinguishable from an unknown one for the caller.
         marker = "state_missing" if not state else "state_invalid"
-        return recover(
-            marker,
-            stage="login_state_store",
-            outcome="missing" if not state else "invalid",
-        )
+        outcome = "missing" if not state else "invalid"
+        return recover(marker, stage="login_state_store", outcome=outcome)
     return_to = sanitize_return_to(login_state.return_to)
     if error is not None:
-        return recover(
-            "provider_denied",
-            return_to,
-            stage="provider",
-            outcome="denied",
-        )
+        return recover("provider_denied", return_to, stage="provider", outcome="denied")
     if not code:
-        return recover(
-            "code_missing",
-            return_to,
-            stage="provider",
-            outcome="code_missing",
-        )
+        return recover("code_missing", return_to, stage="provider", outcome="code_missing")
     try:
-        tokens, claims = await auth_service.authenticate_code(code, login_state.nonce)
+        tokens, claims = await auth_service.authenticate_code(
+            code, login_state.nonce, login_state.code_verifier
+        )
     except PermissionError:
-        return recover(
-            "callback_failed",
-            return_to,
-            stage="authorization",
-            outcome="rejected",
-        )
+        return recover("callback_failed", return_to, stage="authorization", outcome="rejected")
     except Exception:
-        return recover(
-            "callback_failed",
-            return_to,
-            stage="provider",
-            outcome="exchange_failed",
-        )
+        return recover("callback_failed", return_to, stage="provider", outcome="exchange_failed")
     try:
         principal = auth_service.authorize_claims(claims)
     except Exception:
-        return recover(
-            "callback_failed",
-            return_to,
-            stage="authorization",
-            outcome="rejected",
-        )
+        return recover("callback_failed", return_to, stage="authorization", outcome="rejected")
     try:
         prior_session = request.cookies.get(resolved.effective_session_cookie_name)
         session_id, _session = await auth_service.create_session(
             principal, tokens, replace_session_id=prior_session
         )
     except Exception:
-        return recover(
-            "callback_failed",
-            return_to,
-            stage="session_store",
-            outcome="failed",
-        )
+        return recover("callback_failed", return_to, stage="session_store", outcome="failed")
     _record_auth_callback(app, started, "callback", "success")
     redirect = RedirectResponse(return_to, status_code=303)
     # The session cookie writer stays in the composition root (app.py).
     context.app_module()._set_session_cookie(redirect, resolved, session_id)
+    _clear_login_binding_cookie(redirect, resolved)
     return redirect
 
 
@@ -187,7 +172,17 @@ def _callback_recovery_response(
     location = urlunsplit(("", "", target.path or "/", urlencode(query), ""))
     response = RedirectResponse(location, status_code=303)
     _clear_session_cookie(response, settings)
+    _clear_login_binding_cookie(response, settings)
     return response
+
+
+def _clear_login_binding_cookie(response: Response, settings: Settings) -> None:
+    """Expire the single-use login-binding cookie once the callback has run."""
+
+    attributes = "Max-Age=0; Path=/; HttpOnly; SameSite=lax"
+    if settings.secure_cookies:
+        attributes += "; Secure"
+    response.headers.append("set-cookie", f"{settings.login_binding_cookie_name}=; {attributes}")
 
 
 def _clear_session_cookie(response: Response, settings: Settings) -> None:
