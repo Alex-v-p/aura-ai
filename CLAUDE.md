@@ -4,7 +4,7 @@ Aura AI is a local-first personal AI platform with an independent Observatory. T
 
 ## Repo layout
 
-- `services/aura-core` (Core API, worker, scheduler, runtime, domains), `services/aura-observatory` (independent monitoring and evaluation service), `services/aura-research-static-fetcher` and `services/aura-research-browser-fetcher` (isolated research providers). Python 3.14, one uv project at the root (`pyproject.toml`, `uv.lock`; not a uv workspace; `package = false`, so the declared scripts are not installed and services start by module path, e.g. `uv run uvicorn aura_core.entrypoints.api.app:app`; see docs/development/getting-started.md), ruff, pytest, pyright.
+- `services/aura-core` (Core API, worker, scheduler, runtime, domains), `services/aura-observatory` (independent monitoring and evaluation service), `services/aura-research-static-fetcher` and `services/aura-research-browser-fetcher` (isolated research providers). Python 3.14, one uv project at the root (`pyproject.toml`, `uv.lock`; not a uv workspace; `package = false`, so the declared scripts are not installed and services run by module path with `PYTHONPATH=services/<service>/src`, as the images do; see the service READMEs), ruff, pytest, pyright.
 - `frontend/`: pnpm + Nx workspace. Apps `aura-web`, `observatory-web`, `storybook` and their `*-e2e` Playwright apps; feature libraries in `frontend/libs/`. Angular, Tailwind, vitest.
 - `contracts/` versioned OpenAPI, event, provider, telemetry and evaluation schemas. `evaluations/` governed evaluation suites. `deploy/` Compose and deployment assets. `tooling/architecture/` manifests and validators. `scripts/` repo scripts (worktrees, blast-radius checks, secret scan). `docs/` everything written.
 
