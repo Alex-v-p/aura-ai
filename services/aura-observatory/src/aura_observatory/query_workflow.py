@@ -26,8 +26,8 @@ from aura_observatory.query_analytics import (
     analytics_freshness,
 )
 from aura_observatory.query_analytics import analytics_percentile as _analytics_percentile
-from aura_observatory.query_runs import canonical_measurement_unit
 from aura_observatory.query_runs import UUID_RE as _UUID_RE
+from aura_observatory.query_runs import canonical_measurement_unit
 from aura_observatory.query_runs import iso as _iso
 
 # Workflow telemetry dimensions are emitted by a closed Core catalogue.  Keep

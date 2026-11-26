@@ -19,10 +19,10 @@ from typing import Any, cast
 import httpx
 import psycopg
 
-from aura_observatory.adapters.query_clickhouse import StorageUnavailableError
 from aura_observatory.adapters.query_clickhouse import (
     QUERY_TELEMETRY_OPERATION as _QUERY_TELEMETRY_OPERATION,
 )
+from aura_observatory.adapters.query_clickhouse import StorageUnavailableError
 from aura_observatory.adapters.query_clickhouse import (
     clickhouse_progress_read_rows as _clickhouse_progress_read_rows,
 )
