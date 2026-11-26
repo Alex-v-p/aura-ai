@@ -24,3 +24,26 @@
 **/test-results
 **/storybook-static
 **/*.log
+
+# Python tool and interpreter caches (never image inputs).
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.pyright
+
+# Repository trees no root-context Dockerfile copies (REPO-6/REPO-7). They only
+# grew the build context and invalidated caches. `.claude` also holds every
+# local worktree. The frontend images use their own `<Dockerfile>.dockerignore`.
+.claude
+.github
+docs
+work-items
+evaluations
+frontend
+scripts
+tooling
+CLAUDE.md
+README.md
