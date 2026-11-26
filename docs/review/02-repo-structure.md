@@ -68,7 +68,7 @@ Scope: top-level layout, workspace/tooling configuration, ignore files, test pla
 
 **Problem.** 26 of 143 entries in `services/aura-core/tests` (for example `test_aura0130_calendar_domain.py`, `test_aura0091_core.py`) and 18 of 19 in `deploy/tests` (for example `test_aura0094_topology.py`) are named after work-item ids; once REPO-1 removes `work-items/` the ids are unresolvable. (The finder's "134 of 140" was wrong; most aura-core tests are already topic-named.)
 
-**Recommendation.** Pure `git mv` renames to topic names, no content or assertion changes, fix any path references in yaml and docs, run only the moved files. Do after REPO-1, one PR per service.
+**Recommendation.** Pure `git mv` renames to topic names, no content or assertion changes, fix any path references in yaml and docs, run only the moved files. Do after REPO-1, one PR per service. See also: ARCH-7, TEST-10, DEPL-8 (one rename slice in [README.md](README.md); synthesis recount: 139 tracked `test_aura0*` files, 31 core, 79 observatory, 11 contracts, 18 deploy).
 
 ## Suggested slices
 
