@@ -27,6 +27,55 @@ MAX_REDIRECTS = 5
 DEADLINE_SECONDS = 45.0
 
 
+# Every legitimate request is fulfilled in-process by ``page.route`` through the
+# validated, DNS-pinned egress, so Chromium itself never needs the network.
+# Its own socket path is sent to a blackhole proxy (the discard port on
+# loopback, with loopback not bypassed): anything Chromium would open without
+# ``page.route`` (worker WebSockets, WebRTC TURN/TCP, unrouted fetches) fails
+# closed instead of reaching an internal host.
+BLACKHOLE_PROXY_SERVER = "http://127.0.0.1:9"
+
+# Chromium flags applied to every launch. The WebRTC policy flags stop
+# peer connections from opening non-proxied UDP sockets, which would otherwise
+# bypass the blackhole proxy and the validated in-process egress.
+BROWSER_LAUNCH_ARGS: tuple[str, ...] = (
+    "--disable-dev-shm-usage",
+    "--disable-background-networking",
+    "--disable-extensions",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+    f"--proxy-server={BLACKHOLE_PROXY_SERVER}",
+    "--proxy-bypass-list=<-loopback>",
+)
+
+# Research pages never need peer connections or workers, so these constructors
+# are removed before any page script runs. Workers are removed because init
+# scripts (including Playwright's ``route_web_socket`` mock) do not run inside
+# dedicated or shared workers: a worker could otherwise open a native,
+# unrouted WebSocket.
+DISABLE_WEBRTC_INIT_SCRIPT = """
+(() => {
+  for (const name of [
+    "Worker",
+    "SharedWorker",
+    "RTCPeerConnection",
+    "webkitRTCPeerConnection",
+    "RTCDataChannel",
+    "RTCSessionDescription",
+    "RTCIceCandidate",
+  ]) {
+    try {
+      Object.defineProperty(globalThis, name, {
+        value: undefined,
+        writable: false,
+        configurable: false,
+      });
+    } catch (_error) {}
+  }
+})();
+"""
+
+
 class _ResponseLimit(Exception):
     """Raised when either wire or decompressed response bytes exceed a cap."""
 
@@ -67,9 +116,7 @@ async def _stream_bounded_body(response: Any, max_bytes: int) -> tuple[bytes, in
         remaining = max_bytes - decompressed_bytes
         if remaining <= 0:
             raise _ResponseLimit("decompressed_bytes")
-        chunk = (
-            decoder.decompress(raw, remaining + 1) if decoder is not None else raw
-        )
+        chunk = decoder.decompress(raw, remaining + 1) if decoder is not None else raw
         decompressed_bytes += len(chunk)
         if decompressed_bytes > max_bytes:
             raise _ResponseLimit("decompressed_bytes")
@@ -146,6 +193,33 @@ def _sniff(data: bytes) -> Literal["text/html", "text/plain"] | None:
     if controls > max(1, len(decoded) // 100):
         return None
     return "text/plain"
+
+
+async def _close_web_socket(web_socket: Any) -> None:
+    """Close a page WebSocket without ever connecting it to a server.
+
+    ``page.route`` does not intercept WebSocket upgrades, so without this
+    handler page JavaScript could reach any host Chromium can route to.
+    Research fetches need no WebSockets, so every one is refused (1008:
+    policy violation) instead of being proxied through egress validation.
+    """
+    try:
+        await web_socket.close(code=1008, reason="websocket_blocked")
+    except Exception:
+        return
+
+
+async def _harden_context(context: Any) -> None:
+    """Block WebSocket, worker and WebRTC egress for one ephemeral browser context.
+
+    Fails closed: if the Playwright runtime cannot route WebSockets (older than
+    1.48), the fetch is refused rather than run with an unrouted socket path.
+    """
+    route_web_socket = getattr(context, "route_web_socket", None)
+    if route_web_socket is None:
+        raise RuntimeError("websocket_routing_unavailable")
+    await route_web_socket("**/*", _close_web_socket)
+    await context.add_init_script(script=DISABLE_WEBRTC_INIT_SCRIPT)
 
 
 class BrowserFetcher:
@@ -249,11 +323,7 @@ class BrowserFetcher:
                     browser = await playwright.chromium.launch(
                         headless=True,
                         chromium_sandbox=True,
-                        args=[
-                            "--disable-dev-shm-usage",
-                            "--disable-background-networking",
-                            "--disable-extensions",
-                        ],
+                        args=list(BROWSER_LAUNCH_ARGS),
                     )
                     try:
                         context = await browser.new_context(
@@ -264,6 +334,7 @@ class BrowserFetcher:
                             viewport={"width": 1280, "height": 720},
                         )
                         try:
+                            await _harden_context(context)
                             page = await context.new_page()
 
                             async def bounded_route(route: Any) -> None:
@@ -371,9 +442,7 @@ class BrowserFetcher:
                                 )
                             extraction_started = monotonic()
                             try:
-                                text = _bounded(
-                                    await page.locator("body").inner_text(timeout=5000)
-                                )
+                                text = _bounded(await page.locator("body").inner_text(timeout=5000))
                             except Exception:
                                 self._notify_extraction(
                                     "rejected", extraction_started, trace_context
@@ -395,13 +464,13 @@ class BrowserFetcher:
                                     "rejected", extraction_started, trace_context
                                 )
                                 return EvidenceResult(
-                                request_id=request_id,
-                                outcome="inadequate_extraction",
-                                final_url=HttpUrl(final_destination.url),
-                                declared_media_type=declared_media_type,
-                                detected_media_type=detected,
-                                redirects=redirects,
-                                error_class="empty_text",
+                                    request_id=request_id,
+                                    outcome="inadequate_extraction",
+                                    final_url=HttpUrl(final_destination.url),
+                                    declared_media_type=declared_media_type,
+                                    detected_media_type=detected,
+                                    redirects=redirects,
+                                    error_class="empty_text",
                                 )
                             self._notify_extraction("success", extraction_started, trace_context)
                             return EvidenceResult(
