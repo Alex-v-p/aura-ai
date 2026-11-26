@@ -2429,7 +2429,8 @@ aura-ai/
 │   │   ├── 0018-governed-web-research-providers.md
 │   │   ├── 0019-claude-code-development-workflow.md
 │   │   ├── 0020-continuous-integration.md
-│   │   └── 0021-observatory-insights-usage-cost-and-quality.md
+│   │   ├── 0021-observatory-insights-usage-cost-and-quality.md
+│   │   └── 0022-research-provider-seccomp-profiles.md
 │   ├── development/
 │   │   ├── local-setup.md
 │   │   ├── testing.md
@@ -2552,6 +2553,7 @@ The ADR range `0001`–`0011` was reserved by this handover for the earliest dec
 - [ADR-0019 — Claude Code development workflow replaces the Codex agent system](../adr/0019-claude-code-development-workflow.md).
 - [ADR-0020 — Continuous integration on GitHub Actions with a single `ci-ok` gate](../adr/0020-continuous-integration.md).
 - [ADR-0021 — Observatory insights: health, usage and cost, failures, run logs and quality](../adr/0021-observatory-insights-usage-cost-and-quality.md).
+- [ADR-0022 — Research provider seccomp profiles](../adr/0022-research-provider-seccomp-profiles.md).
 
 ### 20.2 Development workflow
 
