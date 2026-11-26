@@ -185,7 +185,7 @@ class BriefingDailyCadence:
             raise BriefingValidationError("briefing local time must not include an offset")
         try:
             ZoneInfo(self.time_zone)
-        except ZoneInfoNotFoundError as exc:
+        except (ZoneInfoNotFoundError, ValueError) as exc:
             raise BriefingValidationError("timeZone must be a supported IANA timezone") from exc
         if self.local_time.second != 0 or self.local_time.microsecond != 0:
             raise BriefingValidationError("briefing localTime must use minute precision")
@@ -566,7 +566,7 @@ def due_instant(local_date: date, local_time: time, time_zone: str) -> datetime:
 
     try:
         zone = ZoneInfo(time_zone)
-    except ZoneInfoNotFoundError as exc:
+    except (ZoneInfoNotFoundError, ValueError) as exc:
         raise BriefingValidationError("timeZone must be a supported IANA timezone") from exc
     naive = datetime.combine(local_date, local_time)
     candidates: list[datetime] = []
