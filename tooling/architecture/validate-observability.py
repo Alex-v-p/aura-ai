@@ -1,35 +1,21 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 from typing import Any
 
-from common import ROOT, emit, read_yaml, resolve_work_item, validate_document
+from common import ROOT, emit, read_yaml
 
 ManifestEntry = tuple[Path, Any]
 
-# Observatory's health manifests are the first component catalogue entries
-# with a typed metric contract.  Keep this set explicit so the stronger checks
-# apply only to the manifests that opted into that contract; older Core
-# manifests continue to use the repository's compatible catalogue rules.
-OBSERVATORY_TYPED_COMPONENTS = frozenset(
-    {
-        "aura.observatory.telemetry_ingestion",
-        "aura.observatory.telemetry_storage",
-        "aura.observatory.query_api",
-        "aura.observatory.live_updates",
-        "aura.observatory.evaluation_artifact_storage",
-        "aura.observatory.evaluation_deletion",
-        "aura.observatory.evaluation_orchestration",
-        "aura.observatory.evaluation_scheduler",
-        "aura.observatory.evaluation_definitions",
-        "aura.observatory.deterministic_evaluators",
-        "aura.observatory.local_judges",
-        "aura.observatory.calibration",
-    }
-)
-TYPED_COMPONENTS = OBSERVATORY_TYPED_COMPONENTS | {"aura.evaluation.runner"}
+RULES = read_yaml(Path(__file__).resolve().parent / "observability-rules.yaml")
+
+# Components that opted into a typed metric contract are listed in
+# observability-rules.yaml; other manifests use the general catalogue rules.
+OBSERVATORY_TYPED_COMPONENTS = frozenset(RULES["observatory_typed_components"])
+EVALUATION_CONTENT_COMPONENTS = frozenset(RULES["evaluation_content_components"])
+RUNNER_COMPONENT = RULES["runner"]["component"]
+TYPED_COMPONENTS = OBSERVATORY_TYPED_COMPONENTS | {RUNNER_COMPONENT}
 OBSERVATORY_METRIC_TYPES = frozenset({"counter", "gauge", "histogram"})
 RUNNER_METRIC_UNITS = frozenset({"milliseconds", "count", "ratio"})
 RUNNER_METRIC_ATTRIBUTES = frozenset({"outcome", "error_class", "dependency"})
@@ -37,56 +23,12 @@ RUNNER_METRIC_DEFINITION_FIELDS = frozenset(
     {"name", "type", "unit", "labels", "dependencies", "trace", "correlation", "export"}
 )
 RUNNER_METRIC_EXPORTS = frozenset({"structured_container_log", "otlp"})
-RUNNER_ALLOWED_DEPENDENCIES = frozenset(
-    {
-        "postgresql",
-        "evaluation_nats",
-        "evaluation_object_storage",
-        "core_public_replay_ports",
-        "application_validation",
-        "application_unknown",
-        "model_provider",
-        "object_storage",
-        "nats_jetstream",
-    }
-)
+RUNNER_ALLOWED_DEPENDENCIES = frozenset(RULES["runner"]["allowed_dependencies"])
 RUNNER_ALLOWED_LABEL_VALUES = {
-    "outcome": frozenset(
-        {
-            "accepted",
-            "canceled",
-            "completed",
-            "delivery",
-            "error",
-            "expired",
-            "fenced",
-            "invalid",
-            "malformed_envelope",
-            "ok",
-            "published",
-            "recovered",
-            "rejected",
-            "transport_error",
-            "transport_published",
-        }
-    ),
-    "error_class": frozenset(
-        {
-            "authorization",
-            "budget",
-            "cancellation",
-            "conflict",
-            "database",
-            "database_programming",
-            "delivery",
-            "execution",
-            "identity",
-            "provider",
-            "timeout",
-            "unknown",
-            "validation",
-        }
-    ),
+    **{
+        label: frozenset(values)
+        for label, values in RULES["runner"]["allowed_label_values"].items()
+    },
     "dependency": RUNNER_ALLOWED_DEPENDENCIES,
 }
 RUNNER_TRACE_ATTRIBUTES = frozenset(
@@ -168,7 +110,7 @@ def _nonempty_string_list(value: Any) -> bool:
 
 
 def _typed_observatory_errors(path: Path, manifest: dict[str, Any]) -> list[str]:
-    """Validate the closed, content-free metric contract for AURA-0085."""
+    """Validate the closed, content-free typed Observatory metric contract."""
 
     location = str(path.relative_to(ROOT))
     errors: list[str] = []
@@ -243,7 +185,7 @@ def _typed_observatory_errors(path: Path, manifest: dict[str, Any]) -> list[str]
         errors.append(f"{location}: typed Observatory manifests require bounded evaluators")
     allowed_capture = (
         {"metadata_only", "authorized_evaluation_content"}
-        if component.get("id") in {"aura.observatory.local_judges", "aura.observatory.calibration"}
+        if component.get("id") in EVALUATION_CONTENT_COMPONENTS
         else {"metadata_only"}
     )
     if manifest.get("capture_policy") not in allowed_capture:
@@ -305,7 +247,7 @@ def _typed_runner_errors(path: Path, manifest: dict[str, Any]) -> list[str]:
 
     location = str(path.relative_to(ROOT))
     component = manifest.get("component")
-    if not isinstance(component, dict) or component.get("id") != "aura.evaluation.runner":
+    if not isinstance(component, dict) or component.get("id") != RUNNER_COMPONENT:
         return []
 
     errors: list[str] = []
@@ -375,9 +317,10 @@ def _typed_runner_errors(path: Path, manifest: dict[str, Any]) -> list[str]:
                 if label not in RUNNER_ALLOWED_LABEL_VALUES:
                     errors.append(f"{prefix}.labels contains an unknown label: {label}")
         dependencies_for_metric = definition.get("dependencies")
-        if not _nonempty_string_list(dependencies_for_metric) or not set(
-            dependencies_for_metric
-        ) <= RUNNER_ALLOWED_DEPENDENCIES:
+        if (
+            not _nonempty_string_list(dependencies_for_metric)
+            or not set(dependencies_for_metric) <= RUNNER_ALLOWED_DEPENDENCIES
+        ):
             errors.append(f"{prefix}.dependencies contains an unbounded value")
         if definition.get("trace") != "evaluation_runner":
             errors.append(f"{prefix}.trace must be evaluation_runner")
@@ -457,30 +400,10 @@ def component_manifests() -> list[ManifestEntry]:
     return manifests
 
 
-def component_catalog(
-    manifests: list[ManifestEntry] | None = None,
-) -> dict[str, ManifestEntry]:
-    """Build the valid-ID lookup used by work-item-specific checks."""
-
-    if manifests is None:
-        manifests = component_manifests()
-    catalog: dict[str, ManifestEntry] = {}
-    for path, manifest in manifests:
-        if not isinstance(manifest, dict):
-            continue
-        component = manifest.get("component")
-        if not isinstance(component, dict):
-            continue
-        identifier = component.get("id")
-        if isinstance(identifier, str) and identifier.strip():
-            catalog[identifier] = (path, manifest)
-    return catalog
-
-
 def catalogue_errors(
     manifests: list[ManifestEntry] | dict[str, ManifestEntry],
 ) -> list[str]:
-    """Check the complete manifest catalogue independently of a work item."""
+    """Check the complete manifest catalogue."""
 
     entries = (
         manifests
@@ -530,69 +453,7 @@ def catalogue_errors(
     return sorted(set(errors))
 
 
-def work_item_errors(path: Path) -> list[str]:
-    item, errors = validate_document(path, "work-item.schema.json")
-    if errors:
-        return errors
-    config = item.get("observability", {}) if isinstance(item, dict) else {}
-    if not config.get("applicable"):
-        return []
-    manifests = component_manifests()
-    catalog = component_catalog(manifests)
-    errors.extend(catalogue_errors(manifests))
-    if not config.get("affected_components"):
-        errors.append("Affected observable components are required.")
-    if not config.get("required_metrics") and not config.get("required_evaluators"):
-        errors.append("Each affected runtime component needs required metrics or evaluators.")
-    if config.get("capture_policy") is None:
-        errors.append("An applicable observability change requires an explicit capture_policy.")
-    metrics: set[str] = set()
-    evaluators: set[str] = set()
-    for identifier in config.get("affected_components", []):
-        if identifier not in catalog:
-            errors.append(f"Affected component has no manifest: {identifier}")
-            continue
-        path, manifest = catalog[identifier]
-        component = manifest.get("component", {})
-        if not component.get("version"):
-            errors.append(f"{path.relative_to(ROOT)}: component version is required")
-        metrics.update(manifest.get("metrics", []))
-        evaluators.update(manifest.get("evaluators", []))
-    missing_metrics = set(config.get("required_metrics", [])) - metrics
-    missing_evaluators = set(config.get("required_evaluators", [])) - evaluators
-    if missing_metrics:
-        errors.append(f"Component manifests lack required metrics: {sorted(missing_metrics)}")
-    if missing_evaluators:
-        errors.append(f"Component manifests lack required evaluators: {sorted(missing_evaluators)}")
-    return sorted(set(errors))
-
-
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--work-item")
-    args = parser.parse_args()
-    if args.work_item:
-        path = resolve_work_item(args.work_item)
-        if path is None or not path.is_file():
-            raise SystemExit(emit("failed", "observability", ["A valid work item is required."]))
-        item, item_errors = validate_document(path, "work-item.schema.json")
-        config = item.get("observability", {}) if isinstance(item, dict) else {}
-        if item_errors:
-            raise SystemExit(emit("failed", "observability", item_errors))
-        if not config.get("applicable"):
-            raise SystemExit(
-                emit(
-                    "skipped", "observability", ["Work item declares observability not applicable."]
-                )
-            )
-        errors = work_item_errors(path)
-        raise SystemExit(
-            emit(
-                "failed" if errors else "passed",
-                "observability",
-                errors or ["Observability obligations are declared."],
-            )
-        )
     errors = catalogue_errors(component_manifests())
     raise SystemExit(
         emit(

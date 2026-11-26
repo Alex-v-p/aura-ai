@@ -19,6 +19,7 @@
 - 18:08 — weekly 4%, 5-hour 13% (watchdog; normal)
 - 18:23 — weekly 5%, 5-hour 18% (watchdog; normal; 5-hour rising ~15%/h, resets 22:10)
 - 18:38 — weekly 6%, 5-hour 23% (watchdog; normal)
+- 18:53 — weekly 9%, 5-hour 31% (watchdog; normal). 5-hour now rising ~30%/h with 4 agents + 3 sessions; may hit the 5-hour cap shortly before its 22:10 reset (the check-in cron resumes after a pause). Context 30%.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
@@ -59,6 +60,9 @@
 - 18:51 S8 re-verified (all fixed) and MERGED. Post-merge: 6 validators passed, test_s8_insights 18 passed. Briefs now ready: B3 Observatory backend structure, B4 Contracts + ADR index (need a session; no free session).
 - 18:52 Parent can't start sessions either (its turns are message-triggered too). Default stands until Alex types "start the briefed sessions" here: re-task existing sessions + subagents/workflows. Started B3 Observatory backend structure (opus agent, `slice/observatory-structure`, incl. Observatory PKCE/no-resurrection) and B4 Contracts + ADR index (sonnet agent, `slice/contracts-adrs`). Estimate ~4%.
 - 18:52 S-GOV fix round DONE (79e14f3); same reviewer re-verifying. Decision: protected-paths fails on governance edits by design; integration merges of reviewed governance-touching slices carry a scoped `Protected-Change-Ack` trailer from the orchestrator (authorized by Alex's prompt: "this prompt is that decision"). On the final PR, Alex applies the label.
+- 18:55 S-FE DONE (`slice/frontend-tooling-api` @ 12c3f21): shared transport `@aura/aura-http` (new lib under libs/platform because aura-api-client is generator-owned), 17 *-api.ts migrated, angular-eslint + template a11y with per-file disable lists, verify/affected/format scripts. Deps added (logged): angular-eslint ~22.6.0 (template a11y lint), @vitest/coverage-v8 5.0.3 (coverage, matches vitest). Independent review started.
+- 19:06 S-GOV final fix (catch-all ack scopes rejected) and MERGED (ed9b6bf; one ADR-index conflict resolved by keeping both rows). The merge message carries an orchestrator ack line, but not in git-trailer position, so it does not count — deliberately left that way: the check asks for a HUMAN ack, so protected-paths stays red on integration until Alex applies the label on the final PR. Listed for HANDOFF.
+- 19:06 New checks flag pre-existing breakage from the S8 merge: adr-index (handover lacks ADR-0021 link → B4), module-registry (Observatory package imports → B3 regenerates modules.yaml), module-size (Observatory files over ceiling → B3 splits; Core runs/service.py +13 and telemetry.py +1 → P0 session on `slice/core-ratchet`). Other 6 checks pass.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
