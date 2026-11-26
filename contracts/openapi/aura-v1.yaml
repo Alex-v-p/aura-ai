@@ -932,6 +932,24 @@
         }
       }
     },
+    "/api/v1/reminders/{reminder_id}/update": {
+      "post": {
+        "operationId": "updateReminder",
+        "tags": ["Reminders"],
+        "description": "Changes the text and/or due time of one scheduled or fired (not yet done) reminder. Moving the due time reschedules it; a fired reminder moved into the future becomes scheduled again. Snooze uses this call with a new dueAt.",
+        "parameters": [{ "$ref": "#/components/parameters/ReminderId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReminderUpdateRequest" } } } },
+        "responses": {
+          "200": { "description": "Reminder updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Reminder" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+        }
+      }
+    },
     "/api/v1/reminder-series": {
       "get": {
         "operationId": "listReminderSeries",
@@ -1423,6 +1441,19 @@
         "responses": {
           "200": { "description": "Owner-scoped occurrence and lineage", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BriefingOccurrence" } } } },
           "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/briefing-schedules/{schedule_id}/manual-occurrences": {
+      "post": {
+        "operationId": "requestBriefingNow",
+        "tags": ["Briefings"],
+        "description": "Admits one extra occurrence of an active or paused schedule now (\"Get one now\"). It runs through the same worker path as a scheduled occurrence and does not move the schedule's next due time. 409 when the schedule is deleted, its version changed, or an occurrence is already queued or running.",
+        "parameters": [{ "$ref": "#/components/parameters/BriefingScheduleId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BriefingVersionCommand" } } } },
+        "responses": {
+          "202": { "description": "Occurrence admitted", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BriefingOccurrence" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" }, "422": { "$ref": "#/components/responses/UnprocessableEntity" }
         }
       }
     },
@@ -3344,6 +3375,16 @@
         "type": "object", "additionalProperties": false,
         "required": ["expectedVersion"],
         "properties": { "expectedVersion": { "type": "integer", "minimum": 1 } }
+      },
+      "ReminderUpdateRequest": {
+        "type": "object", "additionalProperties": false,
+        "description": "At least one of content or dueAt is required.",
+        "required": ["expectedVersion"],
+        "properties": {
+          "expectedVersion": { "type": "integer", "minimum": 1 },
+          "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "dueAt": { "type": "string", "format": "date-time", "description": "RFC 3339 timestamp with an explicit offset. Must resolve to a strictly future instant and is normalized to UTC." }
+        }
       },
       "RecurrenceFrequency": { "type": "string", "enum": ["daily", "selected_weekday", "weekly", "monthly"] },
       "RecurrenceRule": {
