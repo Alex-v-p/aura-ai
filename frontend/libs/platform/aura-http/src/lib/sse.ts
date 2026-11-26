@@ -69,7 +69,7 @@ export async function readSseStream(
   while (!signal?.aborted) {
     const part = await reader.read();
     if (signal?.aborted) break;
-    if (part.done) return { ended: true, rest: buffer };
+    if (part.done) return { ended: true, rest: buffer + decoder.decode() };
     buffer += decoder.decode(part.value, { stream: true });
     const parsed = splitSseBlocks(buffer);
     buffer = parsed.rest;
