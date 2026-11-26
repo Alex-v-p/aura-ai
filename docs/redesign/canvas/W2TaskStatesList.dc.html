@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasks list states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.tk{display:flex;flex:1 1 auto;min-height:0;align-items:stretch}
+.tk > .page{flex:1 1 auto;min-width:0;padding:28px 32px 48px;gap:20px}
+.tk .drawer{width:400px;flex:0 0 400px}
+.tk-h{display:flex;flex-direction:column;gap:16px}
+.tk-h .tabs{overflow-y:hidden}
+.tk-h .tab .cnt{font-size:12px;font-weight:700;background:var(--accent-subtle);color:var(--accent-text);border-radius:999px;padding:0 7px;line-height:20px}
+.tk-tip{display:inline-flex;color:var(--text-muted)}
+.tk-tip svg{width:15px;height:15px}
+.tk-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tk-tools .chip .n{font-variant-numeric:tabular-nums;font-weight:700}
+.tk-badge{min-width:20px;height:20px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.tk-grp{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.03em;padding:14px 16px 6px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.tk-grp:first-child{border-top:0}
+.tk-li{align-items:center}
+.tk-li .grow{min-width:0}
+.aura .tk-title{display:block;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tk-line.bad{color:var(--danger-text)}
+.tk-st{display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:132px;flex:0 0 132px}
+.tk-act{display:flex;align-items:center;gap:4px;flex:0 0 auto;justify-content:flex-end;min-width:118px}
+.tk-li.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.tk-pbar{display:flex;align-items:center;gap:8px;width:100%}
+.tk-bar{height:6px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;flex:1 1 auto}
+.tk-bar i{display:block;height:100%;background:var(--info);border-radius:999px}
+.tk-bar.wait i{background:var(--warning)}
+.dlabel{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.02em}
+.tk-tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.tk-tl li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;position:relative;padding-bottom:14px}
+.tk-tl li::before{content:'';position:absolute;left:11px;top:26px;bottom:2px;width:2px;background:var(--border)}
+.tk-tl li.d::before{background:var(--success)}
+.tk-tl li:last-child::before{display:none}
+.tk-tl li:last-child{padding-bottom:0}
+.tk-tl .st{font-size:14px;font-weight:600}
+.tk-tl .sm{font-size:13px;color:var(--text-muted)}
+.tk-tl li.todo .st{color:var(--text-muted);font-weight:500}
+.tk-m{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;border:2px solid var(--border);background:var(--surface);color:var(--text-muted)}
+.tk-m svg{width:13px;height:13px}
+.tk-m.done{background:var(--success-surface);border-color:var(--success);color:var(--success-text)}
+.tk-m.now{border-color:var(--info);background:var(--info-surface)}
+.tk-m.now::after{content:'';width:8px;height:8px;border-radius:999px;background:var(--info)}
+.tk-m.fail{background:var(--danger-surface);border-color:var(--danger);color:var(--danger-text)}
+.tk-m.stop{background:var(--surface-sunken);border-color:var(--control-border);color:var(--text-muted)}
+.tk-collapse{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--accent-text);padding:0;cursor:pointer;text-align:left}
+.tk-back{display:none}
+.tk-fix{border:1px solid var(--border);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-subtle);display:flex;flex-direction:column;gap:8px;font-size:14px}
+.tk-fix ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.tk-idrow{display:flex;align-items:flex-start;gap:6px}
+.tk-idrow .mono{overflow-wrap:anywhere;word-break:break-all;font-size:12px;color:var(--text)}
+.tk-copy{width:28px;height:28px;flex:0 0 28px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.tk-copy svg{width:14px;height:14px}
+.tk-frame{position:relative}
+.tk-frame + .tk-frame{border-top:6px solid var(--surface-sunken)}
+.tk-flabel{position:absolute;top:12px;right:16px;z-index:5;background:var(--text);color:var(--canvas);font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px}
+.tk-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .45);z-index:2}
+.tk-pop{position:absolute;z-index:3;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md)}
+.tk-menu{padding:6px;width:220px;display:flex;flex-direction:column}
+.tk-mi{display:flex;gap:10px;align-items:center;width:100%;min-height:40px;padding:0 12px;border:0;background:none;font:inherit;font-size:14px;color:var(--text);border-radius:8px;text-align:left;cursor:pointer}
+.tk-mi svg{width:16px;height:16px;color:var(--text-muted)}
+.tk-mi:hover,.tk-mi.hl{background:var(--surface-subtle)}
+.tk-mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.tk-mi[disabled]{color:var(--text-muted);cursor:not-allowed}
+.tk-msep{height:1px;background:var(--border);margin:6px 4px}
+.tk-panel{width:380px;padding:18px;display:flex;flex-direction:column;gap:16px}
+.tk-panel fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.tk-panel legend{font-size:14px;font-weight:600;padding:0;margin-bottom:8px}
+.tk-radio{display:flex;flex-wrap:wrap;gap:8px}
+.tk-radio label{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:999px;font-size:13px;font-weight:500;cursor:pointer;background:var(--surface)}
+.tk-radio label.on{border-color:var(--text);background:var(--text);color:var(--canvas)}
+.tk-radio input{accent-color:var(--accent);margin:0}
+.tk-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tk-dlg{z-index:3;left:50%;top:150px;transform:translateX(-50%);width:460px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.tk-dlg h2{font-size:18px;font-weight:700}
+.tk-sheet-grab{display:none}
+@container (max-width: 760px){
+ .tk > .page{padding:20px 16px 88px}
+ .tk-li{flex-wrap:wrap;align-items:flex-start}
+ .tk-li > .grow{flex:1 1 calc(100% - 50px)}
+ .tk-st{flex:1 1 0;min-width:0;width:auto;flex-direction:row;align-items:center;margin-left:50px}
+ .tk-act{min-width:0;align-self:center;margin-left:auto}
+ .tk-st .tk-pbar{flex:1 1 auto;width:auto;min-width:64px}
+ .tk-bar{min-width:48px}
+ .tk-tools .tk-hint{display:none}
+ .tk.det > .page{display:none}
+ .tk.det .drawer{display:flex;width:100%;flex:1 1 auto;border-left:0;background:var(--canvas)}
+ .tk.det .drawer-h{padding:12px 16px}
+ .tk.det .drawer-b{padding:16px 16px 32px}
+ .tk-back{display:inline-flex}
+ .tk-close{display:none}
+ .tk-pop.tk-menu,.tk-pop.tk-panel{left:0 !important;right:0 !important;top:auto !important;bottom:0 !important;width:auto;border-radius:20px 20px 0 0;padding-bottom:24px}
+ .tk-sheet-grab{display:block;width:40px;height:4px;border-radius:999px;background:var(--border);margin:4px auto 8px}
+ .tk-mi{min-height:48px}
+ .tk-flabel{top:64px}
+ .tk-dlg{width:calc(100% - 32px);top:180px}
+ .tk-dates{grid-template-columns:1fr}
+ .tk-ov{max-height:812px;overflow:hidden}
+}
+
+.tk-sb{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:44px}
+.tk-sec{display:flex;flex-direction:column;gap:20px}
+.tk-sec > .hd{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px}
+.tk-sec > .hd h2{font-size:22px;font-weight:700}
+.tk-sec > .hd .rid{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-muted)}
+.tk-cell{display:flex;flex-direction:column;gap:10px}
+.tk-cell > .lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.tk-cell > .note{font-size:13px;color:var(--text-muted);max-width:90ch}
+.tk-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.tk-pair.phone{grid-template-columns:375px 375px;justify-content:start}
+.aura.tk-side{container-type:normal;background:var(--canvas);border:1px solid var(--border);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;position:relative;color:var(--text);min-width:0}
+.aura.tk-side.ph{container-type:inline-size;padding:0;overflow:hidden;width:375px}
+.tk-side .tk-pop{position:static;transform:none;box-shadow:var(--shadow-md)}
+.tk-side .tk-dlg{width:100%}
+.tk-side .tk{width:100%}
+.tk-side .tk .drawer{flex:1 1 100%;border:0;border-radius:0}
+.tk-side .drawer{flex:0 0 auto;width:100%;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.tk-side .tk-tools + p{display:none}
+.tk-menus{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.tk-menus .tk-menu{width:230px}
+.tk-tag{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.03em}
+.tk-na{font-size:13px;color:var(--text-muted);border:1px dashed var(--border);border-radius:12px;padding:12px 14px}
+.tk-side .tk-st{width:112px;flex-basis:112px}
+.tk-side .tk-act{min-width:0}
+.tk-map td,.tk-map th{font-size:13px;padding:9px 12px}
+</style>
+</helmet>
+<div class="aura">
+<div class="tk-sb">
+  <div>
+    <p class="muted small">Inbox › Tasks · states</p>
+    <h1 style="font-size: 32px; font-weight: 700">Tasks list states</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">Every state of the Tasks list, its chips, More filters, row menu and Try again, in light and dark. Copy is final.</p>
+  </div>
+  <section class="tk-sec">
+    <div class="hd"><h2>Tasks list</h2><span class="rid">TASK-01</span><span class="small muted">/tasks</span></div>
+    <div class="tk-cell">
+      <p class="lbl">EMPTY</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg></div><h3>Nothing running right now</h3><p>When Aura reads a file, does research, prepares a briefing or runs a workflow, you'll see it here.</p></div></div>
+        <div class="aura dark tk-side"><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg></div><h3>Nothing running right now</h3><p>When Aura reads a file, does research, prepares a briefing or runs a workflow, you'll see it here.</p></div></div>
+      </div>
+      <p class="note">No button: tasks start elsewhere. Shown when there are no tasks at all and no chip or filter is on.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">LOADING</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list" aria-busy="true" aria-label="Loading tasks"><div class="tk-grp"><div class="sk" style="width: 90px; height: 10px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 68%"></div><div class="sk" style="width: 28%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 46%"></div><div class="sk" style="width: 40%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 60%"></div><div class="sk" style="width: 30%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div></div><p class="sr-only" role="status">Loading tasks</p></div>
+        <div class="aura dark tk-side"><div class="list" aria-busy="true" aria-label="Loading tasks"><div class="tk-grp"><div class="sk" style="width: 90px; height: 10px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 68%"></div><div class="sk" style="width: 28%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 46%"></div><div class="sk" style="width: 40%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 60%"></div><div class="sk" style="width: 30%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div></div><p class="sr-only" role="status">Loading tasks</p></div>
+      </div>
+      <p class="note">Page title, tabs and chips stay visible. After 8s a line "Still loading…" appears under the list.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load your tasks</b>Work already started keeps going. Nothing was lost.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div>
+        <div class="aura dark tk-side"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load your tasks</b>Work already started keeps going. Nothing was lost.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div>
+      </div>
+      <p class="note">Replaces the list only. Try again reloads with the same chips and filters.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">SUCCESS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="tk-grp">RUNNING · 2</div><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Best e-bikes under €2,000">Best e-bikes under €2,000</a><p class="s tk-line"><span class="sr-only">Research: </span>Reading sources · step 3 of 5</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Best e-bikes under €2,000 progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Stop Best e-bikes under €2,000"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button><button class="more" type="button" aria-label="More actions for Best e-bikes under €2,000" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Friday wrap-up">Friday wrap-up</a><p class="s tk-line"><span class="sr-only">Workflow: </span>Waiting for your OK in Needs you · step 2 of 4</p></div>
+          <div class="tk-st"><span class="pill warn">Needs you</span><div class="tk-pbar"><div class="tk-bar wait" role="progressbar" aria-label="Friday wrap-up progress" aria-valuenow="50" aria-valuemin="0" aria-valuemax="100"><i style="width: 50%"></i></div><span class="tiny muted num">50%</span></div></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Stop Friday wrap-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button><button class="more" type="button" aria-label="More actions for Friday wrap-up" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="tk-grp">DONE</div><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Heat pumps vs gas boilers">Heat pumps vs gas boilers</a><p class="s tk-line"><span class="sr-only">Research: </span>Finished today 11:20 · 9 sources · report saved to Made by Aura</p></div>
+          <div class="tk-st"><span class="pill ok">Done</span></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Heat pumps vs gas boilers" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="tk-grp">RUNNING · 2</div><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Best e-bikes under €2,000">Best e-bikes under €2,000</a><p class="s tk-line"><span class="sr-only">Research: </span>Reading sources · step 3 of 5</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Best e-bikes under €2,000 progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Stop Best e-bikes under €2,000"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button><button class="more" type="button" aria-label="More actions for Best e-bikes under €2,000" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Friday wrap-up">Friday wrap-up</a><p class="s tk-line"><span class="sr-only">Workflow: </span>Waiting for your OK in Needs you · step 2 of 4</p></div>
+          <div class="tk-st"><span class="pill warn">Needs you</span><div class="tk-pbar"><div class="tk-bar wait" role="progressbar" aria-label="Friday wrap-up progress" aria-valuenow="50" aria-valuemin="0" aria-valuemax="100"><i style="width: 50%"></i></div><span class="tiny muted num">50%</span></div></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Stop Friday wrap-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button><button class="more" type="button" aria-label="More actions for Friday wrap-up" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="tk-grp">DONE</div><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Heat pumps vs gas boilers">Heat pumps vs gas boilers</a><p class="s tk-line"><span class="sr-only">Research: </span>Finished today 11:20 · 9 sources · report saved to Made by Aura</p></div>
+          <div class="tk-st"><span class="pill ok">Done</span></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Heat pumps vs gas boilers" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">One plain line per task (what it is doing · step n of m), a status pill with a word, and a progress bar with % when the service reports progress. Rows with no progress show no bar.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">LONG CONTENT</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden">Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden</a><p class="s tk-line"><span class="sr-only">Research: </span>Reading sources · step 3 of 5 · 41 of 120 sources read so far, this can take up to 30 minutes for deep research</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden progress" aria-valuenow="34" aria-valuemin="0" aria-valuemax="100"><i style="width: 34%"></i></div><span class="tiny muted num">34%</span></div></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Stop Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button><button class="more" type="button" aria-label="More actions for Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Rental contract.pdf">Rental contract.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Finished 12 Nov · ready to search in chat</p></div>
+          <div class="tk-st"><span class="pill ok">Done</span></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Rental contract.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div>
+        <div class="row between small wrap"><span class="muted">Showing 50 of 312</span><button class="btn secondary sm" type="button">Load 50 more</button></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden">Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden</a><p class="s tk-line"><span class="sr-only">Research: </span>Reading sources · step 3 of 5 · 41 of 120 sources read so far, this can take up to 30 minutes for deep research</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden progress" aria-valuenow="34" aria-valuemin="0" aria-valuemax="100"><i style="width: 34%"></i></div><span class="tiny muted num">34%</span></div></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Stop Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button><button class="more" type="button" aria-label="More actions for Compare every heat pump subsidy in the region, Wallonia and Berlin for a 1970s terraced house with a small garden" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Rental contract.pdf">Rental contract.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Finished 12 Nov · ready to search in chat</p></div>
+          <div class="tk-st"><span class="pill ok">Done</span></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Rental contract.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div>
+        <div class="row between small wrap"><span class="muted">Showing 50 of 312</span><button class="btn secondary sm" type="button">Load 50 more</button></div></div>
+      </div>
+      <p class="note">Titles truncate to one line (full title in tooltip and in the detail). Lines clamp to two. Pages of 50.</p>
+    </div><div class="tk-cell"><p class="lbl">NO PERMISSION</p><p class="tk-na">N/A: Tasks are owner-only. Signed out is its own state, see TASK-12 on the detail states board.</p></div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Status chips</h2><span class="rid">TASK-02</span><span class="small muted">/tasks?status=</span></div>
+    <div class="tk-cell"><p class="lbl">STATUS MAPPING (decided)</p><div class="tbl-box"><table class="tbl tk-map"><caption class="sr-only">How task statuses map to chips</caption>
+      <thead><tr><th scope="col">Status from the service</th><th scope="col">Chip</th><th scope="col">Pill</th><th scope="col">Plain line example</th><th scope="col">Row button</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">queued</td><td>Running</td><td><span class="pill neutral">Not started</span></td><td>Starts tomorrow at 07:30 / Waiting for a free slot</td><td>Stop (if allowed)</td></tr>
+        <tr><td class="mono">running</td><td>Running</td><td><span class="pill info">Running</span></td><td>Reading sources · step 3 of 5</td><td>Stop (if allowed)</td></tr>
+        <tr><td class="mono">waiting</td><td>Running</td><td><span class="pill warn">Needs you</span></td><td>Waiting for your OK in Needs you · step 2 of 4</td><td>Stop (if allowed)</td></tr>
+        <tr><td class="mono">unknown</td><td>Running</td><td><span class="pill neutral">Checking…</span></td><td>Aura is checking on this task</td><td>none</td></tr>
+        <tr><td class="mono">completed</td><td>Done</td><td><span class="pill ok">Done</span></td><td>Finished today 11:20 · 9 sources</td><td>none</td></tr>
+        <tr><td class="mono">canceled</td><td>Done</td><td><span class="pill neutral">Stopped</span></td><td>Stopped by you on 23 Nov · 2 of 5 steps done</td><td>none</td></tr>
+        <tr><td class="mono">failed</td><td>Failed</td><td><span class="pill bad">Failed</span></td><td>Couldn't finish: the file is password-protected</td><td>Try again (if allowed)</td></tr>
+      </tbody></table></div><p class="note">Seven service statuses, three chips. Chips are toggles: none pressed shows everything grouped Running · Failed · Done (the default). Pressing a chip shows only that group; pressing it again clears it. The Failed chip only appears while at least one task failed. Running asks the service for queued, running, waiting and unknown in one view.</p></div><div class="tk-cell">
+      <p class="lbl">SUCCESS · RUNNING PRESSED</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip on" type="button" aria-pressed="true">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button><button class="chip" type="button" aria-pressed="false">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Best e-bikes under €2,000">Best e-bikes under €2,000</a><p class="s tk-line"><span class="sr-only">Research: </span>Reading sources · step 3 of 5</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Best e-bikes under €2,000 progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Stop Best e-bikes under €2,000"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button><button class="more" type="button" aria-label="More actions for Best e-bikes under €2,000" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Heat pump quote – Vandenberghe.pdf">Heat pump quote – Vandenberghe.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Reading the file · step 2 of 3</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Heat pump quote – Vandenberghe.pdf progress" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100"><i style="width: 40%"></i></div><span class="tiny muted num">40%</span></div></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Heat pump quote – Vandenberghe.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip on" type="button" aria-pressed="true">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button><button class="chip" type="button" aria-pressed="false">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><div class="list"><div class="li tk-li">
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Best e-bikes under €2,000">Best e-bikes under €2,000</a><p class="s tk-line"><span class="sr-only">Research: </span>Reading sources · step 3 of 5</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Best e-bikes under €2,000 progress" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><i style="width: 60%"></i></div><span class="tiny muted num">60%</span></div></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Stop Best e-bikes under €2,000"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button><button class="more" type="button" aria-label="More actions for Best e-bikes under €2,000" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Heat pump quote – Vandenberghe.pdf">Heat pump quote – Vandenberghe.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Reading the file · step 2 of 3</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Heat pump quote – Vandenberghe.pdf progress" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100"><i style="width: 40%"></i></div><span class="tiny muted num">40%</span></div></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Heat pump quote – Vandenberghe.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">Counts show on Running and Failed only; Done has no count (it only grows).</p>
+    </div><div class="tk-cell">
+      <p class="lbl">SUCCESS · NO FAILURES</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p></div>
+        <div class="aura dark tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p></div>
+      </div>
+      <p class="note">With no failed tasks the Failed chip is hidden instead of showing 0.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">EMPTY · PER CHIP</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="col" style="gap: 12px">
+          <span class="tk-tag">RUNNING PRESSED</span><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg></div><h3>Nothing running right now</h3><p>New work shows up here as soon as it starts.</p></div>
+          <span class="tk-tag">DONE PRESSED</span><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></div><h3>Nothing finished yet</h3><p>Finished and stopped tasks show up here.</p></div>
+          <span class="tk-tag">FAILED PRESSED</span><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></div><h3>No failed tasks</h3><p>Everything that failed has been tried again. Nice.</p></div></div></div>
+        <div class="aura dark tk-side"><div class="col" style="gap: 12px">
+          <span class="tk-tag">RUNNING PRESSED</span><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg></div><h3>Nothing running right now</h3><p>New work shows up here as soon as it starts.</p></div>
+          <span class="tk-tag">DONE PRESSED</span><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></div><h3>Nothing finished yet</h3><p>Finished and stopped tasks show up here.</p></div>
+          <span class="tk-tag">FAILED PRESSED</span><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></div><h3>No failed tasks</h3><p>Everything that failed has been tried again. Nice.</p></div></div></div>
+      </div>
+      <p class="note">Failed pressed can become empty after the last failed task is retried; the chip then disappears once you leave the filter.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">LOADING</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip on" type="button" aria-pressed="true">Done</button><button class="chip" type="button" aria-pressed="false">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><div class="list" aria-busy="true" aria-label="Loading tasks"><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 68%"></div><div class="sk" style="width: 28%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div></div><p class="sr-only" role="status">Loading tasks</p></div>
+        <div class="aura dark tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip on" type="button" aria-pressed="true">Done</button><button class="chip" type="button" aria-pressed="false">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><div class="list" aria-busy="true" aria-label="Loading tasks"><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 55%"></div><div class="sk" style="width: 35%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div><div class="li"><div class="ico"></div><div class="grow col" style="gap: 8px"><div class="sk" style="width: 68%"></div><div class="sk" style="width: 28%; height: 10px"></div></div><div class="sk" style="width: 72px; height: 22px; border-radius: 999px"></div></div></div><p class="sr-only" role="status">Loading tasks</p></div>
+      </div>
+      <p class="note">Pressing a chip keeps the chips usable and swaps only the list for skeletons.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button><button class="chip on" type="button" aria-pressed="true">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load your tasks</b>Work already started keeps going.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div>
+        <div class="aura dark tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button><button class="chip on" type="button" aria-pressed="true">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>We couldn't load your tasks</b>Work already started keeps going.</div><div class="row"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div>
+      </div>
+      <p class="note">Same error as the list; the pressed chip stays pressed so Try again repeats the same view.</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>More filters</h2><span class="rid">TASK-03</span><span class="small muted">panel on /tasks</span></div>
+    <div class="tk-cell">
+      <p class="lbl">PANEL OPEN</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-pop tk-panel" role="dialog" aria-labelledby="tk-fp-h-l11" style="">
+    <div class="tk-sheet-grab"></div>
+    <div class="row between"><h2 id="tk-fp-h-l11" style="font-size: 16px; font-weight: 700">More filters</h2><button class="more" type="button" aria-label="Close filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <fieldset><legend>Started from</legend><div class="tk-radio"><label class=""><input type="radio" name="tk-from" value="Anywhere">Anywhere</label><label class=""><input type="radio" name="tk-from" value="Briefings">Briefings</label><label class="on"><input type="radio" name="tk-from" value="Files" checked>Files</label><label class=""><input type="radio" name="tk-from" value="Memory">Memory</label><label class=""><input type="radio" name="tk-from" value="Research">Research</label><label class=""><input type="radio" name="tk-from" value="Workflows">Workflows</label></div></fieldset>
+    <fieldset><legend>Last updated</legend>
+      <div class="tk-dates">
+        <div class="field"><label for="tk-df-l11">From</label><input class="input" id="tk-df-l11" type="date" value="2026-11-01"></div>
+        <div class="field"><label for="tk-dt-l11">To</label><input class="input" id="tk-dt-l11" type="date" value="2026-11-26"></div>
+      </div>
+      <p class="help">Leave a date empty to include everything.</p>
+    </fieldset>
+    <div class="row between"><button class="btn ghost sm" type="button">Clear all</button><button class="btn primary sm" type="button">Show tasks</button></div>
+  </div></div>
+        <div class="aura dark tk-side"><div class="tk-pop tk-panel" role="dialog" aria-labelledby="tk-fp-h-d11" style="">
+    <div class="tk-sheet-grab"></div>
+    <div class="row between"><h2 id="tk-fp-h-d11" style="font-size: 16px; font-weight: 700">More filters</h2><button class="more" type="button" aria-label="Close filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <fieldset><legend>Started from</legend><div class="tk-radio"><label class=""><input type="radio" name="tk-from" value="Anywhere">Anywhere</label><label class=""><input type="radio" name="tk-from" value="Briefings">Briefings</label><label class="on"><input type="radio" name="tk-from" value="Files" checked>Files</label><label class=""><input type="radio" name="tk-from" value="Memory">Memory</label><label class=""><input type="radio" name="tk-from" value="Research">Research</label><label class=""><input type="radio" name="tk-from" value="Workflows">Workflows</label></div></fieldset>
+    <fieldset><legend>Last updated</legend>
+      <div class="tk-dates">
+        <div class="field"><label for="tk-df-d11">From</label><input class="input" id="tk-df-d11" type="date" value="2026-11-01"></div>
+        <div class="field"><label for="tk-dt-d11">To</label><input class="input" id="tk-dt-d11" type="date" value="2026-11-26"></div>
+      </div>
+      <p class="help">Leave a date empty to include everything.</p>
+    </fieldset>
+    <div class="row between"><button class="btn ghost sm" type="button">Clear all</button><button class="btn primary sm" type="button">Show tasks</button></div>
+  </div></div>
+      </div>
+      <p class="note">Started from is single-choice, matching what the service can filter on. Dates are day pickers; empty means any date. Desktop: popover under the button. Phone: bottom sheet (W2TaskOverlaysPhone).</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · INVALID DATE RANGE</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-pop tk-panel" role="dialog" aria-labelledby="tk-fp-h-l12" style="">
+    <div class="tk-sheet-grab"></div>
+    <div class="row between"><h2 id="tk-fp-h-l12" style="font-size: 16px; font-weight: 700">More filters</h2><button class="more" type="button" aria-label="Close filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <fieldset><legend>Started from</legend><div class="tk-radio"><label class=""><input type="radio" name="tk-from" value="Anywhere">Anywhere</label><label class=""><input type="radio" name="tk-from" value="Briefings">Briefings</label><label class="on"><input type="radio" name="tk-from" value="Files" checked>Files</label><label class=""><input type="radio" name="tk-from" value="Memory">Memory</label><label class=""><input type="radio" name="tk-from" value="Research">Research</label><label class=""><input type="radio" name="tk-from" value="Workflows">Workflows</label></div></fieldset>
+    <fieldset><legend>Last updated</legend>
+      <div class="tk-dates">
+        <div class="field"><label for="tk-df-l12">From</label><input class="input" id="tk-df-l12" type="date" value="2026-11-01"></div>
+        <div class="field"><label for="tk-dt-l12">To</label><input class="input" id="tk-dt-l12" type="date" value="2026-10-20" style="border-color: var(--danger); border-width: 2px" aria-invalid="true" aria-describedby="tk-to-err-l12"></div>
+      </div>
+      <p class="small" id="tk-to-err-l12" style="color: var(--danger-text); display: flex; gap: 6px; align-items: center"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>The end date is before the start date.</p>
+    </fieldset>
+    <div class="row between"><button class="btn ghost sm" type="button">Clear all</button><button class="btn primary sm" type="button" disabled="disabled" aria-disabled="true" style="opacity: .55">Show tasks</button></div>
+  </div></div>
+        <div class="aura dark tk-side"><div class="tk-pop tk-panel" role="dialog" aria-labelledby="tk-fp-h-d12" style="">
+    <div class="tk-sheet-grab"></div>
+    <div class="row between"><h2 id="tk-fp-h-d12" style="font-size: 16px; font-weight: 700">More filters</h2><button class="more" type="button" aria-label="Close filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <fieldset><legend>Started from</legend><div class="tk-radio"><label class=""><input type="radio" name="tk-from" value="Anywhere">Anywhere</label><label class=""><input type="radio" name="tk-from" value="Briefings">Briefings</label><label class="on"><input type="radio" name="tk-from" value="Files" checked>Files</label><label class=""><input type="radio" name="tk-from" value="Memory">Memory</label><label class=""><input type="radio" name="tk-from" value="Research">Research</label><label class=""><input type="radio" name="tk-from" value="Workflows">Workflows</label></div></fieldset>
+    <fieldset><legend>Last updated</legend>
+      <div class="tk-dates">
+        <div class="field"><label for="tk-df-d12">From</label><input class="input" id="tk-df-d12" type="date" value="2026-11-01"></div>
+        <div class="field"><label for="tk-dt-d12">To</label><input class="input" id="tk-dt-d12" type="date" value="2026-10-20" style="border-color: var(--danger); border-width: 2px" aria-invalid="true" aria-describedby="tk-to-err-d12"></div>
+      </div>
+      <p class="small" id="tk-to-err-d12" style="color: var(--danger-text); display: flex; gap: 6px; align-items: center"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>The end date is before the start date.</p>
+    </fieldset>
+    <div class="row between"><button class="btn ghost sm" type="button">Clear all</button><button class="btn primary sm" type="button" disabled="disabled" aria-disabled="true" style="opacity: .55">Show tasks</button></div>
+  </div></div>
+      </div>
+      <p class="note">Checked as you pick the date; Show tasks is disabled until fixed. The message is tied to the To field for screen readers.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">SUCCESS · FILTERS ON</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button><button class="chip" type="button" aria-pressed="false">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters<span class="tk-badge" aria-label="2 filter on">2</span></button><button class="btn ghost sm" type="button">Clear</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><p class="small muted">From Files · updated 1–26 Nov</p><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Heat pump quote – Vandenberghe.pdf">Heat pump quote – Vandenberghe.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Reading the file · step 2 of 3</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Heat pump quote – Vandenberghe.pdf progress" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100"><i style="width: 40%"></i></div><span class="tiny muted num">40%</span></div></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Heat pump quote – Vandenberghe.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line bad"><span class="sr-only">File: </span>Couldn't finish: the file is password-protected. Upload a copy without a password.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Scan bike receipt.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Rental contract.pdf">Rental contract.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Finished 12 Nov · ready to search in chat</p></div>
+          <div class="tk-st"><span class="pill ok">Done</span></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Rental contract.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button><button class="chip" type="button" aria-pressed="false">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters<span class="tk-badge" aria-label="2 filter on">2</span></button><button class="btn ghost sm" type="button">Clear</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><p class="small muted">From Files · updated 1–26 Nov</p><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Heat pump quote – Vandenberghe.pdf">Heat pump quote – Vandenberghe.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Reading the file · step 2 of 3</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Heat pump quote – Vandenberghe.pdf progress" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100"><i style="width: 40%"></i></div><span class="tiny muted num">40%</span></div></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Heat pump quote – Vandenberghe.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line bad"><span class="sr-only">File: </span>Couldn't finish: the file is password-protected. Upload a copy without a password.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Scan bike receipt.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Rental contract.pdf">Rental contract.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Finished 12 Nov · ready to search in chat</p></div>
+          <div class="tk-st"><span class="pill ok">Done</span></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Rental contract.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">Badge shows how many filters are on; Clear removes them all in one click. A one-line summary says what is filtered.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">EMPTY · NOTHING MATCHES</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button><button class="chip" type="button" aria-pressed="false">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters<span class="tk-badge" aria-label="2 filter on">2</span></button><button class="btn ghost sm" type="button">Clear</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg></div><h3>Nothing matches these filters</h3><p>No file tasks were updated between 1 and 26 November.</p><div class="row"><button class="btn secondary" type="button">Clear filters</button></div></div></div>
+        <div class="aura dark tk-side"><div class="tk-tools">
+        <div class="chips" role="group" aria-label="Show tasks"><button class="chip" type="button" aria-pressed="false">Running <span class="n">4</span></button><button class="chip" type="button" aria-pressed="false">Done</button><button class="chip" type="button" aria-pressed="false">Failed <span class="n">1</span></button></div>
+        <span class="grow"></span>
+        <button class="btn secondary sm" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>More filters<span class="tk-badge" aria-label="2 filter on">2</span></button><button class="btn ghost sm" type="button">Clear</button>
+      </div>
+      <p class="small muted row tk-hint" style="gap: 6px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Work Aura is doing in the background. It keeps going when you close Aura.</p><div class="empty"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg></div><h3>Nothing matches these filters</h3><p>No file tasks were updated between 1 and 26 November.</p><div class="row"><button class="btn secondary" type="button">Clear filters</button></div></div></div>
+      </div>
+      <p class="note">Filtered empty always offers Clear filters.</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Row menu</h2><span class="rid">TASK-04</span><span class="small muted">menu on /tasks</span></div>
+    <div class="tk-cell">
+      <p class="lbl">SUCCESS · ITEMS BY CAPABILITY</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-menus">
+      <div class="col" style="gap: 6px"><span class="tk-tag">RUNNING, CAN STOP</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Best e-bikes under €2,000" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Best e-bikes under €2,000</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open research</button><div class="tk-msep" role="separator"></div><button class="tk-mi" type="button" role="menuitem" style="color: var(--danger-text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop task…</button>
+  </div></div>
+      <div class="col" style="gap: 6px"><span class="tk-tag">WAITING FOR YOU</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Friday wrap-up" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Friday wrap-up</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Review in Needs you</button><button class="tk-mi" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open workflow run</button><div class="tk-msep" role="separator"></div><button class="tk-mi" type="button" role="menuitem" style="color: var(--danger-text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop task…</button>
+  </div></div>
+      <div class="col" style="gap: 6px"><span class="tk-tag">FAILED, CAN RETRY</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Scan bike receipt.pdf" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Scan bike receipt.pdf</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open file</button><div class="tk-msep" role="separator"></div><button class="tk-mi" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button>
+  </div></div>
+      <div class="col" style="gap: 6px"><span class="tk-tag">DONE · NO OWN PAGE</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Move-out checklist" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Move-out checklist</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Go to Workflows</button>
+  </div></div>
+      <div class="col" style="gap: 6px"><span class="tk-tag">DONE · MEMORY</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Refresh memory search" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Refresh memory search</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open memory options</button>
+  </div></div>
+    </div></div>
+        <div class="aura dark tk-side"><div class="tk-menus">
+      <div class="col" style="gap: 6px"><span class="tk-tag">RUNNING, CAN STOP</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Best e-bikes under €2,000" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Best e-bikes under €2,000</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open research</button><div class="tk-msep" role="separator"></div><button class="tk-mi" type="button" role="menuitem" style="color: var(--danger-text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop task…</button>
+  </div></div>
+      <div class="col" style="gap: 6px"><span class="tk-tag">WAITING FOR YOU</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Friday wrap-up" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Friday wrap-up</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Review in Needs you</button><button class="tk-mi" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open workflow run</button><div class="tk-msep" role="separator"></div><button class="tk-mi" type="button" role="menuitem" style="color: var(--danger-text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop task…</button>
+  </div></div>
+      <div class="col" style="gap: 6px"><span class="tk-tag">FAILED, CAN RETRY</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Scan bike receipt.pdf" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Scan bike receipt.pdf</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open file</button><div class="tk-msep" role="separator"></div><button class="tk-mi" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button>
+  </div></div>
+      <div class="col" style="gap: 6px"><span class="tk-tag">DONE · NO OWN PAGE</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Move-out checklist" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Move-out checklist</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Go to Workflows</button>
+  </div></div>
+      <div class="col" style="gap: 6px"><span class="tk-tag">DONE · MEMORY</span><div class="tk-pop tk-menu" role="menu" aria-label="Actions for Refresh memory search" style="">
+    <div class="tk-sheet-grab"></div>
+    <p class="tiny muted" style="padding: 4px 12px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Refresh memory search</p>
+    <button class="tk-mi hl" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open memory options</button>
+  </div></div>
+    </div></div>
+      </div>
+      <p class="note">Open source is named after what it opens (Open research, Open file, Open workflow run, Open memory options, or Go to Workflows when the run has no page of its own). Stop task… only when the service allows stopping; Try again only when it allows retrying. A task with neither shows just Open. Stop asks first (TASK-07); Try again does not (TASK-08).</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Try again from the list</h2><span class="rid">TASK-08</span><span class="small muted">inline on /tasks</span></div>
+    <div class="tk-cell">
+      <p class="lbl">LOADING · ROW BACK TO RUNNING</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Starting again · step 1 of 3</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Scan bike receipt.pdf progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><i style="width: 0%"></i></div><span class="tiny muted num">0%</span></div></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line"><span class="sr-only">File: </span>Starting again · step 1 of 3</p></div>
+          <div class="tk-st"><span class="pill info">Running</span><div class="tk-pbar"><div class="tk-bar" role="progressbar" aria-label="Scan bike receipt.pdf progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><i style="width: 0%"></i></div><span class="tiny muted num">0%</span></div></div>
+          <div class="tk-act"><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">Decision: no confirm for Try again. It repeats work that already failed and can't cause anything new; anything risky inside a workflow still asks in Needs you. The row moves to Running at once.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · RETRY REFUSED</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line bad"><span class="sr-only">File: </span>Couldn't finish: the file is password-protected. Upload a copy without a password.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Scan bike receipt.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>Couldn't try again</b>The file was deleted, so there is nothing to read. Upload it again in Library › Files.</div></div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line bad"><span class="sr-only">File: </span>Couldn't finish: the file is password-protected. Upload a copy without a password.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Scan bike receipt.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>Couldn't try again</b>The file was deleted, so there is nothing to read. Upload it again in Library › Files.</div></div></div></div>
+      </div>
+      <p class="note">Shown under the row it belongs to. The row stays Failed. When the outcome is unclear: "We're not sure it started again. Refresh to check before trying again."</p>
+    </div><div class="tk-cell">
+      <p class="lbl">SUCCESS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="toast" role="status" style="align-self: flex-start"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Trying again: Scan bike receipt.pdf. <a href="#">See task</a></div></div>
+        <div class="aura dark tk-side"><div class="toast" role="status" style="align-self: flex-start"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Trying again: Scan bike receipt.pdf. <a href="#">See task</a></div></div>
+      </div>
+      <p class="note">Toast for 5s. See task opens the detail drawer.</p>
+    </div>
+  </section><section class="tk-sec">
+    <div class="hd"><h2>Failed task in the list</h2><span class="rid">TASK-09</span><span class="small muted">/tasks (failed)</span></div>
+    <div class="tk-cell">
+      <p class="lbl">ERROR · REASON + NEXT STEP</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line bad"><span class="sr-only">File: </span>Couldn't finish: the file is password-protected. Upload a copy without a password.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Scan bike receipt.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Scan bike receipt.pdf">Scan bike receipt.pdf</a><p class="s tk-line bad"><span class="sr-only">File: </span>Couldn't finish: the file is password-protected. Upload a copy without a password.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn ghost sm" type="button" aria-label="Try again: Scan bike receipt.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Scan bike receipt.pdf" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">The line always starts with "Couldn't finish:" plus the reason in plain words and, when known, the next step.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">LONG · REASON CLAMPS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Friday wrap-up">Friday wrap-up</a><p class="s tk-line bad"><span class="sr-only">Workflow: </span>Couldn't finish: the calendar connection expired while Aura was reading this week's events, and the summary step had nothing to work with. Reconnect your calendar in Settings › Connections, then try again.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn secondary sm" type="button" aria-label="Try again: Friday wrap-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Friday wrap-up" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+        <div class="aura dark tk-side"><div class="list"><div class="li tk-li">
+          <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></div>
+          <div class="grow"><a class="t tk-title" href="#" title="Friday wrap-up">Friday wrap-up</a><p class="s tk-line bad"><span class="sr-only">Workflow: </span>Couldn't finish: the calendar connection expired while Aura was reading this week's events, and the summary step had nothing to work with. Reconnect your calendar in Settings › Connections, then try again.</p></div>
+          <div class="tk-st"><span class="pill bad">Failed</span></div>
+          <div class="tk-act"><button class="btn secondary sm" type="button" aria-label="Try again: Friday wrap-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button><button class="more" type="button" aria-label="More actions for Friday wrap-up" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>
+        </div></div></div>
+      </div>
+      <p class="note">Two lines, then an ellipsis. The full reason and the steps to fix it are in the detail (TASK-05 / W2TaskFailed).</p>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":8491}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

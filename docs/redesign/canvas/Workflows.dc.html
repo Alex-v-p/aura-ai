@@ -97,11 +97,12 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
       <div class="ph">
         <div>
           <div class="row wrap" style="gap: 10px"><h1 style="font-size: 24px">Friday wrap-up</h1><span class="pill ok">Active</span><span class="pill warn">Unsaved changes</span></div>
-          <p>Writes a summary of my week, asks me before sending, then posts it to Updates.</p>
+          <p>Writes a summary of my week, asks me first, then posts it to Updates.</p>
         </div>
         <div class="actions">
           <button class="btn secondary keep" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Run now</button>
-          <button class="btn primary" type="button">Save</button>
+          <button class="btn secondary" type="button">Save draft</button>
+          <button class="btn primary" type="button">Save and use</button>
         </div>
       </div>
     </div>
@@ -111,7 +112,7 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
         <section class="card col" style="gap: 14px" aria-labelledby="wf-basics">
           <h2 id="wf-basics">Basics</h2>
           <div class="field"><label for="wf-name">Name</label><input class="input" id="wf-name" value="Friday wrap-up"></div>
-          <p class="small muted">Saving makes your changes the version that runs. Earlier versions stay under Advanced.</p>
+          <p class="small muted">Save draft keeps your changes without using them. Save and use makes them the version that runs. Earlier versions stay under Advanced.</p>
         </section>
 
         <section class="col" style="gap: 12px" aria-labelledby="wf-steps">
@@ -142,7 +143,7 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
                   <div class="row" style="gap: 4px"><button class="btn ghost sm" type="button">Edit</button><button class="more" type="button" aria-label="More for step 2: move up, move down, remove"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button></div>
                 </div>
                 <p class="small muted" style="margin-top: 6px">The workflow pauses here until you approve or decline in Inbox.</p>
-                <div class="meta"><span>Shows you: <b>the summary from step 1</b></span></div>
+                <div class="meta"><span>Shows you: <b>the summary from step 1</b></span><span>If you decline, the run stops here and later steps don't run.</span></div>
               </div>
             </li>
             <li class="step">
@@ -168,7 +169,7 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
                   </div>
                   <div class="row" style="gap: 4px"><button class="btn ghost sm" type="button">Edit</button><button class="more" type="button" aria-label="More for step 4: move up, move down, remove"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button></div>
                 </div>
-                <div class="meta"><span>Message: <b>the summary from step 1</b></span><span>Only if step 2 is approved</span></div>
+                <div class="meta"><span>Message: <b>the summary from step 1</b></span></div>
               </div>
             </li>
           </ol>
@@ -199,13 +200,13 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
             <dl class="kv">
               <dt>Workflow id</dt><dd class="mono">wf_3c9a1e70</dd>
               <dt>Saved version</dt><dd>Version 4 · <span class="mono">rev_8f21d4b2</span> · saved 20 Nov</dd>
-              <dt>Draft</dt><dd>Version 5, not saved yet</dd>
+              <dt>Draft</dt><dd>Version 5 · draft saved today 15:40 · newer changes not saved yet</dd>
             </dl>
             <a class="small" href="#">See earlier versions (3)</a>
             <div class="col" style="gap: 8px">
               <p style="color: var(--text); font-weight: 600">Delete</p>
               <div class="row wrap" style="gap: 8px">
-                <button class="btn secondary sm" type="button">Discard draft changes</button>
+                <button class="btn secondary sm" type="button">Discard draft</button>
                 <button class="btn secondary sm" type="button">Stop this workflow for good</button>
                 <button class="btn secondary sm" type="button">Delete saved version 4</button>
               </div>
@@ -216,7 +217,7 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
       </div>
 
       <aside class="card col" style="gap: 4px" aria-labelledby="wf-runs">
-        <div class="sec-h" style="margin-bottom: 6px"><h2 id="wf-runs">Run history</h2><a class="small" href="#">See all</a></div>
+        <div class="sec-h" style="margin-bottom: 6px"><h2 id="wf-runs">Run history</h2></div>
         <div class="tl">
           <div class="run">
             <div class="row between"><p style="font-weight: 600; font-size: 14px">Today, 16:02</p><span class="pill warn">Needs you</span></div>
@@ -234,7 +235,7 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
           <div class="run">
             <div class="row between"><p style="font-weight: 600; font-size: 14px">Fri 13 Nov, 16:00</p><span class="pill bad">Failed</span></div>
             <div class="ts">
-              <div><svg class="bad-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Step 1 stopped: Home helper took longer than 30 seconds. Nothing was sent.</span></div>
+              <div><svg class="bad-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Step 1 stopped: Home helper took longer than 5 minutes. Nothing was sent.</span></div>
             </div>
             <div class="row" style="gap: 8px; margin-top: 10px"><button class="btn secondary sm" type="button">Try step 1 again</button><a class="small" href="#">Details</a></div>
           </div>
@@ -243,6 +244,7 @@ a{color:#8E3F5E}a:hover{color:#A84F70}
             <p class="small muted" style="margin-top: 4px">You declined the summary, so nothing was posted.</p>
           </div>
         </div>
+        <button class="btn ghost sm" type="button" style="align-self: flex-start; margin-top: 6px">Show older runs</button>
       </aside>
     </div>
   </div>

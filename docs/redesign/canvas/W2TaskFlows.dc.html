@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasks flows</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.tk{display:flex;flex:1 1 auto;min-height:0;align-items:stretch}
+.tk > .page{flex:1 1 auto;min-width:0;padding:28px 32px 48px;gap:20px}
+.tk .drawer{width:400px;flex:0 0 400px}
+.tk-h{display:flex;flex-direction:column;gap:16px}
+.tk-h .tabs{overflow-y:hidden}
+.tk-h .tab .cnt{font-size:12px;font-weight:700;background:var(--accent-subtle);color:var(--accent-text);border-radius:999px;padding:0 7px;line-height:20px}
+.tk-tip{display:inline-flex;color:var(--text-muted)}
+.tk-tip svg{width:15px;height:15px}
+.tk-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tk-tools .chip .n{font-variant-numeric:tabular-nums;font-weight:700}
+.tk-badge{min-width:20px;height:20px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.tk-grp{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.03em;padding:14px 16px 6px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.tk-grp:first-child{border-top:0}
+.tk-li{align-items:center}
+.tk-li .grow{min-width:0}
+.aura .tk-title{display:block;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tk-line.bad{color:var(--danger-text)}
+.tk-st{display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:132px;flex:0 0 132px}
+.tk-act{display:flex;align-items:center;gap:4px;flex:0 0 auto;justify-content:flex-end;min-width:118px}
+.tk-li.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.tk-pbar{display:flex;align-items:center;gap:8px;width:100%}
+.tk-bar{height:6px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;flex:1 1 auto}
+.tk-bar i{display:block;height:100%;background:var(--info);border-radius:999px}
+.tk-bar.wait i{background:var(--warning)}
+.dlabel{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.02em}
+.tk-tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.tk-tl li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;position:relative;padding-bottom:14px}
+.tk-tl li::before{content:'';position:absolute;left:11px;top:26px;bottom:2px;width:2px;background:var(--border)}
+.tk-tl li.d::before{background:var(--success)}
+.tk-tl li:last-child::before{display:none}
+.tk-tl li:last-child{padding-bottom:0}
+.tk-tl .st{font-size:14px;font-weight:600}
+.tk-tl .sm{font-size:13px;color:var(--text-muted)}
+.tk-tl li.todo .st{color:var(--text-muted);font-weight:500}
+.tk-m{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;border:2px solid var(--border);background:var(--surface);color:var(--text-muted)}
+.tk-m svg{width:13px;height:13px}
+.tk-m.done{background:var(--success-surface);border-color:var(--success);color:var(--success-text)}
+.tk-m.now{border-color:var(--info);background:var(--info-surface)}
+.tk-m.now::after{content:'';width:8px;height:8px;border-radius:999px;background:var(--info)}
+.tk-m.fail{background:var(--danger-surface);border-color:var(--danger);color:var(--danger-text)}
+.tk-m.stop{background:var(--surface-sunken);border-color:var(--control-border);color:var(--text-muted)}
+.tk-collapse{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--accent-text);padding:0;cursor:pointer;text-align:left}
+.tk-back{display:none}
+.tk-fix{border:1px solid var(--border);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-subtle);display:flex;flex-direction:column;gap:8px;font-size:14px}
+.tk-fix ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.tk-idrow{display:flex;align-items:flex-start;gap:6px}
+.tk-idrow .mono{overflow-wrap:anywhere;word-break:break-all;font-size:12px;color:var(--text)}
+.tk-copy{width:28px;height:28px;flex:0 0 28px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.tk-copy svg{width:14px;height:14px}
+.tk-frame{position:relative}
+.tk-frame + .tk-frame{border-top:6px solid var(--surface-sunken)}
+.tk-flabel{position:absolute;top:12px;right:16px;z-index:5;background:var(--text);color:var(--canvas);font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px}
+.tk-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .45);z-index:2}
+.tk-pop{position:absolute;z-index:3;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md)}
+.tk-menu{padding:6px;width:220px;display:flex;flex-direction:column}
+.tk-mi{display:flex;gap:10px;align-items:center;width:100%;min-height:40px;padding:0 12px;border:0;background:none;font:inherit;font-size:14px;color:var(--text);border-radius:8px;text-align:left;cursor:pointer}
+.tk-mi svg{width:16px;height:16px;color:var(--text-muted)}
+.tk-mi:hover,.tk-mi.hl{background:var(--surface-subtle)}
+.tk-mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.tk-mi[disabled]{color:var(--text-muted);cursor:not-allowed}
+.tk-msep{height:1px;background:var(--border);margin:6px 4px}
+.tk-panel{width:380px;padding:18px;display:flex;flex-direction:column;gap:16px}
+.tk-panel fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.tk-panel legend{font-size:14px;font-weight:600;padding:0;margin-bottom:8px}
+.tk-radio{display:flex;flex-wrap:wrap;gap:8px}
+.tk-radio label{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:999px;font-size:13px;font-weight:500;cursor:pointer;background:var(--surface)}
+.tk-radio label.on{border-color:var(--text);background:var(--text);color:var(--canvas)}
+.tk-radio input{accent-color:var(--accent);margin:0}
+.tk-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tk-dlg{z-index:3;left:50%;top:150px;transform:translateX(-50%);width:460px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.tk-dlg h2{font-size:18px;font-weight:700}
+.tk-sheet-grab{display:none}
+@container (max-width: 760px){
+ .tk > .page{padding:20px 16px 88px}
+ .tk-li{flex-wrap:wrap;align-items:flex-start}
+ .tk-li > .grow{flex:1 1 calc(100% - 50px)}
+ .tk-st{flex:1 1 0;min-width:0;width:auto;flex-direction:row;align-items:center;margin-left:50px}
+ .tk-act{min-width:0;align-self:center;margin-left:auto}
+ .tk-st .tk-pbar{flex:1 1 auto;width:auto;min-width:64px}
+ .tk-bar{min-width:48px}
+ .tk-tools .tk-hint{display:none}
+ .tk.det > .page{display:none}
+ .tk.det .drawer{display:flex;width:100%;flex:1 1 auto;border-left:0;background:var(--canvas)}
+ .tk.det .drawer-h{padding:12px 16px}
+ .tk.det .drawer-b{padding:16px 16px 32px}
+ .tk-back{display:inline-flex}
+ .tk-close{display:none}
+ .tk-pop.tk-menu,.tk-pop.tk-panel{left:0 !important;right:0 !important;top:auto !important;bottom:0 !important;width:auto;border-radius:20px 20px 0 0;padding-bottom:24px}
+ .tk-sheet-grab{display:block;width:40px;height:4px;border-radius:999px;background:var(--border);margin:4px auto 8px}
+ .tk-mi{min-height:48px}
+ .tk-flabel{top:64px}
+ .tk-dlg{width:calc(100% - 32px);top:180px}
+ .tk-dates{grid-template-columns:1fr}
+ .tk-ov{max-height:812px;overflow:hidden}
+}
+
+.tk-fl{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:36px}
+.tk-fl section{display:flex;flex-direction:column;gap:10px}
+.tk-fl h2{font-size:20px;font-weight:700;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.tk-fl h2 .rid{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-muted);font-weight:500}
+.tk-fl .tbl td,.tk-fl .tbl th{font-size:14px;padding:10px 14px;vertical-align:top}
+.tk-fl .tbl td:first-child{width:38%;font-weight:600}
+.tk-fl .tbl a{text-decoration:underline}
+.tk-fl .boards{font-size:13px;color:var(--text-muted)}
+</style>
+</helmet>
+<div class="aura">
+<div class="tk-fl">
+  <div>
+    <p class="muted small">Inbox › Tasks · flows</p>
+    <h1 style="font-size: 32px; font-weight: 700">Where each Tasks action leads</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">One table per screen. Board names are links. Routes stay the same as today.</p>
+  </div>
+  <section>
+    <h2>Tasks list · /tasks<span class="rid">TASK-01</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskList.dc.html">W2TaskList</a>, <a href="W2TaskListDark.dc.html">W2TaskListDark</a>, <a href="W2TaskListPhone.dc.html">W2TaskListPhone</a>, <a href="W2TaskStatesList.dc.html">W2TaskStatesList</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Click a row (title or anywhere on the row)</td><td><a href="W2TaskDetail.dc.html">W2TaskDetail</a> (drawer at /tasks/:id; phone: full page <a href="W2TaskDetailPhone.dc.html">W2TaskDetailPhone</a>)</td></tr><tr><td>Try again (failed row)</td><td>TASK-08: row turns Running + toast "Trying again: …" (<a href="W2TaskStatesList.dc.html">W2TaskStatesList</a>, Try again section)</td></tr><tr><td>Stop (running row)</td><td>TASK-07: "Stop this task?" dialog (<a href="W2TaskOverlays.dc.html">W2TaskOverlays</a>, frame 3)</td></tr><tr><td>Row … menu</td><td>TASK-04: menu (<a href="W2TaskOverlays.dc.html">W2TaskOverlays</a>, frame 2)</td></tr><tr><td>Needs you tab</td><td>/approvals (Inbox › Needs you, Inbox area boards)</td></tr><tr><td>Updates tab</td><td>/notifications (Inbox › Updates, Inbox area boards)</td></tr><tr><td>Tasks tab ⓘ (hover or focus)</td><td>tooltip: "Work Aura is doing in the background"</td></tr><tr><td>Load 50 more</td><td>next 50 rows appended under the list; button shows Loading… while fetching</td></tr><tr><td>Try again (load error)</td><td>reloads the list with the same chips and filters</td></tr><tr><td>Sidebar Inbox</td><td>/approvals when something waits, else /notifications</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Status chips · /tasks?status=<span class="rid">TASK-02</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskList.dc.html">W2TaskList</a>, <a href="W2TaskStatesList.dc.html">W2TaskStatesList</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Running chip</td><td>list filtered to Not started, Running, Waiting, Checking… (/tasks?status=running)</td></tr><tr><td>Done chip</td><td>list filtered to Done and Stopped (/tasks?status=done)</td></tr><tr><td>Failed chip (only when any failed)</td><td>list filtered to Failed (/tasks?status=failed)</td></tr><tr><td>Pressed chip again</td><td>chip off, back to the grouped view of everything</td></tr></tbody></table></div>
+  </section><section>
+    <h2>More filters<span class="rid">TASK-03</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskOverlays.dc.html">W2TaskOverlays</a> (frame 1), <a href="W2TaskOverlaysPhone.dc.html">W2TaskOverlaysPhone</a> (bottom sheet), <a href="W2TaskStatesList.dc.html">W2TaskStatesList</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>More filters button</td><td>panel opens under the button (phone: bottom sheet)</td></tr><tr><td>Started from: Anywhere / Briefings / Files / Memory / Research / Workflows</td><td>choice held until Show tasks</td></tr><tr><td>Last updated From / To</td><td>date pickers; To before From shows the inline error and disables Show tasks</td></tr><tr><td>Show tasks</td><td>panel closes; list filtered; button shows a count badge; Clear appears</td></tr><tr><td>Clear all (in panel)</td><td>resets both fields, panel stays open</td></tr><tr><td>Clear (next to the button) / Clear filters (empty state)</td><td>all filters off, full list</td></tr><tr><td>Close (×), Esc, click outside</td><td>panel closes, nothing changes</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Row … menu<span class="rid">TASK-04</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskOverlays.dc.html">W2TaskOverlays</a> (frame 2), <a href="W2TaskStatesList.dc.html">W2TaskStatesList</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Open research</td><td>/research/:id (Library › Research detail)</td></tr><tr><td>Open file</td><td>/documents/:id (Library › Files detail)</td></tr><tr><td>Open workflow run</td><td>/workflows/:id/instances/:iid (Automations › Workflows › Run history) when the run has a page</td></tr><tr><td>Go to Workflows</td><td>/workflows (when the run has no page of its own)</td></tr><tr><td>Review in Needs you</td><td>/approvals/:id (waiting tasks only)</td></tr><tr><td>Open past briefing</td><td>/briefings/:id/occurrences/:oid (briefing tasks)</td></tr><tr><td>Open memory options</td><td>/memory/settings (Assistants › Memory › Options)</td></tr><tr><td>Stop task…</td><td>TASK-07 dialog (<a href="W2TaskOverlays.dc.html">W2TaskOverlays</a>, frame 3)</td></tr><tr><td>Try again</td><td>TASK-08: row turns Running + toast</td></tr><tr><td>Esc / click outside</td><td>menu closes, focus back on …</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Task detail drawer · /tasks/:id<span class="rid">TASK-05</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskDetail.dc.html">W2TaskDetail</a>, <a href="W2TaskDetailDark.dc.html">W2TaskDetailDark</a>, <a href="W2TaskFailed.dc.html">W2TaskFailed</a>, <a href="W2TaskFailedDark.dc.html">W2TaskFailedDark</a>, <a href="W2TaskStatesDetail.dc.html">W2TaskStatesDetail</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Open research / Open file / Open workflow run</td><td>the source route, as in the row menu</td></tr><tr><td>Open in Made by Aura (when the task made something)</td><td>/artifacts (Library › Made by Aura); was "Inspect artifacts"</td></tr><tr><td>Stop task</td><td>TASK-07 dialog (<a href="W2TaskOverlays.dc.html">W2TaskOverlays</a>, frame 3)</td></tr><tr><td>Try again (failed)</td><td>TASK-08: pill back to Running, toast "Trying again." (<a href="W2TaskStatesDetail.dc.html">W2TaskStatesDetail</a>)</td></tr><tr><td>Show 4 finished steps</td><td>expands the folded steps in place</td></tr><tr><td>Advanced</td><td>TASK-06 disclosure opens in place</td></tr><tr><td>Close (×) or Esc</td><td>/tasks, focus back on the row</td></tr><tr><td>Try again (load error)</td><td>reloads the task</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Advanced<span class="rid">TASK-06</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskFailed.dc.html">W2TaskFailed</a>, <a href="W2TaskStatesDetail.dc.html">W2TaskStatesDetail</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Copy (next to an id)</td><td>id copied; toast "Task id copied."</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Stop this task?<span class="rid">TASK-07</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskOverlays.dc.html">W2TaskOverlays</a> (frame 3), <a href="W2TaskStatesDetail.dc.html">W2TaskStatesDetail</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Stop task</td><td>buttons disabled "Stopping…", then dialog closes, pill Stopped, toast "Task stopped. The 6 sources read so far are kept."</td></tr><tr><td>Keep running / Esc</td><td>dialog closes, nothing changes, focus back on Stop</td></tr><tr><td>Stop refused</td><td>dialog stays open with "Couldn't stop this task"</td></tr><tr><td>No answer from the service</td><td>dialog closes; drawer shows "We're not sure the task stopped" with Refresh</td></tr><tr><td>Refresh</td><td>reloads the task</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Try again<span class="rid">TASK-08</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskStatesList.dc.html">W2TaskStatesList</a>, <a href="W2TaskStatesDetail.dc.html">W2TaskStatesDetail</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Try again (row, row menu or detail)</td><td>no confirm; task turns Running, toast "Trying again." (list: with See task)</td></tr><tr><td>See task (in toast)</td><td><a href="W2TaskDetail.dc.html">W2TaskDetail</a></td></tr><tr><td>Retry refused</td><td>warning under the row or in the drawer: "Couldn't try again" + where to fix it</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Failed task with reason<span class="rid">TASK-09</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskFailed.dc.html">W2TaskFailed</a>, <a href="W2TaskStatesList.dc.html">W2TaskStatesList</a>, <a href="W2TaskStatesDetail2.dc.html">W2TaskStatesDetail2</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Try again</td><td>TASK-08</td></tr><tr><td>Open file (or other source)</td><td>the source page, where the problem is fixed (for example /documents/:id to remove and upload again)</td></tr><tr><td>Library › Files / Settings › Connections (in the fix steps)</td><td>/documents or /integrations</td></tr><tr><td>Show full reason</td><td>the clamped reason expands in place</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Live updates banner<span class="rid">TASK-10</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskStatesDetail2.dc.html">W2TaskStatesDetail2</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>(no action) connection drops</td><td>banner "Reconnecting…", then "Live updates are paused"; Aura refreshes by itself</td></tr><tr><td>(no action) updates missed or broken</td><td>banner "Catching up" while the task reloads</td></tr><tr><td>(no action) connection back</td><td>banner clears, Live pill shows</td></tr><tr><td>Sign in (signed out)</td><td>external: sign-in page, then back to /tasks/:id</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Source not available<span class="rid">TASK-11</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskStatesDetail2.dc.html">W2TaskStatesDetail2</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>(none) source deleted or unknown</td><td>explanation replaces the Open button</td></tr><tr><td>Go to Workflows (no page of its own)</td><td>/workflows</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Signed out · /tasks (401)<span class="rid">TASK-12</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskGone.dc.html">W2TaskGone</a> (frame 1), <a href="W2TaskGoneDark.dc.html">W2TaskGoneDark</a>, <a href="W2TaskStatesDetail2.dc.html">W2TaskStatesDetail2</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Sign in</td><td>external: sign-in page, then back to /tasks with the same filters</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Task not found · /tasks/:badId<span class="rid">TASK-13</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskGone.dc.html">W2TaskGone</a> (frame 2), <a href="W2TaskStatesDetail2.dc.html">W2TaskStatesDetail2</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>Back to tasks</td><td>/tasks</td></tr><tr><td>Close (×)</td><td>/tasks</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Task detail on a phone<span class="rid">TASK-14</span></h2>
+    <p class="boards">Drawn on: <a href="W2TaskDetailPhone.dc.html">W2TaskDetailPhone</a>, <a href="W2TaskStatesDetail2.dc.html">W2TaskStatesDetail2</a></p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>← Tasks</td><td>/tasks (list, scroll position kept)</td></tr><tr><td>Other actions</td><td>same as TASK-05; menus and filters become bottom sheets (W2TaskOverlaysPhone)</td></tr></tbody></table></div>
+  </section><section>
+    <h2>Today › Running now card (entry point, Today area)<span class="rid">TASK-15</span></h2>
+    <p class="boards">Drawn on: Today.dc.html</p>
+    <div class="tbl-box"><table class="tbl"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody><tr><td>See all tasks</td><td><a href="W2TaskList.dc.html">W2TaskList</a> (/tasks)</td></tr><tr><td>A running task line</td><td><a href="W2TaskDetail.dc.html">W2TaskDetail</a> (/tasks/:id)</td></tr></tbody></table></div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":5223}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

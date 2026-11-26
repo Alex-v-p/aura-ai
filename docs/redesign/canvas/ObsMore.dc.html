@@ -32,9 +32,11 @@ details.tipd > summary{list-style:none}
 details.tipd > summary::-webkit-details-marker{display:none}
 .tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
 .tipbox li{margin:4px 0}
+.obs-acct{width:44px;height:44px;border:0;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font:inherit}
+.obs-acct:focus-visible{outline:2px solid var(--focus);outline-offset:0}
 @container (max-width: 760px){
  .obs-head{padding:0 16px;gap:12px;height:56px}
- .obs-tabs,.obs-meta .upd,.obs-brand .sub,.obs-meta .avatar{display:none}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub{display:none}
  .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
  .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
  .obs-bnav a.on{color:var(--accent-text)}
@@ -65,7 +67,7 @@ details.tipd > summary::-webkit-details-marker{display:none}
     <span class="pill ok upd">Working</span>
     <span class="small muted upd">Updated 2 min ago</span>
     <button class="btn secondary sm" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg><span class="hide-m">Refresh</span></button>
-    <a class="avatar" href="#" aria-label="Account: Owner">O</a>
+    <button class="obs-acct" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu"><span class="avatar" aria-hidden="true">O</span></button>
   </div>
 </header>
 
@@ -78,8 +80,8 @@ details.tipd > summary::-webkit-details-marker{display:none}
     <a class="card mcard" href="#">
       <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15v2M12 10v7M17 6v11"/></svg></div>
       <h2>Activity charts</h2>
-      <p class="small">Answers, failures, speed and words written over time, split by model or part of Aura.</p>
-      <p class="inside">Saved views · live updates toggle</p>
+      <p class="small">Answers, failures, speed and words written over time, split by model service or part of Aura.</p>
+      <p class="inside">Chart options · saved views</p>
       <p class="was">Was: Analytics, saved queries</p>
     </a>
     <a class="card mcard" href="#">
@@ -99,22 +101,22 @@ details.tipd > summary::-webkit-details-marker{display:none}
     <a class="card mcard" href="#">
       <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
       <h2>Alerts and dashboards</h2>
-      <p class="small">Decide when you get warned, pause noisy alerts and build your own dashboards.</p>
-      <p class="inside">Alert rules · quiet periods · dashboards · notes</p>
+      <p class="small">Build your own dashboards, see which alerts you paused and keep notes.</p>
+      <p class="inside">Dashboards · quiet periods · notes</p>
       <p class="was">Was: Operations (setup part; live alerts are in Problems)</p>
     </a>
     <a class="card mcard" href="#">
       <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-2h14v2"/></svg></div>
       <h2>Parts of Aura</h2>
       <p class="small">The pieces Aura is made of, which version is running and how they connect.</p>
-      <p class="inside">Components · deployments · how parts connect</p>
+      <p class="inside">Health per part · versions · how parts connect</p>
       <p class="was">Was: Components</p>
     </a>
     <a class="card mcard" href="#">
       <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></div>
       <h2>Automations</h2>
-      <p class="small">How each workflow ran, step by step. Stuck or failed ones also show in Problems.</p>
-      <p class="inside">Run history per workflow</p>
+      <p class="small">How workflows ran: steps, waits and failures. Stuck or failed runs also show in Problems.</p>
+      <p class="inside">Across all workflows · per-run links to Problems</p>
       <p class="was">Was: Workflows</p>
     </a>
     <a class="card mcard" href="#">

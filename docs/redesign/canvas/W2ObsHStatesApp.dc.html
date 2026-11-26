@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory app states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.obs-app{min-height:860px;background:var(--canvas);display:flex;flex-direction:column;position:relative}
+.obs-head{display:flex;align-items:center;gap:28px;height:64px;padding:0 32px;border-bottom:1px solid var(--border);background:var(--surface)}
+.obs-brand{display:flex;align-items:center;gap:10px;color:var(--text)}
+.obs-brand .brand-mark svg{width:16px;height:16px}
+.obs-brand b{display:block;font-size:16px;line-height:1.2}
+.obs-brand .sub{display:block;font-size:12px;color:var(--text-muted);line-height:1.2}
+.obs-tabs{display:flex;gap:2px;align-self:stretch}
+.obs-tab{display:inline-flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:500;color:var(--text-muted);border-bottom:2px solid transparent}
+.obs-tab svg{width:16px;height:16px}
+.obs-tab.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.obs-tab:focus-visible,.obs-bnav a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.obs-tab .count,.obs-bnav .count{font-size:11px;font-weight:700;background:var(--danger-surface);color:var(--danger-text);border-radius:999px;padding:0 7px;line-height:18px}
+.obs-meta{margin-left:auto;display:flex;align-items:center;gap:12px}
+.obs-bnav{display:none}
+.tip{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text-muted);cursor:pointer;list-style:none}
+.tip svg{width:15px;height:15px}
+details.tipd > summary{list-style:none}
+details.tipd > summary::-webkit-details-marker{display:none}
+.tipbox{margin-top:10px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:14px 16px;font-size:13px;max-width:520px}
+.tipbox li{margin:4px 0}
+.verdict{display:flex;gap:20px;align-items:flex-start}
+.verdict .big{width:64px;height:64px;flex:0 0 64px;border-radius:18px;background:var(--success-surface);color:var(--success-text);display:flex;align-items:center;justify-content:center}
+.verdict .big svg{width:34px;height:34px}
+.verdict h1{font-size:30px;line-height:1.15;font-weight:700;letter-spacing:-.01em}
+.strip{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);font-size:15px}
+.strip .sep{width:1px;height:20px;background:var(--border)}
+.tile .lbl{font-size:13px;font-weight:600;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.tile .val{font-size:26px;font-weight:700;margin-top:6px;line-height:1.2}
+.tile .val small{font-size:14px;font-weight:600;color:var(--text-muted)}
+.bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;align-items:end;height:140px;padding-top:8px}
+.bars .b{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;height:100%}
+.bars .bar{width:100%;max-width:44px;border-radius:6px 6px 2px 2px;background:var(--accent-subtle)}
+.bars .bar.today{background:var(--accent)}
+.bars .d{font-size:12px;color:var(--text-muted)}
+.bars .v{font-size:12px;font-weight:600}
+.split{display:flex;height:12px;border-radius:999px;overflow:hidden;gap:2px}
+.split span{display:block;height:100%}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.gap{border:1px dashed var(--control-border);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-subtle)}
+.usage-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px}
+.tech{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tech .m{background:var(--surface-subtle);border-radius:var(--r-sm);padding:10px 12px}
+.tech .m p:first-child{font-size:12px;color:var(--text-muted)}
+.tech .m p:last-child{font-size:14px;font-weight:600;color:var(--text)}
+.look .li .t{font-weight:600}
+.obs-acct{width:44px;height:44px;border:0;background:none;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font:inherit}
+.obs-acct:focus-visible{outline:2px solid var(--focus);outline-offset:0}
+.obs-acct[aria-expanded="true"] .avatar{box-shadow:0 0 0 2px var(--accent)}
+@container (max-width: 760px){
+ .obs-head{padding:0 16px;gap:12px;height:56px}
+ .obs-tabs,.obs-meta .upd,.obs-brand .sub{display:none}
+ .obs-meta{gap:8px}
+ .obs-bnav{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;background:var(--surface);border-top:1px solid var(--border);justify-content:space-around;align-items:center;z-index:2}
+ .obs-bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
+ .obs-bnav a.on{color:var(--accent-text)}
+ .obs-bnav svg{width:22px;height:22px}
+ .obs-bnav .count{position:absolute;top:0;right:10px}
+ .obs-app{min-height:812px}
+ .verdict{gap:14px}
+ .verdict .big{width:48px;height:48px;flex-basis:48px;border-radius:14px}
+ .verdict .big svg{width:26px;height:26px}
+ .verdict h1{font-size:24px}
+ .strip{gap:10px}
+ .strip .sep{display:none}
+ .usage-grid,.tech{grid-template-columns:minmax(0,1fr)}
+ .bars{gap:6px}
+ .btn,.chip{min-height:44px}
+}
+
+.verdict .big.warn{background:var(--warning-surface);color:var(--warning-text)}
+.verdict .big.none{background:var(--surface-sunken);color:var(--text-muted)}
+.aura .btn:disabled,.aura .btn[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+.w2oh-spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:999px;flex:0 0 14px}
+.w2oh-rules{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.w2oh-rules li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:start;margin:0}
+.w2oh-rules li svg{width:18px;height:18px;margin-top:1px}
+.w2oh-rules .pass svg{color:var(--success)}
+.w2oh-rules .fail svg{color:var(--warning)}
+.w2oh-rules .unk svg{color:var(--text-muted)}
+.w2oh-rules .fail{background:var(--warning-surface);color:var(--warning-text);border-radius:8px;padding:6px 8px;margin:0 -8px}
+.w2oh-rules .now{display:block;font-size:12px;color:var(--text-muted)}
+.w2oh-rules .fail .now{color:inherit}
+.w2oh-auth{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:96px 24px 48px}
+.w2oh-authcard{max-width:520px;width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:32px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow-sm)}
+.w2oh-authcard h1,.w2oh-authcard h2{font-size:26px;font-weight:700;line-height:1.2;letter-spacing:-.01em}
+.w2oh-authcard p.msg{color:var(--text-muted);font-size:15px}
+.w2oh-authcard .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.w2oh-kick{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--text-muted)}
+.w2oh-authico{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:var(--accent-subtle);color:var(--accent-text)}
+.w2oh-authico svg{width:24px;height:24px}
+.w2oh-authico.warn{background:var(--warning-surface);color:var(--warning-text)}
+.w2oh-authico.bad{background:var(--danger-surface);color:var(--danger-text)}
+.w2oh-authico.none{background:var(--surface-sunken);color:var(--text-muted)}
+.w2oh-foot{font-size:13px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:12px;margin-top:4px}
+.w2oh-scrim{position:absolute;inset:0;background:rgb(24 16 20 / .42);z-index:5}
+.w2oh-menu{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;width:300px}
+.w2oh-menu.float{position:absolute;top:60px;right:24px;z-index:6}
+.w2oh-menu .mh{display:flex;gap:10px;align-items:center;padding:10px 10px 12px;border-bottom:1px solid var(--border);margin-bottom:4px}
+.w2oh-menu .mh .avatar{flex:0 0 32px}
+.w2oh-menu .grp-l{font-size:12px;font-weight:600;color:var(--text-muted);padding:8px 10px 6px}
+.w2oh-mi{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 10px;border-radius:var(--r-sm);font:inherit;font-size:14px;font-weight:500;color:var(--text);background:none;border:0;text-align:left;cursor:pointer}
+.w2oh-mi:hover,.w2oh-mi.hl{background:var(--surface-subtle)}
+.w2oh-mi:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.w2oh-mi svg{width:18px;height:18px;color:var(--text-muted);flex:0 0 18px}
+.w2oh-mi .aside{margin-left:auto;font-size:12px;color:var(--text-muted)}
+.aura .w2oh-mi{color:var(--text)}
+.aura .w2oh-mi[aria-disabled="true"]{color:var(--text-muted);cursor:default}
+.w2oh-sep{height:1px;background:var(--border);margin:4px 6px}
+.w2oh-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--surface-sunken);border-radius:var(--r-sm);padding:3px;margin:0 6px 6px}
+.w2oh-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer}
+.w2oh-seg button svg{width:15px;height:15px}
+.w2oh-seg button[aria-checked="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
+.w2oh-seg button:focus-visible{outline:2px solid var(--focus);outline-offset:0}
+.w2oh-trend{display:flex;align-items:flex-end;gap:4px;height:72px;padding:6px 8px 0;background:var(--surface-subtle);border-radius:var(--r-sm);border-bottom:1px solid var(--border)}
+.w2oh-trend span{flex:1;background:var(--accent-subtle);border-radius:3px 3px 0 0;min-height:3px}
+.w2oh-trend span.hi{background:var(--warning)}
+.w2oh-trend span.now{background:var(--accent)}
+.w2oh-scroll{max-height:300px;overflow:auto}
+.w2oh-scroll thead th{position:sticky;top:0;z-index:1}
+.w2oh-label{display:flex;align-items:center;gap:10px;padding:18px 32px;background:var(--surface-sunken);border-top:1px solid var(--border);border-bottom:1px solid var(--border);font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--text-muted);text-transform:uppercase}
+.w2oh-tgrp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.w2oh-tgrp h3{font-size:14px;font-weight:650;margin-bottom:8px;color:var(--text)}
+.w2oh-tgrp dl{margin:0;display:flex;flex-direction:column;gap:6px}
+.w2oh-tgrp dl div{display:flex;justify-content:space-between;gap:12px;background:var(--surface-subtle);border-radius:var(--r-sm);padding:8px 10px;font-size:13px}
+.w2oh-tgrp dt{color:var(--text-muted)}
+.w2oh-tgrp dd{margin:0;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;text-align:right}
+.w2oh-sub{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.w2oh-sub > summary{padding:12px 16px;font-weight:600;font-size:14px;cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;color:var(--text)}
+.w2oh-sub > summary::-webkit-details-marker{display:none}
+.w2oh-sub .sb{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.w2oh-nf{display:flex;flex-direction:column;align-items:flex-start;gap:14px;max-width:560px;margin:72px auto 0;padding:0 24px}
+.w2oh-nf h1{font-size:28px;font-weight:700;line-height:1.2}
+.w2oh-nf p{color:var(--text-muted)}
+.w2oh-badge .w2oh-bs{display:none}
+.w2oh-label.note{text-transform:none;letter-spacing:0;font-weight:500;border:1px dashed var(--control-border);background:var(--surface-subtle)}
+@container (max-width: 760px){
+ .w2oh-badge .w2oh-bl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+ .w2oh-badge .w2oh-bs{display:inline}
+ .obs-meta .w2oh-hreco{display:none}
+ .obs-head:has(.w2oh-badge) .w2oh-aw{display:none}
+ .w2oh-auth{padding:32px 16px 96px}
+ .w2oh-authcard{padding:24px}
+ .w2oh-authcard h1,.w2oh-authcard h2{font-size:22px}
+ .w2oh-authcard .acts .btn{width:100%}
+ .w2oh-menu.float{top:auto;bottom:0;left:0;right:0;width:auto;border-radius:16px 16px 0 0;padding:8px 8px 20px}
+ .w2oh-menu .w2oh-mi{min-height:48px}
+ .w2oh-seg button{height:44px}
+ .w2oh-tgrp{grid-template-columns:minmax(0,1fr)}
+ .w2oh-label{padding:14px 16px}
+ .w2oh-nf{margin-top:40px;padding:0 16px}
+}
+
+.w2oh-doc{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:36px}
+.w2oh-doc > header h1{font-size:32px;font-weight:700;letter-spacing:-.01em}
+.w2oh-g{display:flex;flex-direction:column;gap:14px}
+.w2oh-g > h2{font-size:22px;font-weight:700}
+.w2oh-g > p{color:var(--text-muted);max-width:80ch;font-size:14px}
+.w2oh-st{display:flex;flex-direction:column;gap:8px}
+.w2oh-st > p.l{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em;text-transform:uppercase}
+.w2oh-st > p.n{font-size:13px;color:var(--text-muted)}
+.w2oh-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.w2oh-c.aura{container-type:normal;padding:20px;border:1px solid var(--border);border-radius:16px;background:var(--canvas);display:flex;flex-direction:column;gap:12px;min-width:0;position:relative}
+.w2oh-c > .t{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.06em;text-transform:uppercase}
+.w2oh-full.aura{container-type:normal;border:1px solid var(--border);border-radius:16px;overflow:hidden;background:var(--canvas)}
+.w2oh-ph{width:343px;max-width:100%;container-type:inline-size;margin:0 auto}
+.w2oh-c .obs-head{padding:0 16px;gap:16px;border:1px solid var(--border);border-radius:12px}
+.w2oh-c .obs-head .obs-brand .sub{display:none}
+.w2oh-c .obs-head .obs-brand > span:last-child{display:none}
+.w2oh-c .obs-meta{gap:10px}
+.w2oh-c .obs-meta .upd{white-space:nowrap}
+.w2oh-c .w2oh-authcard{box-shadow:none;padding:24px}
+.w2oh-c .w2oh-authcard h2{font-size:21px}
+.w2oh-bn{display:flex;height:64px;background:var(--surface);border:1px solid var(--border);border-radius:0 0 12px 12px;justify-content:space-around;align-items:center}
+.w2oh-bn a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--text-muted);min-width:64px;min-height:44px;justify-content:center;position:relative}
+.w2oh-bn a.on{color:var(--accent-text)}
+.w2oh-bn a svg{width:22px;height:22px}
+.w2oh-bn .count{position:absolute;top:0;right:10px;font-size:11px;font-weight:700;background:var(--danger-surface);color:var(--danger-text);border-radius:999px;padding:0 7px;line-height:18px}
+.w2oh-bn.measure a{outline:1px dashed var(--info);outline-offset:-1px}
+.w2oh-phbox{border:1px solid var(--border);border-radius:12px 12px 0 0;border-bottom:0;padding:12px;background:var(--canvas)}
+.w2oh-tabsonly{display:flex;align-items:stretch;height:52px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:0 8px;overflow:hidden}
+.w2oh-tabsonly .obs-tab{padding:0 10px}
+.w2oh-c .tipbox{margin-top:0}
+.w2oh-mini{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:28px 20px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.w2oh-mini h2{font-size:18px;font-weight:700}
+.w2oh-mini p{color:var(--text-muted);font-size:14px;max-width:44ch}
+.w2oh-rd{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.w2oh-rd li{display:flex;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+.w2oh-c .w2oh-phh .obs-head{gap:12px;height:56px}
+.w2oh-c .w2oh-phh .obs-head .obs-brand > span:last-child{display:block}
+.w2oh-c .w2oh-phh .obs-meta{gap:8px}
+</style>
+</helmet>
+<div class="{{cls}}">
+<article class="w2oh-doc"><header><p class="small muted">Observatory · app states (1 of 2)</p><h1>Session and sign-in states</h1><p class="muted" style="max-width: 80ch; margin-top: 6px">Everything that replaces the whole page while the session is checked or missing. Copy is plain; the action is named. Not found and first load are on W2ObsHStatesApp2.</p></header><section class="w2oh-g"><h2>Checking your session (OBS-H-04)</h2><p>Shown on any address while the session is checked. No header tabs yet.</p><div class="w2oh-st"><p class="l">Loading</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard" aria-busy="true"><div class="w2oh-authico none" aria-hidden="true"><span class="w2oh-spin" style="width: 22px; height: 22px; flex-basis: 22px; border-width: 3px"></span></div><p class="w2oh-kick">Aura Observatory</p><h2>Checking your session…</h2><p class="msg" role="status">This takes a second.</p></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard" aria-busy="true"><div class="w2oh-authico none" aria-hidden="true"><span class="w2oh-spin" style="width: 22px; height: 22px; flex-basis: 22px; border-width: 3px"></span></div><p class="w2oh-kick">Aura Observatory</p><h2>Checking your session…</h2><p class="msg" role="status">This takes a second.</p></section></div></div><p class="n">Moves on by itself: to the page you asked for, or to one of the sign-in messages below.</p></div></section><section class="w2oh-g"><h2>Sign in (OBS-H-05)</h2><p>The page non-owners and signed-out owners see. The full page is on W2ObsHSignIn.</p><div class="w2oh-st"><p class="l">No permission · not signed in</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Sign in to the Observatory</h2><p class="msg">This page is only for Aura's owner. Sign in with your owner account to see how Aura is doing.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Sign in as owner</a></div><p class="w2oh-foot">After signing in you come back to the page you asked for.</p></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Sign in to the Observatory</h2><p class="msg">This page is only for Aura's owner. Sign in with your owner account to see how Aura is doing.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Sign in as owner</a></div><p class="w2oh-foot">After signing in you come back to the page you asked for.</p></section></div></div></div><div class="w2oh-st"><p class="l">Success · back where you were</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><div class="w2oh-tabsonly"><nav class="obs-tabs" aria-label="Observatory"><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a><a class="obs-tab on" href="#" aria-current="page" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a></nav></div><p class="small muted">After sign-in the owner lands on the page they first opened (here Problems › Failed). No extra message.</p></div><div class="aura dark w2oh-c"><p class="t">Dark</p><div class="w2oh-tabsonly"><nav class="obs-tabs" aria-label="Observatory"><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a><a class="obs-tab on" href="#" aria-current="page" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a></nav></div><p class="small muted">After sign-in the owner lands on the page they first opened (here Problems › Failed). No extra message.</p></div></div><p class="n">Uses the saved return path.</p></div></section><section class="w2oh-g"><h2>Signed out (OBS-H-06)</h2><p>After choosing Sign out in the account menu.</p><div class="w2oh-st"><p class="l">Success</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico none" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>You're signed out of the Observatory</h2><p class="msg">Sign in again whenever you want to check on Aura.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Sign in as owner</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico none" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>You're signed out of the Observatory</h2><p class="msg">Sign in again whenever you want to check on Aura.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Sign in as owner</a></div></section></div></div><p class="n">Screen readers hear "You are signed out of the Observatory." The next sign-in opens Health.</p></div></section><section class="w2oh-g"><h2>Session expired (OBS-H-07)</h2><p>Also appears mid-visit when any request says the session ended.</p><div class="w2oh-st"><p class="l">Error · no permission</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Your session expired</h2><p class="msg">Sessions end after a while to keep the Observatory private. Sign in again to pick up on the same page.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Sign in as owner</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Your session expired</h2><p class="msg">Sessions end after a while to keep the Observatory private. Sign in again to pick up on the same page.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Sign in as owner</a></div></section></div></div></div></section><section class="w2oh-g"><h2>Sign-in didn't work (OBS-H-08)</h2><p>Two messages after coming back from the sign-in page. No automatic retry.</p><div class="w2oh-st"><p class="l">No permission · not authorized</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico bad" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>This account can't open the Observatory</h2><p class="msg">Only Aura's owner can sign in here, so no session was created. If you are the owner, sign in with the owner account.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Try owner sign-in again</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico bad" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>This account can't open the Observatory</h2><p class="msg">Only Aura's owner can sign in here, so no session was created. If you are the owner, sign in with the owner account.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Try owner sign-in again</a></div></section></div></div></div><div class="w2oh-st"><p class="l">Error · couldn't complete</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Sign-in didn't finish</h2><p class="msg">Something went wrong on the way back from the sign-in page. No session was created. Please try again.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Try owner sign-in again</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Sign-in didn't finish</h2><p class="msg">Something went wrong on the way back from the sign-in page. No session was created. Please try again.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Try owner sign-in again</a></div></section></div></div></div></section><section class="w2oh-g"><h2>Sign-out not confirmed (OBS-H-09)</h2><p>The service didn't confirm the sign-out.</p><div class="w2oh-st"><p class="l">Error</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>We couldn't confirm you're signed out</h2><p class="msg">Your session may still be active on this device. Try signing out again.</p><div class="acts"><button class="btn primary" type="button">Try sign-out again</button><a class="btn secondary" href="#">Sign in as owner</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>We couldn't confirm you're signed out</h2><p class="msg">Your session may still be active on this device. Try signing out again.</p><div class="acts"><button class="btn primary" type="button">Try sign-out again</button><a class="btn secondary" href="#">Sign in as owner</a></div></section></div></div></div><div class="w2oh-st"><p class="l">Loading · trying again</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>We couldn't confirm you're signed out</h2><p class="msg">Your session may still be active on this device. Try signing out again.</p><div class="acts"><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2oh-spin" aria-hidden="true"></span>Signing out…</button><a class="btn secondary" href="#">Sign in as owner</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>We couldn't confirm you're signed out</h2><p class="msg">Your session may still be active on this device. Try signing out again.</p><div class="acts"><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2oh-spin" aria-hidden="true"></span>Signing out…</button><a class="btn secondary" href="#">Sign in as owner</a></div></section></div></div></div><div class="w2oh-st"><p class="l">Success</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico none" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>You're signed out of the Observatory</h2><p class="msg">Sign in again whenever you want to check on Aura.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Sign in as owner</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico none" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>You're signed out of the Observatory</h2><p class="msg">Sign in again whenever you want to check on Aura.</p><div class="acts"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>Sign in as owner</a></div></section></div></div><p class="n">Same as OBS-H-06.</p></div></section><section class="w2oh-g"><h2>Owner sign-in unavailable (OBS-H-10)</h2><p>The identity service did not answer. This is the Observatory's "offline" screen.</p><div class="w2oh-st"><p class="l">Error</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2-1.5"/><path d="M12 20h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Owner sign-in isn't available right now</h2><p class="msg">The sign-in service didn't answer. Aura itself may still be working fine. Check again in a minute.</p><div class="acts"><button class="btn primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>Check session again</button><a class="btn secondary" href="#">Sign in as owner</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2-1.5"/><path d="M12 20h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Owner sign-in isn't available right now</h2><p class="msg">The sign-in service didn't answer. Aura itself may still be working fine. Check again in a minute.</p><div class="acts"><button class="btn primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>Check session again</button><a class="btn secondary" href="#">Sign in as owner</a></div></section></div></div></div><div class="w2oh-st"><p class="l">Loading · checking again</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2-1.5"/><path d="M12 20h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Owner sign-in isn't available right now</h2><p class="msg">The sign-in service didn't answer. Aura itself may still be working fine. Check again in a minute.</p><div class="acts"><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2oh-spin" aria-hidden="true"></span>Checking…</button><a class="btn secondary" href="#">Sign in as owner</a></div></section></div><div class="aura dark w2oh-c"><p class="t">Dark</p><section class="w2oh-authcard"><div class="w2oh-authico warn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2-1.5"/><path d="M12 20h.01"/></svg></div><p class="w2oh-kick">Aura Observatory</p><h2>Owner sign-in isn't available right now</h2><p class="msg">The sign-in service didn't answer. Aura itself may still be working fine. Check again in a minute.</p><div class="acts"><button class="btn primary" type="button" disabled aria-busy="true"><span class="w2oh-spin" aria-hidden="true"></span>Checking…</button><a class="btn secondary" href="#">Sign in as owner</a></div></section></div></div></div><div class="w2oh-st"><p class="l">Success</p><div class="w2oh-pair"><div class="aura w2oh-c"><p class="t">Light</p><div class="w2oh-tabsonly"><nav class="obs-tabs" aria-label="Observatory"><a class="obs-tab on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a><a class="obs-tab" href="#" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a></nav></div><p class="small muted">The session is back: the page you asked for opens, usually Health.</p></div><div class="aura dark w2oh-c"><p class="t">Dark</p><div class="w2oh-tabsonly"><nav class="obs-tabs" aria-label="Observatory"><a class="obs-tab on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>Health</a><a class="obs-tab" href="#" aria-label="Problems, 3 open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Problems<span class="count">3</span></a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Quality</a><a class="obs-tab" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>More</a></nav></div><p class="small muted">The session is back: the page you asked for opens, usually Health.</p></div></div></div></section></article>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":5760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

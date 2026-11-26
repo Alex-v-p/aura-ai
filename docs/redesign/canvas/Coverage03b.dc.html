@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Assistants and Personalities</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.cov td{font-size:12px;padding:8px 10px;vertical-align:top}
+.cov th{padding:8px 10px;font-size:11px}
+.cov td.st{font-size:11px;color:var(--text-muted);max-width:120px}
+.cov td.st.na{opacity:.6}
+.cov .scr{font-weight:650;font-size:13px}
+</style>
+</helmet>
+<div class="aura" style="min-height: 920px">
+<div style="max-width: 1220px; margin: 0 auto; padding: 40px 30px; display: flex; flex-direction: column; gap: 24px">
+<div><p class="muted small"><a href="Coverage.dc.html">Coverage</a></p><h1 style="font-size: 26px; font-weight: 700">Assistants and Personalities (part 2 of 2)</h1><p class="muted small" style="margin-top: 4px">37 rows · 37 designed · 0 partial · 0 missing</p></div>
+<div class="tbl-box"><table class="tbl cov"><thead><tr><th>Screen</th><th>Empty</th><th>Loading</th><th>Error</th><th>Success</th><th>Long content</th><th>No permission</th><th>Actions → leads to</th><th>Boards</th><th>Status</th></tr></thead><tbody>
+<tr><td><p class="scr">Compare personality versions</p><p class="mono tiny muted">PERS-12 · (panel on /personas/:id) · panel</p><p class="tiny muted" style="margin-top: 4px">Marked NEW (no persona compare in code). Legend now reads &#x27;Name and description: no change.&#x27; (the PERS-12 state cells have no legend, so needed no change).</p></td><td class="st">applies: &#x27;Pick two versions&#x27;</td><td class="st na">N/A: client-side</td><td class="st na">N/A: client-side</td><td class="st">applies: side-by-side How it talks</td><td class="st">applies: columns scroll</td><td class="st na">N/A</td><td class="small">Pick versions; Close</td><td class="small"><a href="W2AsstPersCompare.dc.html">W2AsstPersCompare</a>, <a href="W2AsstPersCompareDark.dc.html">W2AsstPersCompareDark</a>, W2AsstStatesPers2.dc.html (PERS-12), <a href="W2AsstFlows.dc.html">W2AsstFlows</a></td><td><span class="pill ok">Designed</span></td></tr>
+<tr><td><p class="scr">Personalities on phone (list -&gt; detail)</p><p class="mono tiny muted">PERS-13 · /personas, /personas/:id (&lt;=760px) · app-state</p><p class="tiny muted" style="margin-top: 4px">Personalities.dc.html has a &#x27;view&#x27; prop (split/list/detail) so the phone wrappers can show each screen.</p></td><td class="st na">N/A</td><td class="st na">N/A</td><td class="st na">N/A</td><td class="st">applies: list full screen, detail with Back</td><td class="st">applies: no overflow at 375px</td><td class="st na">N/A</td><td class="small">Row -&gt; detail; Back -&gt; list</td><td class="small"><a href="W2AsstPersListPhone.dc.html">W2AsstPersListPhone</a>, <a href="W2AsstPersDetailPhone.dc.html">W2AsstPersDetailPhone</a>, Personalities.dc.html (view prop + phone Back link)</td><td><span class="pill ok">Designed</span></td></tr>
+<tr><td><p class="scr">Signed out / no permission (Personalities)</p><p class="mono tiny muted">PERS-14 · /personas* · app-state</p></td><td class="st na">N/A</td><td class="st na">N/A</td><td class="st">applies: 401 &#x27;Session expired. Sign in again.&#x27;</td><td class="st na">N/A</td><td class="st na">N/A</td><td class="st">applies: 403 no retry</td><td class="small">Sign in -&gt; sign-in</td><td class="small">W2AsstUnavailable.dc.html (C, D), W2AsstStatesPers2.dc.html (PERS-14), <a href="W2AsstFlows.dc.html">W2AsstFlows</a></td><td><span class="pill ok">Designed</span></td></tr>
+</tbody></table></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
