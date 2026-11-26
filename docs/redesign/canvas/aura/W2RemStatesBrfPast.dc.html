@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Past briefing states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2r .tabs{overflow-y:hidden}
+.aura.dark.w2r{color-scheme:dark}
+.w2r .app{position:relative}
+.w2r .crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;min-height:24px;align-self:flex-start}
+.w2r .crumb svg{width:14px;height:14px}
+.w2r .dlabel{font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--text-muted)}
+.w2r .scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:10;display:flex;align-items:center;justify-content:center;padding:24px}
+.aura.dark.w2r .scrim,.dark .w2r .scrim{background:rgb(0 0 0 / .62)}
+.w2r .scrim.top{align-items:flex-start;padding-top:120px}
+.w2r .dim{position:absolute;inset:0;background:rgb(20 14 17 / .28);z-index:5}
+.aura.dark.dark.w2r .dim,.dark .w2r .dim{background:rgb(0 0 0 / .5)}
+.w2r .dialog{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);width:100%;max-width:480px;padding:24px;display:flex;flex-direction:column;gap:16px;color:var(--text)}
+.w2r .dialog.wide{max-width:600px}
+.w2r .dialog h2{font-size:20px;font-weight:700;line-height:1.3}
+.w2r .dialog .acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.w2r .menu{position:absolute;z-index:12;min-width:232px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column;color:var(--text)}
+.w2r .menu .mi{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;background:none;border-radius:6px;font:inherit;font-size:14px;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.w2r .menu .mi:hover,.w2r .menu .mi.hl{background:var(--surface-subtle)}
+.w2r .menu .mi svg{width:16px;height:16px;flex:0 0 16px;color:var(--text-muted)}
+.w2r .menu .mi .k{margin-left:auto;font-size:12px;color:var(--text-muted)}
+.w2r .menu .mi.dng,.w2r .menu .mi.dng svg{color:var(--danger-text)}
+.w2r .menu .sep{height:1px;background:var(--border);margin:4px 2px}
+.w2r .menu .mh{font-size:12px;font-weight:700;color:var(--text-muted);padding:6px 10px 4px;letter-spacing:.03em}
+.w2r .menu .mnote{font-size:12px;color:var(--text-muted);padding:4px 10px 6px;max-width:240px}
+.w2r .day{font-size:13px;font-weight:700;color:var(--text-muted);margin:0 0 8px}
+.w2r .rt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2r .rlink{color:var(--text);min-width:0;display:block}
+.w2r .cbw{width:36px;height:36px;flex:0 0 36px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.w2r .cb{width:20px;height:20px;accent-color:var(--accent);margin:0}
+.w2r .li.sel{background:var(--accent-subtle)}
+.w2r .li.sel:hover{background:var(--accent-subtle)}
+.w2r .li.lift{position:relative;z-index:11;background:var(--surface)}
+.w2r .li.pending{opacity:.6}
+.w2r .rep{display:inline-flex;align-items:center;gap:4px}
+.w2r .rep svg{width:13px;height:13px}
+.w2r .err{font-size:13px;color:var(--danger-text);display:flex;gap:6px;align-items:flex-start}
+.w2r .err svg{width:15px;height:15px;flex:0 0 15px;margin-top:2px}
+.w2r .input.bad{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.w2r .input:disabled,.w2r .input.dis{background:var(--surface-sunken);color:var(--text-muted)}
+.w2r .fr{display:flex;gap:12px;flex-wrap:wrap}
+.w2r .fr > .field{flex:1 1 160px}
+.w2r .days{display:flex;gap:4px;flex-wrap:wrap}
+.w2r .days button{width:38px;height:38px;border-radius:999px;border:1px solid var(--control-border);background:var(--surface);font:inherit;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
+.w2r .days button.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.w2r .days.bad button{border-color:var(--danger)}
+.w2r .opt{display:flex;gap:10px;align-items:center;min-height:40px;font-size:14px;flex-wrap:wrap}
+.w2r .opt input[type=radio],.w2r .opt input[type=checkbox],.w2r .chk input{width:18px;height:18px;accent-color:var(--accent);margin:0;flex:0 0 18px}
+.w2r .opt .input{width:auto}
+.w2r .chk{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-top:1px solid var(--border);cursor:pointer}
+.w2r .chk:first-child{border-top:0}
+.w2r .chk input{margin-top:2px}
+.w2r .chk b{font-weight:600;font-size:14px;display:block}
+.w2r .chk span.s{font-size:13px;color:var(--text-muted);display:block}
+.w2r .chk.off{color:var(--text-muted);cursor:default}
+.w2r .boxl{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);overflow:hidden}
+.w2r .sum{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-sm);background:var(--surface-subtle);font-size:14px}
+.w2r .sum svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px;color:var(--accent-text)}
+.w2r .count{font-size:12px;color:var(--text-muted);text-align:right}
+.w2r .prose{font-size:16px;line-height:1.65;max-width:68ch}
+.w2r .prose h3{font-size:16px;font-weight:650;margin:20px 0 6px}
+.w2r .prose h3:first-child{margin-top:0}
+.w2r .prose p+p{margin-top:10px}
+.w2r .prose ul{margin:6px 0 0;padding-left:20px}
+.w2r .prose li{margin:4px 0}
+.w2r .facts{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text-muted)}
+.w2r .facts > span{display:flex;gap:8px;align-items:flex-start}
+.w2r .facts svg{width:15px;height:15px;flex:0 0 15px;margin-top:2px}
+.w2r .bcard{display:flex;flex-direction:column;gap:12px;color:var(--text);position:relative}
+.w2r .bcard:hover{border-color:var(--control-border)}
+.w2r .det-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.w2r .vlabel{display:flex;align-items:center;gap:10px;padding:14px 40px;background:var(--surface-sunken);border-top:1px solid var(--border);border-bottom:1px solid var(--border);font-size:13px;font-weight:700;color:var(--text-muted);letter-spacing:.03em}
+.w2r .spin{width:16px;height:16px;border-radius:999px;border:2px solid currentColor;border-right-color:transparent;display:inline-block;flex:0 0 16px}
+.w2r .xdrawer{position:absolute;top:0;right:0;bottom:0;width:460px;z-index:11;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.w2r .xdrawer .drawer-b{flex:1 1 auto}
+.w2r .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:16px 20px;border-top:1px solid var(--border);background:var(--surface)}
+.w2r .chipx{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;background:var(--surface-sunken);font-size:13px;color:var(--text)}
+.w2r .chipx svg{width:14px;height:14px;color:var(--text-muted)}
+.w2r .details summary svg{width:16px;height:16px}
+.w2r .details[open] summary svg.chev{transform:rotate(90deg)}
+.w2r .linkbtn{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--accent-text);text-decoration:underline;cursor:pointer}
+.w2r .banner .row .btn.secondary{background:transparent;color:inherit;border-color:currentColor}
+.w2r a:focus-visible,.w2r button:focus-visible,.w2r input:focus-visible,.w2r select:focus-visible,.w2r textarea:focus-visible,.w2r summary:focus-visible,.w2r .more:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@container (max-width: 760px){
+ .w2r .sheet{display:flex !important;position:absolute;top:0;left:0;right:0;bottom:auto;min-height:100%;max-width:none !important;width:auto !important;flex-basis:auto;z-index:20;border-left:0;box-shadow:none;border-radius:0}
+ .w2r .sheet .drawer-b{padding:16px}
+ .w2r .scrim{align-items:flex-end;padding:0}
+ .w2r .scrim .dialog{border-radius:var(--r-xl) var(--r-xl) 0 0;max-width:none;border-bottom:0}
+ .w2r .det-grid{grid-template-columns:minmax(0,1fr)}
+ .w2r .ph .actions .btn.secondary.keep{display:inline-flex}
+ .w2r .vlabel{padding:12px 16px}
+ .w2r .hide-pm{display:none}
+}
+
+.w2r .sth{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:40px}
+.w2r .grp{display:flex;flex-direction:column;gap:18px}
+.w2r .grp > .gh{display:flex;flex-direction:column;gap:4px;border-bottom:1px solid var(--border);padding-bottom:10px}
+.w2r .grp > .gh h2{font-size:20px;font-weight:650}
+.w2r .grp > .gh p{font-size:13px;color:var(--text-muted)}
+.w2r .cell{display:flex;flex-direction:column;gap:8px}
+.w2r .cell > p.lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.w2r .cell > p.note{font-size:13px;color:var(--text-muted)}
+.w2r .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2r .pair > .aura{border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--canvas);display:flex;flex-direction:column;gap:12px;position:relative;min-width:0}
+.w2r .pair > .aura.dark{border-color:#3A3237}
+.w2r .colh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;font-size:12px;font-weight:700;color:var(--text-muted)}
+.w2r .pair .dialog{max-width:none;box-shadow:var(--shadow-sm)}
+.w2r .pair .menu{position:static}
+.w2r .pair .panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:20px;display:flex;flex-direction:column;gap:16px}
+</style>
+</helmet>
+<div class="aura w2r" style="min-height: 3246px">
+<div class="sth"><div><p class="muted small">Automations · states</p><h1 style="font-size: 32px; font-weight: 700">Briefings: past briefing states</h1><p class="muted" style="max-width: 76ch; margin-top: 6px">The full read of one briefing and deleting its text. Each state in light and dark.</p></div><section class="grp" aria-labelledby="p11"><div class="gh"><h2 id="p11">BRF-11 · Past briefing (full read)</h2><p>Delivered: <a href="W2RemBrfPast.dc.html">W2RemBrfPast</a>.</p></div><div class="colh"><span>LIGHT</span><span>DARK</span></div><div class="cell"><p class="lbl">EMPTY · TEXT REMOVED</p><div class="pair"><div class="aura w2r"><div class="col" style="gap: 6px"><div class="row wrap" style="gap: 8px"><h3 style="font-size: 20px; font-weight: 700">Briefing from Thu 26 Nov</h3><span class="pill neutral">Text removed</span></div><p class="small muted">Ran at 07:31</p></div><div class="empty" style="padding: 24px"><h3>The text was removed</h3><p>You deleted the text of this briefing. The date is kept so you can see when it ran.</p></div></div><div class="aura dark w2r"><div class="col" style="gap: 6px"><div class="row wrap" style="gap: 8px"><h3 style="font-size: 20px; font-weight: 700">Briefing from Thu 26 Nov</h3><span class="pill neutral">Text removed</span></div><p class="small muted">Ran at 07:31</p></div><div class="empty" style="padding: 24px"><h3>The text was removed</h3><p>You deleted the text of this briefing. The date is kept so you can see when it ran.</p></div></div></div></div><div class="cell"><p class="lbl">LOADING</p><div class="pair"><div class="aura w2r"><div role="status" class="col" style="gap: 10px"><div class="sk" style="width: 60%; height: 22px"></div><div class="sk" style="width: 95%; height: 12px"></div><div class="sk" style="width: 90%; height: 12px"></div><div class="sk" style="width: 70%; height: 12px"></div><div class="sk" style="width: 92%; height: 12px"></div></div></div><div class="aura dark w2r"><div role="status" class="col" style="gap: 10px"><div class="sk" style="width: 60%; height: 22px"></div><div class="sk" style="width: 95%; height: 12px"></div><div class="sk" style="width: 90%; height: 12px"></div><div class="sk" style="width: 70%; height: 12px"></div><div class="sk" style="width: 92%; height: 12px"></div></div></div></div></div><div class="cell"><p class="lbl">ERROR · DIDN'T ARRIVE</p><div class="pair"><div class="aura w2r"><div class="col" style="gap: 6px"><div class="row wrap" style="gap: 8px"><h3 style="font-size: 20px; font-weight: 700">Briefing from Thu 26 Nov</h3><span class="pill bad">Didn't arrive</span></div><p class="small muted">Mon 23 Nov at 07:30</p></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><div class="grow"><b>This briefing didn't arrive</b>Aura couldn't read your Google Calendar. Your files were fine.<div class="row wrap" style="gap: 8px; margin-top: 8px"><a class="btn secondary sm" href="#">Reconnect calendar</a></div></div></div></div><div class="aura dark w2r"><div class="col" style="gap: 6px"><div class="row wrap" style="gap: 8px"><h3 style="font-size: 20px; font-weight: 700">Briefing from Thu 26 Nov</h3><span class="pill bad">Didn't arrive</span></div><p class="small muted">Mon 23 Nov at 07:30</p></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><div class="grow"><b>This briefing didn't arrive</b>Aura couldn't read your Google Calendar. Your files were fine.<div class="row wrap" style="gap: 8px; margin-top: 8px"><a class="btn secondary sm" href="#">Reconnect calendar</a></div></div></div></div></div></div><div class="cell"><p class="lbl">PARTLY DELIVERED</p><div class="pair"><div class="aura w2r"><div class="col" style="gap: 6px"><div class="row wrap" style="gap: 8px"><h3 style="font-size: 20px; font-weight: 700">Briefing from Thu 26 Nov</h3><span class="pill warn">Partly delivered</span></div><p class="small muted">Tue 24 Nov at 07:32</p></div><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg><div class="grow"><b>Some sources were missing</b>Project plan.docx couldn't be read. The rest of your briefing is below.</div></div></div><div class="aura dark w2r"><div class="col" style="gap: 6px"><div class="row wrap" style="gap: 8px"><h3 style="font-size: 20px; font-weight: 700">Briefing from Thu 26 Nov</h3><span class="pill warn">Partly delivered</span></div><p class="small muted">Tue 24 Nov at 07:32</p></div><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg><div class="grow"><b>Some sources were missing</b>Project plan.docx couldn't be read. The rest of your briefing is below.</div></div></div></div></div><div class="cell"><p class="lbl">OTHER OUTCOMES</p><div class="pair"><div class="aura w2r"><div class="col" style="gap: 8px"><div class="row" style="gap: 10px"><span class="pill info">Preparing</span><span class="small muted">Aura is writing it now</span></div><div class="row" style="gap: 10px"><span class="pill neutral">Skipped</span><span class="small muted">It was paused at that time</span></div><div class="row" style="gap: 10px"><span class="pill neutral">Stopped</span><span class="small muted">Stopped before it finished</span></div><div class="row" style="gap: 10px"><span class="pill warn">Checking</span><span class="small muted">We're not sure it finished. Refresh to check.</span></div><div class="row" style="gap: 10px"><span class="pill info">Coming up</span><span class="small muted">Scheduled, not run yet</span></div></div></div><div class="aura dark w2r"><div class="col" style="gap: 8px"><div class="row" style="gap: 10px"><span class="pill info">Preparing</span><span class="small muted">Aura is writing it now</span></div><div class="row" style="gap: 10px"><span class="pill neutral">Skipped</span><span class="small muted">It was paused at that time</span></div><div class="row" style="gap: 10px"><span class="pill neutral">Stopped</span><span class="small muted">Stopped before it finished</span></div><div class="row" style="gap: 10px"><span class="pill warn">Checking</span><span class="small muted">We're not sure it finished. Refresh to check.</span></div><div class="row" style="gap: 10px"><span class="pill info">Coming up</span><span class="small muted">Scheduled, not run yet</span></div></div></div></div><p class="note">Plain names for every delivery status. The raw status stays under Advanced.</p></div><div class="cell"><p class="lbl">LONG · FULL-WIDTH TEXT</p><div class="pair"><div class="aura w2r"><article class="card"><div class="prose">
+  <h3>Your day</h3>
+  <p>Good morning. You have 4 events today. Lunch with Marie is at 13:00 at Café Central. Your dentist appointment at 15:30 overlaps with the team call, so you may want to move one of them. Gym is at 18:00.</p>
+  <h3>Reminders</h3>
+  <ul><li>Call the plumber about the boiler at 16:00</li><li>Water the plants at 19:00 (repeats every Thursday)</li></ul>
+  <h3>From your files</h3>
+  <p>Your rental contract says the rent is indexed once a year on the anniversary date, 1 February. Expect the indexation letter in January; the deposit stays at €2,100.</p>
+  <p>The project plan lists the supplier review as due this Friday. Nothing in your calendar is set aside for it yet.</p>
+</div></article></div><div class="aura dark w2r"><article class="card"><div class="prose">
+  <h3>Your day</h3>
+  <p>Good morning. You have 4 events today. Lunch with Marie is at 13:00 at Café Central. Your dentist appointment at 15:30 overlaps with the team call, so you may want to move one of them. Gym is at 18:00.</p>
+  <h3>Reminders</h3>
+  <ul><li>Call the plumber about the boiler at 16:00</li><li>Water the plants at 19:00 (repeats every Thursday)</li></ul>
+  <h3>From your files</h3>
+  <p>Your rental contract says the rent is indexed once a year on the anniversary date, 1 February. Expect the indexation letter in January; the deposit stays at €2,100.</p>
+  <p>The project plan lists the supplier review as due this Friday. Nothing in your calendar is set aside for it yet.</p>
+</div></article></div></div></div><div class="cell"><p class="lbl">NO PERMISSION</p><div class="pair"><div class="aura w2r"><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div class="grow"><b>You don't have permission to see this briefing</b>Ask the owner of this Aura for access.<div class="row wrap" style="gap: 8px; margin-top: 8px"><a class="btn secondary sm" href="#">All briefings</a></div></div></div></div><div class="aura dark w2r"><div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div class="grow"><b>You don't have permission to see this briefing</b>Ask the owner of this Aura for access.<div class="row wrap" style="gap: 8px; margin-top: 8px"><a class="btn secondary sm" href="#">All briefings</a></div></div></div></div></div></div></section><section class="grp" aria-labelledby="p12"><div class="gh"><h2 id="p12">BRF-12 · Delete this briefing's text</h2><p>Dialog: <a href="W2RemBrfPastDelete.dc.html">W2RemBrfPastDelete</a>.</p></div><div class="colh"><span>LIGHT</span><span>DARK</span></div><div class="cell"><p class="lbl">LOADING</p><div class="pair"><div class="aura w2r"><div class="dialog"><h2>Delete the text of this briefing?</h2><p class="muted">The date stays, the text is gone for good.</p><div class="acts"><button class="btn secondary" type="button" disabled="">Cancel</button><button class="btn danger" type="button" disabled=""><span class="spin" aria-hidden="true"></span>Working…</button></div></div></div><div class="aura dark w2r"><div class="dialog"><h2>Delete the text of this briefing?</h2><p class="muted">The date stays, the text is gone for good.</p><div class="acts"><button class="btn secondary" type="button" disabled="">Cancel</button><button class="btn danger" type="button" disabled=""><span class="spin" aria-hidden="true"></span>Working…</button></div></div></div></div></div><div class="cell"><p class="lbl">ERROR</p><div class="pair"><div class="aura w2r"><div class="dialog"><h2>Delete the text of this briefing?</h2><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="grow"><b>The text couldn't be deleted</b>Nothing changed. Try again in a moment.</div></div><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete text</button></div></div></div><div class="aura dark w2r"><div class="dialog"><h2>Delete the text of this briefing?</h2><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="grow"><b>The text couldn't be deleted</b>Nothing changed. Try again in a moment.</div></div><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete text</button></div></div></div></div></div><div class="cell"><p class="lbl">SUCCESS · DATE KEPT</p><div class="pair"><div class="aura w2r"><div class="col" style="gap: 6px"><div class="row wrap" style="gap: 8px"><h3 style="font-size: 20px; font-weight: 700">Briefing from Thu 26 Nov</h3><span class="pill neutral">Text removed</span></div><p class="small muted">Ran at 07:31</p></div><div class="toast" role="status">Text deleted. The date is kept.</div></div><div class="aura dark w2r"><div class="col" style="gap: 6px"><div class="row wrap" style="gap: 8px"><h3 style="font-size: 20px; font-weight: 700">Briefing from Thu 26 Nov</h3><span class="pill neutral">Text removed</span></div><p class="small muted">Ran at 07:31</p></div><div class="toast" role="status">Text deleted. The date is kept.</div></div></div></div></section></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":3246}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
