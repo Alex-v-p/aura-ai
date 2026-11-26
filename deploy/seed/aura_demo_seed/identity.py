@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import os
 import secrets
+import stat
 import subprocess
 import sys
+from pathlib import Path
 
+from .sqlutil import lit
 from .stack import (
     TEST_USER_NAME,
     TEST_USER_USERNAME,
@@ -62,15 +65,33 @@ def _restrict_to_owner(path) -> None:
         )
 
 
+def _validate_password_file(path: Path) -> str:
+    metadata = os.lstat(path)
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise SystemExit("the test password path must be a regular file")
+    if os.name != "nt" and (metadata.st_mode & 0o077 or not metadata.st_mode & 0o400):
+        raise SystemExit("the test password file must be owner-readable only")
+    value = path.read_text(encoding="utf-8").strip()
+    if not value:
+        raise SystemExit("the test password file is empty")
+    return value
+
+
 def ensure_test_password(stack: Stack) -> str:
     """Return the test user's password, creating the owner-only file when absent."""
 
     path = stack.test_password_file
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file() and path.read_text(encoding="utf-8").strip():
-        return path.read_text(encoding="utf-8").strip()
+    if os.path.lexists(path):
+        return _validate_password_file(path)
     value = secrets.token_urlsafe(32)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
     descriptor = os.open(path, flags, 0o600)
     with os.fdopen(descriptor, "wb") as handle:
         handle.write((value + "\n").encode("utf-8"))
@@ -99,9 +120,9 @@ def ensure_test_user(stack: Stack) -> str:
         stack,
         "aura-core-postgres",
         "insert into principals (id, issuer, subject, display_name, created_at) "
-        f"select gen_random_uuid(), '{issuer}', '{subject}', '{TEST_USER_NAME}', now() "
-        f"where not exists (select 1 from principals where issuer = '{issuer}' "
-        f"and subject = '{subject}');",
+        f"select gen_random_uuid(), {lit(issuer)}, {lit(subject)}, {lit(TEST_USER_NAME)}, now() "
+        f"where not exists (select 1 from principals where issuer = {lit(issuer)} "
+        f"and subject = {lit(subject)});",
     )
     print(
         f"test user ready: {TEST_USER_USERNAME} (password in {stack.test_password_file.name})",

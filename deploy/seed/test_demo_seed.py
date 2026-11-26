@@ -1,5 +1,6 @@
 """Offline tests for the demo seed: guard, determinism and generated SQL."""
 
+import os
 import re
 import sys
 import tempfile
@@ -12,7 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from aura_demo_seed import api_seed, identity, sql_history  # noqa: E402
 from aura_demo_seed.ids import demo_uuid  # noqa: E402
 from aura_demo_seed.sqlutil import in_list, insert, lit  # noqa: E402
-from aura_demo_seed.stack import SeedRefused, guard_local_http_stack  # noqa: E402
+from aura_demo_seed.stack import (  # noqa: E402
+    SeedRefused,
+    check_docker_target,
+    guard_local_http_stack,
+)
 
 GOOD_OVERLAY = "\n".join(
     (
@@ -44,28 +49,77 @@ class GuardTests(unittest.TestCase):
         return root
 
     def test_accepts_the_generated_local_http_overlay(self) -> None:
-        stack = guard_local_http_stack(self.check(GOOD_OVERLAY))
+        stack = guard_local_http_stack(self.check(GOOD_OVERLAY), context_show=lambda: "default")
         self.assertEqual("abc123", stack.owner_subject)
         self.assertEqual("test-user-password", stack.test_password_file.name)
 
     def test_refuses_without_the_overlay(self) -> None:
         with self.assertRaises(SeedRefused):
-            guard_local_http_stack(self.check(None))
+            guard_local_http_stack(self.check(None), context_show=lambda: "default")
 
     def test_refuses_a_non_local_origin(self) -> None:
         remote = GOOD_OVERLAY.replace("aura.localhost:4200", "aura.example.com")
         with self.assertRaises(SeedRefused):
-            guard_local_http_stack(self.check(remote))
+            guard_local_http_stack(self.check(remote), context_show=lambda: "default")
 
     def test_refuses_secure_cookie_deployments(self) -> None:
         secure = GOOD_OVERLAY.replace("AURA_SECURE_COOKIES=false", "AURA_SECURE_COOKIES=true")
         with self.assertRaises(SeedRefused):
-            guard_local_http_stack(self.check(secure))
+            guard_local_http_stack(self.check(secure), context_show=lambda: "default")
 
     def test_refuses_before_the_owner_is_bootstrapped(self) -> None:
         pending = GOOD_OVERLAY.replace("abc123", "bootstrap-pending")
         with self.assertRaises(SeedRefused):
-            guard_local_http_stack(self.check(pending))
+            guard_local_http_stack(self.check(pending), context_show=lambda: "default")
+
+
+class DockerTargetTests(unittest.TestCase):
+    def test_accepts_local_pipe_and_default_context(self) -> None:
+        check_docker_target({"DOCKER_HOST": "npipe:////./pipe/docker_engine"}, lambda: "default")
+        check_docker_target({}, lambda: "desktop-linux")
+
+    def test_refuses_remote_docker_host(self) -> None:
+        for host in ("tcp://10.0.0.5:2375", "ssh://deploy@example.org"):
+            with self.assertRaises(SeedRefused):
+                check_docker_target({"DOCKER_HOST": host}, lambda: "default")
+
+    def test_refuses_a_non_default_context(self) -> None:
+        with self.assertRaises(SeedRefused):
+            check_docker_target({}, lambda: "production")
+        with self.assertRaises(SeedRefused):
+            check_docker_target({"DOCKER_CONTEXT": "staging"}, lambda: "default")
+
+    def test_containers_must_come_from_the_local_http_compose_file(self) -> None:
+        source = (Path(__file__).parent / "aura_demo_seed" / "stack.py").read_text(encoding="utf-8")
+        self.assertIn("com.docker.compose.project.config_files", source)
+        self.assertIn("deploy/compose/local-http.yaml", source)
+
+
+class PasswordFileTests(unittest.TestCase):
+    def test_creates_once_and_reuses_a_regular_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stack = guard_local_http_stack_for(root)
+            first = identity.ensure_test_password(stack)
+            self.assertEqual(first, identity.ensure_test_password(stack))
+
+    def test_rejects_a_symlink(self) -> None:
+        if os.name == "nt":
+            self.skipTest("symlinks need privileges on Windows")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stack = guard_local_http_stack_for(root)
+            stack.secrets_dir.mkdir()
+            target = root / "elsewhere"
+            target.write_text("x\n", encoding="utf-8")
+            stack.test_password_file.symlink_to(target)
+            with self.assertRaises(SystemExit):
+                identity.ensure_test_password(stack)
+
+
+def guard_local_http_stack_for(root: Path):
+    (root / ".env.local-http").write_text(GOOD_OVERLAY, encoding="utf-8")
+    return guard_local_http_stack(root, context_show=lambda: "default")
 
 
 class SqlHelperTests(unittest.TestCase):

@@ -149,7 +149,40 @@ validate_local_judge_origin() {
   die "AURA_OBSERVATORY_LOCAL_JUDGE_ORIGIN must be the fixed host-gateway Ollama origin or the generated local relay"
 }
 
+is_windows_shell() {
+  case $(uname -s 2>/dev/null) in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac
+}
+
+RELAY_PID_FILE=$ROOT/.local-ollama-relay.pid
+
+stop_windows_relay() {
+  [ -f "$RELAY_PID_FILE" ] || return 0
+  taskkill //F //PID "$(tr -d '\r\n' <"$RELAY_PID_FILE")" >/dev/null 2>&1 || true
+  rm -f -- "$RELAY_PID_FILE"
+}
+
+start_windows_relay() {
+  local relay_port=$1 target=$2
+  select_python
+  stop_windows_relay
+  # Detached Python relay; no systemd-run or socat on Windows.
+  "${PYTHON[@]}" "$ROOT/deploy/compose/ollama-relay.py" --listen-port "$relay_port" \
+    --target "$target" --pid-file "$RELAY_PID_FILE" >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+  local attempt
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "$RELAY_PID_FILE" ] && break
+    sleep 0.5
+  done
+  [ -s "$RELAY_PID_FILE" ] || die "the Windows Ollama relay did not start"
+  OLLAMA_RELAY_STARTED=1
+  OLLAMA_RELAY_URL=http://host.docker.internal:$relay_port
+}
+
 stop_ollama_relay() {
+  if is_windows_shell; then
+    stop_windows_relay
+  fi
   command -v systemctl >/dev/null 2>&1 || return 0
   if systemctl --user show "$OLLAMA_RELAY_UNIT" >/dev/null 2>&1; then
     systemctl --user stop "$OLLAMA_RELAY_UNIT" >/dev/null 2>&1 || true
@@ -189,6 +222,18 @@ start_ollama_relay() {
   relay_port=${relay_port:-11435}
   validate_relay_target "$target"
   validate_relay_port "$relay_port"
+  if is_windows_shell && ! command -v systemd-run >/dev/null 2>&1; then
+    target_host=${target%:*}
+    target_port=${target##*:}
+    if [ "${target_host%%.*}" = 127 ] && [ "$target_port" = "$relay_port" ]; then
+      die "AURA_LOCAL_OLLAMA_RELAY_TARGET must not self-forward the loopback listener"
+    fi
+    start_windows_relay "$relay_port" "$target"
+    trap cleanup_failed_up ERR EXIT
+    trap 'cleanup_interrupted_up 130' INT
+    trap 'cleanup_interrupted_up 143' TERM
+    return 0
+  fi
   command -v systemd-run >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires systemd-run"
   command -v systemctl >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires systemctl"
   command -v socat >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires socat"
