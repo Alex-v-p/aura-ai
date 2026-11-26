@@ -120,9 +120,22 @@ def trailer_acks(base: str, root: Path = ROOT) -> list[tuple[list[str], str]]:
         for part in line.split("\x1f"):
             scope, separator, reason = part.strip().partition(" -- ")
             globs = [item.strip() for item in re.split(r"[,\s]+", scope) if item.strip()]
+            globs = [glob for glob in globs if not too_broad(glob)]
             if separator and globs and reason.strip():
                 acks.append((globs, reason.strip()))
     return acks
+
+
+WILDCARD = re.compile(r"[*?\[]")
+
+
+def too_broad(glob: str) -> bool:
+    """A scope that could cover any path: it must start with a literal directory or end in a
+    literal file name. ``**``, ``*/**``, ``**/*`` and ``*`` are ignored; ``tooling/ci/**`` and
+    ``**/CLAUDE.md`` are fine."""
+
+    parts = glob.strip("/").split("/")
+    return bool(WILDCARD.search(parts[0])) and bool(WILDCARD.search(parts[-1]))
 
 
 # --- Exemptions -------------------------------------------------------------------------------

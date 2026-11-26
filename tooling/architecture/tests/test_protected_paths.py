@@ -158,6 +158,30 @@ class ProtectedPathsTests(unittest.TestCase):
         self.assertEqual((0, "passed"), (code, payload["status"]))
         self.assertIn("run contract approved", payload["messages"][0])
 
+    def test_catch_all_scopes_are_ignored(self):
+        for scope in ("**", "*/**", "**/*", "*", "/**/", "?*/**"):
+            self.assertTrue(PROTECTED.too_broad(scope), scope)
+        for scope in (
+            "contracts/**",
+            "tooling/ci/**",
+            "**/CLAUDE.md",
+            "CLAUDE.md",
+            "evaluations/**/*threshold*.yaml",
+        ):
+            self.assertFalse(PROTECTED.too_broad(scope), scope)
+        commit(
+            self.root,
+            "edit\n\nProtected-Change-Ack: ** -- everything approved",
+            {RUN_V1: '{"a": 1}\n'},
+        )
+        self.assertEqual(1, self.check()[0])
+        commit(self.root, "again\n\nProtected-Change-Ack: */**, **/* -- everything approved")
+        self.assertEqual(1, self.check()[0])
+        commit(
+            self.root, "scoped\n\nProtected-Change-Ack: **, contracts/** -- run contract approved"
+        )
+        self.assertEqual(0, self.check()[0])
+
     def test_trailer_without_scope_does_not_count(self):
         commit(self.root, "edit\n\nProtected-Change-Ack: approved by owner", {RUN_V1: '{"a": 1}\n'})
         self.assertEqual(1, self.check()[0])
