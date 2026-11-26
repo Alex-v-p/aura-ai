@@ -72,10 +72,10 @@ Read the technology matrix and only the applicable ADRs for architecture, backen
 
 ## Development governance
 
-- [Codex agent system](development/codex-agent-system.md) — roles, permissions, activation, model tiers, delegation, and hook trust.
-- [Work-item process](development/work-item-process.md) — scoped work authorization and structured handoffs.
-- [Architecture enforcement](development/architecture-enforcement.md) — manifests, hooks, validators, and current limitations.
-- [Worktree collaboration](development/worktree-collaboration.md) — writer isolation, concurrency, resources, and integration.
+- [Quick changes](workflows/quick-changes.md) — how a local Claude Code session works: worktree, blast-radius checks, report.
+- [Orchestration](workflows/orchestration.md) — long runs: slices, reviewers, PRs into `dev`, cleanup.
+- [Architecture enforcement](development/architecture-enforcement.md) — manifests, the guard hook, validators, and current limitations.
+- [History](history/) — archived work items and the earlier Codex work-item and worktree process ([ADR-0019](adr/0019-claude-code-development-workflow.md)).
 
 ## Operational runbooks
 

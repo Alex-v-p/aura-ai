@@ -1,57 +1,58 @@
-import { defineConfig } from 'vitest/config';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { defineConfig } from 'vitest/config';
+
+const root = fileURLToPath(new URL('.', import.meta.url));
+
+/** Library aliases come from `tsconfig.base.json` paths, so new libraries need no edit here. */
+function tsconfigPathAliases(): Record<string, string> {
+  const { config } = ts.readConfigFile(`${root}tsconfig.base.json`, (path) =>
+    readFileSync(path, 'utf8'),
+  );
+  const paths = (config?.compilerOptions?.paths ?? {}) as Record<string, string[]>;
+  return Object.fromEntries(
+    Object.entries(paths)
+      .filter(([alias, targets]) => !alias.includes('*') && targets.length > 0)
+      .map(([alias, [target]]) => [alias, `${root}${target}`]),
+  );
+}
+
+/**
+ * Angular decorators need TypeScript's legacy (experimentalDecorators) emit; transpile every
+ * workspace source file that declares one instead of keeping a hand-written file list.
+ */
+const angularDecorator =
+  /^\s*@(?:Injectable|Component|Directive|Pipe|NgModule|Input|Output|HostListener|HostBinding|ViewChild|ViewChildren|ContentChild|ContentChildren|Inject|Optional|Self|SkipSelf)\(/m;
+const workspaceSource = /[\\/](?:libs|apps)[\\/].*\.ts$/;
 
 export default defineConfig({
-  plugins: [{
-    name: 'briefing-store-legacy-decorators',
-    enforce: 'pre',
-    transform(code, id) {
-      const decoratorFiles = [
-        '/libs/aura/automation/briefings/src/lib/briefing-store.ts',
-        '/libs/aura/activity/tasks/src/lib/tasks-store.ts',
-        '/libs/aura/activity/tasks/src/lib/tasks-api.ts',
-        '/libs/aura/knowledge/research/src/lib/research-store.ts',
-        '/libs/aura/knowledge/research/src/lib/research-api.ts',
-        '/libs/aura/knowledge/artifacts/src/lib/artifacts-store.ts',
-        '/libs/aura/knowledge/artifacts/src/lib/artifacts-api.ts',
-      ];
-      if (!decoratorFiles.some((file) => id.endsWith(file))) return undefined;
-      const output = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, experimentalDecorators: true, useDefineForClassFields: false, sourceMap: true }, fileName: id });
-      return { code: output.outputText, map: output.sourceMapText ? JSON.parse(output.sourceMapText) : null };
+  plugins: [
+    {
+      name: 'angular-legacy-decorators',
+      enforce: 'pre',
+      transform(code, id) {
+        const file = id.split('?')[0];
+        if (!workspaceSource.test(file) || file.includes('node_modules')) return undefined;
+        if (!angularDecorator.test(code)) return undefined;
+        const output = ts.transpileModule(code, {
+          compilerOptions: {
+            module: ts.ModuleKind.ESNext,
+            target: ts.ScriptTarget.ES2022,
+            experimentalDecorators: true,
+            useDefineForClassFields: false,
+            sourceMap: true,
+          },
+          fileName: file,
+        });
+        return {
+          code: output.outputText,
+          map: output.sourceMapText ? JSON.parse(output.sourceMapText) : null,
+        };
+      },
     },
-  }],
-  resolve: {
-    alias: {
-      '@aura/aura-api-client': fileURLToPath(
-        new URL('./libs/platform/aura-api-client/src/index.ts', import.meta.url),
-      ),
-      '@aura/observatory-api-client': fileURLToPath(
-        new URL('./libs/platform/observatory-api-client/src/index.ts', import.meta.url),
-      ),
-      '@aura/observatory': fileURLToPath(
-        new URL('./libs/observatory/src/index.ts', import.meta.url),
-      ),
-      '@aura/aura/automation/reminders': fileURLToPath(
-        new URL('./libs/aura/automation/reminders/src/index.ts', import.meta.url),
-      ),
-      '@aura/aura/automation/briefings': fileURLToPath(
-        new URL('./libs/aura/automation/briefings/src/index.ts', import.meta.url),
-      ),
-      '@aura/aura/automation/workflows': fileURLToPath(
-        new URL('./libs/aura/automation/workflows/src/index.ts', import.meta.url),
-      ),
-      '@aura/aura/integrations/calendar': fileURLToPath(
-        new URL('./libs/aura/integrations/calendar/src/lib/calendar-store.ts', import.meta.url),
-      ),
-      '@aura/aura/interaction/agents': fileURLToPath(
-        new URL('./libs/aura/interaction/agents/src/lib/agent-store.ts', import.meta.url),
-      ),
-      '@aura/aura/knowledge/documents': fileURLToPath(
-        new URL('./libs/aura/knowledge/documents/src/lib/documents-store.ts', import.meta.url),
-      ),
-    },
-  },
+  ],
+  resolve: { alias: tsconfigPathAliases() },
   test: {
     environment: 'jsdom',
     include: [
@@ -61,5 +62,17 @@ export default defineConfig({
     ],
     exclude: ['apps/aura-web-e2e/**'],
     reporters: ['default'],
+    // TEST-7: report-only coverage (`pnpm test:coverage`); no thresholds yet, so it never fails a run.
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'html', 'lcov'],
+      reportsDirectory: 'coverage',
+      include: [
+        'libs/**/src/**/*.ts',
+        'apps/aura-web/src/**/*.ts',
+        'apps/observatory-web/src/**/*.ts',
+      ],
+      exclude: ['**/*.spec.ts', '**/*.stories.ts', '**/generated/**', '**/index.ts'],
+    },
   },
 });

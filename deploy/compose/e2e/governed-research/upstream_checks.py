@@ -393,7 +393,7 @@ def _validate_skips(
 def required_checks(root: Path) -> list[tuple[str, str]]:
     checks: list[tuple[str, str]] = []
     for work_item in WORK_ITEMS:
-        path = root / "work-items" / "archived" / f"{work_item}.yaml"
+        path = root / "docs" / "history" / "work-items" / "archived" / f"{work_item}.yaml"
         if not path.is_file():
             raise RuntimeError(f"mandatory archived work item is missing: {work_item}")
         in_checks = False

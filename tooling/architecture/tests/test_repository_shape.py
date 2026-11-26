@@ -1,76 +1,61 @@
 from __future__ import annotations
 
-import importlib.util
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "tooling" / "architecture"))
-SPEC = importlib.util.spec_from_file_location(
-    "shape", ROOT / "tooling" / "architecture" / "validate-repository-shape.py"
-)
-SHAPE = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader
-SPEC.loader.exec_module(SHAPE)
+from gitrepo import ROOT, init_repo, load, write
+
+SHAPE = load("validate-repository-shape.py")
 
 
 class ShapeTests(unittest.TestCase):
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.root = init_repo(Path(self._dir.name))
+
+    def tearDown(self):
+        self._dir.cleanup()
+
     def test_current_repository_shape(self):
         self.assertEqual([], SHAPE.errors_for(ROOT))
 
-    def test_documented_local_runtime_artifacts_are_ignored(self):
+    def test_allowed_paths_pass(self):
+        for name in ("services/a.py", "docs/x.md", "README.md", ".gitattributes"):
+            write(self.root, name)
+        self.assertEqual([], SHAPE.errors_for(self.root))
+
+    def test_ignored_local_state_is_not_counted(self):
+        write(self.root, ".gitignore", ".venv/\n.env\nnode_modules/\n")
+        write(self.root, ".venv/lib/x.py")
+        write(self.root, ".env", "KEY=1\n")
+        write(self.root, "node_modules/a.js")
+        self.assertEqual([], SHAPE.errors_for(self.root))
+
+    def test_unknown_top_level_directory_and_file_rejected(self):
+        write(self.root, "mystery/a.txt")
+        write(self.root, "mystery.txt")
         self.assertEqual(
-            {
-                ".env",
-                ".env.local-http",
-                ".secrets",
-                ".local-state",
-                ".venv",
-                ".pytest_cache",
-                ".ruff_cache",
-                ".pyright",
-            },
-            SHAPE.LOCAL_RUNTIME_ARTIFACTS,
+            [
+                "Unauthorized top-level path: mystery",
+                "Unauthorized top-level path: mystery.txt",
+            ],
+            SHAPE.errors_for(self.root),
         )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for artifact in SHAPE.LOCAL_RUNTIME_ARTIFACTS:
-                path = root / artifact
-                if artifact in {".env", ".env.local-http"}:
-                    path.touch()
-                else:
-                    path.mkdir()
-
-            self.assertEqual([], SHAPE.errors_for(root))
-
-    def test_unknown_top_level_path_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "mystery").mkdir()
-            self.assertTrue(SHAPE.errors_for(root))
-
-    def test_unknown_top_level_file_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "mystery.txt").touch()
-            self.assertEqual(
-                ["Unauthorized top-level path: mystery.txt"],
-                SHAPE.errors_for(root),
-            )
 
     def test_global_dumping_ground_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "utils").mkdir()
-            self.assertEqual(
-                [
-                    "Unauthorized top-level path: utils",
-                    "Global dumping-ground directory is prohibited: utils",
-                ],
-                SHAPE.errors_for(root),
-            )
+        write(self.root, "utils/a.py")
+        self.assertEqual(
+            [
+                "Unauthorized top-level path: utils",
+                "Global dumping-ground directory is prohibited: utils",
+            ],
+            SHAPE.errors_for(self.root),
+        )
+
+    def test_retired_codex_paths_are_not_allowed(self):
+        for name in (".aura-work-item", "AGENTS.md", "work-items", "packages", "satellites"):
+            self.assertNotIn(name, SHAPE.ALLOWED_TOP_LEVEL)
 
 
 if __name__ == "__main__":

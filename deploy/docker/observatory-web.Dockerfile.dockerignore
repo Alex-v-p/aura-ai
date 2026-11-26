@@ -29,8 +29,8 @@
 **/storybook-static
 **/*.log
 
-.codex
-.agents
+.claude
+scripts
 docs
 evaluations
 infra
@@ -38,7 +38,7 @@ services
 contracts
 packages
 satellites
-work-items
+CLAUDE.md
 compose.yaml
 
 # The Observatory image only needs the frontend workspace and these runtime

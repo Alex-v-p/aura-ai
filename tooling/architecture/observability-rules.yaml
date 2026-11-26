@@ -1,0 +1,69 @@
+# Component lists for validate-observability.py. Adding a typed component or a
+# runner dependency/label value is a manifest edit here, not a Python edit.
+# Never remove a component or loosen a value set to make a check pass.
+
+# Observatory components bound to the closed, typed metric contract
+# (metric_definitions, bounded labels, metadata-only capture, owner-only retention).
+observatory_typed_components:
+  - aura.observatory.telemetry_ingestion
+  - aura.observatory.telemetry_storage
+  - aura.observatory.query_api
+  - aura.observatory.live_updates
+  - aura.observatory.evaluation_artifact_storage
+  - aura.observatory.evaluation_deletion
+  - aura.observatory.evaluation_orchestration
+  - aura.observatory.evaluation_scheduler
+  - aura.observatory.evaluation_definitions
+  - aura.observatory.deterministic_evaluators
+  - aura.observatory.local_judges
+  - aura.observatory.calibration
+
+# Typed Observatory components that may also capture authorized evaluation content.
+evaluation_content_components:
+  - aura.observatory.local_judges
+  - aura.observatory.calibration
+
+# The Core evaluation runner's closed metadata contract.
+runner:
+  component: aura.evaluation.runner
+  allowed_dependencies:
+    - postgresql
+    - evaluation_nats
+    - evaluation_object_storage
+    - core_public_replay_ports
+    - application_validation
+    - application_unknown
+    - model_provider
+    - object_storage
+    - nats_jetstream
+  allowed_label_values:
+    outcome:
+      - accepted
+      - canceled
+      - completed
+      - delivery
+      - error
+      - expired
+      - fenced
+      - invalid
+      - malformed_envelope
+      - ok
+      - published
+      - recovered
+      - rejected
+      - transport_error
+      - transport_published
+    error_class:
+      - authorization
+      - budget
+      - cancellation
+      - conflict
+      - database
+      - database_programming
+      - delivery
+      - execution
+      - identity
+      - provider
+      - timeout
+      - unknown
+      - validation

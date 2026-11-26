@@ -1,0 +1,10 @@
+# Files executed or parsed inside Linux containers must keep LF endings even
+# when a Windows checkout uses core.autocrlf=true.
+*.sh text eol=lf
+*.bash text eol=lf
+*.py text eol=lf
+*.sql text eol=lf
+*.toml text eol=lf
+Dockerfile text eol=lf
+*.Dockerfile text eol=lf
+deploy/** text eol=lf

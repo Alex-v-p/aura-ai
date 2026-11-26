@@ -406,7 +406,7 @@ def test_upstream_inventory_covers_every_archived_required_check() -> None:
     expected = 0
     for number in range(142, 148):
         document = yaml.safe_load(
-            (ROOT / "work-items/archived" / f"AURA-{number:04d}.yaml").read_text(
+            (ROOT / "docs/history/work-items/archived" / f"AURA-{number:04d}.yaml").read_text(
                 encoding="utf-8"
             )
         )
