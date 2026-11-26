@@ -1774,6 +1774,55 @@ class ComposeTopologyTests(unittest.TestCase):
         self.assertIn("metadata.st_mode & 0o077", script)
         self.assertNotIn('chmod 600 "$path"', script)
 
+    def test_local_http_launcher_supports_windows_python_and_drive_paths(self) -> None:
+        script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
+
+        self.assertNotIn("python3 -", script)
+        self.assertIn("command -v py", script)
+        self.assertIn('IS_WINDOWS = os.name == "nt"', script)
+        self.assertIn('[A-Za-z]:["$bs"/]*)', script)
+        # POSIX guarantees stay unconditional outside Windows.
+        self.assertIn("not IS_WINDOWS and not hasattr(os, \"O_NOFOLLOW\")", script)
+        self.assertIn("not IS_WINDOWS and (metadata.st_mode & 0o077", script)
+
+    def test_local_http_absolute_path_accepts_windows_drive_paths(self) -> None:
+        script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
+        helper = script.split("die() {", 1)[1]
+        function = "absolute_path() {" + helper.split("absolute_path() {", 1)[1].split(
+            "\n}\n", 1
+        )[0] + "\n}\n"
+        shell = (
+            "ROOT=/repo\n"
+            + function
+            + "absolute_path 'C:\\secrets\\pw'; printf '|'\n"
+            + "absolute_path 'D:/secrets/pw'; printf '|'\n"
+            + "absolute_path /abs/pw; printf '|'\n"
+            + "absolute_path rel/pw\n"
+        )
+        # Feed the script on stdin: Windows argv quoting would mangle the quotes.
+        result = subprocess.run(
+            ["bash", "-s"], input=shell.encode(), check=True, capture_output=True
+        )
+        self.assertEqual(
+            "C:/secrets/pw|D:/secrets/pw|/abs/pw|/repo/rel/pw", result.stdout.decode()
+        )
+
+    def test_local_http_artifacts_garage_bootstrap_uses_named_volumes(self) -> None:
+        local_http = (ROOT / "deploy/compose/local-http.yaml").read_text(encoding="utf-8")
+        block = local_http.split("  aura-artifacts-garage-bootstrap:\n", 1)[1].split(
+            "\n\n", 1
+        )[0]
+        self.assertIn("volumes: !override", block)
+        self.assertIn("local_http_core_garage_data:/var/lib/garage:ro", block)
+        self.assertIn("local_http_core_garage_config:/run/garage-config:ro", block)
+        self.assertNotIn("AURA_STATE_ROOT", block)
+
+    def test_gitattributes_keeps_container_executed_files_lf(self) -> None:
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+        for rule in ("*.sh text eol=lf", "deploy/** text eol=lf", "*.Dockerfile text eol=lf"):
+            self.assertIn(rule, attributes)
+
+    @unittest.skipIf(os.name == "nt", "asserts POSIX modes and symlinks")
     def test_local_owner_password_file_preserves_existing_and_rejects_symlink(self) -> None:
         script = (ROOT / "deploy/compose/local-http.sh").read_text(encoding="utf-8")
         helper = script.split("die() {", 1)[1].split("\nwrite_local_environment()", 1)[0]
@@ -1783,8 +1832,9 @@ class ComposeTopologyTests(unittest.TestCase):
             "LOCAL_ENV_FILE=/dev/null\n"
             "die() { printf '%s\\n' \"$1\" >&2; exit 1; }\n"
             "configured_value() { local key=$1 value; value=${!key-}; printf '%s' \"$value\"; }\n"
-            "absolute_path() { case $1 in /*) printf '%s' \"$1\" ;; "
-            '*) printf \'%s/%s\' "$ROOT" "$1" ;; esac; }\n'
+            + "absolute_path() {"
+            + helper.split("absolute_path() {", 1)[1].split("\nvalidate_relay_port()", 1)[0]
+            + "\n"
             + "ensure_owner_password() {"
             + helper.split("ensure_owner_password() {", 1)[1].split("\n}\n", 1)[0]
             + "\n}\nensure_owner_password\n"
@@ -1794,10 +1844,10 @@ class ComposeTopologyTests(unittest.TestCase):
             environment = os.environ.copy()
             environment["AUTHENTIK_OWNER_PASSWORD_FILE"] = str(path)
             return subprocess.run(
-                ["bash", "-c", shell],
+                ["bash", "-s"],
+                input=shell.encode(),
                 check=False,
                 capture_output=True,
-                text=True,
                 env=environment,
             )
 
