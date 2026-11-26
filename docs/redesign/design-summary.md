@@ -2,7 +2,12 @@
 
 The single design for the overnight redesign of Aura Web and the Observatory. Slice sessions build from this file and the design canvas.
 
-- **Design canvas:** https://claude.ai/artifact/MTYqU24monkcrQRkwXMAjZ (private to the owner until shared). Pages: Start here · Aura app · Page specs · Observatory · What changed.
+- **Design canvases** (private to the owner until shared; a canvas holds at most 512 files, so the design is split in two):
+  - **Aura app:** https://claude.ai/artifact/MTYqU24monkcrQRkwXMAjZ. Pages: Start here · Coverage · Aura app · Page specs · What changed, then one page per area (Today, Chat, Library, Assistants, Memory, Tasks, Reminders + briefings, Workflows, Inbox, Shell + connections + settings).
+  - **Observatory:** https://claude.ai/artifact/27WA7VqgVgcLR6vf3UnLaz. Pages: Start here · Observatory · Health · Problems · Quality · More · Coverage.
+  - Every area page holds every screen, dialog, menu and state, light and dark, plus a "Flows" board that shows where each action leads.
+- **Coverage checklist:** [`coverage.md`](coverage.md), 377 rows (every screen, sub-page, detail, dialog, menu, filter and setting) with six states each and where each action leads. Generated from the same source as the canvas "Coverage" page.
+- **Backend assumptions:** [`backend-assumptions.md`](backend-assumptions.md), per area.
 - **Before screenshots:** `docs/redesign/before/`.
 - **Principle:** keep every feature; move rare and technical things behind "Advanced", tabs, or the item's own page. Every current URL keeps working.
 
@@ -150,12 +155,45 @@ S = under 2h, M = half a day, L = needs backend work and an ADR first. Suggested
 | Start a workflow from a template | Workflows | M | Needs a small template catalogue; steps are limited to the 4 real kinds |
 | Save an answer to Library | Chat | M | |
 | Cost, logs, per-run error message, quality rollup | Observatory | L / L / M / S | Shown as honest "Not tracked yet" states until built |
+| Edit a briefing (side panel) | Briefings | M | Needs an update endpoint |
+| Undo on "Step removed" | Workflows editor | S | Local until saved |
+| "Show older runs" paging | Workflows › Run history | S | |
+| "Clear this run?" in one dialog + "Clear the rest" | Workflows › Run history | S | Replaces four delete buttons |
+| Versions side panel | Workflows | M | Needs a list-revisions endpoint |
+| Compare personality versions | Personalities | S | Client-side diff |
+| "Let Aura remember things from chats" switch | Memory › Options | M | Needs a flag the extraction pipeline checks |
+| Group memories by topic | Memory › Saved | M | Needs a topic per memory |
+| "Also delete the saved report" on Delete research | Research | S | Backend already supports it |
+| File type filter chips | Files | S | |
+
+## 6a. Shared patterns (build once in Slice 1)
+
+The area boards were drawn in parallel. Where they still differ in detail, these rules win:
+
+| Pattern | Rule |
+| --- | --- |
+| Toast | `<div class="toast" role="status">Text <a>Action</a></div>`, no leading icon, auto-hides. Undo where the action is reversible. |
+| Dialog | Confirm 480px, form 600px, radius `--r-xl`, scrim `rgb(20 14 17 / .48)` light and `rgb(0 0 0 / .62)` dark, bottom sheet on phones. Buttons: secondary first, then primary or danger. |
+| Session ended (inside a page) | Signed-out sidebar (no New chat, recents or counts). "Your session ended", "Sign in again to see your …. Nothing was changed.", one primary "Sign in again". A cold visit goes to the sign-in page (`W2ConnSignIn`). |
+| Not found | "We can't find this {thing}", "It may have been deleted, or the link is wrong.", "Back to {Section}". |
+| Error recovery | "Try again". Named exceptions: "Retry live updates", "Retry upload", "Retry cleanup". |
+| Loading | Skeletons shaped like the content, `aria-busy="true"` plus an sr-only "Loading …" label. |
+| Wording | "Waiting for your OK" for anything paused on an approval; "Open in Inbox"; "Delete permanently"; back links use the nav name ("Back to Memory"); theme option "Automatic"; straight apostrophes. |
+
+## 6b. Owner-only access
+
+Aura Web only lets the single owner in. Everyone else gets a friendly page instead of the raw 403:
+
+- **Aura, signed in with another account** (SHELL-07, board `W2ConnStatesShell2`): "This Aura belongs to someone else. You're signed in as *account*. Sign in with the owner's account to continue." Buttons: Use a different account · Sign out.
+- **Aura, a page or action that is owner-only** (SHELL-12, `W2ConnNoAccess`): "Only the owner can see this" with a Back button and no retry. Each area's states boards show the per-action "No permission" case.
+- **Observatory, not the owner** (OBS-H-08, `W2ObsHStatesApp`): "This account can't open the Observatory. You're signed in as *account*." Buttons: Use the owner account · Sign out. Signed out, session expired and sign-in failed (OBS-H-05/06/07) sit on the same board.
 
 ## 7. Where the detail is
 
-- `docs/redesign/canvas/`: a copy of the canvas source (`*.dc.html` + `aura.css` + `canvas.json`). Open any `.dc.html` in a text editor for exact markup and copy. `aura.css` is a working token and component sheet.
+- `docs/redesign/canvas/aura/` and `docs/redesign/canvas/observatory/`: copies of the two canvases' source (`*.dc.html` + `aura.css` + `canvas.json`). Open any `.dc.html` in a text editor for exact markup and copy. `aura.css` is a working token and component sheet.
 - `docs/redesign/before/`: screenshots and a list of current problems.
-- Canvas "Page specs": layout, actions, filters, menus and "where it leads" for every page not drawn at full fidelity (Memory, Tasks, Reminders, Briefings, Inbox, Connections, Settings, Chats list, chat options, assistant create).
+- Canvas "Page specs": the first-pass spec for Memory, Tasks, Reminders, Briefings, Inbox, Connections, Settings, the Chats list, chat options and assistant create. Those pages are now also drawn screen by screen on their area pages; where the two differ, the area page wins.
+- Canvas area pages: board names start with `W2<Area>`. `…States…` boards hold the six states in light and dark, and `…Flows` boards list each action → where it leads.
 - Canvas "What changed": what changed and why per area, NEW features, and the moved/removed list.
 - Builders' backend notes, to check before building:
   - Workflows only start by hand (no schedules), and the steps can't send email.

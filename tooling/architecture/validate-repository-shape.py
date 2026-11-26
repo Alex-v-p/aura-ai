@@ -17,6 +17,7 @@ ALLOWED_TOP_LEVEL = {
     # Repository and tool configuration.
     ".claude",  # ADR-0019
     ".dockerignore",
+    ".editorconfig",  # standard repository file (DX-D-9)
     ".env.example",
     ".gitattributes",
     ".github",  # ADR-0020
@@ -25,7 +26,9 @@ ALLOWED_TOP_LEVEL = {
     ".python-version",
     ".worktreeinclude",  # ADR-0019
     "CLAUDE.md",  # ADR-0019
+    "CONTRIBUTING.md",  # standard repository file (DX-D-9)
     "README.md",
+    "SECURITY.md",  # standard repository file (DX-D-9)
     "compose.yaml",
     "pyproject.toml",
     "uv.lock",
