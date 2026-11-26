@@ -83,7 +83,7 @@ Scope: the architecture validators and manifests in `tooling/architecture/` and 
 
 **Problem.** `tooling/architecture/README.md` "Common commands" lists `python3 ... validate-work-item.py` and `--work-item work-items/archived/AURA-0001.yaml`. `deploy/compose/e2e/governed-research/integration-evidence-v1.json` (`requestedCommand` entries) records the same strings as frozen evidence.
 
-**Recommendation.** After GOVE-1 to GOVE-3, rewrite the README around `check.py` with `py`/`uv run`; leave the evidence JSON untouched and ensure nothing re-runs its commands.
+**Recommendation.** After GOVE-1 to GOVE-3, rewrite the README around `check.py` with `py`/`uv run`; leave the evidence JSON untouched and ensure nothing re-runs its commands. See also: TEST-4 in [06-tests-evals.md](06-tests-evals.md); if evidence files move off `work-items/`, they move byte-identical and only their readers change.
 
 ## Suggested slices
 
