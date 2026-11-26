@@ -22,7 +22,7 @@ Scope: ADRs, boundary rules, module layout, contracts and architecture tooling. 
 **Priority:** med · **Effort:** M · **Touches:** `tooling/architecture/` (`validate-work-item.py`, `validate-changed-paths.py`, `validate-contract-changes.py`, `common.py`, `README.md`, new `run_all.py`)
 
 **Problem.** `validate-contract-changes.py` fails with "Contract changes require a valid work item" when none resolves (`resolve_work_item`). `validate-changed-paths.py` and `validate-work-item.py` are built entirely on work items, and `modules.yaml` carries `source_work_item: AURA-0016`. There is no `.github`, so no validator runs unless someone remembers to.
-**Recommendation.** Add one entrypoint (for example `py tooling/architecture/run_all.py --changed`) running the work-item-independent validators: import boundaries, frontend boundaries, service isolation, repository shape, module registry. Make the work-item validators optional or retire them, and let `validate-contract-changes.py` run without a work item. Keep `path-ownership.yaml` for slice ownership. Coordinate with the session replacing the Codex setup.
+**Recommendation.** Add one entrypoint (for example `py tooling/architecture/run_all.py --changed`) running the work-item-independent validators: import boundaries, frontend boundaries, service isolation, repository shape, module registry. Make the work-item validators optional or retire them, and let `validate-contract-changes.py` run without a work item. Keep `path-ownership.yaml` for slice ownership (superseded at synthesis: GOVE-5 in [01-governance.md](01-governance.md) deletes it, slice ownership lives in [README.md](README.md); the frontend-boundaries validator is deleted per GOVE-4, so it is not part of the entrypoint). Coordinate with the session replacing the Codex setup.
 
 ### ARCH-3 — "Thin entrypoints" rule is prose-only and Core entrypoints hold logic
 **Priority:** med · **Effort:** L · **Touches:** `services/aura-core/src/aura_core/entrypoints/worker/app.py`, `services/aura-core/src/aura_core/entrypoints/api/state.py`, `services/aura-core/src/aura_core/bootstrap/**`, `tooling/architecture/validate-import-boundaries.py`, `tooling/architecture/dependency-rules.yaml`
@@ -34,6 +34,7 @@ Scope: ADRs, boundary rules, module layout, contracts and architecture tooling. 
 **Priority:** med · **Effort:** L · **Touches:** `services/aura-core/src/aura_core/domains/execution/runs/service.py` (5143 lines), `services/aura-observatory/src/aura_observatory/evaluation_api.py` (4536), `services/aura-core/src/aura_core/platform/telemetry.py` (4138), `services/aura-core/src/aura_core/bootstrap/conversation_uow.py` (3026), `services/aura-core/src/aura_core/domains/knowledge/documents/public.py` (2554), `services/aura-core/src/aura_core/domains/knowledge/research/public.py` (2547), `tooling/architecture/modules.yaml`
 
 **Problem.** Line counts verified. `public.py` files of about 2.5k lines mean the public API is the whole implementation, and parallel slices will collide on these files.
+See also: BACK-3 in [04-backend-quality.md](04-backend-quality.md) (same issue, merged).
 **Recommendation.** Convert each to a package whose `__init__.py` re-exports the current public names (e.g. `runs/{service,leases,resume,settlement}.py`, `telemetry/{envelope,v1,v2,exporters}.py`), one file per slice. Add a size-ratchet warning to the validators.
 
 ### ARCH-5 — Observatory ports/adapters split leaks private names
@@ -64,7 +65,8 @@ Scope: ADRs, boundary rules, module layout, contracts and architecture tooling. 
 **Priority:** low · **Effort:** M · **Touches:** `contracts/tests/test_aura*.py`, `services/aura-core/tests/test_aura*.py`, `services/aura-observatory/tests/test_aura*.py`, `tooling/architecture/*.yaml`
 
 **Problem.** About 105 test files across the service test directories carry `aura00NN` names (plus several in `contracts/tests`); for example `test_aura0078_isolation_and_migrations.py` is the isolation test.
-**Recommendation.** Rename by `git mv` only, then update references in tooling and docs.
+**Recommendation.** Rename by `git mv` only, then update references in tooling and docs. See also: REPO-4, TEST-10, DEPL-8 (one rename slice in [README.md](README.md); synthesis recount: 139 tracked `test_aura0*` files).
+
 
 ## Suggested slices
 
