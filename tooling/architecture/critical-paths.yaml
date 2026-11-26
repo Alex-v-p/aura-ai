@@ -1,11 +1,11 @@
 critical_paths:
-  - pattern: .codex/**
+  - pattern: .claude/**
     change_classes: [repository_governance]
-  - pattern: .agents/**
+  - pattern: scripts/**
     change_classes: [repository_governance]
-  - pattern: AGENTS.md
+  - pattern: CLAUDE.md
     change_classes: [repository_governance]
-  - pattern: '**/AGENTS.md'
+  - pattern: '**/CLAUDE.md'
     change_classes: [repository_governance]
   - pattern: tooling/architecture/**
     change_classes: [repository_governance]

@@ -2,12 +2,12 @@
 
 Aura applies four layers:
 
-1. `AGENTS.md`, custom-agent profiles, and skills guide behavior.
-2. Hooks give immediate scope and completion feedback during a Codex turn.
+1. `CLAUDE.md` files, the agents in `.claude/agents/`, and skills guide behavior.
+2. The Claude Code guard hook (`.claude/hooks/guard.mjs`) blocks forbidden actions (protected branches, force pushes, secrets, protected evaluation baselines) before a tool call runs.
 3. Machine-readable manifests and Python validators reject invalid repository state.
 4. Branch protection, required checks, and CODEOWNERS provide the final merge boundary when configured.
 
-The manifests under `tooling/architecture/` define modules that actually exist, path ownership, critical paths, and dependency rules. A work item may narrow these rules. Governance, architecture, contracts, golden results, baselines, security policies, and CI are protected from ordinary workers.
+The manifests under `tooling/architecture/` define modules that actually exist, path ownership, critical paths, and dependency rules. Archived work items in `docs/history/work-items/` may still be passed to the validators with `--work-item`. Governance, architecture, contracts, golden results, baselines, security policies, and CI are protected from ordinary workers.
 
 Run the full current suite with:
 
