@@ -19,6 +19,7 @@
 - 18:08 — weekly 4%, 5-hour 13% (watchdog; normal)
 - 18:23 — weekly 5%, 5-hour 18% (watchdog; normal; 5-hour rising ~15%/h, resets 22:10)
 - 18:38 — weekly 6%, 5-hour 23% (watchdog; normal)
+- 18:53 — weekly 9%, 5-hour 31% (watchdog; normal). 5-hour now rising ~30%/h with 4 agents + 3 sessions; may hit the 5-hour cap shortly before its 22:10 reset (the check-in cron resumes after a pause). Context 30%.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
