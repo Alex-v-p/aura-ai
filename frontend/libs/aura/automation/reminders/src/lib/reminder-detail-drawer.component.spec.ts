@@ -340,4 +340,28 @@ describe('ReminderDetailDrawerComponent', () => {
     expect(button(root, 'Snooze')).toBeTruthy();
     expect(button(root, 'Edit')).toBeTruthy();
   });
+
+  it('waits for the repeating-reminder check before showing actions or applying ?action=edit', async () => {
+    let resolveSeries!: (page: { items: ReminderSeries[]; nextCursor: null }) => void;
+    const listSeries = vi.fn(() => new Promise<{ items: ReminderSeries[]; nextCursor: null }>((resolve) => { resolveSeries = resolve; }));
+    const { fixture, root } = setup({ listSeries }, 'edit');
+    await open(fixture);
+    expect(Array.from(root.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Snooze')).toBe(false);
+    expect(root.querySelector('#reminder-edit-content')).toBeNull();
+    expect(root.textContent).toContain('Loading reminder…');
+    resolveSeries({ items: [series()], nextCursor: null });
+    await settle(fixture);
+    expect(root.querySelector('#reminder-edit-content')).not.toBeNull();
+    expect(root.querySelector('#reminder-edit-time')).toBeNull();
+    expect(root.querySelector('#reminder-edit-series-hint')).not.toBeNull();
+  });
+
+  it('skips the series read when the full list is already loaded and holds no match', async () => {
+    const { fixture, root, store, api } = setup();
+    store.hasLoaded.set(true);
+    store.series.set({ items: [series({ nextReminderId: 'someone-else' })], nextCursor: null });
+    await open(fixture);
+    expect(api.listSeries).not.toHaveBeenCalled();
+    expect(button(root, 'Snooze')).toBeTruthy();
+  });
 });

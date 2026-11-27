@@ -23,7 +23,10 @@ type NowState = { readonly kind: 'failed'; readonly message: string } | { readon
 type ActionError = { readonly title: string; readonly message: string; readonly refresh: boolean };
 export interface BriefingDeleteScope { readonly stop: boolean; readonly past: boolean; readonly text: boolean }
 type DeleteSteps = { history: boolean; text: boolean; schedule: boolean };
-type DeleteStage = 'idle' | 'working' | 'failed' | 'partial';
+/** 'blocked': the text step ran but older past briefings were out of reach, so nothing else may run (no Try again). */
+type DeleteStage = 'idle' | 'working' | 'failed' | 'partial' | 'blocked';
+/** Page size of the history listing; a full last page without a cursor may hide older briefings. */
+const HISTORY_PAGE_LIMIT = 100;
 
 /** Page state for a failed load: 401 session, 403 no permission, 404 (or nothing returned) not found, anything else an error. */
 export function pageStateFor(status: number | null): 'session' | 'forbidden' | 'not-found' | 'error' {
@@ -122,7 +125,16 @@ export class BriefingDetailComponent {
   /** More past briefings exist: already loaded but not shown, or on the server (store cursor). */
   readonly hasOlder = computed(() => this.pastBriefings().length > this.visibleCount() || this.store.occurrencesNextCursor() !== null);
   /** Total number of past briefings when the whole history is loaded; null while more pages exist. */
-  readonly pastTotal = computed(() => this.store.occurrencesNextCursor() === null ? this.finishedCount() : null);
+  readonly pastTotal = computed(() => this.historyIncomplete() ? null : this.finishedCount());
+  /**
+   * The loaded history may not be all of it: a cursor is left, the last load failed, or the loaded count is a
+   * whole number of full pages (the listing can stop at its limit without returning a cursor).
+   */
+  readonly historyIncomplete = computed(() => {
+    const loaded = this.store.occurrences().length;
+    return this.store.occurrencesNextCursor() !== null || !this.lastLoadComplete() || (loaded >= HISTORY_PAGE_LIMIT && loaded % HISTORY_PAGE_LIMIT === 0);
+  });
+  private readonly lastLoadComplete = signal(true);
   readonly latest = computed(() => this.pastBriefings().find((item) => !isOccurrencePending(item.status)) ?? null);
   readonly calendarDisconnected = computed(() => this.calendar.connection() !== null && !this.calendar.connected());
   readonly showFailedBanner = computed(() => this.latest()?.status === 'failed' && !this.preparingId() && !this.nowState() && this.schedule()?.status !== 'deleted');
@@ -149,7 +161,7 @@ export class BriefingDetailComponent {
     return names.length === ids.length ? names.join(', ') : plural(ids.length, 'file');
   });
   readonly deleteLabel = computed(() => briefingDeleteLabel(this.deleteScope()));
-  readonly deleteLocked = computed(() => this.deleteStage() === 'working' || this.deleteStage() === 'partial');
+  readonly deleteLocked = computed(() => this.deleteStage() === 'working' || this.deleteStage() === 'partial' || this.deleteStage() === 'blocked');
 
   constructor() {
     effect(() => { const id = this.scheduleIdValue(); if (id) untracked(() => void this.load(id)); });
@@ -157,7 +169,7 @@ export class BriefingDetailComponent {
   }
 
   async load(id = this.scheduleIdValue()): Promise<void> {
-    this.stopPolling(); this.preparingId.set(null); this.nowState.set(null); this.actionError.set(null); this.visibleCount.set(PAGE_SIZE); this.textRemovedIds.set(new Set());
+    this.stopPolling(); this.preparingId.set(null); this.nowState.set(null); this.actionError.set(null); this.visibleCount.set(PAGE_SIZE); this.textRemovedIds.set(new Set()); this.lastLoadComplete.set(true);
     this.loadedId.set(null);
     const schedule = await this.store.inspect(id);
     if (id !== this.scheduleIdValue()) return;
@@ -270,7 +282,7 @@ export class BriefingDetailComponent {
     if (!occurrence) {
       const status = this.store.errorStatus();
       if (status === 401 || status === 403) return;
-      this.nowState.set(status === 409 ? { kind: 'busy' } : { kind: 'failed', message: status === 0 ? "Aura is offline. Try again when you're back online." : 'Nothing was changed. Try again in a moment.' });
+      this.nowState.set(status === 409 ? { kind: 'busy' } : { kind: 'failed', message: status === null || status === 0 || status >= 500 ? "We're not sure your briefing started. Try again: if it did start, Aura won't make a second one." : 'Nothing was changed. Try again in a moment.' });
       return;
     }
     await this.watch(schedule.id, occurrence);
@@ -340,6 +352,10 @@ export class BriefingDetailComponent {
     if (plan.text && !done.text) { done.text = await this.removeAllText(); if (!done.text) this.failedStep = 'text'; }
     // Counted after the text step, which loads every page of the history first.
     const pastCount = this.finishedCount(); const pastKnown = this.store.occurrencesNextCursor() === null;
+    // Deleting history hides every past briefing, including ones whose text could not be reached: stop here instead.
+    if (!this.failedStep && plan.text && plan.history && this.historyIncomplete()) {
+      this.deleteDone.set(done); this.deleteStage.set('blocked'); return;
+    }
     if (!this.failedStep && plan.history && !done.history) { done.history = await this.store.deleteHistory(schedule); if (!done.history) this.failedStep = 'history'; }
     if (!this.failedStep && plan.schedule && !done.schedule) { done.schedule = await this.store.deleteSchedule(schedule); if (!done.schedule) this.failedStep = 'schedule'; }
     this.deleteDone.set(done);
@@ -355,8 +371,11 @@ export class BriefingDetailComponent {
     }
     const deletedPast = pastKnown ? plural(pastCount, 'past briefing') : 'Past briefings';
     if (plan.history) this.toast.show({ message: schedule.status === 'deleted' ? `${deletedPast} deleted.` : `${deletedPast} deleted. Future briefings continue.`, tone: 'success' });
+    else if (this.historyIncomplete()) this.toast.show({ message: `Text removed from the latest ${plural(this.textRemovedCount, 'past briefing')}. Older ones couldn't be reached. The dates are kept.` });
     else this.toast.show({ message: `Text removed from ${plural(this.textRemovedCount, 'past briefing')}. The dates are kept.`, tone: 'success' });
   }
+  /** The text step reached only the latest past briefings; nothing else was deleted. */
+  blockedMessage(): string { return `Aura removed the text of the latest ${plural(this.textRemovedCount, 'past briefing')} but couldn't reach older ones, so nothing else was deleted.`; }
   /** What is done and what is not, per failed step ("Only partly done"). */
   partialMessage(): string {
     const plan = this.deletePlan; const done = this.deleteDone();
@@ -371,7 +390,8 @@ export class BriefingDetailComponent {
   private async removeAllText(): Promise<boolean> {
     this.textFailures = 0;
     // Every page first, so "all past briefings" means all of them (the store caps this at 1000).
-    if (!(await this.store.loadAllOccurrences(this.scheduleIdValue())) && this.store.occurrencesNextCursor() !== null && this.store.errorStatus() !== null) { this.textFailures = 1; return false; }
+    // A failed or capped load is not a text failure: the loaded ones are still processed and historyIncomplete() says the rest is out of reach.
+    this.lastLoadComplete.set(await this.store.loadAllOccurrences(this.scheduleIdValue()));
     for (const occurrence of this.pastBriefings()) {
       if (!occurrence.resultId || this.isTextRemoved(occurrence) || isOccurrencePending(occurrence.status)) continue;
       const result = await this.store.fetchResult(occurrence.resultId);

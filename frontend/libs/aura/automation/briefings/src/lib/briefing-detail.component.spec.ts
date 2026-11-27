@@ -297,6 +297,26 @@ describe('BriefingDetailComponent', () => {
     expect(el.querySelectorAll('.past-row')).toHaveLength(21);
   });
 
+  it('stops before deleting history when a full page of 100 may hide older past briefings', async () => {
+    const hundred = Array.from({ length: 100 }, (_, index) => occ(`occ_${index + 100}`, 'completed', new Date(Date.UTC(2026, 7, 1) + index * 86_400_000).toISOString()));
+    const { el, api, fixture } = await setup({ occurrences: hundred });
+    fixture.componentInstance.openDelete(); await settle(fixture);
+    const dialog = el.querySelector('dialog') as HTMLElement;
+    expect(text(dialog)).toContain('Removes at least 100 past briefings, dates and text.');
+    (dialog.querySelector('input[name="past"]') as HTMLInputElement).click(); await settle(fixture);
+    (el.querySelector('[data-testid="confirm-delete"]') as HTMLButtonElement).click();
+    // 100 sequential read-then-delete calls: flush until the run leaves 'working'.
+    for (let i = 0; i < 2000 && fixture.componentInstance.deleteStage() !== 'blocked'; i += 1) { await fixture.whenStable(); await Promise.resolve(); }
+    await settle(fixture);
+    expect(fixture.componentInstance.deleteStage()).toBe('blocked');
+    expect(api.deleteResult).toHaveBeenCalledTimes(100);
+    expect(api.deleteHistory).not.toHaveBeenCalled();
+    expect(api.deleteSchedule).not.toHaveBeenCalled();
+    expect(text(el.querySelector('[data-testid="delete-blocked"]') as HTMLElement)).toContain("Aura removed the text of the latest 100 past briefings but couldn't reach older ones, so nothing else was deleted.");
+    expect(el.querySelector('[data-testid="confirm-delete"]')).toBeNull();
+    expect([...dialog.querySelectorAll('button')].some((item) => text(item).trim() === 'Close')).toBe(true);
+  });
+
   it('opens ?action=delete again after the route moves to another briefing', async () => {
     const { fixture, router, api } = await setup({ url: '/briefings/brs_morning?action=delete' });
     vi.mocked(api.get).mockImplementation(async (id: string) => ({ ...schedule, id, displayName: 'Evening wrap-up' }) as BriefingSchedule);

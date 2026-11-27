@@ -22,7 +22,7 @@ import { WorkflowAdvancedComponent } from './workflow-advanced.component';
 import { WorkflowDeleteDialogsComponent } from './workflow-delete-dialogs.component';
 import { WorkflowEditorActions } from './workflow-editor-actions';
 import {
-  authoringOf, duplicateStepIn, editorIds, insertStepIn, isAuthoringCopy, moveStepIn, removeStepConsequences, removeStepIn, renameInputIn, sameAuthoring,
+  authoringOf, copyName, duplicateStepIn, editorIds, insertStepIn, isAuthoringCopy, moveStepIn, removeStepConsequences, removeStepIn, renameInputIn, sameAuthoring,
   stepUsesInput, workflowProblems, WORKFLOW_MAX_STEPS, type WorkflowProblem,
 } from './workflow-editor-copy';
 
@@ -75,7 +75,7 @@ export const RUN_BLOCKED_REASON = "Can't run yet. Save the draft, then press Sav
             {{ from.kind === 'template' ? 'Change anything you like, then save. Nothing runs until you do.' : 'This is a new workflow. The stopped one stays as it is. Nothing runs until you press Save and use.' }}
           </aura-status-message>
         }
-        @if (keptNote()) { <aura-status-message tone="info" live="polite" [dismissible]="true" (dismissed)="keptNote.set(false)">Your changes are kept on top of the latest version.</aura-status-message> }
+        @if (keptNote()) { <aura-status-message tone="info" live="polite" [dismissible]="true" (dismissed)="keptNote.set(false)">Your changes are kept on top of the latest version. <button auraButton variant="ghost" size="sm" type="button" (click)="useLatest()">Use the latest instead</button></aura-status-message> }
         @if (summaryProblems().length) {
           <aura-status-message tone="danger" live="assertive" [title]="summaryProblems().length === 1 ? '1 thing to fix before saving' : summaryProblems().length + ' things to fix before saving'">
             <ul class="problems">@for (problem of summaryProblems(); track problem.path) { <li><a [href]="'#' + problem.targetId" (click)="focusProblem(problem, $event)">{{ problem.summary }}</a></li> }</ul>
@@ -373,20 +373,15 @@ export class WorkflowEditorComponent {
 
   retryLoad(): void { void this.init(this.workflowIdValue(), this.templateIdValue()); }
 
-  /**
-   * The system banner's Refresh / Reconnect reloaded the workflow (for example after a 409). The
-   * workflow GET doesn't return the draft, so re-read it here: without local edits take the server
-   * copy; with edits keep them on top of the latest version, so the next save sends that version.
-   */
+  /** System banner Refresh / Reconnect (e.g. after a 409): re-read the draft, keeping edits on top (WorkflowEditorActions.refreshDraft). */
   async onRefreshed(): Promise<void> {
     const draft = this.draft(); const id = this.workflowIdValue();
     this.saveFailed.set(false);
     if (!draft) return;
-    const local = this.authoring(); const hadEdits = this.dirty();
-    const fresh = await this.store.openDraft(id, draft.id);
-    if (!fresh || this.workflowIdValue() !== id) return;
-    if (hadEdits && !sameAuthoring(local, authoringOf(fresh))) { this.store.setAuthoring(local); this.keptNote.set(true); this.announce('Your changes are kept on top of the latest version.'); }
+    const result = await this.actions.refreshDraft(id, draft.id, this.authoring(), this.dirty(), () => this.workflowIdValue() === id);
+    if (result === 'kept') { this.keptNote.set(true); this.announce('Your changes are kept on top of the latest version.'); }
   }
+  useLatest(): void { this.actions.useLatest(); this.keptNote.set(false); this.announce('Showing the latest version.'); }
 
   // ---- Basics and run inputs ----
   setName(value: string): void { this.store.setAuthoring({ displayName: value }); }
@@ -555,7 +550,7 @@ export class WorkflowEditorComponent {
   editAsNewDraft(): void {
     const revision = this.revision(); const name = this.workflow()?.displayName ?? revision?.displayName ?? 'the stopped workflow';
     if (!revision) return;
-    void this.router.navigate(['/workflows/new'], { state: { workflowCopy: authoringOf(revision), workflowCopyFrom: name } });
+    void this.router.navigate(['/workflows/new'], { state: { workflowCopy: { ...authoringOf(revision), displayName: copyName(revision.displayName || name) }, workflowCopyFrom: name } });
   }
 
   private copyFromNavigation(): { readonly draft: ReturnType<typeof authoringOf>; readonly from: string } | null {

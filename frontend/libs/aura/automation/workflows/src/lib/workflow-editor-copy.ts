@@ -296,6 +296,12 @@ export function insertStepIn(steps: ReadonlyArray<WorkflowStep>, index: number, 
   });
 }
 
+/** "<name> (copy)", kept within the 80-character name limit. */
+export function copyName(name: string): string {
+  const base = name.trim() || 'Workflow';
+  return `${base.length > 73 ? base.slice(0, 72).trimEnd() + '…' : base} (copy)`;
+}
+
 /** A copied workflow handed to /workflows/new through router state (Edit as new draft). */
 export function isAuthoringCopy(value: unknown): value is WorkflowAuthoringDraft {
   const item = value as Partial<WorkflowAuthoringDraft> | null;
