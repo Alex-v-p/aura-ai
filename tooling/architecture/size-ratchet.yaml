@@ -13,8 +13,8 @@ ceilings:
     services/aura-core/src/aura_core/bootstrap/memory_uow.py: 1683
     services/aura-core/src/aura_core/domains/artifacts/generated/repository.py: 1108
     services/aura-core/src/aura_core/domains/automation/briefings/public.py: 1265
-    services/aura-core/src/aura_core/domains/automation/briefings/repository.py: 2489
-    services/aura-core/src/aura_core/domains/automation/notifications/repository.py: 1413
+    services/aura-core/src/aura_core/domains/automation/briefings/repository.py: 2486
+    services/aura-core/src/aura_core/domains/automation/notifications/repository.py: 1407
     services/aura-core/src/aura_core/domains/automation/reminders/public.py: 1292
     services/aura-core/src/aura_core/domains/automation/reminders/repository.py: 3335
     services/aura-core/src/aura_core/domains/automation/workflows/application.py: 1027
