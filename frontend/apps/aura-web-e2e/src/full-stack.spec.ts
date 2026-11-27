@@ -1276,7 +1276,8 @@ for (const mode of configuredModes) {
       expect(offActivity.processingStatus).toBe('settled');
 
       await page.goto(new URL('/memory/settings', config.baseUrl).toString());
-      await expect(page.getByRole('heading', { level: 1, name: 'Model settings', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Assistants', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('navigation', { name: 'Memory' }).getByRole('link', { name: 'Options' })).toHaveAttribute('aria-current', 'page');
     });
 
     test('exposes the governed built-in document-search tool policy revision seam', async ({ page }) => {
