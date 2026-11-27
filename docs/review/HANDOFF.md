@@ -137,7 +137,7 @@ Not built (no backend endpoint): Edit briefing (BRF-08), workflow versions (WF-2
 ## 7. Open problems and follow-ups
 
 - Launcher: `local-http.sh up` does not rebuild changed web images by itself; an explicit build is needed.
-- pnpm is broken machine-wide (the 12.5.0 self-switch in `%LOCALAPPDATA%\pnpm\.tools` has no bin, plus leftover `12.5.0_tmp_*` dirs). Workaround: `npx --yes pnpm@12.5.0 ...`. Repair by deleting the broken `12.5.0*` dirs when no install runs. A stray directory with a test-password copy sits in an agent worktree (deleting it was blocked by path ambiguity); remove it with the worktree.
+- pnpm is broken machine-wide (the 12.5.0 self-switch in `%LOCALAPPDATA%\pnpm\.tools` has no bin, plus leftover `12.5.0_tmp_*` dirs). Workaround: `npx --yes pnpm@12.5.0 ...`. Repair by deleting the broken `12.5.0*` dirs when no install runs. The stray test-password copy that sat in an agent worktree is gone (that worktree folder was deleted after the run).
 - Postgres-only tests (for example UI4's four `AURA_UI4_DATABASE_URL` tests) never ran anywhere; they need a throwaway Postgres.
 - Memory is not configured on the demo stack; Observatory Health shows memory components with errors for that reason. Core answers 404 on the memory model configuration until set up; it could return 200 with "unconfigured".
 - Time-zone label shows London where Brussels is expected (same instant).
@@ -177,7 +177,7 @@ Not built (no backend endpoint): Edit briefing (BRF-08), workflow versions (WF-2
 - **Local stack** (compose project `aura`, from `.claude/worktrees/stack`, detached at `6608f4e`) so you can click through. Stop it with `./deploy/compose/local-http.sh down` from that folder (keeps data).
 - **Ollama** (started during the run with `OLLAMA_HOST=0.0.0.0:11434`, so it listens on your LAN, because VS Code holds 127.0.0.1:11434) and the launcher's **Ollama relay** on 127.0.0.1:11435. Needed for chat on the demo. Stop Ollama from its tray icon (or `Stop-Process -Name ollama`) when you're done; the relay stops with `local-http.sh down`.
 - **Worktrees:** only `.claude/worktrees/stack` and `.claude/worktrees/integration` remain registered. The integration worktree holds `feature/overnight-redesign`; it was removed at the end of the run, so the branch can be checked out in the main checkout.
-- **Leftover folders** that Windows couldn't delete (files in use, not registered with git, no tracked work): `.claude/worktrees/agent-abe40648560468d4a` and `.claude/worktrees/phase01-design-f6b3ba`. Delete them after a reboot.
+- **Leftover folder** that Windows couldn't delete (a file still in use, not registered with git, no tracked work): `.claude/worktrees/agent-abe40648560468d4a`. Delete it after a reboot. All other finished worktree folders are removed; only `integ` (the integration branch) and `stack` (the running stack) remain.
 - **Branches:** every merged `slice/*`, `claude/*` and scratch `worktree-agent-*` branch is deleted; only `main` and `feature/overnight-redesign` remain locally. No extra compose projects were started. No dev servers are running.
 - **pnpm:** the broken `%LOCALAPPDATA%\pnpm\.tools\pnpm
 .5.0*` folders are still there; delete them so pnpm re-downloads 12.5.0 (until then `npx --yes pnpm@12.5.0 …` works).
