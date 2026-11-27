@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Memory manager</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.aura a:hover{color:var(--accent)}
+.w2m .tabs{overflow-y:hidden}
+.w2m .app{position:relative}
+.w2m .drawer{width:440px;flex:0 0 440px}
+.w2m .drawer-h h2{font-size:15px;font-weight:650}
+.w2m .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.w2m .li.sel{background:var(--surface-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.w2m .li a.t{color:var(--text)}
+.w2m .li.off a.t{color:var(--text-muted)}
+.w2m .li .s a{font-weight:600}
+.w2m-tool{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.w2m-search{flex:1 1 240px;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface)}
+.w2m-search svg{width:16px;height:16px;color:var(--text-muted);flex:0 0 16px}
+.field .w2m-search,.w2m-menu .w2m-search{flex:0 0 auto}
+.w2m-search input{border:0;background:transparent;font:inherit;font-size:14px;color:var(--text);outline:none;flex:1;min-width:0}
+.w2m-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700}
+.w2m-cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:12px;font-weight:700}
+.chip.on .w2m-cnt{background:var(--canvas);color:var(--text)}
+.w2m-sub{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2m-sec{display:flex;flex-direction:column;gap:8px}
+.w2m-sec h3{font-size:14px;font-weight:650}
+.w2m-src{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;display:flex;flex-direction:column;gap:6px;background:var(--surface-subtle);font-size:13px}
+.w2m-src .q{font-size:14px;color:var(--text)}
+.w2m-src .hd{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--text)}
+.w2m-src .hd svg{width:16px;height:16px;color:var(--text-muted)}
+.w2m-hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.w2m-hist li{display:grid;grid-template-columns:12px 1fr;gap:10px;padding:6px 0;font-size:13px}
+.w2m-hist li::before{content:'';width:8px;height:8px;border-radius:999px;background:var(--control-border);margin-top:6px}
+.w2m-hist li.now::before{background:var(--accent)}
+.w2m-hist b{font-weight:600}
+.w2m-dim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:5}
+.dark .w2m-dim{background:rgb(0 0 0 / .62)}
+.w2m-dlg{position:absolute;z-index:6;left:50%;transform:translateX(-50%);width:min(480px,calc(100% - 32px));background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:16px;color:var(--text)}
+.w2m-dlg.form{width:min(600px,calc(100% - 32px))}
+.w2m-dlg.st{position:static;transform:none;width:100%;max-width:480px;margin-inline:auto}
+.w2m-dlg.st.form{max-width:600px}
+.w2m-dlg h2{font-size:20px;font-weight:650;line-height:1.3}
+.w2m-dlg-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.w2m-dlg-f{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;align-items:center}
+.w2m-menu{position:absolute;z-index:6;width:240px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.w2m-menu.st{position:static}
+.w2m-mi{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border-radius:6px;border:0;background:none;font:inherit;font-size:14px;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.w2m-mi svg{width:16px;height:16px;color:var(--text-muted);flex:0 0 16px}
+.w2m-mi:hover,.w2m-mi.hl{background:var(--surface-subtle)}
+.w2m-mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.w2m-mi.dng,.w2m-mi.dng svg{color:var(--danger-text)}
+.w2m-sep{height:1px;background:var(--border);margin:4px 0}
+.w2m-toggle{appearance:none;-webkit-appearance:none;width:44px;height:24px;flex:0 0 44px;border-radius:999px;background:var(--surface-sunken);border:1px solid var(--control-border);position:relative;cursor:pointer;margin:0}
+.w2m-toggle::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:999px;background:var(--text-muted)}
+.w2m-toggle:checked{background:var(--accent);border-color:var(--accent)}
+.w2m-toggle:checked::after{left:22px;background:var(--on-accent)}
+.w2m-toggle:disabled{opacity:.5}
+.w2m-sw{display:flex;align-items:flex-start;gap:12px;padding:14px 0;border-top:1px solid var(--border)}
+.w2m-sw:first-of-type{border-top:0}
+.w2m-sw .txt{flex:1 1 auto;min-width:0}
+.w2m-sw .txt label,.w2m-sw .txt .lbl{font-weight:600;font-size:14px;display:block}
+.w2m-sw .txt p{font-size:13px;color:var(--text-muted)}
+.w2m-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.w2m-opts.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.w2m-opts label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;cursor:pointer;background:var(--surface);font-size:14px}
+.w2m-opts label b{display:block;font-weight:600}
+.w2m-opts label span{font-size:13px;color:var(--text-muted)}
+.w2m-opts label.on{border-color:var(--accent);background:var(--accent-subtle);box-shadow:inset 0 0 0 1px var(--accent)}
+.w2m-opts input{margin:3px 0 0;accent-color:var(--accent);width:16px;height:16px;flex:0 0 16px}
+.w2m-prog{height:8px;border-radius:999px;background:var(--surface-sunken);overflow:hidden}
+.w2m-prog span{display:block;height:100%;background:var(--accent);border-radius:999px}
+.w2m-dock{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:7}
+.w2m-panel{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);display:flex;flex-direction:column;overflow:hidden}
+.w2m-vl{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);padding:20px 40px 8px;background:var(--surface-sunken);border-top:1px solid var(--border)}
+.w2m-vl:first-child{border-top:0}
+.w2m-cb{width:20px;height:20px;accent-color:var(--accent);flex:0 0 20px;margin:0}
+.w2m-grp{font-size:12px;font-weight:600;color:var(--text-muted);padding:8px 16px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.w2m-grp:first-child{border-top:0}
+.w2m-bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 8px 8px 16px;border-radius:var(--r-md);background:var(--text);color:var(--canvas);font-size:14px;font-weight:600}
+.w2m-bulk .btn{height:32px;padding:0 12px;font-size:13px}
+.w2m-bulk .btn.inv{background:var(--canvas);color:var(--text)}
+.w2m-bulk .btn.ghost{color:var(--canvas)}
+.w2m-res{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--border);font-size:14px;cursor:pointer}
+.w2m-res:first-child{border-top:0}
+.w2m-res.on{background:var(--accent-subtle)}
+.w2m-res input{margin:3px 0 0;accent-color:var(--accent);width:16px;height:16px;flex:0 0 16px}
+.w2m-res .m{font-size:12px;color:var(--text-muted)}
+.w2m-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;min-height:24px}
+.w2m-crumb svg{width:14px;height:14px}
+.w2m-ph-icon{width:48px;height:48px;flex-basis:48px;border-radius:14px}
+.w2m-as{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.w2m-ver{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--border);font-size:13px}
+.w2m-ver:first-of-type{border-top:0}
+.w2m-chiprm{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 6px 0 12px;border-radius:999px;background:var(--surface-sunken);font-size:13px;font-weight:600}
+.w2m-chiprm button{width:24px;height:24px;border:0;background:none;border-radius:999px;color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.w2m-chiprm svg{width:14px;height:14px}
+.w2m-range{width:100%;accent-color:var(--accent)}
+.w2m-models{display:flex;flex-direction:column}
+.w2m-models .r{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border);font-size:14px}
+.w2m-models .r:first-child{border-top:0}
+.w2m-center{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:48px 24px}
+.w2m-center .ico{width:48px;height:48px;border-radius:14px}
+.w2m-center h2{font-size:18px;font-weight:650}
+.w2m-center p{color:var(--text-muted);max-width:40ch;font-size:14px}
+.w2m-pts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.w2m-pts div{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-muted)}
+.w2m-pts b{color:var(--text);font-size:14px}
+.w2m-req{color:var(--danger-text);font-size:13px}
+.w2m-detail{display:flex;flex-direction:column;gap:20px}
+.w2m-detail h2.mt{font-size:19px;font-weight:650;line-height:1.35}
+@container (max-width: 760px){
+ .w2m-dlg:not(.st){left:0;right:0;bottom:0;top:auto!important;transform:none;width:100%;max-width:none;border-radius:var(--r-xl) var(--r-xl) 0 0}
+ .w2m .ph .actions .btn.secondary{display:inline-flex}
+ .w2m-as{grid-template-columns:minmax(0,1fr)}
+ .w2m-opts,.w2m-opts.three,.w2m-pts{grid-template-columns:minmax(0,1fr)}
+ .w2m .tool-more{display:none}
+}
+.w2m-states{padding:40px;display:flex;flex-direction:column;gap:36px}
+.w2m-states > header h1{font-size:30px;font-weight:700;letter-spacing:-.01em}
+.w2m-states > header p{color:var(--text-muted);max-width:80ch;margin-top:6px}
+.w2m-gh{display:flex;flex-direction:column;gap:4px;border-bottom:1px solid var(--border);padding-bottom:10px}
+.w2m-gh h2{font-size:22px;font-weight:650}
+.w2m-gh p{color:var(--text-muted);font-size:14px}
+.w2m-st{display:flex;flex-direction:column;gap:10px}
+.w2m-st > h3{font-size:16px;font-weight:650;display:flex;align-items:center;gap:8px}
+.w2m-st > p{font-size:13px;color:var(--text-muted)}
+.w2m-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.w2m-c{border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--canvas);position:relative;display:flex;flex-direction:column;gap:12px}
+.w2m-c > .w2m-search{flex:0 0 auto}
+.w2m-c > .w2m-tag{position:absolute;top:8px;right:12px;font-size:11px;font-weight:600;color:var(--text-muted)}
+.w2m-scrim{background:rgb(20 14 17 / .48);border-radius:12px;padding:20px}
+.dark .w2m-scrim{background:rgb(0 0 0 / .62)}
+.w3-frame{border:1px solid var(--border);border-radius:16px;overflow:hidden;background:var(--canvas)}
+.w3-frame .app{min-height:0}
+.w3-note{font-size:13px;color:var(--text-muted);max-width:90ch}
+.w3-note b{color:var(--text);font-weight:600}
+.w3-gh{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:650;line-height:1.2}
+.w3-list{display:flex;flex-direction:column;gap:8px}
+.w3-cb{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:-6px -4px -6px -8px;border-radius:6px;cursor:pointer;flex:0 0 32px}
+.w3-cb:focus-within{outline:2px solid var(--focus);outline-offset:0}
+.w3-cb.focus{outline:2px solid var(--focus);outline-offset:0}
+.w2m .li.chk{background:var(--accent-subtle)}
+.w3-src a{font-weight:600}
+.w3-src svg{width:14px;height:14px;vertical-align:-2px;margin-right:2px}
+.w3-bulk{position:sticky;top:8px;z-index:2;box-shadow:var(--shadow-md)}
+.w3-bulk .w2m-prog{flex:1 1 160px;max-width:240px;background:var(--canvas);opacity:.9}
+.w3-bulk .btn.ghost:hover{background:transparent;text-decoration:underline}
+.w3-bulk .btn:disabled{opacity:.6}
+.w3-edit{display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid var(--accent);border-radius:var(--r-md);background:var(--surface)}
+.w3-edit textarea.input{font-size:15px;line-height:1.45}
+.w3-edit textarea.input:focus{outline:2px solid var(--focus);outline-offset:2px}
+.w3-keys{font-size:12px;color:var(--text-muted)}
+.w3-keys kbd{font-family:inherit;font-size:11px;font-weight:600;border:1px solid var(--border);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--surface-subtle);color:var(--text)}
+.w3-dlg-list{margin:0;padding-left:18px;font-size:14px;color:var(--text-muted);display:flex;flex-direction:column;gap:2px}
+.w3-phones{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.w3-phone{width:375px;height:812px;overflow:hidden;border:1px solid var(--border);border-radius:28px;position:relative}
+.w3-phone .app{min-height:812px;height:812px}
+.w3-phone .page{padding-bottom:150px}
+.w3-dock{position:absolute;left:12px;right:12px;bottom:12px;z-index:3}
+.w3-dock .w2m-bulk{padding:10px 12px;gap:8px}
+.w3-dock .w2m-bulk .btn{height:44px;padding:0 12px;font-size:14px}
+.w3-dock .w2m-bulk .lead{flex:1 0 100%}
+@container (max-width: 760px){
+ .w3-cb{width:44px;height:44px;flex-basis:44px;margin:-12px -8px -12px -14px}
+ .w2m .li{gap:10px;padding:12px 12px 12px 16px}
+ .w2m-tool .chip{height:44px!important}
+ .w2m .li .more{width:44px;height:44px;margin-right:-6px}
+}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="w2m-states">
+  <header><h1>Memory manager</h1><p>Saved memories you can trace, edit where they are, pin to the top and change several at once. MEM-40 to MEM-43. Built from W2MemSaved, W2MemBulk and W2MemCorrect; this board wins where they differ. Light frames follow the board's theme; the pairs and phones show light and dark side by side.</p></header>
+
+  <div class="w2m-gh"><h2>A · Saved list: Pinned section, where it came from, two selected</h2><p>MEM-40, MEM-42, MEM-43. Route /memory.</p></div>
+  <p class="w3-note"><b>Where it came from</b> ends each meta line: "From a chat" links to the chat at that message (/conversation/:id?message=:messageId, accessible name "Open the chat this memory came from"); "Added by you", "Imported" and "Added by Aura" are plain text. <b>Pinned</b> memories sit in their own section on top, then <b>Other memories</b>; the Pinned pill is dropped because the heading says it. <b>Selecting</b>: each row has a checkbox ("Select "…""), a 32px target on desktop and 44px on phones; checked rows get the accent tint, and the dark bulk bar sticks above the list with "2 selected · Pin · Turn off · Forget… · Clear". Pin becomes Unpin when every selected memory is pinned. The focus ring is drawn on the second checkbox.</p>
+  <div class="w3-frame"><div class="app">
+<nav class="side" aria-label="Main">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span>Aura</a>
+  <a class="btn primary" href="#" style="margin: 0 2px 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Today</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Chats</a>
+  <div class="recent" aria-label="Recent chats">
+    <a href="#" style="padding-left: 38px">Energy contract comparison</a>
+    <a href="#" style="padding-left: 38px">Plan for the garden shed</a>
+    <a href="#" style="padding-left: 38px">Summarise the board minutes</a>
+    <a href="#" style="padding-left: 38px">Birthday gift ideas for Sam</a>
+    <a href="#" style="padding-left: 38px; color: var(--text-muted)">All chats</a>
+  </div>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Library</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Automations</a>
+  <a class="nav on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Assistants</a>
+  <a class="nav" href="#" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox<span class="count">2</span></a>
+  <div class="side-foot">
+    <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    <a class="nav" href="#"><span class="avatar" style="width: 24px; height: 24px; font-size: 11px">O</span>Owner<span class="hint">Theme: automatic</span></a>
+  </div>
+</nav>
+<main class="main">
+  <header class="topbar mbar">
+    <button class="iconbtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="brand" style="padding: 0; font-size: 17px"><span class="brand-mark" style="width: 24px; height: 24px; font-size: 13px" aria-hidden="true">✦</span>Aura</span>
+    <span class="spacer"></span>
+    <button class="iconbtn" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span class="dot">2</span></button>
+    <button class="iconbtn" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="page">
+    <div class="col" style="gap: 16px">
+      <div class="ph">
+        <div><h1>Assistants</h1><p>Helpers with their own job, way of talking and memory.</p></div>
+        <div class="actions"><button class="btn primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add memory</button></div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Assistants">
+        <a class="tab" role="tab" aria-selected="false" href="#">All assistants</a>
+        <a class="tab" role="tab" aria-selected="false" href="#">Personalities</a>
+        <a class="tab on" role="tab" aria-selected="true" href="#">Memory</a>
+      </div>
+    </div>
+    <div class="w2m-sub">
+      <nav class="chips" aria-label="Memory"><a class="chip on" href="#" aria-current="page">Saved</a><a class="chip" href="#">To review <span class="w2m-cnt">4</span></a><a class="chip" href="#">Options</a></nav>
+      <p class="small muted">What Aura remembers about you. Assistants use it to help.</p>
+    </div>
+    <div class="w2m-tool" role="search">
+      <div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><label class="sr-only" for="f1q">Search memory</label><input id="f1q" type="search" maxlength="200" placeholder="Search memory"></div>
+      <button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" style="height: 40px">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="chip" type="button" aria-pressed="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pinned</button>
+      <button class="chip" type="button" aria-expanded="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters</button>
+    </div>
+    <section class="col" style="gap: 12px" aria-label="Saved memories">
+      <div class="row between wrap" style="gap: 8px"><p class="small muted">35 memories</p><div class="row wrap" style="gap: 16px"><label class="row small" style="gap: 8px"><input type="checkbox" class="w2m-cb">Select all shown</label><label class="row small" style="gap: 8px"><input type="checkbox" class="w2m-cb">Group by topic</label></div></div>
+      <div class="w2m-bulk w3-bulk" role="toolbar" aria-label="Selected memories"><span role="status">2 selected</span><span class="grow"></span><button class="btn inv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost" type="button">Turn off</button><button class="btn ghost" type="button">Forget…</button><button class="btn ghost" type="button">Clear</button></div>
+      <section class="w3-list" aria-labelledby="f1-h"><h2 class="w3-gh" id="f1-h">Pinned <span class="w2m-cnt">2</span></h2><div class="list">
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Prefers oat milk in coffee&quot;"></label><div class="grow"><a class="t clamp" href="#">Prefers oat milk in coffee</a><p class="s w3-src">All my assistants · Updated 3 days ago · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Prefers oat milk in coffee&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Household of 4: two adults, Sam (9) and Lena (6)&quot;"></label><div class="grow"><a class="t clamp" href="#">Household of 4: two adults, Sam (9) and Lena (6)</a><p class="s w3-src">All my assistants · Updated 2 Nov · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Household of 4: two adults, Sam (9) and Lena (6)&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+</div></section>
+<section class="w3-list" aria-labelledby="f1-o"><h2 class="w3-gh" id="f1-o">Other memories <span class="w2m-cnt">33</span></h2><div class="list">
+<div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li chk" style="position: relative"><label class="w3-cb focus"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Sam's birthday is 14 December; he likes board games and climbing&quot;"></label><div class="grow"><a class="t clamp" href="#">Sam's birthday is 14 December; he likes board games and climbing</a><p class="s w3-src">All my assistants · Updated 25 Oct · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Sam's birthday is 14 December; he likes board games and climbing&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Vegetarian; prefers restaurants with more than one veggie main&quot;"></label><div class="grow"><a class="t clamp" href="#">Vegetarian; prefers restaurants with more than one veggie main</a><p class="s w3-src">All my assistants · Updated 19 Oct · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Vegetarian; prefers restaurants with more than one veggie main&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Works from home on Mondays and Fridays&quot;"></label><div class="grow"><a class="t clamp" href="#">Works from home on Mondays and Fridays</a><p class="s w3-src">Only <a href="#">Travel planner</a> · Updated 4 Oct · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Works from home on Mondays and Fridays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+</div></section>
+      <div class="row between"><p class="small muted">Showing 8 of 35</p><button class="btn secondary sm" type="button">Load 50 more</button></div>
+    </section>
+  </div>
+</main>
+</div></div>
+
+  <div class="w2m-gh"><h2>B · Detail drawer: Edit in place, with "Where it came from"</h2><p>MEM-40, MEM-41. Route /memory/:id. Replaces the separate "Correct this memory" card.</p></div>
+  <p class="w3-note"><b>Edit</b> turns the memory text into a form at the same spot: "Edit memory" (prefilled, focused), "Why is this changing? (optional)", Advanced (type, how sure), then Cancel and Save. Ctrl+Enter saves and Esc cancels; focus goes back to Edit. The action buttons hide while you edit. <b>Where it came from</b> is a row in the facts list, and every chat card under "Why Aura knows this" gets an "Open the chat" link.</p>
+  <div class="w3-frame"><div class="app">
+<nav class="side" aria-label="Main">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span>Aura</a>
+  <a class="btn primary" href="#" style="margin: 0 2px 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Today</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Chats</a>
+  <div class="recent" aria-label="Recent chats">
+    <a href="#" style="padding-left: 38px">Energy contract comparison</a>
+    <a href="#" style="padding-left: 38px">Plan for the garden shed</a>
+    <a href="#" style="padding-left: 38px">Summarise the board minutes</a>
+    <a href="#" style="padding-left: 38px">Birthday gift ideas for Sam</a>
+    <a href="#" style="padding-left: 38px; color: var(--text-muted)">All chats</a>
+  </div>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Library</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Automations</a>
+  <a class="nav on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Assistants</a>
+  <a class="nav" href="#" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox<span class="count">2</span></a>
+  <div class="side-foot">
+    <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    <a class="nav" href="#"><span class="avatar" style="width: 24px; height: 24px; font-size: 11px">O</span>Owner<span class="hint">Theme: automatic</span></a>
+  </div>
+</nav>
+<main class="main">
+  <header class="topbar mbar">
+    <button class="iconbtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="brand" style="padding: 0; font-size: 17px"><span class="brand-mark" style="width: 24px; height: 24px; font-size: 13px" aria-hidden="true">✦</span>Aura</span>
+    <span class="spacer"></span>
+    <button class="iconbtn" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span class="dot">2</span></button>
+    <button class="iconbtn" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="page">
+    <div class="col" style="gap: 16px">
+      <div class="ph">
+        <div><h1>Assistants</h1><p>Helpers with their own job, way of talking and memory.</p></div>
+        <div class="actions"><button class="btn primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add memory</button></div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Assistants">
+        <a class="tab" role="tab" aria-selected="false" href="#">All assistants</a>
+        <a class="tab" role="tab" aria-selected="false" href="#">Personalities</a>
+        <a class="tab on" role="tab" aria-selected="true" href="#">Memory</a>
+      </div>
+    </div>
+    <div class="w2m-sub">
+      <nav class="chips" aria-label="Memory"><a class="chip on" href="#" aria-current="page">Saved</a><a class="chip" href="#">To review <span class="w2m-cnt">4</span></a><a class="chip" href="#">Options</a></nav>
+      <p class="small muted">What Aura remembers about you. Assistants use it to help.</p>
+    </div>
+    <div class="w2m-tool" role="search">
+      <div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><label class="sr-only" for="f2q">Search memory</label><input id="f2q" type="search" maxlength="200" placeholder="Search memory"></div>
+      <button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" style="height: 40px">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="chip" type="button" aria-pressed="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pinned</button>
+      <button class="chip" type="button" aria-expanded="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters</button>
+    </div>
+    <section class="col" style="gap: 12px" aria-label="Saved memories">
+      <div class="row between wrap" style="gap: 8px"><p class="small muted">35 memories</p><div class="row wrap" style="gap: 16px"><label class="row small" style="gap: 8px"><input type="checkbox" class="w2m-cb">Select all shown</label></div></div>
+      <section class="w3-list" aria-labelledby="f2-h"><h2 class="w3-gh" id="f2-h">Pinned <span class="w2m-cnt">2</span></h2><div class="list">
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Prefers oat milk in coffee&quot;"></label><div class="grow"><a class="t clamp" href="#">Prefers oat milk in coffee</a><p class="s w3-src">All my assistants · Updated 3 days ago · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Prefers oat milk in coffee&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+</div></section>
+<section class="w3-list" aria-labelledby="f2-o"><h2 class="w3-gh" id="f2-o">Other memories <span class="w2m-cnt">33</span></h2><div class="list">
+<div class="li sel" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#" aria-current="true">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+</div></section>
+    </section>
+  </div>
+</main>
+<aside class="drawer" aria-label="Memory details">
+  <div class="drawer-h"><h2>Memory</h2><a class="iconbtn" href="#" aria-label="Close details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a></div>
+  <div class="drawer-b">
+    <div class="w2m-detail">
+      <form class="w3-edit" aria-labelledby="w3-el">
+        <div class="field"><label id="w3-el" for="w3-et">Edit memory</label><textarea class="input" id="w3-et" rows="3">Book club meets on the first Thursday at 19:30, at the library</textarea></div>
+        <div class="field"><label for="w3-er">Why is this changing? <span class="muted" style="font-weight: 400">(optional)</span></label><input class="input" id="w3-er" placeholder="For example: we moved to the library"><p class="help">Kept in History. Leave it empty and History says "Edited by you".</p></div>
+        <details class="details">
+          <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 16px; height: 16px"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary>
+          <div class="db col" style="gap: 12px">
+            <div class="grid2" style="gap: 12px">
+              <div class="field"><label for="w3-ek">Type</label><select class="input" id="w3-ek"><option>Event</option><option>Preference</option><option>Fact</option><option>How-to</option></select></div>
+              <div class="field"><label for="w3-ec">How sure</label><select class="input" id="w3-ec"><option>Very sure</option><option>Fairly sure</option><option>Not sure</option></select></div>
+            </div>
+          </div>
+        </details>
+        <div class="row between wrap" style="gap: 8px"><p class="w3-keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> saves · <kbd>Esc</kbd> cancels</p><div class="row" style="gap: 8px"><button class="btn ghost sm" type="button">Cancel</button><button class="btn primary sm" type="submit">Save</button></div></div>
+      </form>
+      <div class="row wrap" style="gap: 8px"><span class="pill plain neutral">Event</span><span class="small muted">Updated 12 Nov</span></div>
+      <dl class="kv" style="grid-template-columns: 150px 1fr">
+        <dt>Who can use it</dt><dd>All my assistants</dd>
+        <dt>Where it came from</dt><dd>From a chat · 12 Nov · <a href="#">Open the chat</a></dd>
+        <dt>Last used</dt><dd>Yesterday, in "Weekend plans"</dd>
+      </dl>
+      <section class="w2m-sec" aria-labelledby="w3-why">
+        <h3 id="w3-why">Why Aura knows this</h3>
+        <div class="w2m-src">
+          <p class="hd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Your chat "Book club picks"</p>
+          <p class="q">"Our book club is on the first Thursday of the month, so keep that evening free."</p>
+          <p class="muted">You said this on 12 Nov · <a href="#">Open the chat</a></p>
+        </div>
+      </section>
+      <section class="w2m-sec" aria-labelledby="w3-his">
+        <h3 id="w3-his">History</h3>
+        <ol class="w2m-hist"><li class="now"><div><b>Saved from a chat · 12 Nov</b><p class="muted">"Book club meets on the first Thursday"</p></div></li></ol>
+      </section>
+      <details class="details"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width: 16px; height: 16px"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary></details>
+    </div>
+  </div>
+</aside>
+</div></div>
+
+  <div class="w2m-gh"><h2>C · Edit in place: states</h2><p>MEM-41.</p></div>
+  <section class="w2m-st">
+    <h3>Success</h3>
+    <p>The new text replaces the form, the toast confirms, and History starts with "Edited by you". A reason, when given, shows under it as Why: "…".</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-panel"><div class="drawer-b"><div class="w2m-detail">
+  <div class="col" style="gap: 10px"><h2 class="mt">Book club meets on the first Thursday at 19:30, at the library</h2><div class="row wrap" style="gap: 8px"><span class="pill plain neutral">Event</span><span class="small muted">Updated today</span></div></div>
+  <div class="row wrap" style="gap: 8px"><button class="btn secondary sm focus" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>Edit</button><button class="btn secondary sm" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost sm" type="button" aria-haspopup="menu" aria-expanded="false">More actions<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+  <dl class="kv" style="grid-template-columns: 150px 1fr"><dt>Where it came from</dt><dd>From a chat · 12 Nov · <a href="#">Open the chat</a></dd></dl>
+  <section class="w2m-sec" aria-labelledby="l-sh"><h3 id="l-sh">History</h3><ol class="w2m-hist"><li class="now"><div><b>Edited by you · Today</b><p class="muted">Added "at 19:30, at the library".</p></div></li><li><div><b>Saved from a chat · 12 Nov</b><p class="muted">"Book club meets on the first Thursday"</p></div></li></ol></section>
+</div></div></div>
+<div style="text-align: center"><div class="toast" role="status">Saved. The old version is in History.</div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-panel"><div class="drawer-b"><div class="w2m-detail">
+  <div class="col" style="gap: 10px"><h2 class="mt">Book club meets on the first Thursday at 19:30, at the library</h2><div class="row wrap" style="gap: 8px"><span class="pill plain neutral">Event</span><span class="small muted">Updated today</span></div></div>
+  <div class="row wrap" style="gap: 8px"><button class="btn secondary sm focus" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>Edit</button><button class="btn secondary sm" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost sm" type="button" aria-haspopup="menu" aria-expanded="false">More actions<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+  <dl class="kv" style="grid-template-columns: 150px 1fr"><dt>Where it came from</dt><dd>From a chat · 12 Nov · <a href="#">Open the chat</a></dd></dl>
+  <section class="w2m-sec" aria-labelledby="d-sh"><h3 id="d-sh">History</h3><ol class="w2m-hist"><li class="now"><div><b>Edited by you · Today</b><p class="muted">Added "at 19:30, at the library".</p></div></li><li><div><b>Saved from a chat · 12 Nov</b><p class="muted">"Book club meets on the first Thursday"</p></div></li></ol></section>
+</div></div></div>
+<div style="text-align: center"><div class="toast" role="status">Saved. The old version is in History.</div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Error</h3>
+    <p>The form stays open with your text and says nothing changed. A newer version on the server shows the same message with "Reload".</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<form class="w3-edit" aria-labelledby="l-xl">
+  <div class="field"><label id="l-xl" for="l-xt">Edit memory</label><textarea class="input" id="l-xt" rows="2">Book club meets on the first Thursday at 19:30, at the library</textarea></div>
+  <div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg><div><b>We couldn't save your edit</b>Your text is still here. Nothing was changed.</div></div>
+  <div class="row between wrap" style="gap: 8px"><p class="w3-keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> saves · <kbd>Esc</kbd> cancels</p><div class="row" style="gap: 8px"><button class="btn ghost sm" type="button">Cancel</button><button class="btn primary sm" type="submit">Try again</button></div></div>
+</form>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<form class="w3-edit" aria-labelledby="d-xl">
+  <div class="field"><label id="d-xl" for="d-xt">Edit memory</label><textarea class="input" id="d-xt" rows="2">Book club meets on the first Thursday at 19:30, at the library</textarea></div>
+  <div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg><div><b>We couldn't save your edit</b>Your text is still here. Nothing was changed.</div></div>
+  <div class="row between wrap" style="gap: 8px"><p class="w3-keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> saves · <kbd>Esc</kbd> cancels</p><div class="row" style="gap: 8px"><button class="btn ghost sm" type="button">Cancel</button><button class="btn primary sm" type="submit">Try again</button></div></div>
+</form>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Where it came from: every kind</h3>
+    <p>The same words as the list meta line.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<dl class="kv" style="grid-template-columns: 150px 1fr">
+  <dt>Where it came from</dt><dd>Added by you · 2 Nov</dd>
+  <dt>Where it came from</dt><dd>Imported · 9 Nov</dd>
+  <dt>Where it came from</dt><dd>Added by Aura · 4 Nov</dd>
+  <dt>Where it came from</dt><dd>From a chat · 12 Nov · <a href="#">Open the chat</a></dd>
+</dl><p class="small muted">Only a chat source has a link. When the chat was deleted, the row says "From a chat" without a link.</p>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<dl class="kv" style="grid-template-columns: 150px 1fr">
+  <dt>Where it came from</dt><dd>Added by you · 2 Nov</dd>
+  <dt>Where it came from</dt><dd>Imported · 9 Nov</dd>
+  <dt>Where it came from</dt><dd>Added by Aura · 4 Nov</dd>
+  <dt>Where it came from</dt><dd>From a chat · 12 Nov · <a href="#">Open the chat</a></dd>
+</dl><p class="small muted">Only a chat source has a link. When the chat was deleted, the row says "From a chat" without a link.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="w2m-gh"><h2>D · Pinned filter</h2><p>MEM-42. NEW toggle chip "Pinned" (aria-pressed); the URL gets ?pinned=1 and keeps search and status.</p></div>
+  <section class="w2m-st">
+    <h3>Filter on</h3>
+    <p>Only pinned memories, in one list without section headings.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-tool" role="search">
+      <div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><label class="sr-only" for="lpq">Search memory</label><input id="lpq" type="search" maxlength="200" placeholder="Search memory"></div>
+      <button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" style="height: 40px">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="chip on" type="button" aria-pressed="true" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pinned</button>
+      <button class="chip" type="button" aria-expanded="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters</button>
+    </div><p class="small muted">2 pinned memories</p><div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Prefers oat milk in coffee&quot;"></label><div class="grow"><a class="t clamp" href="#">Prefers oat milk in coffee</a><p class="s w3-src">All my assistants · Updated 3 days ago · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Prefers oat milk in coffee&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Household of 4: two adults, Sam (9) and Lena (6)&quot;"></label><div class="grow"><a class="t clamp" href="#">Household of 4: two adults, Sam (9) and Lena (6)</a><p class="s w3-src">All my assistants · Updated 2 Nov · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Household of 4: two adults, Sam (9) and Lena (6)&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-tool" role="search">
+      <div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><label class="sr-only" for="dpq">Search memory</label><input id="dpq" type="search" maxlength="200" placeholder="Search memory"></div>
+      <button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" style="height: 40px">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="chip on" type="button" aria-pressed="true" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pinned</button>
+      <button class="chip" type="button" aria-expanded="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters</button>
+    </div><p class="small muted">2 pinned memories</p><div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Prefers oat milk in coffee&quot;"></label><div class="grow"><a class="t clamp" href="#">Prefers oat milk in coffee</a><p class="s w3-src">All my assistants · Updated 3 days ago · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Prefers oat milk in coffee&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Household of 4: two adults, Sam (9) and Lena (6)&quot;"></label><div class="grow"><a class="t clamp" href="#">Household of 4: two adults, Sam (9) and Lena (6)</a><p class="s w3-src">All my assistants · Updated 2 Nov · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Household of 4: two adults, Sam (9) and Lena (6)&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Empty</h3>
+    <p>Nothing pinned yet. Uses the shared filtered-empty pattern; Clear filters turns the Pinned filter off.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-tool" role="search">
+      <div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><label class="sr-only" for="leq">Search memory</label><input id="leq" type="search" maxlength="200" placeholder="Search memory"></div>
+      <button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" style="height: 40px">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="chip on" type="button" aria-pressed="true" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pinned</button>
+      <button class="chip" type="button" aria-expanded="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters</button>
+    </div><div class="empty"><div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg></div><h3>Nothing matches these filters</h3><p>You haven&#39;t pinned any memories yet. Pin the ones that matter most and they stay on top.</p><button class="btn secondary sm" type="button">Clear filters</button></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-tool" role="search">
+      <div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><label class="sr-only" for="deq">Search memory</label><input id="deq" type="search" maxlength="200" placeholder="Search memory"></div>
+      <button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" style="height: 40px">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="chip on" type="button" aria-pressed="true" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pinned</button>
+      <button class="chip" type="button" aria-expanded="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters</button>
+    </div><div class="empty"><div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg></div><h3>Nothing matches these filters</h3><p>You haven&#39;t pinned any memories yet. Pin the ones that matter most and they stay on top.</p><button class="btn secondary sm" type="button">Clear filters</button></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="w2m-gh"><h2>E · Bulk actions: Forget dialog, progress and summary</h2><p>MEM-43. Aura changes memories one by one; failed ones stay selected so you can try again.</p></div>
+  <section class="w2m-st">
+    <h3>Forget confirm</h3>
+    <p>Opens from "Forget…". Names the memories (up to 5, then "and 4 more"). "Turn off instead" turns them off and closes the dialog. Bottom sheet on phones.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-scrim"><section class="w2m-dlg st" role="alertdialog" aria-modal="true" aria-labelledby="l-fh" aria-describedby="l-fd">
+  <div class="w2m-dlg-h"><h2 id="l-fh">Forget 3 memories?</h2><button class="iconbtn" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <p id="l-fd">Aura deletes them and their history for good. You can't undo this. To stop using them but keep them, turn them off instead.</p>
+  <ul class="w3-dlg-list"><li>Book club meets on the first Thursday</li><li>Cycles to work when it's dry</li><li>Waters the plants on Sundays</li></ul>
+  <div class="w2m-dlg-f"><button class="btn secondary" type="button">Cancel</button><button class="btn secondary" type="button">Turn off instead</button><button class="btn danger" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Forget 3 memories</button></div>
+</section></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-scrim"><section class="w2m-dlg st" role="alertdialog" aria-modal="true" aria-labelledby="d-fh" aria-describedby="d-fd">
+  <div class="w2m-dlg-h"><h2 id="d-fh">Forget 3 memories?</h2><button class="iconbtn" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <p id="d-fd">Aura deletes them and their history for good. You can't undo this. To stop using them but keep them, turn them off instead.</p>
+  <ul class="w3-dlg-list"><li>Book club meets on the first Thursday</li><li>Cycles to work when it's dry</li><li>Waters the plants on Sundays</li></ul>
+  <div class="w2m-dlg-f"><button class="btn secondary" type="button">Cancel</button><button class="btn secondary" type="button">Turn off instead</button><button class="btn danger" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Forget 3 memories</button></div>
+</section></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Working</h3>
+    <p>The bar shows progress and Stop. Rows stay in place until it finishes.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="w2m-bulk" role="toolbar" aria-label="Selected memories"><span role="status">Pinning 2 of 5…</span><div class="w2m-prog" role="progressbar" aria-label="Pinning" aria-valuemin="0" aria-valuemax="5" aria-valuenow="2"><span style="width: 40%"></span></div><span class="grow"></span><button class="btn inv" type="button">Stop</button></div><div class="list"><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="w2m-bulk" role="toolbar" aria-label="Selected memories"><span role="status">Pinning 2 of 5…</span><div class="w2m-prog" role="progressbar" aria-label="Pinning" aria-valuemin="0" aria-valuemax="5" aria-valuenow="2"><span style="width: 40%"></span></div><span class="grow"></span><button class="btn inv" type="button">Stop</button></div><div class="list"><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Done</h3>
+    <p>Toast with Undo for Pin, Unpin and Turn off. The selection clears.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div style="text-align: center"><div class="toast" role="status">Pinned 5 memories. <a href="#">Undo</a></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div style="text-align: center"><div class="toast" role="status">Pinned 5 memories. <a href="#">Undo</a></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Done: Turn off</h3>
+    <p>Turned-off memories leave the Active list; Undo turns them back on.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div style="text-align: center"><div class="toast" role="status">Turned off 3 memories. Assistants won't use them. <a href="#">Undo</a></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div style="text-align: center"><div class="toast" role="status">Turned off 3 memories. Assistants won't use them. <a href="#">Undo</a></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Done: Forget</h3>
+    <p>No Undo: they are gone.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div style="text-align: center"><div class="toast" role="status">Forgot 3 memories.</div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div><div style="text-align: center"><div class="toast" role="status">Forgot 3 memories.</div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Some failed</h3>
+    <p>An inline summary stays until you act. Only the failed memory stays selected.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="banner warn" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg><div><b>Pinned 4 of 5</b>1 memory couldn't be pinned and is still selected. Nothing else changed.</div><button class="btn secondary sm" type="button" style="margin-left: auto">Try again</button></div><div class="w2m-bulk w3-bulk" role="toolbar" aria-label="Selected memories"><span role="status">1 selected</span><span class="grow"></span><button class="btn inv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost" type="button">Turn off</button><button class="btn ghost" type="button">Forget…</button><button class="btn ghost" type="button">Clear</button></div><div class="list"><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="banner warn" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg><div><b>Pinned 4 of 5</b>1 memory couldn't be pinned and is still selected. Nothing else changed.</div><button class="btn secondary sm" type="button" style="margin-left: auto">Try again</button></div><div class="w2m-bulk w3-bulk" role="toolbar" aria-label="Selected memories"><span role="status">1 selected</span><span class="grow"></span><button class="btn inv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost" type="button">Turn off</button><button class="btn ghost" type="button">Forget…</button><button class="btn ghost" type="button">Clear</button></div><div class="list"><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="w2m-st">
+    <h3>Stopped</h3>
+    <p>What was done stays done; the rest stay selected.</p>
+    <div class="w2m-pair">
+      <div class="aura w2m w2m-c"><span class="w2m-tag">Light</span>
+<div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><div><b>Stopped</b>Pinned 2 of 5. The other 3 weren't changed and are still selected.</div></div><div class="w2m-bulk w3-bulk" role="toolbar" aria-label="Selected memories"><span role="status">3 selected</span><span class="grow"></span><button class="btn inv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost" type="button">Turn off</button><button class="btn ghost" type="button">Forget…</button><button class="btn ghost" type="button">Clear</button></div><div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+      <div class="aura dark w2m w2m-c"><span class="w2m-tag">Dark</span>
+<div class="banner info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><div><b>Stopped</b>Pinned 2 of 5. The other 3 weren't changed and are still selected.</div></div><div class="w2m-bulk w3-bulk" role="toolbar" aria-label="Selected memories"><span role="status">3 selected</span><span class="grow"></span><button class="btn inv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost" type="button">Turn off</button><button class="btn ghost" type="button">Forget…</button><button class="btn ghost" type="button">Clear</button></div><div class="list"><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;"></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;"></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div><div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="w2m-gh"><h2>F · Phone, 375px: list with two selected</h2><p>MEM-40, MEM-42, MEM-43. The bulk bar docks at the bottom with 44px buttons; rows keep 44px checkbox targets; nothing scrolls sideways.</p></div>
+  <div class="w3-phones">
+<div class="aura w2m w3-phone" role="group" aria-label="Phone, light"><div class="app">
+<main class="main">
+  <header class="topbar mbar">
+    <button class="iconbtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="brand" style="padding: 0; font-size: 17px"><span class="brand-mark" style="width: 24px; height: 24px; font-size: 13px" aria-hidden="true">✦</span>Aura</span>
+    <span class="spacer"></span>
+    <button class="iconbtn" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span class="dot">2</span></button>
+    <button class="iconbtn" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="page">
+    <div class="col" style="gap: 16px">
+      <div class="ph">
+        <div><h1>Assistants</h1><p>Helpers with their own job, way of talking and memory.</p></div>
+        <div class="actions"><button class="btn primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add memory</button></div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Assistants">
+        <a class="tab" role="tab" aria-selected="false" href="#">All assistants</a>
+        <a class="tab" role="tab" aria-selected="false" href="#">Personalities</a>
+        <a class="tab on" role="tab" aria-selected="true" href="#">Memory</a>
+      </div>
+    </div>
+    <div class="w2m-sub">
+      <nav class="chips" aria-label="Memory"><a class="chip on" href="#" aria-current="page">Saved</a><a class="chip" href="#">To review <span class="w2m-cnt">4</span></a><a class="chip" href="#">Options</a></nav>
+      <p class="small muted">What Aura remembers about you. Assistants use it to help.</p>
+    </div>
+    <div class="w2m-tool" role="search">
+      <div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><label class="sr-only" for="plq">Search memory</label><input id="plq" type="search" maxlength="200" placeholder="Search memory"></div>
+      <button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" style="height: 40px">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="chip" type="button" aria-pressed="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pinned</button>
+      <button class="chip" type="button" aria-expanded="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters</button>
+    </div>
+    <div class="col" style="gap: 12px">
+      <div class="row between wrap" style="gap: 8px"><p class="small muted">35 memories</p><div class="row wrap" style="gap: 16px"><label class="row small" style="gap: 8px"><input type="checkbox" class="w2m-cb">Select all shown</label></div></div>
+      <section class="w3-list" aria-labelledby="pl-h"><h2 class="w3-gh" id="pl-h">Pinned <span class="w2m-cnt">2</span></h2><div class="list">
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Prefers oat milk in coffee&quot;"></label><div class="grow"><a class="t clamp" href="#">Prefers oat milk in coffee</a><p class="s w3-src">All my assistants · Updated 3 days ago · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Prefers oat milk in coffee&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+</div></section>
+<section class="w3-list" aria-labelledby="pl-o"><h2 class="w3-gh" id="pl-o">Other memories <span class="w2m-cnt">33</span></h2><div class="list">
+<div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Sam's birthday is 14 December; he likes board games and climbing&quot;"></label><div class="grow"><a class="t clamp" href="#">Sam's birthday is 14 December; he likes board games and climbing</a><p class="s w3-src">All my assistants · Updated 25 Oct · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Sam's birthday is 14 December; he likes board games and climbing&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+</div></section>
+    </div>
+  </div>
+</main>
+<div class="w3-dock"><div class="w2m-bulk w3-bulk" role="toolbar" aria-label="Selected memories"><span class="lead" role="status">2 selected</span><button class="btn inv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost" type="button">Turn off</button><button class="btn ghost" type="button">Forget…</button><button class="btn ghost" type="button">Clear</button></div></div>
+</div></div>
+<div class="aura w2m dark w3-phone" role="group" aria-label="Phone, dark"><div class="app">
+<main class="main">
+  <header class="topbar mbar">
+    <button class="iconbtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="brand" style="padding: 0; font-size: 17px"><span class="brand-mark" style="width: 24px; height: 24px; font-size: 13px" aria-hidden="true">✦</span>Aura</span>
+    <span class="spacer"></span>
+    <button class="iconbtn" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span class="dot">2</span></button>
+    <button class="iconbtn" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="page">
+    <div class="col" style="gap: 16px">
+      <div class="ph">
+        <div><h1>Assistants</h1><p>Helpers with their own job, way of talking and memory.</p></div>
+        <div class="actions"><button class="btn primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add memory</button></div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Assistants">
+        <a class="tab" role="tab" aria-selected="false" href="#">All assistants</a>
+        <a class="tab" role="tab" aria-selected="false" href="#">Personalities</a>
+        <a class="tab on" role="tab" aria-selected="true" href="#">Memory</a>
+      </div>
+    </div>
+    <div class="w2m-sub">
+      <nav class="chips" aria-label="Memory"><a class="chip on" href="#" aria-current="page">Saved</a><a class="chip" href="#">To review <span class="w2m-cnt">4</span></a><a class="chip" href="#">Options</a></nav>
+      <p class="small muted">What Aura remembers about you. Assistants use it to help.</p>
+    </div>
+    <div class="w2m-tool" role="search">
+      <div class="w2m-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><label class="sr-only" for="pdq">Search memory</label><input id="pdq" type="search" maxlength="200" placeholder="Search memory"></div>
+      <button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" style="height: 40px">Status: Active<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="chip" type="button" aria-pressed="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pinned</button>
+      <button class="chip" type="button" aria-expanded="false" style="height: 40px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>More filters</button>
+    </div>
+    <div class="col" style="gap: 12px">
+      <div class="row between wrap" style="gap: 8px"><p class="small muted">35 memories</p><div class="row wrap" style="gap: 16px"><label class="row small" style="gap: 8px"><input type="checkbox" class="w2m-cb">Select all shown</label></div></div>
+      <section class="w3-list" aria-labelledby="pd-h"><h2 class="w3-gh" id="pd-h">Pinned <span class="w2m-cnt">2</span></h2><div class="list">
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Prefers oat milk in coffee&quot;"></label><div class="grow"><a class="t clamp" href="#">Prefers oat milk in coffee</a><p class="s w3-src">All my assistants · Updated 3 days ago · Added by you</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Prefers oat milk in coffee&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+</div></section>
+<section class="w3-list" aria-labelledby="pd-o"><h2 class="w3-gh" id="pd-o">Other memories <span class="w2m-cnt">33</span></h2><div class="list">
+<div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Book club meets on the first Thursday&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Book club meets on the first Thursday</a><p class="s w3-src">All my assistants · Updated 12 Nov · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Book club meets on the first Thursday&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li chk" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Cycles to work when it's dry&quot;" checked></label><div class="grow"><a class="t clamp" href="#">Cycles to work when it's dry</a><p class="s w3-src">Only <a href="#">Home helper</a> · Updated 9 Nov · Imported</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Cycles to work when it's dry&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Waters the plants on Sundays&quot;"></label><div class="grow"><a class="t clamp" href="#">Waters the plants on Sundays</a><p class="s w3-src">All my assistants · Updated 4 Nov · Added by Aura</p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Waters the plants on Sundays&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+<div class="li" style="position: relative"><label class="w3-cb"><input type="checkbox" class="w2m-cb" aria-label="Select &quot;Sam's birthday is 14 December; he likes board games and climbing&quot;"></label><div class="grow"><a class="t clamp" href="#">Sam's birthday is 14 December; he likes board games and climbing</a><p class="s w3-src">All my assistants · Updated 25 Oct · <a href="#" aria-label="Open the chat this memory came from">From a chat</a></p></div><button class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for &quot;Sam's birthday is 14 December; he likes board games and climbing&quot;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+</div></section>
+    </div>
+  </div>
+</main>
+<div class="w3-dock"><div class="w2m-bulk w3-bulk" role="toolbar" aria-label="Selected memories"><span class="lead" role="status">2 selected</span><button class="btn inv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/></svg>Pin</button><button class="btn ghost" type="button">Turn off</button><button class="btn ghost" type="button">Forget…</button><button class="btn ghost" type="button">Clear</button></div></div>
+</div></div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":7200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura w2m' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
