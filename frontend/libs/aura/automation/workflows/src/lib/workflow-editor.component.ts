@@ -22,8 +22,8 @@ import { WorkflowAdvancedComponent } from './workflow-advanced.component';
 import { WorkflowDeleteDialogsComponent } from './workflow-delete-dialogs.component';
 import { WorkflowEditorActions } from './workflow-editor-actions';
 import {
-  authoringOf, copyName, duplicateStepIn, editorIds, insertStepIn, isAuthoringCopy, moveStepIn, removeStepConsequences, removeStepIn, renameInputIn, sameAuthoring,
-  stepUsesInput, workflowProblems, WORKFLOW_MAX_STEPS, type WorkflowProblem,
+  authoringOf, copyName, duplicateStepIn, editorIds, insertStepIn, moveStepIn, readWorkflowCopy, startedFromText, removeStepConsequences, removeStepIn, renameInputIn, sameAuthoring,
+  stepUsesInput, workflowProblems, WORKFLOW_MAX_STEPS, type WorkflowProblem, type WorkflowStartKind,
 } from './workflow-editor-copy';
 
 export type WorkflowEditorTab = 'steps' | 'inputs' | 'runs' | 'details';
@@ -71,9 +71,7 @@ export const RUN_BLOCKED_REASON = "Can't run yet. Save the draft, then press Sav
           </aura-status-message>
         }
         @if (startedFrom(); as from) {
-          <aura-status-message tone="info" live="off" [title]="startedFromTitle()">
-            {{ from.kind === 'template' ? 'Change anything you like, then save. Nothing runs until you do.' : 'This is a new workflow. The stopped one stays as it is. Nothing runs until you press Save and use.' }}
-          </aura-status-message>
+          <aura-status-message tone="info" live="off" [title]="startedFromCopy(from.kind, from.name).title">{{ startedFromCopy(from.kind, from.name).body }}</aura-status-message>
         }
         @if (keptNote()) { <aura-status-message tone="info" live="polite" [dismissible]="true" (dismissed)="keptNote.set(false)">Your changes are kept on top of the latest version. <button auraButton variant="ghost" size="sm" type="button" (click)="useLatest()">Use the latest instead</button></aura-status-message> }
         @if (summaryProblems().length) {
@@ -86,10 +84,14 @@ export const RUN_BLOCKED_REASON = "Can't run yet. Save the draft, then press Sav
           <aura-status-message tone="info" title="This workflow is stopped" live="off">It won't run again and can't be changed. Its run history is kept until you clear it. To use it again, edit it as a new draft.</aura-status-message>
         }
         @if (orphanDraft()) {
-          <aura-status-message tone="info" title="This draft can't be opened here yet" live="off">It was saved, but Aura can only reopen a draft during the visit you made it in. To keep going, start a new workflow. You can stop this one for good under Advanced.</aura-status-message>
+          <aura-status-message tone="info" title="Aura can't show this draft's steps yet" live="off">
+            The draft is saved, but a draft that was never put in use can only be opened in the visit it was made in. Start editing to build it again with the same name. Nothing runs until you press Save and use. You can stop this one for good under Advanced.
+            <div class="banner-actions"><button auraButton variant="primary" size="sm" type="button" icon="pencil" (click)="startEditing()">Start editing</button></div>
+          </aura-status-message>
         }
 
-        @if (isPhone()) {
+        @if (orphanDraft()) { <ng-container [ngTemplateOutlet]="advancedTpl" /> }
+        @else if (isPhone()) {
           <aura-tabs [tabs]="phoneTabs" label="Workflow sections" [activeId]="phoneTab()" panelId="wf-phone" (activeChange)="setPhoneTab($event)" />
           <div class="phone-panel" role="tabpanel" [id]="'wf-phone-' + phoneTab()" [attr.aria-labelledby]="'wf-phone-tab-' + phoneTab()">
             @switch (phoneTab()) {
@@ -259,8 +261,8 @@ export class WorkflowEditorComponent {
   // ---- What is loaded ----
   readonly loadState = signal<'loading' | 'ready' | 'missing' | 'error' | 'session'>('loading');
   /** Info banner on /workflows/new: started from a template, or copied from a stopped workflow. */
-  readonly startedFrom = signal<{ readonly kind: 'template' | 'copy'; readonly name: string } | null>(null);
-  readonly startedFromTitle = computed(() => { const from = this.startedFrom(); return !from ? '' : from.kind === 'template' ? `Started from the "${from.name}" template` : `Copied from "${from.name}"`; });
+  readonly startedFrom = signal<{ readonly kind: WorkflowStartKind; readonly name: string } | null>(null);
+  readonly startedFromCopy = startedFromText;
   /** After Refresh on a 409: the owner's edits were put back on top of the latest draft. */
   readonly keptNote = signal(false);
   readonly isNew = computed(() => this.workflowIdValue() === 'new');
@@ -270,7 +272,7 @@ export class WorkflowEditorComponent {
   readonly published = computed(() => this.revision()?.status === 'published');
   readonly retired = computed(() => this.workflow()?.status === 'retired');
   readonly readOnly = computed(() => this.retired() && !this.draft());
-  /** A draft stored in an earlier visit: the API returns no draft id with the workflow, so it can't be reopened. */
+  /** Neither a saved version nor a readable draft (`latestDraftId` absent or gone): only the "Start editing" fallback is left. */
   readonly orphanDraft = computed(() => this.loadState() === 'ready' && !!this.workflow() && !this.revision() && !this.draft() && !this.retired());
   readonly authoring = this.store.authoring;
   readonly baseline = computed(() => { const d = this.draft(); const r = this.revision(); return d ? authoringOf(d) : r ? authoringOf(r) : emptyWorkflowDraft(); });
@@ -284,6 +286,7 @@ export class WorkflowEditorComponent {
   readonly savePill = computed<WorkflowEditorPill | null>(() => {
     if (this.readOnly()) return null;
     if (this.isNew()) return { tone: 'neutral', text: 'Draft · not saved yet' };
+    if (this.orphanDraft()) return { tone: 'info', text: 'Draft not in use yet' };
     if (this.dirty()) return { tone: 'warning', text: 'Unsaved changes' };
     if (this.draft()) return { tone: 'info', text: 'Draft not in use yet' };
     return this.published() ? { tone: 'success', text: 'All changes saved' } : null;
@@ -349,8 +352,8 @@ export class WorkflowEditorComponent {
       this.savedBanner.set(null);
       this.store.beginDraft();
       const template = findWorkflowTemplate(templateId);
-      const copy = this.copyFromNavigation();
-      if (copy) { this.store.authoring.set(copy.draft); this.startedFrom.set({ kind: 'copy', name: copy.from }); }
+      const copy = readWorkflowCopy(this.router.getCurrentNavigation()?.extras.state ?? (typeof history !== 'undefined' ? history.state : null));
+      if (copy) { this.store.authoring.set(copy.draft); this.startedFrom.set({ kind: copy.kind, name: copy.from }); }
       else if (template) { this.store.authoring.set(template.build()); this.startedFrom.set({ kind: 'template', name: template.name }); }
       this.loadState.set('ready');
       return;
@@ -367,7 +370,8 @@ export class WorkflowEditorComponent {
       this.loadState.set(status === 404 ? 'missing' : status === 401 || status === 403 ? 'session' : 'error');
       return;
     }
-    if (this.store.draft()?.workflowId !== id) { const revision = this.store.revision(); this.store.authoring.set(revision ? authoringOf(revision) : emptyWorkflowDraft()); }
+    await this.actions.loadStartingPoint(id);
+    if (this.workflowIdValue() !== id) return;
     this.loadState.set('ready');
   }
 
@@ -553,10 +557,10 @@ export class WorkflowEditorComponent {
     void this.router.navigate(['/workflows/new'], { state: { workflowCopy: { ...authoringOf(revision), displayName: copyName(revision.displayName || name) }, workflowCopyFrom: name } });
   }
 
-  private copyFromNavigation(): { readonly draft: ReturnType<typeof authoringOf>; readonly from: string } | null {
-    const state = this.router.getCurrentNavigation()?.extras.state ?? (typeof history !== 'undefined' ? history.state as Record<string, unknown> | null : null);
-    const draft = state?.['workflowCopy']; const from = state?.['workflowCopyFrom'];
-    return isAuthoringCopy(draft) ? { draft: authoringOf(draft), from: typeof from === 'string' ? from.slice(0, 80) : 'a stopped workflow' } : null;
+  /** A draft Aura can't reopen: start again on /workflows/new with the same name (no steps can be read). */
+  startEditing(): void {
+    const name = this.workflow()?.displayName ?? '';
+    void this.router.navigate(['/workflows/new'], { state: { workflowCopy: { displayName: name, inputFields: [], steps: [] }, workflowCopyFrom: name || 'your draft', workflowCopyKind: 'restart' } });
   }
 
   // ---- Stop and delete (WF-21) ----

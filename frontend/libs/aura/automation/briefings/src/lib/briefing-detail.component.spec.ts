@@ -174,6 +174,47 @@ describe('BriefingDetailComponent', () => {
     expect(text(el)).not.toContain("Your briefing couldn't be made");
   });
 
+  it('ends a stuck "Get one now" with "taking longer than usual", Refresh re-reads and Try again is allowed', async () => {
+    const { el, store, fixture, api } = await setup();
+    vi.spyOn(store, 'pollOccurrence').mockResolvedValue(occ('occ_10', 'running', '2026-11-26T13:00:00Z', { finishedAt: null } as Partial<BriefingOccurrence>));
+    (el.querySelector('[data-testid="get-one-now"]') as HTMLButtonElement).click(); await settle(fixture);
+    const slow = el.querySelector('[data-testid="now-slow"]') as HTMLElement;
+    expect(text(slow)).toContain('This is taking longer than usual');
+    expect(slow.querySelector('.banner-actions')).not.toBeNull();
+    expect(text(el)).not.toContain('Preparing your briefing…');
+    const getOneNow = el.querySelector('[data-testid="get-one-now"]') as HTMLButtonElement;
+    expect(getOneNow.disabled).toBe(false);
+    button(slow, 'Try again').click(); await settle(fixture);
+    expect(api.requestNow).toHaveBeenCalledTimes(2);
+    button(el.querySelector('[data-testid="now-slow"]') as HTMLElement, 'Refresh').click(); await settle(fixture);
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(api.occurrences).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-testid="now-slow"]')).toBeNull();
+  });
+
+  it('offers Refresh, spaced in its own actions row, when a briefing is already on its way (409)', async () => {
+    const { el, fixture, api } = await setup({ api: { requestNow: vi.fn(async () => { throw statusError(409); }) } });
+    (el.querySelector('[data-testid="get-one-now"]') as HTMLButtonElement).click(); await settle(fixture);
+    const busy = el.querySelector('[data-testid="now-busy"]') as HTMLElement;
+    expect(text(busy)).toContain('A briefing is already on its way');
+    expect(busy.querySelector('.banner-actions button')).not.toBeNull();
+    button(busy, 'Refresh').click(); await settle(fixture);
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the not-found page for a malformed briefing id (422)', async () => {
+    const { el } = await setup({ api: { get: vi.fn(async () => { throw statusError(422); }) } });
+    expect(text(el)).toContain("We can't find this briefing");
+    expect(text(el)).not.toContain("This briefing didn't load");
+  });
+
+  it('shows schedule times as HH:mm even when the API sends seconds', async () => {
+    const withSeconds = { ...schedule, cadence: { ...schedule.cadence, localTime: '07:30:00' } } as BriefingSchedule;
+    const { el } = await setup({ api: { get: vi.fn(async () => withSeconds) } });
+    expect(text(el)).toContain('Every day at 07:30 · next');
+    expect(text(el)).not.toContain('07:30:00');
+  });
+
   it('stops polling when the page is destroyed', async () => {
     const { el, store, fixture } = await setup();
     let seen: AbortSignal | undefined;

@@ -633,6 +633,7 @@ class WorkflowDefinition:
     created_at: datetime | None = None
     updated_at: datetime | None = None
     retired_at: datetime | None = None
+    latest_draft_id: UUID | None = None  # newest unpublished draft (see drafts.py)
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -644,6 +645,7 @@ class WorkflowDefinition:
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "retired_at": self.retired_at.isoformat() if self.retired_at else None,
+            "latest_draft_id": str(self.latest_draft_id) if self.latest_draft_id else None,
         }
 
 
@@ -1360,11 +1362,7 @@ class WorkflowTaskProjectionApplication:
             item = await self.get_instance_for_task_projection(
                 query.source_id, capability=capability
             )
-            return (
-                (item,)
-                if item.version >= query.minimum_source_version
-                else ()
-            )
+            return (item,) if item.version >= query.minimum_source_version else ()
         values = await self.list_instances_for_task_projection(
             cursor=query.cursor, limit=query.page_size, capability=capability
         )

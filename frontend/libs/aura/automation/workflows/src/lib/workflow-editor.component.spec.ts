@@ -153,6 +153,52 @@ describe('WorkflowEditorComponent', () => {
     expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ message: 'Draft saved. Version 4 keeps running until you press Save and use.' }));
   });
 
+  it('loads a saved workflow on a fresh visit: its name, steps and run inputs come from the saved version', async () => {
+    const { api, fixture, root, text } = setup(WF);
+    await settle(fixture);
+    expect(api.getRevision).toHaveBeenCalledWith(WF, REV);
+    expect((root.querySelector('#wf-name') as HTMLInputElement).value).toBe('Friday wrap-up');
+    expect(root.querySelectorAll('aura-workflow-step-card')).toHaveLength(3);
+    expect(text()).toContain('Home helper does a task');
+    expect((root.querySelector('#wf-input-0-name') as HTMLInputElement).value).toBe('Notes');
+    expect(text()).not.toContain("can't show this draft");
+  });
+
+  it('a saved draft that was never put in use loads from latestDraftId: name, steps and inputs, and Save and use works on it', async () => {
+    const { api, fixture, root, text, button } = setup(WF, { workflow: definition({ latestRevisionId: null, latestDraftId: DRAFT }), revision: null });
+    api.getDraft.mockResolvedValueOnce(draftOf({ displayName: 'Weekly order check' }));
+    await settle(fixture);
+    expect(api.getDraft).toHaveBeenCalledWith(WF, DRAFT);
+    expect((root.querySelector('#wf-name') as HTMLInputElement).value).toBe('Weekly order check');
+    expect(root.querySelectorAll('aura-workflow-step-card')).toHaveLength(3);
+    expect((root.querySelector('#wf-input-0-name') as HTMLInputElement).value).toBe('Notes');
+    expect(text()).toContain('Draft not in use yet');
+    expect(text()).not.toContain("can't show this draft");
+    expect(button('Save and use')?.disabled).toBe(false);
+    button('Save and use')?.click();
+    await settle(fixture);
+    expect(api.validateDraft).toHaveBeenCalledWith(WF, DRAFT, 1, expect.any(String));
+  });
+
+  it('falls back to Start editing only when there is neither a saved version nor a draft', async () => {
+    const { fixture, root, text, button, navigate, store } = setup(WF, { workflow: definition({ latestRevisionId: null, latestDraftId: null }), revision: null });
+    await settle(fixture);
+    expect(text()).toContain('Friday wrap-up');
+    expect(text()).toContain("Aura can't show this draft's steps yet");
+    expect(text()).toContain('Draft not in use yet');
+    expect(root.querySelector('#wf-name')).toBeNull();
+    expect(root.querySelector('aura-workflow-step-card')).toBeNull();
+    button('Start editing')?.click();
+    expect(navigate).toHaveBeenCalledWith(['/workflows/new'], { state: expect.objectContaining({ workflowCopyKind: 'restart', workflowCopyFrom: 'Friday wrap-up' }) });
+    history.replaceState(navigate.mock.calls[0][1]?.state ?? null, '');
+    fixture.componentRef.setInput('workflowId', 'new');
+    await settle(fixture);
+    expect((root.querySelector('#wf-name') as HTMLInputElement).value).toBe('Friday wrap-up');
+    expect(text()).toContain('Starting again from "Friday wrap-up"');
+    expect(store.authoring().steps).toHaveLength(0);
+    history.replaceState(null, '');
+  });
+
   it('checks, reviews and publishes with Save and use, then shows Saved and in use (WF-12, WF-13)', async () => {
     const { api, fixture, button, text, root } = setup(WF);
     await settle(fixture);

@@ -137,6 +137,13 @@ describe('ReminderDetailDrawerComponent', () => {
     expect(fixture.componentInstance.closes).toBe(1);
   });
 
+  it('shows not found for a malformed id (422), like 404', async () => {
+    const { fixture, root } = setup({ get: vi.fn(async () => { throw statusError(422); }) });
+    await open(fixture, 'not-a-real-id');
+    expect(root.textContent).toContain("We can't find this reminder");
+    expect(root.textContent).not.toContain('Reminder details are unavailable');
+  });
+
   it('shows a retryable error when loading fails', async () => {
     const get = vi.fn().mockRejectedValueOnce(statusError(503)).mockResolvedValueOnce(reminder());
     const { fixture, root } = setup({ get });
@@ -352,6 +359,7 @@ describe('ReminderDetailDrawerComponent', () => {
     await open(fixture);
     expect(api.listSeries).toHaveBeenCalled();
     expect(root.textContent).toContain('Every Thursday at 19:00');
+    expect(root.textContent).not.toContain('Every 1 week');
     expect(root.textContent).not.toContain("Doesn't repeat");
     const link = Array.from(root.querySelectorAll('a')).find((a) => a.textContent?.includes('Open repeating reminder'));
     expect(link?.getAttribute('href')).toBe('/reminders/series/s1');
