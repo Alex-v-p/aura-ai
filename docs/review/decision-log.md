@@ -148,6 +148,7 @@
 
 - 03:40 Merged Core logging follow-up af8071b (own registry modules for platform.logging/clock, configure_logging in lifespan, shared conftest fixture; 103 tests pass).
 - 03:49 UI3 Library MERGED (99ac4bb). Three in-slice independent review rounds (last found no new must-fix); orchestrator checked scope (only Library libs, e2e, stories) and the public/Observatory grep (0 hits) instead of a fourth review, to save budget. Partly done per design: the two chat actions (no endpoint), no time estimates. Stack rebuild on 99ac4bb started (foundation + Library + all backend), then logged-in Library check by the UI3 session.
+- 04:00 UI4 Automations DONE (slice/ui-automations @ 9325242): all REM/BRF/WF rows except BRF-08 Edit briefing and WF-20 versions (no endpoints); NEW snooze, edit reminder, get one now, templates; Core: reminder update + briefing manual occurrence endpoints, migration 0036; 312 vitest, lint clean, 32 pytest. Its reviews were done by its own workers (concurrency limit), so an independent Opus review (backend + privacy focus) started. Scope + grep clean.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
