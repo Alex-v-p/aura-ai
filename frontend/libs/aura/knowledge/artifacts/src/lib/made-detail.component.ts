@@ -8,8 +8,10 @@ import {
   PillComponent,
   SkeletonComponent,
   StatusMessageComponent,
+  TabsComponent,
+  type AuraTab,
 } from '@aura/shared/ui';
-import type { ActiveGeneratedArtifactDetail, GeneratedArtifactRevision } from '@aura/aura-api-client';
+import type { ActiveGeneratedArtifactDetail } from '@aura/aura-api-client';
 import { ArtifactsStore } from './artifacts-store';
 import { renderArtifactMarkdown } from './artifact-markdown';
 import {
@@ -24,27 +26,23 @@ import {
   shortId,
 } from './artifacts-view';
 import { DOWNLOAD_ERROR_TITLES, MadeReaderComponent, downloadWithToast } from './made-reader.component';
+import { MadeVersionsComponent } from './made-versions.component';
 
-/** Versions listed before 'Show N older versions'. */
-const VISIBLE_VERSIONS = 3;
 /** The drawer only shows the start, so it renders a bounded slice of long previews. */
 const DRAWER_RENDER_CHARS = 4000;
 
-interface VersionRow {
-  readonly revision: number;
-  readonly current: boolean;
-  readonly meta: string;
-}
+export type MadeDetailTab = 'details' | 'versions';
 
 /**
  * Made by Aura item detail inside the page's drawer (MADE-03/04/05/08): kind, where it came
- * from, preview, Download and Delete, and Advanced (versions, integrity, origin, cleanup).
+ * from, preview, Download and Delete, and Advanced (integrity, origin, cleanup). The Versions tab
+ * (MADE-10) lists, compares and restores versions.
  * The drawer renders the title; this starts with the kind label.
  */
 @Component({
   selector: 'aura-made-detail',
   standalone: true,
-  imports: [RouterLink, ButtonComponent, IconComponent, PillComponent, SkeletonComponent, StatusMessageComponent, MadeReaderComponent],
+  imports: [RouterLink, ButtonComponent, IconComponent, PillComponent, SkeletonComponent, StatusMessageComponent, TabsComponent, MadeReaderComponent, MadeVersionsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="detail" [class.phone]="phone()">
@@ -60,6 +58,14 @@ interface VersionRow {
         </p>
       </div>
 
+      <aura-tabs class="tabs" label="Item sections" panelId="made-detail" [tabs]="tabs()" [activeId]="tab()" (activeChange)="selectTab($event)" />
+
+      @if (tab() === 'versions') {
+        <div class="panel" id="made-detail-versions" role="tabpanel" aria-labelledby="made-detail-tab-versions">
+          <aura-made-versions [detail]="detail" />
+        </div>
+      } @else {
+      <div class="panel details-panel" id="made-detail-details" role="tabpanel" aria-labelledby="made-detail-tab-details">
       <section class="preview-section" aria-labelledby="made-preview-heading">
         <div class="preview-head">
           <h3 id="made-preview-heading" class="label">Preview</h3>
@@ -130,30 +136,8 @@ interface VersionRow {
       }
 
       <details class="advanced">
-        <summary><aura-icon class="chev" name="chevron-right" [size]="16" />Advanced <span class="summary-hint">Versions, checks, cleanup</span></summary>
+        <summary><aura-icon class="chev" name="chevron-right" [size]="16" />Advanced <span class="summary-hint">Checks, origin, cleanup</span></summary>
         <div class="advanced-body">
-          <section class="adv" aria-labelledby="made-versions-heading">
-            <h4 id="made-versions-heading">Version history</h4>
-            <ul class="versions">
-              @for (row of visibleVersions(); track row.revision) {
-                <li>
-                  <span>@if (row.current) { <b>Version {{ row.revision }}</b> · current } @else { Version {{ row.revision }} }</span>
-                  <span class="num version-meta">
-                    {{ row.meta }}
-                    @if (!row.current && detail.capabilities.canPreview) {
-                      <button type="button" class="linkbtn" [attr.aria-label]="'View version ' + row.revision" (click)="viewVersion(row.revision)">View</button>
-                    }
-                  </span>
-                </li>
-              }
-            </ul>
-            @if (hiddenVersions() > 0) {
-              <button auraButton type="button" variant="ghost" size="sm" class="start" (click)="showAllVersions.set(true)">
-                Show {{ hiddenVersions() }} older {{ hiddenVersions() === 1 ? 'version' : 'versions' }}
-              </button>
-            }
-          </section>
-
           <section class="adv" aria-labelledby="made-integrity-heading">
             <h4 id="made-integrity-heading">Integrity check</h4>
             @switch (store.integrity().status) {
@@ -225,6 +209,8 @@ interface VersionRow {
           </section>
         </div>
       </details>
+      </div>
+      }
     </div>
 
     <aura-made-reader [detail]="detail" />
@@ -233,6 +219,8 @@ interface VersionRow {
     :host { display: block; min-width: 0; }
 
     .detail { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+    .tabs { margin: calc(-1 * var(--space-2)) 0 calc(-1 * var(--space-2)); }
+    .panel { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
 
     .head { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
     .kind { color: var(--accent-text); font: var(--text-nav-section); letter-spacing: .04em; text-transform: uppercase; }
@@ -292,12 +280,6 @@ interface VersionRow {
     .adv h4 { font: var(--text-label); font-size: .8125rem; margin: 0; }
     .start { align-self: flex-start; }
 
-    .versions { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
-    .versions li { align-items: center; border-top: 1px solid var(--border); color: var(--text-muted); display: flex; flex-wrap: wrap; font: var(--text-meta); gap: var(--space-1) var(--space-3); justify-content: space-between; min-height: 32px; padding: var(--space-1) 0; }
-    .versions li:first-child { border-top: 0; }
-    .versions b { color: var(--text); font-weight: 600; }
-    .version-meta { align-items: center; display: inline-flex; gap: var(--space-2); }
-
     .pill-line { align-items: center; display: flex; flex-wrap: wrap; font: var(--text-meta); gap: var(--space-2); margin: 0; }
     .mono { font-family: var(--font-mono); font-size: .75rem; margin: 0; overflow-wrap: anywhere; }
 
@@ -312,7 +294,7 @@ interface VersionRow {
     /* Phone: the drawer is a full sheet (W2LibMadeDetailPhone). Download is the full-width primary
        action and Delete moves below Advanced. */
     @media (max-width: 760px) {
-      .detail { gap: var(--space-4); }
+      .detail, .panel { gap: var(--space-4); }
       .actions { display: contents; }
       .head { order: 1; }
       .preview-section { order: 2; }
@@ -321,7 +303,7 @@ interface VersionRow {
       .file-line { order: 5; margin-top: calc(-1 * var(--space-2)); }
       .advanced { order: 6; }
       .delete { align-self: flex-start; order: 7; }
-      .detail > .muted { order: 5; }
+      .details-panel > .muted { order: 5; }
     }
   `],
 })
@@ -334,7 +316,7 @@ export class MadeDetailComponent {
 
   @Input({ required: true })
   set detail(value: ActiveGeneratedArtifactDetail) {
-    if (this.item()?.id !== value.id) this.showAllVersions.set(false);
+    if (this.item()?.id !== value.id) this.tab.set('details');
     this.item.set(value);
   }
   get detail(): ActiveGeneratedArtifactDetail { return this.item() as ActiveGeneratedArtifactDetail; }
@@ -344,7 +326,7 @@ export class MadeDetailComponent {
   readonly downloadErrorTitles = DOWNLOAD_ERROR_TITLES;
   /** ≤760px: the drawer is a full sheet and Download becomes the full-width primary action. */
   readonly phone = signal(false);
-  readonly showAllVersions = signal(false);
+  readonly tab = signal<MadeDetailTab>('details');
 
   readonly kind = computed(() => { const item = this.item(); return item ? kindLabel(item.kind) : ''; });
   readonly from = computed(() => { const item = this.item(); return item ? madeFrom(item) : null; });
@@ -371,22 +353,17 @@ export class MadeDetailComponent {
     return item ? `Downloads as a ${fileKindLabel(item.revision.mediaType)} (${formatBytes(item.revision.byteCount)}).` : '';
   });
 
-  readonly versions = computed<ReadonlyArray<VersionRow>>(() => {
+  /** Versions count: the loaded history, or the current version number until it loads. */
+  readonly versionCount = computed(() => {
     const item = this.item();
-    if (!item) return [];
-    const now = new Date();
-    const list: GeneratedArtifactRevision[] = [...this.store.revisions()];
-    if (!list.some((entry) => entry.revision === item.currentRevision)) list.push(item.revision);
-    return list
-      .sort((a, b) => b.revision - a.revision)
-      .map((entry) => ({
-        revision: entry.revision,
-        current: entry.revision === item.currentRevision,
-        meta: [friendlyDate(entry.createdAt, now), formatBytes(entry.byteCount)].filter(Boolean).join(' · '),
-      }));
+    if (!item) return 0;
+    const revisions = this.store.revisions();
+    return revisions.some((entry) => entry.revision === item.currentRevision) ? revisions.length : Math.max(revisions.length + 1, 1);
   });
-  readonly visibleVersions = computed(() => (this.showAllVersions() ? this.versions() : this.versions().slice(0, VISIBLE_VERSIONS)));
-  readonly hiddenVersions = computed(() => (this.showAllVersions() ? 0 : Math.max(0, this.versions().length - VISIBLE_VERSIONS)));
+  readonly tabs = computed<ReadonlyArray<AuraTab>>(() => [
+    { id: 'details', label: 'Details' },
+    { id: 'versions', label: 'Versions', count: this.versionCount() },
+  ]);
 
   readonly shortSha = computed(() => { const item = this.item(); return item ? shortHash(item.revision.sha256) : ''; });
   readonly mismatchLine = computed(() => {
@@ -418,7 +395,7 @@ export class MadeDetailComponent {
 
   openFull(): void { void this.store.openReader(); }
 
-  viewVersion(revision: number): void { void this.store.openReader(revision); }
+  selectTab(id: string): void { this.tab.set(id === 'versions' ? 'versions' : 'details'); }
 
   retryPreview(): void { void this.store.retryPreview(); }
 

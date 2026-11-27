@@ -176,17 +176,37 @@ export class AuraArtifactsApi implements ArtifactsApi {
     ) as Promise<GeneratedArtifactDetail>;
   }
 
+  /** Restore an earlier version: Core saves its content as a new latest version; history stays. */
+  async restore(
+    id: string,
+    revision: number,
+    expectedVersion: number,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<GeneratedArtifactDetail> {
+    await this.session.ensure(signal);
+    return this.command(
+      AURA_API_OPERATIONS.restoreGeneratedArtifactRevision,
+      id,
+      expectedVersion,
+      key,
+      signal,
+      { revision: String(revision) },
+    ) as Promise<GeneratedArtifactDetail>;
+  }
+
   private command(
     descriptor: Descriptor,
     id: string,
     version: number,
     key: string,
     signal?: AbortSignal,
+    extraPath: Record<string, string> = {},
   ): Promise<unknown> {
     return this.transport.json(
       descriptor,
       {
-        path: { artifact_id: id },
+        path: { artifact_id: id, ...extraPath },
         query: {},
         headers: { 'X-CSRF-Token': this.session.currentToken(), 'Idempotency-Key': key },
         body: { expectedVersion: version },
