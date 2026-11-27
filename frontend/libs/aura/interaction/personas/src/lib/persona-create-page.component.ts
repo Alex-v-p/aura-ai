@@ -1,52 +1,264 @@
-import { ChangeDetectionStrategy, Component, ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { map } from 'rxjs';
-import { PersonaDraft, PersonaProfile, PersonaStatus, previewContextFingerprint } from './persona-models';
+import {
+  AuraInputDirective, AuraPreferencesService, AuraToastService, ButtonComponent, DialogComponent, FieldComponent, IconComponent,
+  NoPermissionComponent, PageComponent, PageHeaderComponent, StatusMessageComponent,
+} from '@aura/shared/ui';
+import { ASSISTANTS_HUB_DESCRIPTION, ASSISTANTS_HUB_TABS, ASSISTANTS_HUB_TITLE } from './assistants-hub';
+import type { PersonaDraft } from './persona-models';
 import { PersonaStore } from './persona-store';
+import { personaSessionProblem, personaSignInUrl, sessionProblemFromStatus, type PersonaSessionProblem } from './persona-list-support';
+import { PersonaTryItComponent } from './persona-try-it.component';
+import { returnToLabel, returnUrlWithPick, safeReturnTo } from './persona-create-return';
+import type { PersonaCreateLeaveCheck } from './persona-create-guard';
+import { PERSONA_CREATE_COPY, PERSONA_CREATE_LIMITS, personaCreateErrors, personaDiscardCopy, type PersonaCreateErrors, type PersonaCreateField } from './persona-create-form';
 
-const blankDraft = (): PersonaDraft => ({ displayName: '', description: '', behavioralInstructions: '' });
+export { personaCreateCanDeactivate } from './persona-create-guard';
 
-@Component({ selector: 'aura-persona-create-page', standalone: true, imports: [FormsModule, RouterLink], changeDetection: ChangeDetectionStrategy.OnPush, template: `
-  <section class="feature-page detail-page" data-feature-root><a class="back-link" routerLink="/personas">← Back to Personas</a><header class="feature-heading"><div><p class="eyebrow">Personalize · guided setup</p><h1>Create a persona</h1><p class="lede">Create a reusable expression, preview it, then review before publishing.</p></div><span class="draft-status" aria-live="polite">Draft saved in this session</span></header>
-  <div class="stepper" aria-label="Persona setup progress">@for (step of steps; track step.id; let index = $index) { <button type="button" [class.is-current]="currentStep() === index" [class.is-complete]="index < currentStep()" (click)="goTo(index)" [attr.aria-current]="currentStep() === index ? 'step' : null"><span>{{ index + 1 }}</span>{{ step.label }}</button> }</div><p class="sr-only" aria-live="polite">{{ stepAnnouncement() }}</p>
-  @if (store.notice()) { <p class="notice" role="alert">{{ store.notice() }} Your draft is still here.</p> }
-  <form class="detail-card builder-card" (ngSubmit)="currentStep() === steps.length - 1 ? save() : next()" novalidate>@switch (currentStep()) {
-    @case (0) { <div class="builder-step"><p class="eyebrow">Step 1 of 4</p><h2 #builderStepHeading tabindex="-1">Identity</h2><label for="persona-display-name">Display name<input #displayNameField id="persona-display-name" name="displayName" [(ngModel)]="draft.displayName" (ngModelChange)="persist(); invalidatePreview()" [attr.aria-invalid]="invalidField() === 'displayName' ? 'true' : null" [attr.aria-describedby]="invalidField() === 'displayName' ? 'display-name-error' : null" required autocomplete="off" /></label>@if (invalidField() === 'displayName') { <p class="field-error" id="display-name-error">Add a display name before continuing.</p> }<label for="persona-description">Description<textarea #descriptionField id="persona-description" name="description" [(ngModel)]="draft.description" (ngModelChange)="persist(); invalidatePreview()" [attr.aria-invalid]="invalidField() === 'description' ? 'true' : null" [attr.aria-describedby]="invalidField() === 'description' ? 'description-error' : null" required></textarea></label>@if (invalidField() === 'description') { <p class="field-error" id="description-error">Add a short description before continuing.</p> }</div> }
-    @case (1) { <div class="builder-step"><p class="eyebrow">Step 2 of 4</p><h2 #builderStepHeading tabindex="-1">Behavioral guidance</h2><p class="step-help">Describe the tone, perspective, and boundaries this persona should follow.</p><label for="persona-instructions">Behavioral guidance<textarea #instructionsField id="persona-instructions" name="instructions" [(ngModel)]="draft.behavioralInstructions" (ngModelChange)="persist(); invalidatePreview()" [attr.aria-invalid]="invalidField() === 'instructions' ? 'true' : null" [attr.aria-describedby]="invalidField() === 'instructions' ? 'instructions-error' : null" required></textarea></label>@if (invalidField() === 'instructions') { <p class="field-error" id="instructions-error">Add behavioral guidance before continuing.</p> }</div> }
-    @case (2) { <div class="builder-step"><p class="eyebrow">Step 3 of 4</p><h2 #builderStepHeading tabindex="-1">Preview</h2><p class="step-help">Preview is optional. When supplied, it is ephemeral and uses no conversation, memory, tools, or durable prompt/output retention.</p><label for="persona-preview-prompt">Test prompt (optional)<textarea id="persona-preview-prompt" name="previewPrompt" [(ngModel)]="previewPrompt" (ngModelChange)="invalidatePreview()"></textarea></label><label for="persona-builder-model">Model (optional)<select id="persona-builder-model" name="builderModelId" [(ngModel)]="modelId" (ngModelChange)="invalidatePreview()"><option value="">Choose a selectable model</option>@for (model of store.selectableModels(); track model.id) { <option [value]="model.id">{{ model.displayName }}</option> }</select></label>@if (store.modelsLoading()) { <p class="form-help" role="status">Loading selectable models…</p> } @else if (store.modelsError()) { <p class="form-help" [attr.role]="store.notice() ? null : 'alert'">{{ store.modelsError() }}</p> } @else if (!store.selectableModels().length) { <p class="form-help" role="alert">No selectable models are available for preview.</p> }<button class="secondary-button" type="button" (click)="runPreview()" [disabled]="!previewPrompt.trim() || !modelId || store.previewLoading() || store.modelsLoading() || !!store.modelsError() || !store.selectableModels().length">{{ store.previewLoading() ? 'Generating…' : 'Generate preview' }}</button>@if (store.previewResultFor(builderPreviewContext()); as result) { <div class="preview-result" role="status"><strong>Ephemeral preview</strong><p>{{ result.content }}</p></div> }</div> }
-    @case (3) { <div class="builder-step"><p class="eyebrow">Step 4 of 4</p><h2 #builderStepHeading tabindex="-1">Review and publish</h2><p class="step-help">Nothing is active until you choose Publish persona.</p><dl class="review-list"><div><dt>Identity</dt><dd>{{ draft.displayName || 'Not set' }}</dd></div><div><dt>Description</dt><dd>{{ draft.description || 'Not set' }}</dd></div><div><dt>Behavior</dt><dd>{{ draft.behavioralInstructions || 'Not set' }}</dd></div></dl></div> }
-  }<div class="form-actions builder-actions"><button class="secondary-button" type="button" [disabled]="currentStep() === 0" (click)="previous()">Back</button><span class="step-spacer"></span>@if (currentStep() < steps.length - 1) { <button class="primary-button" type="button" (click)="next()">Continue</button> } @else { <button class="primary-button" type="submit" [disabled]="!canSave() || saving">{{ saving ? 'Publishing…' : 'Publish persona' }}</button> }</div></form></section>`, styleUrl: './persona-pages.component.css' })
-export class PersonaCreatePageComponent {
+const FIELD_IDS: Record<PersonaCreateField, string> = {
+  displayName: 'persona-create-name',
+  description: 'persona-create-description',
+  behavioralInstructions: 'persona-create-how',
+};
+
+/**
+ * New personality (/personas/new, PERS-02/03/04): one-page form with an optional Try it box.
+ * Save opens the new personality, or goes back to `?returnTo=/agents/…` with it picked.
+ */
+@Component({
+  selector: 'aura-persona-create-page',
+  standalone: true,
+  imports: [
+    AuraInputDirective, ButtonComponent, DialogComponent, FieldComponent, IconComponent, NoPermissionComponent, PageComponent,
+    PageHeaderComponent, PersonaTryItComponent, RouterLink, StatusMessageComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <aura-page>
+      <aura-page-header [title]="hubTitle" [description]="hubDescription" [tabs]="hubTabs" tabsLabel="Assistants" activeTab="personas" />
+      <a class="crumb" [routerLink]="exitUrl()"><aura-icon name="chevron-left" [size]="16" />{{ returnTo ? backLabel() : 'Personalities' }}</a>
+      <div class="intro">
+        <h2 class="title">New personality</h2>
+        <p class="lede">How an assistant talks. Any assistant can use it.</p>
+      </div>
+
+      <div class="column">
+        @if (authFailure() === 'signed-out') {
+          <aura-status-message tone="warning" title="Your session ended" live="assertive" data-create-signed-out>
+            <span class="banner-row"><span>Sign in again to create a personality. Nothing was saved.</span><a auraButton variant="primary" size="sm" [href]="signInHref()">Sign in again</a></span>
+          </aura-status-message>
+        } @else if (authFailure() === 'forbidden') {
+          <aura-no-permission action="create personalities" message="You can still pick existing ones in chats." [headingLevel]="3">
+            <a auraButton size="sm" routerLink="/personas">Back to Personalities</a>
+          </aura-no-permission>
+        } @else {
+          @if (returnTo) {
+            <aura-status-message tone="info" [title]="'You came from ' + backLabel()" live="off" data-create-return>
+              After saving, you'll go back to {{ backLabel() }} with this personality picked.
+            </aura-status-message>
+          }
+          @if (saveFailed()) {
+            <aura-status-message tone="danger" title="Couldn't save" live="assertive" data-create-error>
+              <span class="banner-row"><span>Everything you typed is kept.@if (showTechnical() && store.notice()) { <span class="detail">{{ store.notice() }}</span> }</span><button auraButton type="button" size="sm" icon="refresh" [busy]="saving()" (click)="save()">Try again</button></span>
+            </aura-status-message>
+          }
+
+          <form class="aura-card form" novalidate aria-labelledby="persona-create-form-title" (submit)="onSubmit($event)">
+            <h3 id="persona-create-form-title" class="sr-only">New personality details</h3>
+            <aura-field label="Name" [for]="ids.displayName" [error]="errors().displayName">
+              <input auraInput [id]="ids.displayName" name="displayName" autocomplete="off" [attr.maxlength]="limits.displayName" [value]="name()" [disabled]="saving()" #nameBox (input)="update('displayName', nameBox.value)" />
+            </aura-field>
+            <aura-field label="Description" [for]="ids.description" help="One line. Shown in the personality picker." [error]="errors().description">
+              <input auraInput [id]="ids.description" name="description" autocomplete="off" [attr.maxlength]="limits.description" [value]="description()" [disabled]="saving()" #descriptionBox (input)="update('description', descriptionBox.value)" />
+            </aura-field>
+            <aura-field label="How it talks" [for]="ids.behavioralInstructions" help="Write it like you'd brief a person. Tone, length, what to avoid." [error]="errors().behavioralInstructions">
+              <textarea auraInput class="grow-box" [id]="ids.behavioralInstructions" name="behavioralInstructions" rows="5" [attr.maxlength]="limits.behavioralInstructions" [value]="instructions()" [disabled]="saving()" #howBox (input)="update('behavioralInstructions', howBox.value)"></textarea>
+            </aura-field>
+
+            <aura-persona-try-it context="create" [draft]="draft()" [headingLevel]="3" />
+
+            <div class="foot">
+              <p class="meta">Nothing is saved until you choose Save personality.</p>
+              <div class="actions">
+                <button auraButton type="button" variant="ghost" [disabled]="saving()" (click)="cancel()">Cancel</button>
+                <button auraButton type="submit" variant="primary" [busy]="saving()">{{ saving() ? 'Saving…' : 'Save personality' }}</button>
+              </div>
+            </div>
+          </form>
+        }
+      </div>
+    </aura-page>
+
+    <aura-dialog [open]="discardOpen()" title="Discard this new personality?" role="alertdialog" size="sm" (closed)="keepEditing()">
+      <p class="dialog-copy">{{ discardCopy() }}</p>
+      <div dialogActions>
+        <button auraButton type="button" (click)="keepEditing()">Keep editing</button>
+        <button auraButton type="button" variant="danger" (click)="discard()">Discard</button>
+      </div>
+    </aura-dialog>
+  `,
+  styles: [`
+    :host { display: block; }
+    .crumb { align-items: center; align-self: flex-start; border-radius: var(--r-sm); color: var(--accent-text); display: inline-flex; font: var(--text-meta); font-weight: 600; gap: 6px; min-height: 24px; text-decoration: none; }
+    .crumb:hover { text-decoration: underline; }
+    .title { font: var(--text-section); margin: 0; }
+    .lede { color: var(--text-muted); margin: 4px 0 0; max-width: 65ch; }
+    .column { display: flex; flex-direction: column; gap: var(--space-4); max-width: 760px; width: 100%; }
+    .form { box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+    .banner-row { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; }
+    .detail { color: var(--text-muted); display: block; font: var(--text-meta); overflow-wrap: anywhere; }
+    .grow-box { field-sizing: content; line-height: 1.5; max-height: calc(14 * 1.5em + 22px); min-height: calc(5 * 1.5em + 22px); overflow-y: auto; resize: vertical; }
+    .foot { align-items: center; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; padding-top: var(--space-4); }
+    .meta { color: var(--text-muted); font: var(--text-meta); margin: 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+    .dialog-copy { color: var(--text-muted); margin: 0; overflow-wrap: anywhere; }
+    .sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+    @media (max-width: 760px) { .actions { width: 100%; } .actions button { flex: 1 1 auto; } }
+  `],
+})
+export class PersonaCreatePageComponent implements PersonaCreateLeaveCheck {
   readonly store = inject(PersonaStore);
   private readonly router = inject(Router);
-  readonly steps = [{ id: 'identity', label: 'Identity' }, { id: 'behavior', label: 'Behavior' }, { id: 'preview', label: 'Preview' }, { id: 'review', label: 'Review' }];
-  readonly currentStep = signal(0);
-  readonly invalidField = signal<string | null>(null);
-  readonly stepAnnouncement = signal('Step 1 of 4: Identity');
-  draft: PersonaDraft = { ...this.store.builderDraft() };
-  previewPrompt = '';
-  modelId = '';
-  saving = false;
+  private readonly route = inject(ActivatedRoute);
+  private readonly toast = inject(AuraToastService);
+  private readonly preferences = inject(AuraPreferencesService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  readonly hubTitle = ASSISTANTS_HUB_TITLE;
+  readonly hubDescription = ASSISTANTS_HUB_DESCRIPTION;
+  readonly hubTabs = ASSISTANTS_HUB_TABS;
+  readonly ids = FIELD_IDS;
+  readonly limits = PERSONA_CREATE_LIMITS;
+  readonly returnTo = safeReturnTo(this.route.snapshot.queryParamMap.get('returnTo'));
+  /** Comes back to this exact page (keeps ?returnTo=). */
+  readonly signInHref = computed(() => personaSignInUrl(this.currentUrl()));
+
+  readonly name = signal(this.store.builderDraft().displayName);
+  readonly description = signal(this.store.builderDraft().description);
+  readonly instructions = signal(this.store.builderDraft().behavioralInstructions);
+  readonly draft = computed<PersonaDraft>(() => ({ displayName: this.name(), description: this.description(), behavioralInstructions: this.instructions() }));
+  readonly submitted = signal(false);
+  readonly saving = signal(false);
+  readonly saveFailed = signal(false);
+  readonly discardOpen = signal(false);
+  private readonly savedAuthFailure = signal<PersonaSessionProblem>(null);
+  private readonly currentUrl = signal(this.router.serializeUrl(this.router.createUrlTree(['/personas/new'], { queryParams: this.route.snapshot.queryParams })));
+
+  readonly showTechnical = computed(() => this.preferences.showTechnicalDetails());
+  readonly errors = computed<PersonaCreateErrors>(() => (this.submitted() ? personaCreateErrors(this.draft()) : {}));
+  readonly dirty = computed(() => Boolean(this.name().trim() || this.description().trim() || this.instructions().trim()));
+  readonly discardCopy = computed(() => personaDiscardCopy(this.draft()));
+  readonly backLabel = computed(() => (this.returnTo ? returnToLabel(this.returnTo) : 'Personalities'));
+  readonly exitUrl = computed(() => this.returnTo ?? '/personas');
+  /** 401/403 from saving, or from the store's first load of this session. */
+  readonly authFailure = computed(() => this.savedAuthFailure() ?? personaSessionProblem(this.store));
+
+  private leaving = false;
+  private pendingLeave: ((leave: boolean) => void) | null = null;
   private readonly initialResetEpoch = this.store.resetEpoch();
-  @ViewChild('builderStepHeading') private builderStepHeading?: ElementRef<HTMLHeadingElement>;
-  @ViewChild('displayNameField') private displayNameField?: ElementRef<HTMLInputElement>;
-  @ViewChild('descriptionField') private descriptionField?: ElementRef<HTMLTextAreaElement>;
-  @ViewChild('instructionsField') private instructionsField?: ElementRef<HTMLTextAreaElement>;
-  constructor() { effect(() => { if (this.store.resetEpoch() !== this.initialResetEpoch) { this.currentStep.set(0); this.invalidField.set(null); this.stepAnnouncement.set('Step 1 of 4: Identity'); this.draft = { ...this.store.builderDraft() }; this.previewPrompt = ''; this.modelId = ''; this.saving = false; } }); }
-  persist(): void { this.store.setBuilderDraft(this.draft); }
-  goTo(index: number): void { if (index <= this.currentStep()) { this.transitionTo(index); return; } const invalid = this.validateCurrentStep(); if (invalid) { this.invalidField.set(invalid); this.focusInvalidField(invalid); return; } this.transitionTo(index); }
-  next(): void { const invalid = this.validateCurrentStep(); if (invalid) { this.invalidField.set(invalid); this.focusInvalidField(invalid); return; } this.transitionTo(Math.min(this.currentStep() + 1, this.steps.length - 1)); }
-  previous(): void { this.transitionTo(Math.max(this.currentStep() - 1, 0)); }
-  canAdvance(): boolean { return this.currentStep() === 0 ? Boolean(this.draft.displayName.trim() && this.draft.description.trim()) : this.currentStep() === 1 ? Boolean(this.draft.behavioralInstructions.trim()) : true; }
-  canSave(): boolean { return Boolean(this.draft.displayName.trim() && this.draft.description.trim() && this.draft.behavioralInstructions.trim()); }
-  runPreview(): void { if (this.previewPrompt.trim()) { const request = { modelId: this.modelId, prompt: this.previewPrompt.trim(), draft: this.draft } as const; void this.store.preview(request, this.builderPreviewContext()); } }
-  invalidatePreview(): void { this.store.invalidatePreview(); }
-  builderPreviewContext(): string { return previewContextFingerprint({ modelId: this.modelId, prompt: this.previewPrompt.trim(), draft: this.draft }); }
-  private validateCurrentStep(): string | null { if (this.currentStep() === 0) return !this.draft.displayName.trim() ? 'displayName' : !this.draft.description.trim() ? 'description' : null; if (this.currentStep() === 1) return this.draft.behavioralInstructions.trim() ? null : 'instructions'; return null; }
-  private transitionTo(index: number): void { const bounded = Math.max(0, Math.min(index, this.steps.length - 1)); this.invalidField.set(null); this.currentStep.set(bounded); this.stepAnnouncement.set(`Step ${bounded + 1} of ${this.steps.length}: ${this.steps[bounded].label}`); queueMicrotask(() => this.builderStepHeading?.nativeElement.focus()); }
-  private focusInvalidField(field: string): void { queueMicrotask(() => { const target = field === 'displayName' ? this.displayNameField : field === 'description' ? this.descriptionField : this.instructionsField; target?.nativeElement.focus(); }); }
-  async save(): Promise<void> { if (!this.canSave() || this.saving) return; this.saving = true; this.persist(); const succeeded = await this.store.create(this.draft); this.saving = false; if (succeeded) { this.store.resetBuilderDraft(); await this.router.navigate(['/personas']); } }
+
+  constructor() {
+    // Session reset (401/403, sign-out): the store clears the draft; mirror it so nothing leaks into the next session.
+    effect(() => {
+      if (this.store.resetEpoch() === this.initialResetEpoch) return;
+      const reset = this.store.builderDraft();
+      this.name.set(reset.displayName);
+      this.description.set(reset.description);
+      this.instructions.set(reset.behavioralInstructions);
+      this.submitted.set(false);
+      this.saving.set(false);
+      this.saveFailed.set(false);
+    });
+  }
+
+  update(field: PersonaCreateField, value: string): void {
+    (field === 'displayName' ? this.name : field === 'description' ? this.description : this.instructions).set(value);
+    this.store.setBuilderDraft(this.draft());
+  }
+
+  onSubmit(event: Event): void {
+    event.preventDefault();
+    void this.save();
+  }
+
+  async save(): Promise<void> {
+    if (this.saving()) return;
+    this.submitted.set(true);
+    const errors = personaCreateErrors(this.draft());
+    const first = PERSONA_CREATE_COPY.order.find((field) => errors[field]);
+    if (first) { this.focus(`#${FIELD_IDS[first]}`); return; }
+
+    const draft: PersonaDraft = { displayName: this.name().trim(), description: this.description().trim(), behavioralInstructions: this.instructions().trim() };
+    this.saving.set(true);
+    this.saveFailed.set(false);
+    this.store.setBuilderDraft(this.draft());
+    const ok = await this.store.create(draft);
+    this.saving.set(false);
+    if (!ok) {
+      const auth = sessionProblemFromStatus(this.store.lastFailureStatus());
+      if (auth) this.savedAuthFailure.set(auth);
+      else this.saveFailed.set(true);
+      return;
+    }
+
+    const created = this.store.lastCreated();
+    this.leaving = true;
+    this.store.resetBuilderDraft();
+    this.store.invalidatePreview();
+    if (this.returnTo && created) {
+      // New assistant confirms "Saved … and picked it." itself, so no toast here.
+      await this.router.navigateByUrl(returnUrlWithPick(this.returnTo, created.currentRevisionId));
+      return;
+    }
+    if (created) {
+      this.toast.show({
+        message: `Saved ${created.displayName}.`, tone: 'success', actionLabel: 'Use it in an assistant',
+        action: () => void this.router.navigateByUrl(returnUrlWithPick('/agents/new', created.currentRevisionId)),
+      });
+      await this.router.navigate(['/personas', created.id]);
+      return;
+    }
+    this.toast.show({ message: 'Saved.', tone: 'success' });
+    await this.router.navigateByUrl('/personas');
+  }
+
+  cancel(): void {
+    if (this.dirty()) { this.discardOpen.set(true); return; }
+    this.leaving = true;
+    void this.router.navigateByUrl(this.exitUrl());
+  }
+
+  keepEditing(): void {
+    this.discardOpen.set(false);
+    this.resolveLeave(false);
+  }
+
+  discard(): void {
+    this.discardOpen.set(false);
+    this.leaving = true;
+    this.store.resetBuilderDraft();
+    this.store.invalidatePreview();
+    this.name.set(''); this.description.set(''); this.instructions.set('');
+    this.toast.show({ message: 'Discarded the new personality.' });
+    if (this.pendingLeave) { this.resolveLeave(true); return; }
+    void this.router.navigateByUrl(this.exitUrl());
+  }
+
+  /** Route guard hook: ask before leaving with something typed. */
+  canLeave(): boolean | Promise<boolean> {
+    if (this.leaving || !this.dirty() || this.authFailure()) return true;
+    this.resolveLeave(false);
+    this.discardOpen.set(true);
+    return new Promise<boolean>((resolve) => { this.pendingLeave = resolve; });
+  }
+
+  private resolveLeave(leave: boolean): void {
+    const pending = this.pendingLeave;
+    this.pendingLeave = null;
+    pending?.(leave);
+  }
+
+  private focus(selector: string): void {
+    queueMicrotask(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus());
+  }
 }

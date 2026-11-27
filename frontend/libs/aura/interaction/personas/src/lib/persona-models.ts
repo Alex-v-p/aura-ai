@@ -10,7 +10,7 @@ export type PersonaStatus = 'active' | 'disabled';
 export interface PersonaRevision { readonly id: string; readonly profileId: string; readonly revision: number; readonly displayName: string; readonly description: string; readonly behavioralInstructions: string; readonly status: PersonaStatus; readonly createdAt: string; }
 export interface PersonaProfile { readonly id: string; readonly displayName: string; readonly status: PersonaStatus; readonly version: number; readonly currentRevisionId: string; readonly revisions: ReadonlyArray<PersonaRevision>; readonly assignedAgentCount: number; readonly assignedAgents: ReadonlyArray<PersonaAgentAssignment>; readonly assignedAgentsTruncated: boolean; }
 export interface PersonaDraft { readonly displayName: string; readonly description: string; readonly behavioralInstructions: string; }
-export interface PersonaModelOption { readonly id: string; readonly displayName: string; }
+export interface PersonaModelOption { readonly id: string; readonly displayName: string; /** True for the catalogue's default model (listed first). */ readonly isDefault?: boolean; }
 export type PersonaPreviewRequest =
   | { readonly modelId: string; readonly prompt: string; readonly draft: PersonaDraft; readonly personaRevisionId?: never }
   | { readonly modelId: string; readonly prompt: string; readonly personaRevisionId: string; readonly draft?: never };

@@ -1,57 +1,76 @@
-import { ChangeDetectionStrategy, Component, ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
-import { PersonaDraft, PersonaProfile, PersonaStatus, previewContextFingerprint } from './persona-models';
+import { ButtonComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent } from '@aura/shared/ui';
 import { PersonaStore } from './persona-store';
+import { PersonaListLayoutComponent } from './persona-list-layout.component';
+import { PersonaDetailFormComponent } from './persona-detail-form.component';
 
-const blankDraft = (): PersonaDraft => ({ displayName: '', description: '', behavioralInstructions: '' });
+const SCROLL_TARGETS = new Set(['versions', 'used-by', 'preview']);
 
-@Component({ selector: 'aura-persona-detail-page', standalone: true, imports: [DatePipe, FormsModule, RouterLink], changeDetection: ChangeDetectionStrategy.OnPush, template: `
-  @if (persona(); as current) { <section class="feature-page detail-page" data-feature-root><a class="back-link" routerLink="/personas">← Back to Personas</a><header class="feature-heading"><div><p class="eyebrow">Persona workspace</p><h1>{{ current.displayName }}</h1><p class="lede">{{ current.revisions.at(-1)?.description }}</p></div><div class="form-actions"><button #statusTrigger class="secondary-button" type="button" [disabled]="!!store.statusUpdating()" [attr.aria-expanded]="statusConfirmation() !== null" aria-controls="persona-status-confirmation" (click)="requestStatusChange(current)">{{ current.status === 'active' ? 'Disable persona' : 'Enable persona' }}</button><button class="primary-button" type="button" (click)="showRevision.set(!showRevision()); store.invalidatePreview()">{{ showRevision() ? 'Close editor' : 'New revision' }}</button></div></header>@if (store.notice()) { <p class="notice" role="alert">{{ store.notice() }}</p> }
-  @if (statusConfirmation(); as nextStatus) { <section id="persona-status-confirmation" class="confirmation-card" aria-labelledby="status-confirmation-heading" tabindex="-1" (keydown.escape)="cancelStatusConfirmation()"><div><p class="eyebrow">Confirm lifecycle change</p><h2 #statusConfirmationHeading id="status-confirmation-heading" tabindex="-1">{{ nextStatus === 'disabled' ? 'Disable this persona?' : 'Enable this persona?' }}</h2><p>{{ nextStatus === 'disabled' ? 'New Agents will no longer be able to select this persona. Existing Agent revisions and historical references remain intact.' : 'This persona will be available for new Agent configuration and previews again.' }}</p></div><div class="confirmation-impact"><strong>{{ current.assignedAgentCount }} {{ current.assignedAgentCount === 1 ? 'current Agent is' : 'current Agents are' }} affected</strong>@if (current.assignedAgents.length) { <ul>@for (assignment of current.assignedAgents; track assignment.agentProfileId) { <li>{{ assignment.displayName }}</li> } </ul> } @else { <span>No current Agents use this persona.</span> }</div><div class="form-actions"><button class="secondary-button" type="button" [disabled]="!!store.statusUpdating()" (click)="cancelStatusConfirmation()">Cancel</button><button class="primary-button" type="button" [disabled]="!!store.statusUpdating()" (click)="confirmStatus(current, nextStatus)">{{ store.statusUpdating() ? 'Saving…' : (nextStatus === 'disabled' ? 'Disable persona' : 'Enable persona') }}</button></div></section> }
-  <nav class="workspace-tabs" aria-label="Persona sections"><a href="#overview" [class.is-active]="mobileSection() === 'overview'" [attr.aria-current]="mobileSection() === 'overview' ? 'page' : null" (click)="selectSection('overview')">Overview</a><a href="#preview" [class.is-active]="mobileSection() === 'preview'" [attr.aria-current]="mobileSection() === 'preview' ? 'page' : null" (click)="selectSection('preview')">Preview</a><a href="#used-by" [class.is-active]="mobileSection() === 'used-by'" [attr.aria-current]="mobileSection() === 'used-by' ? 'page' : null" (click)="selectSection('used-by')">Used by</a><a href="#versions" [class.is-active]="mobileSection() === 'versions'" [attr.aria-current]="mobileSection() === 'versions' ? 'page' : null" (click)="selectSection('versions')">Versions</a></nav>
-  <div class="mobile-section-chooser"><label for="persona-section">Persona section</label><select id="persona-section" [ngModel]="mobileSection()" (ngModelChange)="selectSection($event)"><option value="overview">Overview</option><option value="preview">Preview</option><option value="used-by">Used by</option><option value="versions">Versions</option></select></div>
-  @if (showRevision()) { <section class="detail-card editor-card" aria-labelledby="revision-heading"><div class="section-heading"><div><p class="eyebrow">Immutable revision</p><h2 id="revision-heading">Shape the next persona</h2></div><span class="disclosure-note">Preview drafts are not saved.</span></div><form class="editor" (ngSubmit)="saveRevision(current)"><label>Display name<input name="displayName" [(ngModel)]="draft.displayName" required autocomplete="off" /></label><label>Description<textarea name="description" [(ngModel)]="draft.description" required></textarea></label><label>Behavioral guidance<textarea name="instructions" [(ngModel)]="draft.behavioralInstructions" required></textarea></label><div class="form-actions"><button class="secondary-button" type="button" (click)="showRevision.set(false)">Cancel</button><button class="primary-button" type="submit" [disabled]="!canSave()">Save immutable revision</button></div></form></section> }
-  <section class="detail-card overview-grid" id="overview" [class.mobile-section-hidden]="mobileSection() !== 'overview'"><div><p class="eyebrow">Current revision</p><h2>{{ current.revisions.at(-1)?.displayName }} · r{{ current.revisions.at(-1)?.revision }}</h2><p>{{ current.revisions.at(-1)?.description }}</p></div><dl class="summary-list"><div><dt>Status</dt><dd><span class="status" [class.disabled]="current.status === 'disabled'">{{ current.status }}</span></dd></div><div><dt>Assigned Agents</dt><dd>{{ current.assignedAgentCount }}</dd></div><div><dt>Last updated</dt><dd>{{ current.revisions.at(-1)?.createdAt | date:'mediumDate' }}</dd></div></dl></section>
-  <section class="detail-card" id="preview" [class.mobile-section-hidden]="mobileSection() !== 'preview'"><div class="section-heading"><div><p class="eyebrow">Preview</p><h2>Try this persona</h2><p>Preview uses only this draft and your prompt. It creates no conversation, memory, tool call, or durable history.</p></div></div>@if (current.status === 'disabled') { <p class="form-help" role="status">This persona is disabled. Enable it before starting a new preview; existing agent revisions remain intact.</p> }<form class="preview-form" (ngSubmit)="runPreview(current)"><label>Test prompt<textarea name="previewPrompt" [(ngModel)]="previewPrompt" (ngModelChange)="invalidatePreview()" required placeholder="Ask for a short response in this style…"></textarea></label><label>Model<select name="modelId" [(ngModel)]="modelId" (ngModelChange)="invalidatePreview()" required><option value="" disabled>Choose a selectable model</option>@for (model of store.selectableModels(); track model.id) { <option [value]="model.id">{{ model.displayName }}</option> }</select></label>@if (store.modelsLoading()) { <p class="form-help" role="status">Loading selectable models…</p> } @else if (store.modelsError()) { <p class="form-help" [attr.role]="store.notice() ? null : 'alert'">{{ store.modelsError() }}</p><button class="secondary-button" type="button" (click)="store.loadModels()">Try loading models again</button> } @else if (store.selectableModels().length === 0) { <p class="form-help" role="alert">No selectable models are available for preview.</p> }<button class="primary-button" type="submit" [disabled]="!previewPrompt.trim() || !modelId || store.previewLoading() || store.modelsLoading() || !!store.modelsError() || !store.selectableModels().length || current.status === 'disabled'">{{ store.previewLoading() ? 'Generating preview…' : 'Generate ephemeral preview' }}</button></form>@if (store.previewResultFor(detailPreviewContext(current)); as result) { <div class="preview-result" role="status" aria-live="polite"><strong>Ephemeral preview</strong><p>{{ result.content }}</p><small>Not saved · model {{ result.modelId }}</small></div> }</section>
-  <section class="detail-card" id="used-by" [class.mobile-section-hidden]="mobileSection() !== 'used-by'"><div class="section-heading"><div><p class="eyebrow">Used by</p><h2>Assigned agents</h2><p>Disabling this persona keeps existing revisions intact and explains the agents affected.</p></div></div>@if (current.assignedAgents.length) { <ul class="assignment-list">@for (assignment of current.assignedAgents; track assignment.agentProfileId) { <li><a [routerLink]="['/agents', assignment.agentProfileId]"><strong>{{ assignment.displayName }}</strong><span>{{ assignment.status }} · current revision {{ assignment.currentRevisionNumber }}</span></a></li> }</ul> } @else { <p class="form-help">No current agents use this persona.</p> } @if (current.assignedAgentsTruncated) { <p class="form-help">Showing the first 50 assignments.</p> }</section>
-  <section class="detail-card" id="versions" [class.mobile-section-hidden]="mobileSection() !== 'versions'"><div class="section-heading"><div><p class="eyebrow">Versions</p><h2>Immutable history</h2><p>Historical persona revisions stay available to agents that already reference them.</p></div></div><ol class="revision-list">@for (revision of current.revisions; track revision.id) { <li><div><strong>{{ revision.displayName }} · revision {{ revision.revision }}</strong><span>{{ revision.createdAt | date:'mediumDate' }}</span></div><p>{{ revision.description }}</p><details class="advanced-disclosure"><summary>Show behavioral guidance</summary><small>{{ revision.behavioralInstructions }}</small></details></li> }</ol></section></section> } @else if (store.detailLoading()) { <section class="feature-page" data-feature-root><p class="state-panel" role="status">Loading persona…</p></section> } @else if (store.detailError()) { <section class="feature-page" data-feature-root><p class="notice" role="alert">{{ store.detailError() }}</p><section class="state-panel"><strong>Persona details are unavailable</strong><span>We could not confirm this persona. Try again when your connection is ready.</span><button class="secondary-button" type="button" (click)="store.retryDetail(profileId())">Try again</button><a class="secondary-button" routerLink="/personas">Back to Personas</a></section></section> } @else { <section class="feature-page" data-feature-root><p class="state-panel" role="status">Persona not found.</p></section> }`, styleUrl: './persona-pages.component.css' })
+/**
+ * /personas/:id: the personality opens beside the list on desktop and full screen with an
+ * "All personalities" back link on phones. Covers loading, not found, couldn't load and the
+ * signed-out / no-access states (the last two through the shared layout). `#versions` and
+ * `#used-by` scroll to those sections.
+ */
+@Component({
+  selector: 'aura-persona-detail-page',
+  standalone: true,
+  imports: [
+    RouterLink, ButtonComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent,
+    PersonaListLayoutComponent, PersonaDetailFormComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <aura-persona-list-layout view="detail" [selectedId]="profileId()">
+      @if (persona()) {
+        <!-- Keyed by id: opening another personality mounts a fresh form, so Try it and errors start clean. -->
+        @for (current of shownPersona(); track current.id) {
+          <aura-persona-detail-form [persona]="current" [readOnly]="false" [usedByLoading]="store.detailLoading()"
+            [usedByFailed]="!!store.detailError()" (retryUsedBy)="retry()" />
+        }
+      } @else if (store.loading() || store.detailLoading()) {
+        <aura-loading-state label="Loading this personality…" skeleton="card" [count]="1" />
+      } @else if (store.detailErrorStatus() !== 404 && (store.loadFailed() || store.detailError())) {
+        <aura-error-state title="Couldn't load this personality" message="We couldn't reach Aura just now. Nothing was changed." (retry)="retry()">
+          <a auraButton variant="ghost" size="sm" routerLink="/personas">Back to Personalities</a>
+        </aura-error-state>
+      } @else {
+        <aura-empty-state icon="search" title="We can't find this personality" message="It may have been deleted, or the link is wrong.">
+          <a auraButton variant="secondary" icon="arrow-left" routerLink="/personas">Back to Personalities</a>
+        </aura-empty-state>
+      }
+    </aura-persona-list-layout>
+  `,
+})
 export class PersonaDetailPageComponent {
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
+  private readonly document = inject(DOCUMENT);
+  readonly store = inject(PersonaStore);
   readonly profileId = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), { initialValue: this.route.snapshot.paramMap.get('id') ?? '' });
   private readonly fragment = toSignal(this.route.fragment, { initialValue: this.route.snapshot.fragment });
-  readonly store = inject(PersonaStore);
   readonly persona = computed(() => this.store.find(this.profileId()));
-  readonly showRevision = signal(false);
-  readonly statusConfirmation = signal<PersonaStatus | null>(null);
-  readonly mobileSection = signal<PersonaSection>(sectionFromFragment(this.route.snapshot.fragment));
-  draft: PersonaDraft = blankDraft();
-  previewPrompt = '';
-  modelId = '';
-  @ViewChild('statusTrigger') private statusTrigger?: ElementRef<HTMLButtonElement>;
-  @ViewChild('statusConfirmationHeading') private statusConfirmationHeading?: ElementRef<HTMLHeadingElement>;
-  private readonly initialResetEpoch = this.store.resetEpoch();
-  constructor() {
-    effect(() => { const id = this.profileId(); if (id) { this.store.invalidatePreview(); void this.store.loadDetail(id); } });
-    effect(() => { const revisionContext = this.persona()?.version; if (revisionContext !== undefined) this.store.invalidatePreview(); });
-    effect(() => { const fragment = this.fragment(); this.mobileSection.set(sectionFromFragment(fragment)); });
-    effect(() => { if (this.store.resetEpoch() !== this.initialResetEpoch) { this.showRevision.set(false); this.statusConfirmation.set(null); this.draft = blankDraft(); this.previewPrompt = ''; this.modelId = ''; } });
-  }
-  canSave(): boolean { return Boolean(this.draft.displayName.trim() && this.draft.description.trim() && this.draft.behavioralInstructions.trim()); }
-  requestStatusChange(current: PersonaProfile): void { if (!this.store.statusUpdating()) { this.statusConfirmation.set(current.status === 'active' ? 'disabled' : 'active'); queueMicrotask(() => this.statusConfirmationHeading?.nativeElement.focus()); } }
-  cancelStatusConfirmation(): void { if (this.store.statusUpdating()) return; this.statusConfirmation.set(null); queueMicrotask(() => this.statusTrigger?.nativeElement.focus()); }
-  async confirmStatus(current: PersonaProfile, nextStatus: PersonaStatus): Promise<void> { const succeeded = await this.store.setStatus(current.id, nextStatus); if (succeeded) { this.statusConfirmation.set(null); queueMicrotask(() => this.statusTrigger?.nativeElement.focus()); } }
-  selectSection(section: string): void { if (isPersonaSection(section)) { this.mobileSection.set(section); void this.router.navigate([], { relativeTo: this.route, fragment: section, replaceUrl: true }); } }
-  invalidatePreview(): void { this.store.invalidatePreview(); }
-  detailPreviewContext(current: PersonaProfile): string { const revision = current.revisions.at(-1); return previewContextFingerprint({ modelId: this.modelId, prompt: this.previewPrompt.trim(), personaRevisionId: revision?.id ?? current.currentRevisionId }); }
-  saveRevision(current: PersonaProfile): void { void this.store.revise(current.id, this.draft).then((succeeded) => { if (succeeded) { this.showRevision.set(false); this.draft = blankDraft(); this.store.invalidatePreview(); } }); }
-  runPreview(current: PersonaProfile): void { const revision = current.revisions.at(-1); if (revision && this.previewPrompt.trim()) { const request = { modelId: this.modelId, prompt: this.previewPrompt.trim(), personaRevisionId: revision.id } as const; void this.store.preview(request, this.detailPreviewContext(current)); } }
-}
+  readonly shownPersona = computed(() => { const persona = this.persona(); return persona ? [persona] : []; });
+  private readonly hasPersona = computed(() => !!this.persona());
 
-type PersonaSection = 'overview' | 'preview' | 'used-by' | 'versions';
-function isPersonaSection(value: string): value is PersonaSection { return value === 'overview' || value === 'preview' || value === 'used-by' || value === 'versions'; }
-function sectionFromFragment(fragment: string | null): PersonaSection { return fragment && isPersonaSection(fragment) ? fragment : 'overview'; }
+  constructor() {
+    effect(() => {
+      const id = this.profileId();
+      if (id) { this.store.invalidatePreview(); void this.store.loadDetail(id); }
+    });
+    effect(() => {
+      const fragment = this.fragment();
+      if (!this.hasPersona() || !fragment || !SCROLL_TARGETS.has(fragment)) return;
+      setTimeout(() => this.document.getElementById(fragment)?.scrollIntoView({ block: 'start' }));
+    });
+  }
+
+  retry(): void {
+    const id = this.profileId();
+    if (this.store.loadFailed() || this.store.personas().length === 0) void this.store.load();
+    if (id) void this.store.retryDetail(id);
+  }
+}
