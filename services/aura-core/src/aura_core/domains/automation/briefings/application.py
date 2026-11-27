@@ -49,6 +49,7 @@ from aura_core.domains.automation.briefings.public import (
     BriefingSourceCompleteness,
     briefing_phase_span_id,
 )
+from aura_core.domains.automation.briefings.triggers import admits
 from aura_core.domains.automation.briefings.worker import validate_briefing_command
 from aura_core.domains.interaction.agents.public import GENERAL_POLICY_ID
 from aura_core.platform.outbox import OutboxCommand
@@ -384,7 +385,10 @@ class BriefingAdmissionRevalidator:
         if (
             owner is None
             or getattr(self.occurrence, "owner", None) != owner
-            or getattr(self.schedule, "status", None) is not BriefingScheduleStatus.ACTIVE
+            or not isinstance(
+                status := getattr(self.schedule, "status", None), BriefingScheduleStatus
+            )
+            or not admits(status, self.occurrence)
         ):
             return False
         if getattr(request, "owner", None) != owner or grants is None or selection is None:
