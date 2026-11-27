@@ -555,6 +555,31 @@ async def test_attempt_and_deletion_cursors_use_snapshot_keysets() -> None:
 
 
 @pytest.mark.asyncio
+async def test_history_page_reads_every_migrated_history_source() -> None:
+    # Regression: an unescaped LIKE '%cancellation%' failed in psycopg before
+    # reaching PostgreSQL, so the Quality page's history read was always 503.
+    database_url = _database_url()
+    with _isolated_schema(database_url) as (_connection, schema):
+
+        @asynccontextmanager
+        async def connection_context() -> AsyncGenerator[Any]:
+            connection = await psycopg.AsyncConnection.connect(database_url)
+            try:
+                await connection.execute(f"SET search_path TO {_quote(schema)}")
+                yield connection
+                await connection.commit()
+            finally:
+                await connection.close()
+
+        backend = PostgresEvaluationQueryBackend(connection_context)
+        page = await backend.history_page(
+            cursor=None, limit=50, resource_type=None, resource_id=None
+        )
+        assert page["items"] == []
+        assert page["nextCursor"] is None
+
+
+@pytest.mark.asyncio
 async def test_job_retention_removes_child_notifications_and_preserves_audit_boundary() -> None:
     database_url = _database_url()
     with _isolated_schema(database_url) as (_connection, schema):

@@ -79,8 +79,11 @@ async function optimistic(apply: () => void, revert: () => void, commit: () => P
 /** How often running tasks refresh while Today is open. 0 turns polling off. */
 export const TODAY_TASK_POLL_MS = new InjectionToken<number>('AURA_TODAY_TASK_POLL_MS', { providedIn: 'root', factory: () => 30_000 });
 
-/** RemindersApi plus the optional snooze command (only present once the API ships it). */
-type SnoozableRemindersApi = Pick<RemindersApi, 'list' | 'listSeries' | 'get' | 'complete'> & { readonly snooze?: (id: string, until: string) => Promise<Reminder> };
+/**
+ * The RemindersApi calls Today uses. `snooze` stays optional so the capability check below keeps
+ * working with a reminders API (or test double) that has none; AuraRemindersApi ships it.
+ */
+type SnoozableRemindersApi = Pick<RemindersApi, 'list' | 'listSeries' | 'get' | 'complete'> & Partial<Pick<RemindersApi, 'snooze'>>;
 
 interface SectionSignals {
   readonly status: WritableSignal<TodaySectionStatus>;
@@ -254,7 +257,7 @@ export class TodayDataService {
 
   // ---- Reminders -----------------------------------------------------------
 
-  /** False until RemindersApi ships `snooze(id, until)`; the snooze menu hides then. */
+  /** True when the reminders API has `snooze(id, until)` (AuraRemindersApi does); the snooze menu hides otherwise. */
   readonly canSnooze: Signal<boolean> = signal(typeof this.remindersApi.snooze === 'function').asReadonly();
 
   readonly reminders: Signal<TodayRemindersView> = computed(() => {
@@ -617,9 +620,10 @@ export class TodayDataService {
 
   /**
    * Snoozes a reminder until `until` (ISO). The row shows the new time now and
-   * saves at once; a failed save puts the old time back. Rejects with an Error
-   * when snoozing is not available (check canSnooze() first). To undo, snooze
-   * again to the row's original time (`snoozedFrom ?? dueAt` before the call).
+   * saves at once through RemindersApi.snooze; a failed save puts the old time
+   * back. Rejects with an Error when snoozing is not available (check canSnooze()
+   * first). To undo, snooze again to the row's original time (`snoozedFrom ?? dueAt`
+   * before the call); the page only offers that while the original time is ahead.
    */
   snooze(rowKey: string, until: string): Promise<void> {
     const snooze = this.remindersApi.snooze;

@@ -302,6 +302,23 @@ export function copyName(name: string): string {
   return `${base.length > 73 ? base.slice(0, 72).trimEnd() + '…' : base} (copy)`;
 }
 
+/** Where a /workflows/new draft came from: a template, a copy of a stopped workflow, or a restart of a draft Aura can't reopen. */
+export type WorkflowStartKind = 'template' | 'copy' | 'restart';
+
+export function startedFromText(kind: WorkflowStartKind, name: string): { readonly title: string; readonly body: string } {
+  if (kind === 'template') return { title: `Started from the "${name}" template`, body: 'Change anything you like, then save. Nothing runs until you do.' };
+  if (kind === 'restart') return { title: `Starting again from "${name}"`, body: 'This is a new workflow with the same name. Add its steps again, then save. The earlier draft stays in your list until you stop it for good.' };
+  return { title: `Copied from "${name}"`, body: 'This is a new workflow. The stopped one stays as it is. Nothing runs until you press Save and use.' };
+}
+
+/** Reads the copy that "Edit as new draft" / "Start editing" hands to /workflows/new through router state. */
+export function readWorkflowCopy(state: unknown): { readonly draft: WorkflowAuthoringDraft; readonly from: string; readonly kind: 'copy' | 'restart' } | null {
+  const record = state && typeof state === 'object' ? state as Record<string, unknown> : null;
+  const draft = record?.['workflowCopy']; const from = record?.['workflowCopyFrom'];
+  if (!isAuthoringCopy(draft)) return null;
+  return { draft: authoringOf(draft), from: typeof from === 'string' ? from.slice(0, 80) : 'a stopped workflow', kind: record?.['workflowCopyKind'] === 'restart' ? 'restart' : 'copy' };
+}
+
 /** A copied workflow handed to /workflows/new through router state (Edit as new draft). */
 export function isAuthoringCopy(value: unknown): value is WorkflowAuthoringDraft {
   const item = value as Partial<WorkflowAuthoringDraft> | null;

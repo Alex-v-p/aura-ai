@@ -1,5 +1,6 @@
 import type { AuraTab } from '@aura/shared/ui';
 import {
+  briefingClock,
   briefingDayLabel,
   briefingLocalDate,
   briefingTimeLabel,
@@ -77,7 +78,7 @@ export function firstRunLabel(localTime: string, timeZone: string, now = new Dat
 export function scheduleTimeFact(schedule: BriefingSchedule, device = deviceTimeZone(), now = new Date()): string {
   const zone = schedule.cadence.timeZone;
   const suffix = zone && zone !== device ? ` (${timeZoneCity(zone)} time)` : '';
-  const base = `Every day at ${schedule.cadence.localTime}${suffix}`;
+  const base = `Every day at ${briefingClock(schedule.cadence.localTime)}${suffix}`;
   if (schedule.status !== 'active' || !schedule.nextDueAt) return base;
   return `${base} · next ${relativeDay(schedule.nextDueAt, zone, now)}, ${briefingTimeLabel(schedule.nextDueAt, zone)}`;
 }

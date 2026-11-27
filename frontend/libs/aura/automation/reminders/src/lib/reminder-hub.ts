@@ -20,3 +20,9 @@ export function signInAgain(): void {
   const returnTo = `${window.location.pathname}${window.location.search}`;
   window.location.assign(`/api/v1/auth/login?return_to=${encodeURIComponent(returnTo)}`);
 }
+
+/**
+ * A load that failed with this status shows the "We can't find this reminder" state: 404, and 422,
+ * which the API returns for a malformed id in the link (e.g. /reminders/not-a-real-id).
+ */
+export function isNotFoundStatus(status: number | null): boolean { return status === 404 || status === 422; }

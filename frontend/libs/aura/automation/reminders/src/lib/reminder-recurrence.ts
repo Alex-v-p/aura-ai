@@ -90,20 +90,27 @@ function ordinal(value: number): string {
   return `${value}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[value % 10] ?? 'th'}`;
 }
 
-function every(interval: number, unit: string): string {
-  return interval <= 1 ? `Every ${unit}` : `Every ${interval} ${unit}s`;
+/**
+ * How often, in words, used everywhere a rule is shown (list rows, drawer, repeating reminder page,
+ * composer summary): "Every Thursday", "Every Tuesday and Friday", "Every 2 weeks on Monday",
+ * "Weekdays", "Every day", "Every 3 days", "Every month on the 15th".
+ */
+export function describeRecurrence(rule: Pick<RecurrenceInput, 'frequency' | 'interval' | 'weekdays' | 'monthDay'>): string {
+  const n = rule.interval || 1;
+  if (rule.frequency === 'daily') return n === 1 ? 'Every day' : `Every ${n} days`;
+  if (rule.frequency === 'monthly') return `${n === 1 ? 'Every month' : `Every ${n} months`} on the ${ordinal(rule.monthDay ?? 1)}`;
+  const days = [...rule.weekdays].sort((a, b) => a - b);
+  const names = days.map((day) => WEEKDAYS[day - 1]?.name ?? '').filter(Boolean);
+  if (!names.length) return n === 1 ? 'Every week' : `Every ${n} weeks`;
+  if (n === 1 && days.join(',') === '1,2,3,4,5') return 'Weekdays';
+  if (n === 1 && days.length === 7) return 'Every day';
+  return n === 1 ? `Every ${list(names)}` : `Every ${n} weeks on ${list(names)}`;
 }
 
 /** Plain-language line under the repeat fields: "Every 2 weeks on Saturday at 10:00, starting Sat 28 Nov. Ends after 10 times." */
 export function repeatSummary(draft: RepeatDraft, startDate: string, time: string): string {
   if (draft.kind === 'none' || !startDate || !time) return '';
-  const interval = draft.interval ?? 1;
-  const days = WEEKDAYS.filter((day) => draft.weekdays.includes(day.value)).map((day) => day.name);
-  const rule =
-    draft.kind === 'daily' ? every(interval, 'day')
-    : draft.kind === 'weekday' ? (days.length ? `Every ${list(days)}` : 'On certain weekdays')
-    : draft.kind === 'weekly' ? `${every(interval, 'week')}${days.length ? ` on ${list(days)}` : ''}`
-    : `${every(interval, 'month')} on the ${ordinal(draft.monthDay ?? 1)}`;
+  const rule = draft.kind === 'weekday' && !draft.weekdays.length ? 'On certain weekdays' : describeRecurrence(toRecurrenceInput(draft, '', ''));
   const ends =
     draft.endMode === 'count' && draft.endCount ? ` Ends after ${draft.endCount} ${draft.endCount === 1 ? 'time' : 'times'}.`
     : draft.endMode === 'date' && draft.endDate ? ` Ends on ${dateLabel(`${draft.endDate}T00:00`)}.`

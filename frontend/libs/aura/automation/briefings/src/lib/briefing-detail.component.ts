@@ -10,7 +10,7 @@ import {
 import { AUTOMATIONS_HUB_DESCRIPTION, AUTOMATIONS_HUB_TABS, AUTOMATIONS_HUB_TITLE } from './briefing-format';
 import { BriefingStore } from './briefing-store';
 import {
-  briefingDayLabel, briefingLocalDate, briefingTimeLabel, isOccurrencePending, occurrencePlainStatus,
+  briefingClock, briefingDayLabel, briefingLocalDate, briefingTimeLabel, isOccurrencePending, occurrencePlainStatus,
   type BriefingOccurrence, type BriefingPlainStatus, type BriefingSchedule,
 } from './briefing-models';
 
@@ -28,11 +28,11 @@ type DeleteStage = 'idle' | 'working' | 'failed' | 'partial' | 'blocked';
 /** Page size of the history listing; a full last page without a cursor may hide older briefings. */
 const HISTORY_PAGE_LIMIT = 100;
 
-/** Page state for a failed load: 401 session, 403 no permission, 404 (or nothing returned) not found, anything else an error. */
+/** Page state for a failed load: 401 session, 403 no permission, 404/422 (a missing or malformed id) or nothing returned: not found; anything else an error. */
 export function pageStateFor(status: number | null): 'session' | 'forbidden' | 'not-found' | 'error' {
   if (status === 401) return 'session';
   if (status === 403) return 'forbidden';
-  if (status === 404 || status === null) return 'not-found';
+  if (status === 404 || status === 422 || status === null) return 'not-found';
   return 'error';
 }
 
@@ -189,7 +189,7 @@ export class BriefingDetailComponent {
   }
   scheduleLine(schedule: BriefingSchedule): string {
     if (schedule.status === 'deleted') return `Stopped on ${briefingDayLabel(schedule.deletedAt ?? schedule.updatedAt, schedule.cadence.timeZone)} · past briefings are kept`;
-    const every = `Every day at ${schedule.cadence.localTime}`;
+    const every = `Every day at ${briefingClock(schedule.cadence.localTime)}`;
     return schedule.status === 'paused' ? `${every} · paused, none until you resume` : `${every} · next ${this.nextPhrase(schedule)}`;
   }
   nextPhrase(schedule: BriefingSchedule): string {

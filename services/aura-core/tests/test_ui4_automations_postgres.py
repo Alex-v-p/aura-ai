@@ -219,6 +219,19 @@ async def test_sql_manual_admission_replays_blocks_busy_stages_wake_and_runs_pau
         assert topic == "aura.automation.briefings.wake.v1"
         stored = await repository.get_occurrence(*owner, schedule.id, first.id)
         assert stored.origin == "manual"
+        # A run stuck longer than the stale bound no longer blocks "get one now".
+        async with sessions() as session, session.begin():
+            await session.execute(
+                text(
+                    "UPDATE briefing_occurrences"
+                    " SET updated_at = now() - interval '16 minutes' WHERE id = :id"
+                ),
+                {"id": first.id},
+            )
+        again = await admission.request_now(
+            *owner, schedule.id, expected_version=schedule.version, idempotency_key="now-3"
+        )
+        assert again.id != first.id and again.sequence > first.sequence
 
         paused_schedule = await _schedule(repository, owner)
         cadence = (await repository.list_occurrences(*owner, paused_schedule.id)).items[0]
