@@ -373,26 +373,54 @@ export class DailyActionPageComponent implements OnInit {
   complete(key: string): void { this.data.complete(key).catch(() => undefined); }
   refreshReminder(key: string): void { void this.data.refreshReminder(key); }
 
-  /** Snooze saves at once; Undo snoozes back to the original time when that is still ahead. */
+  /**
+   * Snooze saves at once, then the toast offers Undo, which snoozes back to the original time.
+   * Undo is offered whenever the reminder was found, even when that original time has already
+   * passed (an overdue reminder is the usual thing to snooze). RemindersApi has no snooze yet
+   * (canSnooze() stays false until it ships), so there is no rule against a past time to honour;
+   * putting the original time back is the honest undo, and the row simply shows as overdue again.
+   * Moving it to "now" instead would quietly change the reminder.
+   */
   async snooze(request: TodaySnoozeRequest): Promise<void> {
     const row = [...this.data.reminders().today, ...this.data.reminders().later].find((item) => item.key === request.id);
-    const original = row ? row.snoozedFrom ?? row.dueAt : null;
+    const undoTo = row ? row.snoozedFrom ?? row.dueAt : null;
     this.setSnoozeState(request.id, 'saving');
     try {
       await this.data.snooze(request.id, request.until);
       this.setSnoozeState(request.id, 'idle');
-      const undoTo: string | null = original !== null && Date.parse(original) > Date.now() ? original : null;
-      const message = TODAY_TOAST.snoozed(request.option, new Date(request.until));
-      if (undoTo === null) { this.toasts.show({ message, tone: 'success' }); return; }
-      this.toasts.show({
-        message,
-        tone: 'success',
-        durationMs: TODAY_UNDO_MS,
-        actionLabel: 'Undo',
-        action: () => { this.data.snooze(request.id, undoTo).catch(() => this.setSnoozeState(request.id, 'error')); },
-      });
     } catch {
       this.setSnoozeState(request.id, 'error');
+      return;
+    }
+    const message = TODAY_TOAST.snoozed(request.option, new Date(request.until));
+    if (undoTo === null) { this.toasts.show({ message, tone: 'success' }); return; }
+    this.toasts.show({
+      message,
+      tone: 'success',
+      durationMs: TODAY_UNDO_MS,
+      actionLabel: 'Undo',
+      action: () => { void this.undoSnooze(request.id, undoTo, request.until); },
+    });
+  }
+
+  /**
+   * Undo has its own outcome: a failure leaves the snoozed time in place, so the row goes back to
+   * normal (not the snooze error, whose Try again would snooze forward again) and a toast says so,
+   * with Try again for the undo itself.
+   */
+  private async undoSnooze(key: string, undoTo: string, snoozedUntil: string): Promise<void> {
+    this.setSnoozeState(key, 'saving');
+    try {
+      await this.data.snooze(key, undoTo);
+      this.setSnoozeState(key, 'idle');
+    } catch {
+      this.setSnoozeState(key, 'idle');
+      this.toasts.show({
+        message: `Couldn't undo the snooze. It's due at ${formatTodayTime(new Date(snoozedUntil))}.`,
+        tone: 'danger',
+        actionLabel: 'Try again',
+        action: () => { void this.undoSnooze(key, undoTo, snoozedUntil); },
+      });
     }
   }
 

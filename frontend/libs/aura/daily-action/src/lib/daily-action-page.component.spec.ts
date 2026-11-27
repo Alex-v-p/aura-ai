@@ -160,13 +160,44 @@ describe('DailyActionPageComponent (Today)', () => {
     expect(data.snooze).toHaveBeenLastCalledWith('r1', original);
   });
 
-  it('offers no Undo when the original time has already passed, and shows a failed snooze on the row', async () => {
-    data.reminders.set({ today: [reminderRow('r1', at(9, -3650))], later: [], moreToday: 0, moreLater: 0 });
+  it('offers Undo even when the original time has passed, restoring that time', async () => {
+    const original = at(9, -3650);
+    data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
     await fixture.componentInstance.snooze({ id: 'r1', option: 'in-1-hour', until: at(15) });
-    expect((toasts.show.mock.calls.at(-1)?.[0] as { actionLabel?: string }).actionLabel).toBeUndefined();
+    const toast = toasts.show.mock.calls.at(-1)?.[0] as { actionLabel?: string; action: () => void };
+    expect(toast.actionLabel).toBe('Undo');
+    toast.action();
+    expect(data.snooze).toHaveBeenLastCalledWith('r1', original);
+  });
+
+  it('shows a failed snooze on the row', async () => {
+    data.reminders.set({ today: [reminderRow('r1', at(16))], later: [], moreToday: 0, moreLater: 0 });
     data.snooze.mockRejectedValueOnce(new Error('nope'));
     await fixture.componentInstance.snooze({ id: 'r1', option: 'in-1-hour', until: at(15) });
     expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('error');
+    expect(toasts.show).not.toHaveBeenCalledWith(expect.objectContaining({ actionLabel: 'Undo' }));
+  });
+
+  it('handles a failed Undo on its own: row back to normal, a toast, and Try again undoes again', async () => {
+    const original = at(16, 3650);
+    const until = at(20, 3650);
+    data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'tonight', until });
+    const undo = toasts.show.mock.calls.at(-1)?.[0] as { action: () => void };
+    let rejectUndo: (error: Error) => void = () => undefined;
+    data.snooze.mockImplementationOnce(() => new Promise<undefined>((_resolve, reject) => { rejectUndo = reject; }));
+    undo.action();
+    expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('saving');
+    rejectUndo(new Error('nope'));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(toasts.show).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'danger' }));
+    expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('idle');
+    const failed = toasts.show.mock.calls.at(-1)?.[0] as { message: string; actionLabel?: string; action: () => void };
+    expect(failed.message).toBe("Couldn't undo the snooze. It's due at 20:00.");
+    expect(failed.actionLabel).toBe('Try again');
+    failed.action();
+    expect(data.snooze).toHaveBeenLastCalledWith('r1', original);
+    expect(data.snooze).not.toHaveBeenLastCalledWith('r1', until);
   });
 
   it('starts a chat from the ask box and opens it', async () => {

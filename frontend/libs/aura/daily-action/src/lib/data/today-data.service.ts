@@ -641,7 +641,10 @@ export class TodayDataService {
           const updated = await snooze.call(this.remindersApi, reminder.id, until);
           this.rawReminders.update((items) => items.some((item) => item.id === updated.id) ? items.map((item) => item.id === updated.id ? updated : item) : [...items, updated]);
         } catch (error) {
-          this.setReminderError(rowKey, errorStatusOf(error) === 409 ? 'conflict' : 'failed');
+          // Only a 409 goes on the row ("changed somewhere else, refresh"). Any other failure is the
+          // caller's to show (the snooze error line, or the undo toast): a row error of 'failed'
+          // would read "Couldn't mark this done", which is wrong for a snooze.
+          if (errorStatusOf(error) === 409) this.setReminderError(rowKey, 'conflict');
           throw error;
         } finally {
           this.busyReminders.update((current) => removeFrom(current, rowKey));

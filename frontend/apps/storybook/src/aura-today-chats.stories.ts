@@ -16,6 +16,8 @@ import {
  * Stories for slice UI2 (Today cards and the chat pieces that render without a live backend).
  * Every Today card is presentational, so each story only sets inputs. The chat stories use small
  * in-memory stand-ins for ConversationStore and AgentStore. Sample data is invented.
+ * Every story renders inside a `data-story-root` wrapper: apps/aura-web-e2e/src/storybook-a11y.spec.ts
+ * scopes its axe scan to it and lists every export below by story id. Add new exports there too.
  */
 
 const LONG_TEXT = 'A much longer title than usual, to check that the text wraps or truncates cleanly on a narrow phone screen without pushing the buttons off the edge';
@@ -213,7 +215,7 @@ type Story = StoryObj;
 
 /** Wraps a Today card in a page-like column so it renders at a realistic width. */
 const card = (template: string, props: Record<string, unknown> = {}): Story => ({
-  render: () => ({ props, template: `<div style="box-sizing: border-box; max-width: 720px; padding: var(--space-6) var(--space-4); background: var(--canvas); min-height: 100vh;">${template}</div>` }),
+  render: () => ({ props, template: `<div data-story-root style="box-sizing: border-box; max-width: 720px; padding: var(--space-6) var(--space-4); background: var(--canvas); min-height: 100vh;">${template}</div>` }),
 });
 
 // ---------------------------------------------------------------- Today: Ask (TODAY-02)
@@ -380,7 +382,7 @@ export const LiveOffline: Story = { ...card('<aura-today-live-status state="offl
 
 /** The real composer needs a live backend, so the stories project a plain message box in its slot. */
 const welcomeTemplate = `
-  <div style="box-sizing: border-box; padding: 0 var(--space-4); background: var(--canvas); min-height: 100vh;">
+  <div data-story-root style="box-sizing: border-box; padding: 0 var(--space-4); background: var(--canvas); min-height: 100vh;">
     <aura-new-chat-welcome [starterMode]="starterMode">
       <aura-field label="Message" for="story-composer" hideLabel>
         <textarea auraInput id="story-composer" rows="3" placeholder="Message Aura"></textarea>
@@ -408,7 +410,7 @@ export const NewChatStartFails: Story = { ...welcome(newChatStore({ startFails: 
 
 const allChats = (store: ConversationStore, agents: AgentStore = agentStoreFake()): Story => ({
   decorators: [withStores(store, agents)],
-  render: () => ({ template: '<aura-all-chats />' }),
+  render: () => ({ template: '<div data-story-root><aura-all-chats /></div>' }),
 });
 
 export const AllChatsLoading: Story = { ...allChats(allChatsStore({ chats: [], loading: true })), name: 'Chats / All chats / Loading' };

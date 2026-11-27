@@ -64,6 +64,41 @@ describe('ChatComposerComponent', () => {
     expect(button('Send message')?.disabled).toBe(false);
   });
 
+  it('marks the form ready only once sign-in, models and the default assistant have settled', () => {
+    const { el, fixture, conversation, agents } = render();
+    const form = el.querySelector('form') as HTMLFormElement;
+    expect(form.classList.contains('composer-wrap')).toBe(true);
+    expect(form.getAttribute('data-conversation-ready')).toBe('true');
+    expect(form.getAttribute('aria-busy')).toBe('false');
+
+    conversation.store.loading.set(true);
+    agents.loading.set(true);
+    fixture.detectChanges();
+    expect(form.getAttribute('data-conversation-ready')).toBe('false');
+    expect(form.getAttribute('aria-busy')).toBe('true');
+
+    conversation.store.loading.set(false);
+    fixture.detectChanges();
+    expect(form.getAttribute('data-conversation-ready')).toBe('false');
+
+    agents.loading.set(false);
+    fixture.detectChanges();
+    expect(form.getAttribute('data-conversation-ready')).toBe('true');
+    expect(form.getAttribute('aria-busy')).toBe('false');
+
+    // Only a model that can't be picked: still not ready.
+    conversation.store.models.set(conversation.store.models().filter((model) => !model.selectable));
+    fixture.detectChanges();
+    expect(form.getAttribute('data-conversation-ready')).toBe('false');
+  });
+
+  it('keeps the form not ready while signed out', () => {
+    const { el } = render({ authState: 'unauthenticated' });
+    const form = el.querySelector('form.composer-wrap') as HTMLFormElement;
+    expect(form.getAttribute('data-conversation-ready')).toBe('false');
+    expect(form.getAttribute('aria-busy')).toBe('true');
+  });
+
   it('sends on Enter and keeps Shift+Enter for a new line', () => {
     const { box, fixture, conversation } = render({ draft: 'Compare these offers' });
     fixture.detectChanges();
@@ -206,5 +241,92 @@ describe('composer copy helpers', () => {
     expect(addFilesLabel(0, 0)).toBe('Done');
     expect(visionHint('')).toContain('This assistant');
     expect(modelOptionText({ displayName: 'LLaVA 13B', selectable: true, capabilities: ['vision'] })).toBe('LLaVA 13B · can see images');
+  });
+});
+
+describe('ChatComposerComponent drafts, acceptance and message edits', () => {
+  beforeAll(() => { try { getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting()); } catch { /* already set up */ } });
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('keeps a draft typed while Aura is still getting ready, across chat switches', () => {
+    const { el, box, fixture, conversation } = render();
+    conversation.store.loading.set(true);
+    fixture.detectChanges();
+    const form = el.querySelector('form') as HTMLFormElement;
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    expect(box.disabled).toBe(false);
+    type(box, 'Typed before ready');
+    fixture.detectChanges();
+    expect(conversation.store.updateDraft).toHaveBeenCalledWith('Typed before ready');
+    conversation.selected.update((value) => ({ ...value, id: 'conversation-2' }));
+    fixture.detectChanges();
+    expect(box.value).toBe('');
+    conversation.selected.update((value) => ({ ...value, id: 'conversation-1' }));
+    conversation.store.loading.set(false);
+    fixture.detectChanges();
+    expect(form.getAttribute('aria-busy')).toBe('false');
+    expect(box.value).toBe('Typed before ready');
+  });
+
+  it('keeps the message box open while a version loads but holds Chat options', () => {
+    const { box, button, fixture, conversation } = render();
+    conversation.store.selectedBranch.update((branch) => ({ ...branch, loading: true }));
+    fixture.detectChanges();
+    expect(button('Chat options: Home helper')?.disabled).toBe(true);
+    expect(box.disabled).toBe(false);
+    expect(button('Add files')?.disabled).toBe(false);
+    type(box, 'Still drafting');
+    fixture.detectChanges();
+    expect(conversation.store.updateDraft).toHaveBeenCalledWith('Still drafting');
+    expect(box.value).toBe('Still drafting');
+    conversation.store.selectedBranch.update((branch) => ({ ...branch, loading: false }));
+    fixture.detectChanges();
+    expect(button('Chat options: Home helper')?.disabled).toBe(false);
+  });
+
+  it('clears the message and its files only after the store accepts it', () => {
+    const { box, fixture, conversation, attachments } = render({ draft: 'Send this once' }, { documents: [{ id: 'doc-1', filename: 'Rental contract.pdf' }] });
+    const picked = [{ kind: 'document', documentId: 'doc-1' }] as const;
+    attachments.selected.set([...picked]);
+    fixture.detectChanges();
+    vi.mocked(conversation.store.send).mockReturnValueOnce(false);
+    key(box, {});
+    fixture.detectChanges();
+    expect(conversation.store.send).toHaveBeenCalledTimes(1);
+    expect(box.value).toBe('Send this once');
+    expect(attachments.clear).not.toHaveBeenCalled();
+    // Accepted in another chat: this chat's files stay.
+    conversation.store.attachmentAcceptanceConversationId.set('conversation-2');
+    conversation.store.attachmentAcceptanceRevision.set(1);
+    fixture.detectChanges();
+    expect(attachments.clear).not.toHaveBeenCalled();
+    expect(attachments.selected()).toEqual(picked);
+    // Core accepted this chat's message: the store empties the draft and the composer drops the files.
+    conversation.drafts.update((items) => ({ ...items, 'conversation-1': '' }));
+    conversation.store.attachmentAcceptanceConversationId.set('conversation-1');
+    conversation.store.attachmentAcceptanceRevision.set(2);
+    fixture.detectChanges();
+    expect(box.value).toBe('');
+    expect(attachments.clear).toHaveBeenCalledTimes(1);
+    expect(conversation.store.setDraftAttachmentsFor).toHaveBeenCalledWith('conversation-1', []);
+  });
+
+  it('keeps files picked for a message edit out of the chat draft and restores the draft files after', () => {
+    const { fixture, conversation, attachments } = render({}, { documents: [{ id: 'doc-1', filename: 'Rental contract.pdf' }] });
+    const ordinary = [{ kind: 'document', documentId: 'doc-1' }] as const;
+    const branchFiles = [{ kind: 'image', attachmentId: 'branch-y' }] as const;
+    attachments.selected.set([...ordinary]);
+    fixture.detectChanges();
+    expect(conversation.store.attachmentsFor('conversation-1')).toEqual(ordinary);
+    conversation.store.selectedBranch.update((branch) => ({ ...branch, editingMessageId: 't0' }));
+    fixture.detectChanges();
+    attachments.selected.set([...branchFiles]);
+    fixture.detectChanges();
+    expect(conversation.store.attachmentsFor('conversation-1')).toEqual(ordinary);
+    conversation.store.selectedBranch.update((branch) => ({ ...branch, editingMessageId: null }));
+    fixture.detectChanges();
+    expect(attachments.selected()).toEqual(ordinary);
+    expect(conversation.store.attachmentsFor('conversation-1')).toEqual(ordinary);
+    expect(conversation.store.setDraftAttachments).not.toHaveBeenCalledWith(branchFiles);
   });
 });

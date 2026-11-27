@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, Input, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IconComponent } from '@aura/shared/ui';
-import type { ConversationTurn } from '../../conversation-store';
+import type { ConversationTurn, ConversationWebCitation } from '../../conversation-store';
 import { citationLocator, webHost } from './thread-copy';
 
 const VISIBLE_WEB_SOURCES = 5;
@@ -19,7 +19,7 @@ const VISIBLE_WEB_SOURCES = 5;
         <ul class="chips">
           @for (citation of files(); track citation.documentId + ':' + citation.locator; let i = $index) {
             <li>
-              <a class="chip" [routerLink]="['/documents', citation.documentId]" [attr.aria-label]="'Open ' + citation.displayLabel + ', ' + locator(citation)" [title]="citation.displayLabel + ' · ' + locator(citation)">
+              <a class="chip" [routerLink]="['/documents', citation.documentId]" [attr.aria-label]="'Open ' + citation.displayLabel + ', ' + locator(citation)" (click)="focusDestination()" [title]="citation.displayLabel + ' · ' + locator(citation)">
                 <span class="cite" aria-hidden="true">{{ i + 1 }}</span><span class="chip-text">{{ citation.displayLabel }}</span>
               </a>
             </li>
@@ -34,8 +34,9 @@ const VISIBLE_WEB_SOURCES = 5;
           @for (citation of visibleWeb(); track citation.sourceId) {
             <li>
               @if (citation.kind === 'web') {
-                <a class="web-row" [href]="citation.url" target="_blank" rel="noreferrer noopener" [attr.aria-label]="citation.label + ', opens in a new tab'">
+                <a class="web-row" [href]="citation.url" target="_blank" rel="noreferrer noopener" [attr.aria-label]="webLabel(citation)">
                   <span class="web-title">{{ citation.label }}</span>
+                  @if (citation.locator) { <span class="web-locator">{{ citation.locator }}</span> }
                   <span class="web-host">{{ host(citation) }} <aura-icon name="external-link" [size]="12" /></span>
                 </a>
               } @else {
@@ -53,11 +54,11 @@ const VISIBLE_WEB_SOURCES = 5;
       <section class="group" aria-label="Research results">
         <p class="group-label">Research results</p>
         <div class="results">
-          @for (reference of turnValue().taskRefs ?? []; track reference.taskId) {
-            <a class="link-button" [routerLink]="['/tasks', reference.taskId]">Open research</a>
+          @for (reference of turnValue().taskRefs ?? []; track reference.taskId; let i = $index, count = $count) {
+            <a class="link-button" [routerLink]="['/tasks', reference.taskId]" [attr.aria-label]="resultLabel('Open research', i, count)" (click)="focusDestination()">Open research</a>
           }
-          @for (reference of turnValue().artifactRefs ?? []; track reference.artifactId) {
-            <a class="link-button" [routerLink]="['/artifacts', reference.artifactId]">Open report</a>
+          @for (reference of turnValue().artifactRefs ?? []; track reference.artifactId; let i = $index, count = $count) {
+            <a class="link-button" [routerLink]="['/artifacts', reference.artifactId]" [attr.aria-label]="resultLabel('Open report', i, count)" (click)="focusDestination()">Open report</a>
           }
         </div>
       </section>
@@ -77,6 +78,7 @@ const VISIBLE_WEB_SOURCES = 5;
     .web-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); min-height: 32px; padding: var(--space-1) var(--space-2); border-radius: var(--r-sm); color: var(--text); text-decoration: none; font: var(--text-meta); }
     a.web-row:hover { background: var(--surface-subtle); }
     .web-title { overflow-wrap: anywhere; }
+    .web-locator { color: var(--text-muted); }
     .web-host { color: var(--text-muted); display: inline-flex; align-items: center; gap: 4px; }
     .is-gone .web-title { color: var(--text-muted); }
     .results { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -96,4 +98,27 @@ export class ChatSourcesComponent {
   readonly hiddenWeb = computed(() => this.web().length - this.visibleWeb().length);
   readonly locator = citationLocator;
   readonly host = webHost;
+
+  /** Several "Open report" links read the same, so each gets its place in the list (WCAG 2.4.4). Refs carry no title yet. */
+  resultLabel(text: string, index: number, count: number): string | null {
+    return count > 1 ? `${text} ${index + 1} of ${count}` : null;
+  }
+
+  webLabel(citation: ConversationWebCitation): string {
+    if (citation.kind !== 'web') return citation.label;
+    return `${citation.label}${citation.locator ? `, ${citation.locator}` : ''}, opens in a new tab`;
+  }
+
+  /** Route activation can replace the thread before the browser picks a new focus target, so focus the destination heading. */
+  focusDestination(): void {
+    if (typeof document === 'undefined') return;
+    const focus = (): void => {
+      const target = document.getElementById('detail-heading') ?? document.getElementById('main-content');
+      if (!(target instanceof HTMLElement)) return;
+      if (target.id === 'detail-heading') target.tabIndex = -1;
+      target.focus();
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focus);
+    else setTimeout(focus, 0);
+  }
 }

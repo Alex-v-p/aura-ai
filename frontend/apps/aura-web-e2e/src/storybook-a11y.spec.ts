@@ -5,23 +5,6 @@ const storybookBaseUrl = (
   process.env.AURA_WEB_E2E_STORYBOOK_URL ??
   `http://127.0.0.1:${process.env.AURA_WEB_E2E_STORYBOOK_PORT ?? '6300'}`
 ).replace(/\/$/, '');
-const stories = [
-  'empty',
-  'loading',
-  'working',
-  'tool-activity',
-  'interrupted',
-  'recoverable-error',
-  'completed',
-  'archived-recovery',
-  'run-inspector',
-  'attachment-uploading',
-  'attachment-processing',
-  'attachment-failed',
-  'attachment-ready',
-  'attachment-tombstone',
-  'attachment-model-vision',
-] as const;
 const themes = ['light', 'dark'] as const;
 const memoryStories = [
   'records',
@@ -120,22 +103,6 @@ const workflowStories = [
   'reconnecting',
   'mobile-authoring',
 ] as const;
-const todayStories = [
-  'action-center',
-  'calm-empty',
-  'loading',
-  'partial-failure',
-  'permission-denied',
-  'offline',
-  'reconnecting',
-  'unauthenticated',
-  'calendar-connected',
-  'calendar-partial',
-  'calendar-stale',
-  'calendar-rate-limited',
-  'calendar-permission-denied',
-  'calendar-offline',
-] as const;
 const calendarStories = [
   'connected',
   'loading',
@@ -207,64 +174,165 @@ const computedContrast = (locator: import('@playwright/test').Locator): Promise<
     return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
   });
 
-for (const story of todayStories) {
+// These IDs mirror the named exports in apps/storybook/src/aura-today-chats.stories.ts
+// (title 'Aura/Today and chats'). Keep the list explicit: a typo here silently turns
+// accessibility coverage into a 404 page instead of exercising the Today and chat states.
+const todayChatsStories = [
+  'ask-ready',
+  'ask-busy',
+  'ask-error',
+  'ask-offline',
+  'needs-you-loading',
+  'needs-you-empty',
+  'needs-you-error',
+  'needs-you-ready',
+  'needs-you-long',
+  'needs-you-offline',
+  'memory-empty',
+  'memory-error',
+  'memory-ready',
+  'memory-long',
+  'memory-no-source',
+  'reminders-loading',
+  'reminders-empty',
+  'reminders-error',
+  'reminders-ready',
+  'reminders-long',
+  'reminders-stale',
+  'reminders-offline',
+  'pick-up-loading',
+  'pick-up-empty',
+  'pick-up-error',
+  'pick-up-ready',
+  'pick-up-long',
+  'schedule-loading',
+  'schedule-empty',
+  'schedule-error',
+  'schedule-ready',
+  'schedule-long',
+  'schedule-not-connected',
+  'schedule-stale',
+  'briefing-loading',
+  'briefing-empty',
+  'briefing-error',
+  'briefing-ready',
+  'briefing-long',
+  'briefing-scheduled',
+  'briefing-failed',
+  'running-loading',
+  'running-empty',
+  'running-error',
+  'running-ready',
+  'running-long',
+  'live-connected',
+  'live-reconnecting',
+  'live-paused',
+  'live-offline',
+  'new-chat-ready',
+  'new-chat-only-default-assistant',
+  'new-chat-assistants-loading',
+  'new-chat-assistants-error',
+  'new-chat-assistant-turned-off',
+  'new-chat-start-fails',
+  'all-chats-loading',
+  'all-chats-empty',
+  'all-chats-error',
+  'all-chats-ready',
+  'all-chats-long',
+  'all-chats-no-matches',
+  'all-chats-show-archived',
+  'all-chats-partial-error',
+  'all-chats-signed-out',
+] as const;
+type TodayChatsStory = (typeof todayChatsStories)[number];
+// Each story id starts with its group; the group names the component host the story renders
+// and the heading that host must show (null when the piece has no heading of its own).
+const todayChatsHosts: ReadonlyArray<readonly [prefix: string, host: string, heading: string | null]> = [
+  ['ask-', 'aura-today-ask', null],
+  ['needs-you-', 'aura-today-needs-you', 'Needs you'],
+  ['memory-', 'aura-today-memory-suggestion', null],
+  ['reminders-', 'aura-today-reminders', 'Reminders'],
+  ['pick-up-', 'aura-today-pick-up', 'Pick up where you left off'],
+  ['schedule-', 'aura-today-schedule', 'Schedule'],
+  ['briefing-', 'aura-today-briefing', 'Morning briefing'],
+  ['running-', 'aura-today-running', 'Running now'],
+  ['live-', 'aura-today-live-status', null],
+  ['new-chat-', 'aura-new-chat-welcome', 'What can I help with?'],
+  ['all-chats-', 'aura-all-chats', 'Chats'],
+];
+// Copy each state must show, taken from the card templates. A state left out still gets the
+// group heading, the Axe scan and the runtime-error check.
+const todayChatsStateText: Partial<Record<TodayChatsStory, string>> = {
+  'ask-error': "We couldn't start the chat",
+  'needs-you-empty': 'Nothing needs you',
+  'needs-you-error': "We couldn't load what needs you",
+  'memory-error': "Couldn't save your choice. Try again.",
+  'reminders-empty': 'Nothing due today',
+  'reminders-error': "We couldn't load your reminders",
+  'pick-up-empty': 'Start a chat',
+  'pick-up-error': "We couldn't load your recent chats",
+  'schedule-empty': 'Nothing on the calendar today',
+  'schedule-not-connected': 'See your day here',
+  'briefing-error': "We couldn't load your briefing",
+  'running-error': "We couldn't load running tasks",
+  'live-reconnecting': 'Reconnecting…',
+  'live-paused': 'Live updates are paused.',
+  'live-offline': "You're offline.",
+  'all-chats-error': "Couldn't load chats",
+  'all-chats-empty': 'Your chats will appear here',
+  'all-chats-no-matches': 'No chats match these filters',
+  'all-chats-partial-error': "Couldn't update the list",
+  'all-chats-signed-out': 'Your session ended',
+};
+
+for (const story of todayChatsStories) {
   for (const theme of themes) {
-    test(`Today Storybook ${story} is accessible in ${theme} theme`, async ({ page }, testInfo) => {
+    test(`Today and chats Storybook ${story} is accessible in ${theme} theme`, async ({
+      page,
+    }, testInfo) => {
       test.skip(
         testInfo.project.name !== 'desktop',
-        'Today Storybook axe coverage runs once in the desktop project.',
+        'Today and chats Storybook axe coverage runs once in the desktop project.',
       );
+      const group = todayChatsHosts.find(([prefix]) => story.startsWith(prefix));
+      expect(group, `No host is listed for story ${story}`).toBeDefined();
+      const [, host, heading] = group ?? ['', '', null];
       const assertNoRuntimeErrors = watchRuntimeErrors(page);
       await page.goto(
-        `${storybookBaseUrl}/iframe.html?id=aura-today-action-center--${story}&viewMode=story`,
+        `${storybookBaseUrl}/iframe.html?id=aura-today-and-chats--${story}&viewMode=story`,
       );
       // A full matrix can cold-start Storybook's preview bundle. Keep this
       // readiness wait bounded, while leaving the state assertions, Axe scan,
       // and runtime-error checks unchanged.
-      await expect(page.locator('.daily-action').first()).toBeVisible({ timeout: 30_000 });
+      const root = page.locator('[data-story-root]');
+      await expect(root).toBeVisible({ timeout: 30_000 });
+      // Some states (no memory suggestion, live updates connected) render an empty host on purpose.
+      await expect(root.locator(host)).toHaveCount(1);
       await applyAndSettleStoryTheme(page, theme);
-      if (story === 'action-center') {
-        await expect(
-          page.getByRole('heading', { name: 'Needs attention', exact: true }),
-        ).toBeVisible();
-        await expect(page.getByText('Bring the library books back', { exact: true })).toBeVisible();
-      } else if (story === 'calm-empty') {
-        await expect(page.getByText('All clear for now.', { exact: true })).toBeVisible();
-      } else if (story === 'loading') {
-        await expect(
-          page
-            .getByRole('status')
-            .filter({ hasText: /Loading/ })
-            .first(),
-        ).toBeVisible();
-        await expect(page.getByText('All clear for now.', { exact: true })).toHaveCount(0);
-      } else if (story === 'partial-failure') {
-        await expect(
-          page.locator('.section-status').filter({ hasText: /notifications/i }),
-        ).toBeVisible();
-      } else if (story === 'permission-denied') {
-        await expect(
-          page.getByText(/Today access is unavailable|permission/i).first(),
-        ).toBeVisible();
-        await expect(page.getByText('All clear for now.', { exact: true })).toHaveCount(0);
-      } else if (story === 'offline') {
-        await expect(page.getByText(/offline|unavailable/i).first()).toBeVisible();
-      } else if (story === 'reconnecting') {
-        await expect(page.getByText(/out of date|reconnect/i).first()).toBeVisible();
-      } else if (story === 'calendar-connected') {
-        await expect(page.getByRole('heading', { name: 'Calendar agenda' })).toBeVisible();
-        await expect(page.getByText('Planning day', { exact: true })).toBeVisible();
-        await expect(page.getByText(/America\/New_York.*Europe\/Brussels/)).toBeVisible();
-      } else if (story.startsWith('calendar-')) {
-        await expect(page.getByRole('heading', { name: 'Calendar agenda' })).toBeVisible();
-        await expect(
-          page.getByText(/calendar|offline|permission|rate-limited|snapshot/i).first(),
-        ).toBeVisible();
-      } else {
-        await expect(page.getByText(/Sign in to see your private Today view/i)).toBeVisible();
-        await expect(page.getByText('All clear for now.', { exact: true })).toHaveCount(0);
+      if (heading) {
+        await expect(root.getByRole('heading', { name: heading, exact: true })).toBeVisible();
       }
-      const results = await new AxeBuilder({ page }).include('.daily-action').analyze();
+      const stateText = todayChatsStateText[story];
+      if (stateText) await expect(root.getByText(stateText).first()).toBeVisible();
+      if (story.startsWith('ask-')) {
+        await expect(root.getByRole('form', { name: 'Ask Aura' })).toBeVisible();
+      }
+      if (story === 'memory-empty') {
+        await expect(root.getByRole('button', { name: 'Remember', exact: true })).toHaveCount(0);
+      } else if (story.startsWith('memory-')) {
+        await expect(root.getByRole('button', { name: 'Remember', exact: true })).toBeVisible();
+      }
+      if (story === 'memory-error') await expect(root.getByRole('alert')).toBeVisible();
+      if (story === 'live-connected') await expect(root.getByRole('status')).toHaveCount(0);
+      if (story === 'live-paused') {
+        await expect(root.getByRole('button', { name: 'Retry live updates' })).toBeVisible();
+      }
+      if (story === 'all-chats-signed-out') {
+        await expect(root.getByRole('search', { name: 'Search and filter chats' })).toHaveCount(0);
+      } else if (story.startsWith('all-chats-')) {
+        await expect(root.getByRole('search', { name: 'Search and filter chats' })).toBeVisible();
+      }
+      const results = await new AxeBuilder({ page }).include('[data-story-root]').analyze();
       expect(results.violations).toEqual([]);
       assertNoRuntimeErrors();
     });
@@ -316,63 +384,6 @@ for (const story of calendarStories) {
       const results = await new AxeBuilder({ page }).include('.calendar-page').analyze();
       expect(results.violations).toEqual([]);
       assertNoRuntimeErrors();
-    });
-  }
-}
-
-for (const story of stories) {
-  for (const theme of themes) {
-    test(`Storybook ${story} state is accessible in ${theme} theme`, async ({ page }, testInfo) => {
-      test.skip(
-        testInfo.project.name !== 'desktop',
-        'Storybook axe coverage runs once in the desktop project.',
-      );
-      await page.goto(
-        `${storybookBaseUrl}/iframe.html?id=aura-conversation-panel--${story}&viewMode=story`,
-      );
-      await expect(page.locator('aura-conversation-panel')).toBeVisible();
-      await applyAndSettleStoryTheme(page, theme);
-      if (story === 'empty') {
-        await expect(
-          page.getByRole('heading', { name: 'Where would you like to begin?' }),
-        ).toBeVisible();
-        await expect(
-          page.getByText(/Bring a question, an idea, or a half-formed thought\./),
-        ).toBeVisible();
-        await expect(
-          page.getByRole('alert').filter({ hasText: 'Agent setup is unavailable' }),
-        ).toHaveCount(0);
-      }
-      if (story === 'run-inspector') {
-        await expect(page.getByRole('dialog', { name: 'Recent runs' })).toBeVisible();
-      }
-      if (story === 'tool-activity') {
-        await expect(page.getByRole('region', { name: 'Tool activity' })).toBeVisible();
-        await expect(page.getByText('memory.search v1')).toBeVisible();
-        await expect(page.getByText('2 authorized results')).toBeVisible();
-      }
-      if (story === 'attachment-ready') {
-        await expect(page.getByText('inspection.png', { exact: true })).toBeVisible();
-        await expect(page.getByText('grounding.pdf', { exact: true })).toBeVisible();
-        const preview = page.getByRole('button', { name: 'Preview inspection.png' });
-        await expect(preview).toBeVisible();
-        await preview.click();
-        await expect(page.getByRole('dialog', { name: 'inspection.png' })).toBeVisible();
-        await page.getByRole('button', { name: 'Close image preview' }).click();
-        await expect(preview).toBeFocused();
-      }
-      if (story === 'attachment-model-vision') {
-        await expect(page.getByRole('alert')).toContainText(/verified vision model/i);
-      }
-      if (story === 'attachment-tombstone') {
-        await expect(
-          page.getByText('Attachment unavailable is unavailable', { exact: true }),
-        ).toHaveCount(2);
-        await expect(page.getByText('Unavailable', { exact: true })).toHaveCount(2);
-        await expect(page.getByText('application/pdf', { exact: true })).toHaveCount(0);
-      }
-      const results = await new AxeBuilder({ page }).include('aura-conversation-panel').analyze();
-      expect(results.violations).toEqual([]);
     });
   }
 }

@@ -284,42 +284,52 @@ test.describe('Today action center', () => {
   test('merges the read-only calendar agenda without displacing reminder and conversation sections', async ({ page }) => {
     await installTodayFixture(page, { calendarState: 'ready' });
     await page.goto('/today');
-    await expect(page.getByRole('heading', { name: 'Calendar agenda', exact: true })).toBeVisible();
-    await expect(page.getByText('Planning day', { exact: true })).toBeVisible();
-    await expect(page.getByText('Focus block', { exact: true })).toBeVisible();
-    await expect(page.locator('.calendar-agenda .agenda-region').nth(0)).toContainText('Planning day');
-    await expect(page.locator('.calendar-agenda .agenda-region').nth(1)).toContainText('Focus block');
+    const schedule = page.locator('aura-today-schedule');
+    await expect(schedule.getByRole('heading', { name: 'Schedule', exact: true })).toBeVisible();
+    await expect(schedule.getByText('Planning day', { exact: true })).toBeVisible();
+    await expect(schedule.getByText('Focus block', { exact: true })).toBeVisible();
+    // All-day events come first, then timed ones, each in its own list.
+    await expect(schedule.locator('.group-label')).toHaveText(['All day', 'Timed']);
+    await expect(schedule.getByRole('list').nth(0)).toContainText('Planning day');
+    await expect(schedule.getByRole('list').nth(1)).toContainText('Focus block');
     await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
     await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Calendar · timed/)).toBeVisible();
-    const results = await new AxeBuilder({ page }).include('.calendar-agenda').analyze();
+    const results = await new AxeBuilder({ page }).include('aura-today-schedule').analyze();
     expect(results.violations).toEqual([]);
   });
 
   test('keeps calendar partial and unavailable recovery local to the agenda', async ({ page }) => {
     await installTodayFixture(page, { calendarState: 'partial' });
     await page.goto('/today');
-    await page.locator('.calendar-agenda').getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.locator('.calendar-agenda')).toContainText(/Some calendars could not be read|Some calendar events could not be loaded/i);
+    const schedule = page.locator('aura-today-schedule');
+    await expect(schedule).toContainText(/Some events couldn.t be loaded/i);
+    await schedule.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(schedule).toContainText(/Some events couldn.t be loaded/i);
+    await expect(schedule.getByText('Planning day', { exact: true })).toBeVisible();
     await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
 
     await page.unroute('**/api/v1/**');
     await installTodayFixture(page, { calendarState: 'stale' });
     await page.goto('/today');
-    await page.locator('.calendar-agenda').getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.locator('.calendar-agenda')).toContainText(/temporarily unavailable/i);
+    await expect(schedule).toContainText(/Calendar isn.t available right now/i);
+    await schedule.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(schedule).toContainText(/Calendar isn.t available right now/i);
     await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
   });
 
   test('renders multi-day events and server conflicts by composite calendar identity', async ({ page }) => {
     await installTodayFixture(page, { calendarState: 'ready', calendarComplex: true });
     await page.goto('/today');
-    await expect(page.getByText('Team offsite', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Calendar · all day · multi-day/)).toBeVisible();
-    await expect(page.getByText(/Conflicts with .*\(same time\)/)).toHaveCount(2);
-    await expect(page.getByText(/Conflicts with .*\(contains\)/)).toBeVisible();
-    await expect(page.locator('.calendar-agenda .agenda-region').nth(0)).toContainText('Team offsite');
-    await expect(page.locator('.calendar-agenda .agenda-region').nth(1)).toContainText('Focus block');
+    const schedule = page.locator('aura-today-schedule');
+    await expect(schedule.getByText('Team offsite', { exact: true })).toBeVisible();
+    await expect(schedule.getByText(/· multi-day/)).toBeVisible();
+    // Two timed events share the id "shared-event"/"Focus block" title but live in different calendars:
+    // each gets only its own server-returned conflict.
+    await expect(schedule.getByText('Focus block', { exact: true })).toHaveCount(2);
+    await expect(schedule.getByText('Overlaps with "Team offsite" (same time)', { exact: true })).toHaveCount(1);
+    await expect(schedule.getByText('Overlaps with "Planning day" (during it)', { exact: true })).toHaveCount(1);
+    await expect(schedule.getByRole('list').nth(0)).toContainText('Team offsite');
+    await expect(schedule.getByRole('list').nth(1)).toContainText('Focus block');
   });
 
   test('keeps long calendar titles readable on mobile at 200 percent zoom', async ({ page }, testInfo) => {
@@ -327,25 +337,31 @@ test.describe('Today action center', () => {
     await installTodayFixture(page, { calendarState: 'ready', calendarLongTitle: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/today');
-    await expect(page.getByText(/A deliberately long multi-day planning title/)).toBeVisible();
+    const schedule = page.locator('aura-today-schedule');
+    await expect(schedule.getByText(/A deliberately long multi-day planning title/)).toBeVisible();
     await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    await expect(page.getByText(/Calendar · all day · multi-day/)).toBeVisible();
+    await expect(schedule.getByText(/· multi-day/)).toBeVisible();
   });
 
   for (const state of ['disconnected', 'rate-limited', 'permission-denied', 'offline'] as const) {
     test(`keeps Today useful when calendar is ${state}`, async ({ page }) => {
       await installTodayFixture(page, { calendarState: state });
       await page.goto('/today');
-      await expect(page.locator('.calendar-agenda')).toContainText(/calendar|offline|permission|rate-limited/i);
+      const schedule = page.locator('aura-today-schedule');
+      await expect(schedule.getByRole('heading', { name: 'Schedule', exact: true })).toBeVisible();
+      await expect(schedule).toContainText(/calendar|offline|slow down/i);
       await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
       await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
       if (state === 'permission-denied') {
-        await expect(page.locator('.calendar-agenda')).toContainText(/permission(?: was)? denied/i);
+        await expect(schedule).toContainText(/isn.t allowed to read this calendar/i);
         await expect(page.getByText('Planning day', { exact: true })).toHaveCount(0);
         await expect(page.getByText('Focus block', { exact: true })).toHaveCount(0);
       }
-      await expect(page.locator('.action-card')).toHaveCount(5);
+      if (state === 'rate-limited') await expect(schedule).toContainText(/slow down/i);
+      // The rest of Today still renders next to the calendar problem.
+      await expect(page.locator('aura-today-reminders')).toBeVisible();
+      await expect(page.locator('aura-today-pick-up')).toBeVisible();
     });
   }
 
