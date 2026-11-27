@@ -65,6 +65,7 @@ from aura_core.domains.automation.reminders.public import (
 )
 from aura_core.domains.governance.audit.public import SqlAuditRepository
 from aura_core.domains.governance.identity.public import SqlIdentityRepository
+from aura_core.platform.clock import utc_now
 from aura_core.platform.outbox import SqlOutboxRepository, make_aggregate_command
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
 
@@ -73,10 +74,6 @@ SCHEDULER_COMPONENT = "aura.automation.reminder_scheduler"
 _BULK_COMMAND_TARGET = UUID(int=0)
 _notification = notification_from_row
 _replay = replay_from_row
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _owner(issuer: str, subject: str) -> tuple[str, str]:
@@ -248,7 +245,7 @@ class MemoryNotificationRepository:
         metrics: MetadataMetrics | None = None,
     ) -> None:
         self.reminder_repository = reminder_repository
-        self._clock = clock or _now
+        self._clock = clock or utc_now
         self.metrics = metrics
         self._items: dict[UUID, Notification] = {}
         self._events: list[NotificationReplayEvent] = []
@@ -694,7 +691,7 @@ class SqlNotificationRepository:
     ) -> None:
         self.sessions = sessions
         self.metrics = metrics
-        self._clock = clock or _now
+        self._clock = clock or utc_now
         self._outbox = SqlOutboxRepository()
         self._audit = SqlAuditRepository()
         self._identities = SqlIdentityRepository()

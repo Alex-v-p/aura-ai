@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workflow details, phone</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.aura .tabs{overflow-y:hidden}
+.wf2-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.wf2-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;min-height:24px}
+.wf2-crumb svg{width:14px;height:14px}
+.aura .details summary svg{width:16px;height:16px;flex:0 0 16px}
+.wf2-opt > svg{width:18px;height:18px}
+.wf2-steps{display:flex;flex-direction:column;list-style:none;margin:0;padding:0}
+.wf2-step{display:grid;grid-template-columns:32px minmax(0,1fr);gap:14px;position:relative;padding-bottom:12px}
+.wf2-step::before{content:'';position:absolute;left:15px;top:34px;bottom:0;width:2px;background:var(--border)}
+.wf2-step:last-child::before{display:none}
+.wf2-n{width:32px;height:32px;border-radius:999px;background:var(--surface-sunken);color:var(--text);font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border)}
+.wf2-n svg{width:16px;height:16px}
+.wf2-n.ok{background:var(--success-surface);color:var(--success-text);border-color:transparent}
+.wf2-n.warn{background:var(--warning-surface);color:var(--warning-text);border-color:transparent}
+.wf2-n.bad{background:var(--danger-surface);color:var(--danger-text);border-color:transparent}
+.wf2-n.info{background:var(--info-surface);color:var(--info-text);border-color:transparent}
+.wf2-n.on{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.wf2-step .card{padding:16px 18px}
+.wf2-step .card.is-edit{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.wf2-step .card.is-err{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.wf2-kind{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text-muted)}
+.wf2-kind svg{width:14px;height:14px}
+.wf2-meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--text-muted);margin-top:10px}
+.wf2-meta b{color:var(--text);font-weight:600}
+.wf2-addstep{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px dashed var(--control-border);border-radius:var(--r-md);padding:12px 14px;margin-left:46px;background:var(--surface)}
+.wf2-inrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:12px;align-items:end;padding:12px 0;border-top:1px solid var(--border)}
+.wf2-inrow:first-of-type{border-top:0}
+.wf2-run{padding:14px 0;border-top:1px solid var(--border)}
+.wf2-run:first-of-type{border-top:0;padding-top:4px}
+.wf2-ts{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-left:4px}
+.wf2-ts > div{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;font-size:13px;align-items:start}
+.wf2-ts svg{width:16px;height:16px;margin-top:2px}
+.wf2-ok{color:var(--success)}.wf2-bad{color:var(--danger)}.wf2-warn{color:var(--warning)}.wf2-mut{color:var(--text-muted)}.wf2-inf{color:var(--info)}
+.wf2-err{color:var(--danger-text);font-size:13px;font-weight:600;display:flex;gap:6px;align-items:flex-start}
+.wf2-err svg{width:16px;height:16px;flex:0 0 16px;margin-top:2px}
+.aura .input.is-err{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.aura .input.focus{outline:2px solid var(--focus);outline-offset:2px}
+.aura .input[disabled],.aura .btn[disabled],.aura .btn[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+.wf2-count{font-size:12px;color:var(--text-muted);text-align:right}
+.wf2-stage{position:relative}
+.wf2-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:5}
+.dark .wf2-scrim{background:rgb(0 0 0 / .62)}
+.wf2-dlg{position:absolute;z-index:6;left:50%;top:88px;transform:translateX(-50%);width:480px;max-width:calc(100% - 32px);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);display:flex;flex-direction:column;text-align:left}
+.wf2-dlg.form{width:600px}
+.wf2-dlg.static{position:static;transform:none;width:480px;max-width:100%}
+.wf2-dlg.static.form{width:600px}
+.wf2-dlg-h{padding:22px 24px 0;display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.wf2-dlg-h h2{font-size:20px;font-weight:700;line-height:1.3}
+.wf2-dlg-b{padding:12px 24px 6px;display:flex;flex-direction:column;gap:14px;font-size:14px}
+.wf2-dlg-f{padding:16px 24px 22px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.wf2-sheet{position:absolute;z-index:6;top:0;right:0;bottom:0;width:440px;background:var(--surface-raised);border-left:1px solid var(--border);box-shadow:var(--shadow-md);display:flex;flex-direction:column}
+.wf2-band{padding:40px;background:rgb(20 14 17 / .48);border-radius:var(--r-lg)}
+.dark .wf2-band{background:rgb(0 0 0 / .62)}
+.wf2-menu{position:absolute;z-index:6;width:250px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.wf2-menu.static{position:static}
+.wf2-menu button{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;background:none;border-radius:6px;font:inherit;font-size:14px;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.wf2-menu button svg{width:16px;height:16px;flex:0 0 16px;color:var(--text-muted)}
+.wf2-menu button.hl{background:var(--surface-subtle);outline:2px solid var(--focus);outline-offset:-2px}
+.wf2-menu button[disabled]{color:var(--text-muted);cursor:not-allowed}
+.wf2-menu button .sub{margin-left:auto;font-size:12px;color:var(--text-muted)}
+.wf2-menu .sep{height:1px;background:var(--border);margin:4px 0}
+.wf2-menu .dng,.wf2-menu .dng svg{color:var(--danger-text)}
+.wf2-opt{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);font:inherit;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.wf2-opt:hover{border-color:var(--control-border)}
+.wf2-opt[disabled]{background:var(--surface-subtle);color:var(--text-muted);cursor:not-allowed}
+.wf2-opt b{display:block;font-size:14px}
+.wf2-opt span.s{display:block;font-size:13px;color:var(--text-muted)}
+.wf2-radio{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;align-items:start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface)}
+.wf2-radio input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--accent)}
+.wf2-radio.on{border-color:var(--accent);background:var(--accent-subtle)}
+.wf2-radio b{display:block;font-size:14px;color:var(--text)}
+.wf2-radio span{font-size:13px;color:var(--text-muted)}
+.wf2-lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em;text-transform:uppercase}
+.wf2-sum{display:flex;flex-direction:column;gap:0;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.wf2-sum > div{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:10px 12px;border-top:1px solid var(--border);font-size:14px;align-items:start}
+.wf2-sum > div:first-child{border-top:0}
+.wf2-sum .k{width:24px;height:24px;border-radius:999px;background:var(--surface-sunken);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.wf2-result{background:var(--surface-subtle);border-radius:var(--r-sm);padding:12px 14px;font-size:14px;color:var(--text)}
+.wf2-tl .wf2-step .card{padding:14px 16px}
+.wf2-toast-wrap{position:absolute;z-index:7;left:50%;bottom:28px;transform:translateX(-50%)}
+.wf2-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wf2-pnav{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.wf2-pnav .btn{min-height:44px}
+.wf2-dots{display:flex;gap:6px;justify-content:center}
+.wf2-dots span{width:8px;height:8px;border-radius:999px;background:var(--border)}
+.wf2-dots span.on{background:var(--accent)}
+.wf2-tip{position:absolute;z-index:6;background:var(--text);color:var(--canvas);font-size:13px;padding:8px 10px;border-radius:8px;box-shadow:var(--shadow-md);width:240px}
+@container (max-width: 760px){
+ .wf2-grid{grid-template-columns:minmax(0,1fr)}
+ .wf2-inrow{grid-template-columns:minmax(0,1fr)}
+ .wf2-addstep{margin-left:0}
+ .ph .actions{width:100%}
+ .ph .actions .btn.secondary.keep{display:inline-flex}
+ .wf2-step .card .btn{min-height:44px}
+ .wf2-dlg,.wf2-dlg.form{top:auto;bottom:0;left:0;right:0;transform:none;width:auto;max-width:none;border-radius:var(--r-xl) var(--r-xl) 0 0}
+ .wf2-dlg.static,.wf2-dlg.static.form{width:auto;max-width:100%;border-radius:var(--r-xl)}
+ .wf2-dlg-f .btn{flex:1 1 100%;min-height:44px}
+ .wf2-sheet{width:100%}
+}
+/* states + flows boards */
+.wf2-sb{max-width:1200px;margin:0 auto;padding:48px 40px;display:flex;flex-direction:column;gap:32px}
+.wf2-grp{display:flex;flex-direction:column;gap:18px}
+.wf2-grp > h2{font-size:22px;font-weight:700;padding-top:8px;border-top:2px solid var(--border)}
+.wf2-cell{display:flex;flex-direction:column;gap:8px}
+.wf2-cell > h3{font-size:15px;font-weight:650}
+.wf2-cell > p.n{font-size:13px;color:var(--text-muted);max-width:90ch}
+.wf2-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.wf2-pair > .aura{container-type:normal;border-radius:16px;padding:20px;border:1px solid var(--border);background:var(--canvas);display:flex;flex-direction:column;gap:12px;position:relative;min-width:0}
+.wf2-pair > .aura > .tag{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.wf2-flow td:first-child{width:36%;font-weight:600}
+.wf2-flow td{font-size:14px;vertical-align:top}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="app wf2-stage">
+<main class="main">
+  <header class="topbar mbar">
+    <button class="iconbtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="brand" style="padding: 0; font-size: 17px"><span class="brand-mark" style="width: 24px; height: 24px; font-size: 13px" aria-hidden="true">✦</span>Aura</span>
+    <span class="spacer"></span>
+    <button class="iconbtn" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span class="dot">2</span></button>
+    <button class="iconbtn" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="page">
+    <div class="col" style="gap: 10px">
+      <a class="wf2-crumb" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All workflows</a>
+      <div class="row wrap" style="gap: 8px"><h1 style="font-size: 22px; font-weight: 700">Friday wrap-up</h1><span class="pill ok">Active</span><span class="pill warn">Unsaved changes</span></div>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Workflow sections"><a class="tab" role="tab" aria-selected="false" href="W2WfEditorPhone.dc.html">Steps</a><a class="tab" role="tab" aria-selected="false" href="#">Run inputs</a><a class="tab" role="tab" aria-selected="false" href="#">Runs</a><a class="tab on" role="tab" aria-selected="true" href="#">Details</a></div>
+    <section class="col" style="gap: 14px" aria-labelledby="p-det">
+      <h2 id="p-det" class="wf2-sr">Details</h2>
+      <div class="card col" style="gap: 12px">
+        <div class="field"><label for="p-name">Name</label><input class="input" id="p-name" value="Friday wrap-up" style="height: 44px"></div>
+        <p class="small muted">Save draft keeps your changes without using them. Save and use makes them the version that runs.</p>
+      </div>
+      <details class="details" open>
+        <summary style="min-height: 44px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary>
+        <div class="db col" style="gap: 14px">
+          <dl class="kv">
+            <dt>Workflow id</dt><dd class="mono">wf_3c9a1e70</dd>
+            <dt>Saved version</dt><dd>Version 4 · <span class="mono">rev_8f21d4b2</span> · saved 20 Nov</dd>
+            <dt>Draft</dt><dd>Version 5 · draft saved today 15:40 · newer changes not saved yet</dd>
+          </dl>
+          <a class="btn ghost" href="W2WfVersions.dc.html" style="min-height: 44px; justify-content: flex-start">See earlier versions (3)</a>
+          <div class="col" style="gap: 8px">
+            <p style="color: var(--text); font-weight: 600">Stop or delete</p>
+            <button class="btn secondary" type="button" style="min-height: 44px">Discard draft</button>
+            <button class="btn secondary" type="button" style="min-height: 44px">Stop this workflow for good</button>
+            <button class="btn secondary" type="button" style="min-height: 44px">Delete saved version 4</button>
+            <p class="small">Each run can also be cleared from its run page under Runs. Aura asks you to confirm each one.</p>
+          </div>
+        </div>
+      </details>
+    </section>
+  </div>
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px; background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: 8px">
+    <button class="btn secondary" type="button" aria-label="Run now" title="Run now" style="width: 44px; min-height: 44px; padding: 0; flex: none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button>
+    <button class="btn secondary" type="button" style="flex: 1; min-height: 44px">Save draft</button>
+    <button class="btn primary" type="button" style="flex: 1; min-height: 44px">Save and use</button>
+  </div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":375,"height":1068}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

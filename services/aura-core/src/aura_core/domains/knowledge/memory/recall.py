@@ -8,6 +8,7 @@ assembler as an explicitly untrusted component.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -27,7 +28,9 @@ from aura_core.domains.knowledge.memory.public import (
     MemoryScopeType,
 )
 from aura_core.domains.knowledge.memory.repository_ports import MemoryRepository
+from aura_core.platform.logging import best_effort, log_swallowed
 
+LOGGER = logging.getLogger(__name__)
 RRF_K = 60
 RETRIEVAL_VERSION = "memory-retrieval-v2"
 
@@ -352,11 +355,9 @@ class MemoryRecallService:
             recall_mode=recall_mode or request.policy.recall_mode.value,
             gate_outcome=gate_outcome,
         )
-        try:
+        # Telemetry is advisory and must never affect conversational recall.
+        with best_effort(LOGGER, "memory.recall.telemetry"):
             self.telemetry.record(event)
-        except Exception:
-            # Telemetry is advisory and must never affect conversational recall.
-            return
 
     @staticmethod
     def _raise_for_tool_search(
@@ -425,6 +426,7 @@ class MemoryRecallService:
                 self._raise_for_tool_search(
                     request, "active_embedding_generation_unavailable", exc
                 )
+                log_swallowed(LOGGER, "memory.recall.active_generation", exc)
                 return MemoryRecallResult(
                     (),
                     False,
@@ -471,6 +473,7 @@ class MemoryRecallService:
                     generation_id=str(generation.id),
                 )
                 self._raise_for_tool_search(request, "query_embedding_unavailable", exc)
+                log_swallowed(LOGGER, "memory.recall.query_embedding", exc)
                 return MemoryRecallResult(
                     (), False, True, "query_embedding_unavailable", None, request.policy.id
                 )
@@ -571,6 +574,7 @@ class MemoryRecallService:
                 generation_id=str(generation.id),
             )
             self._raise_for_tool_search(request, "retrieval_unavailable", exc)
+            log_swallowed(LOGGER, "memory.recall.primary_search", exc)
             return MemoryRecallResult(
                 (), False, True, "retrieval_unavailable", generation.id, request.policy.id
             )
@@ -604,6 +608,7 @@ class MemoryRecallService:
                         fallback_error = type(exc).__name__
                         fallback_outcome = "error"
                         self._raise_for_tool_search(request, "fallback_unavailable", exc)
+                        log_swallowed(LOGGER, "memory.recall.fallback_search", exc)
                 if fallback_outcome != "error":
                     candidates = self._merge(candidates, fallback_candidates)
             self._emit(

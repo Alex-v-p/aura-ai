@@ -58,9 +58,12 @@
         "operationId": "completeLogin",
         "tags": ["Authentication"],
         "security": [],
+        "description": "OIDC redirect target. A successful authorization response carries code and state. An OIDC error response carries error, optional error_description, and state with no code; it fails closed with a fixed problem message, consumes the pending login state when the state and browser binding match, never echoes error_description, and never issues a session. A callback with neither code nor error is rejected with 400. Every failed callback clears the single-use login-binding cookie.",
         "parameters": [
-          { "name": "code", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1 } },
-          { "name": "state", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          { "name": "code", "in": "query", "required": false, "description": "Authorization code from a successful OIDC authorization response. Absent on an error response.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "state", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "error", "in": "query", "required": false, "description": "OIDC or OAuth 2.0 authorization error code, such as access_denied. Takes precedence over code when both are present.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "error_description", "in": "query", "required": false, "description": "Provider-supplied human-readable text. Ignored by Aura and never echoed, logged, or measured.", "schema": { "type": "string" } }
         ],
         "responses": {
           "302": { "description": "Session established and redirected to the validated same-origin return path", "headers": { "Location": { "required": true, "schema": { "type": "string" } }, "Set-Cookie": { "schema": { "type": "string" } } } },

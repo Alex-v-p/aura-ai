@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inbox, workflow update</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.w2i-split{display:flex;flex:1 1 auto;min-height:0;align-items:stretch;position:relative}
+.w2i-split > .page{flex:1 1 auto;min-width:0;padding:28px 24px 48px}
+.w2i-h{display:flex;flex-direction:column;gap:16px}
+.aura .tabs{overflow-y:hidden}
+.w2i-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 7px;border-radius:999px;background:var(--surface-sunken);color:var(--text-muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.aura a.tab{color:var(--text-muted)}
+.aura a.tab.on{color:var(--text)}
+.tab.on .w2i-n{background:var(--accent-subtle);color:var(--accent-text)}
+.w2i-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.w2i-day{font-size:13px;font-weight:650;color:var(--text-muted);margin:4px 0 -4px}
+.w2i-row{align-items:center}
+.w2i-row .w2i-rl{display:flex;flex-direction:column;color:var(--text);min-width:0;flex:1 1 auto}
+.w2i-row .w2i-rl:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.w2i-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2i-row.sel{background:var(--accent-subtle)}
+.w2i-row.sel{box-shadow:inset 3px 0 0 var(--accent)}
+.w2i-row.read .t{font-weight:500;color:var(--text-muted)}
+.w2i-unread{width:8px;height:8px;flex:0 0 8px;border-radius:999px;background:var(--accent)}
+.w2i-gap{width:8px;flex:0 0 8px}
+.w2i-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--text-muted)}
+.w2i-out{font-size:13px;color:var(--text-muted);white-space:nowrap}
+.w2i-out b{font-weight:600;color:var(--text)}
+.w2i-dl{font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--text-muted)}
+.w2i-dt{font-size:19px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.w2i-what{display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:var(--r-md);background:var(--surface-subtle);border:1px solid var(--border)}
+.w2i-quote{font-size:16px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.w2i-when{display:flex;align-items:center;gap:8px;font-size:14px}
+.w2i-when svg{width:16px;height:16px;color:var(--text-muted)}
+.w2i-acts{display:flex;gap:8px}
+.w2i-acts .btn{flex:1 1 0}
+.w2i-link{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.w2i-link svg{width:16px;height:16px}
+.details summary svg{width:16px;height:16px}
+.w2i-adv dl{grid-template-columns:110px minmax(0,1fr);font-size:13px}
+.w2i-adv dd{overflow-wrap:anywhere}
+.w2i-adv .mono{font-size:12px}
+.w2i-cp{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--text-muted);vertical-align:middle;cursor:pointer}
+.w2i-cp svg{width:14px;height:14px}
+.w2i-final{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-md);background:var(--surface-sunken);font-size:14px}
+.w2i-final svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px;color:var(--text-muted)}
+.w2i-steps{display:flex;flex-direction:column;gap:0;font-size:14px}
+.w2i-step{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:6px 0}
+.w2i-step i{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:12px;font-weight:700;background:var(--surface-sunken);color:var(--text-muted)}
+.w2i-step.done i{background:var(--success-surface);color:var(--success-text)}
+.w2i-step.now i{background:var(--warning-surface);color:var(--warning-text)}
+.w2i-step i svg{width:14px;height:14px}
+.w2i-step b{font-weight:600}
+.w2i-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:2}
+.dark .w2i-scrim{background:rgb(0 0 0 / .62)}
+.w2i-menu{position:absolute;z-index:3;min-width:236px;max-width:280px;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:6px;display:flex;flex-direction:column}
+.w2i-menu button,.w2i-menu a{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 12px;border:0;background:none;border-radius:var(--r-sm);font:inherit;font-size:14px;font-weight:500;color:var(--text);text-align:left;cursor:pointer}
+.w2i-menu button:hover,.w2i-menu .hv{background:var(--surface-subtle)}
+.w2i-menu svg{width:16px;height:16px;color:var(--text-muted)}
+.w2i-menu hr{border:0;border-top:1px solid var(--border);margin:6px 0}
+.w2i-menu .note{font-size:12px;color:var(--text-muted);padding:4px 12px 6px}
+.w2i-lift{position:relative;z-index:3;background:var(--surface)}
+.w2i-toastwrap{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:4}
+.w2i-sheetback{display:none}
+.w2i-mstat{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+@container (max-width: 760px){
+ .w2i-split > .page{padding:20px 16px 88px}
+ .w2i-row.sel{background:transparent;box-shadow:none}
+ .w2i-row > .pill,.w2i-row > .w2i-out,.w2i-row > .btn{display:none}
+ .w2i-mstat{display:flex}
+ .w2i-tabs-m{margin:0 -16px;padding:0 16px;mask-image:linear-gradient(90deg,#000 85%,transparent)}
+ .w2i-sheet .drawer{display:flex;width:auto;flex:1 1 auto;border-left:0}
+ .w2i-sheet .w2i-split > .page,.w2i-sheet .mbar{display:none}
+ .w2i-sheet .app{min-height:812px}
+ .w2i-sheet .drawer-h{padding:10px 8px}
+ .w2i-sheet .drawer-b{padding:16px 16px 32px}
+ .w2i-sheet .w2i-sheetback{display:inline-flex}
+ .w2i-sheet .w2i-xclose{display:none}
+ .w2i-sheet .w2i-acts{position:sticky;bottom:0}
+ .w2i-sheet .w2i-acts .btn{height:44px}
+ .w2i-sheet .drawer-b .btn{height:44px}
+ .w2i-h .ph .actions .btn.secondary{display:inline-flex}
+}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="app" style="min-height: 860px">
+<nav class="side" aria-label="Main">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span>Aura</a>
+  <a class="btn primary" href="#" style="margin: 0 2px 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Today</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Chats</a>
+  <div class="recent" aria-label="Recent chats">
+    <a href="#" style="padding-left: 38px">Energy contract comparison</a>
+    <a href="#" style="padding-left: 38px">Plan for the garden shed</a>
+    <a href="#" style="padding-left: 38px">Summarise the board minutes</a>
+    <a href="#" style="padding-left: 38px">Birthday gift ideas for Sam</a>
+    <a href="#" style="padding-left: 38px; color: var(--text-muted)">All chats</a>
+  </div>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Library</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Automations</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Assistants</a>
+  <a class="nav on" href="#" aria-current="page" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox<span class="count">2</span></a>
+  <div class="side-foot">
+    <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    <a class="nav" href="#"><span class="avatar" style="width: 24px; height: 24px; font-size: 11px">O</span>Owner<span class="hint">Theme: automatic</span></a>
+  </div>
+</nav>
+<main class="main">
+  <header class="topbar mbar">
+    <button class="iconbtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="brand" style="padding: 0; font-size: 17px"><span class="brand-mark" style="width: 24px; height: 24px; font-size: 13px" aria-hidden="true">✦</span>Aura</span>
+    <span class="spacer"></span>
+    <button class="iconbtn" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span class="dot">2</span></button>
+    <button class="iconbtn" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="w2i-split">
+  <div class="page">
+    <div class="w2i-h">
+      <div class="ph">
+        <div><h1>Inbox</h1><p>What's waiting for your OK, and what Aura has been up to.</p></div>
+        <div class="actions"><button class="btn secondary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>Mark all as read <span class="new">NEW</span></button></div>
+      </div>
+      <nav class="tabs w2i-tabs-m" aria-label="Inbox sections"><a class="tab" href="#">Needs you <span class="w2i-n">2</span></a><a class="tab on" href="#" aria-current="page">Updates <span class="w2i-n">3</span></a><a class="tab" href="#" title="Work Aura is doing in the background">Tasks<span class="sr-only">, work Aura is doing in the background</span></a></nav>
+    </div>
+    <div class="w2i-bar"><div class="chips" role="group" aria-label="Show updates"><button class="chip on" type="button" aria-pressed="true">Unread <span class="num">3</span></button><button class="chip" type="button" aria-pressed="false">All</button></div><span class="small muted">Opening an update marks it as read; it leaves Unread when you close it</span></div>
+    <h2 class="w2i-day">Today</h2>
+      <div class="list" aria-label="Unread today">
+        <div class="li w2i-row">
+          <span class="w2i-unread" aria-hidden="true"></span>
+          <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
+          <a class="w2i-rl" href="#"><span class="sr-only">Unread. </span><span class="t w2i-trunc">Call the plumber about the boiler</span><span class="s">Reminder · due 16:00</span><span class="w2i-mstat" aria-hidden="true"><span class="pill accent">Unread</span></span></a>
+          <button class="btn ghost sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Mark as read</button>
+          <button class="more" type="button" aria-label="More actions for Call the plumber about the boiler"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div>
+        <div class="li w2i-row read sel">
+          <span class="w2i-gap" aria-hidden="true"></span>
+          <div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></div>
+          <a class="w2i-rl" href="#"><span class="sr-only">Read. </span><span class="t w2i-trunc">“Friday wrap-up” has an update</span><span class="s">Workflow · step 4 finished · 15:12</span><span class="w2i-mstat" aria-hidden="true"><span class="pill neutral plain">Read</span></span></a>
+          <span class="pill neutral plain">Read</span>
+          <button class="more" type="button" aria-label="More actions for Friday wrap-up has an update"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div>
+        <div class="li w2i-row">
+          <span class="w2i-unread" aria-hidden="true"></span>
+          <div class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
+          <a class="w2i-rl" href="#"><span class="sr-only">Unread. </span><span class="t w2i-trunc">Renew the parking permit</span><span class="s">Reminder · due 09:00</span><span class="w2i-mstat" aria-hidden="true"><span class="pill accent">Unread</span></span></a>
+          <button class="btn ghost sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Mark as read</button>
+          <button class="more" type="button" aria-label="More actions for Renew the parking permit"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div>
+        <div class="li w2i-row">
+          <span class="w2i-unread" aria-hidden="true"></span>
+          <div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8M15 18h-5M10 6h8v4h-8z"/></svg></div>
+          <a class="w2i-rl" href="#"><span class="sr-only">Unread. </span><span class="t w2i-trunc">Your morning briefing is ready</span><span class="s">Briefing · 07:30</span><span class="w2i-mstat" aria-hidden="true"><span class="pill accent">Unread</span></span></a>
+          <button class="btn ghost sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Mark as read</button>
+          <button class="more" type="button" aria-label="More actions for Your morning briefing is ready"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div>
+      </div>
+  </div>
+  <aside class="drawer" aria-labelledby="dr-h">
+    <div class="drawer-h">
+      <button class="btn ghost sm w2i-sheetback" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Updates</button>
+      <span class="w2i-dl">WORKFLOW</span>
+      <button class="more w2i-xclose" type="button" aria-label="Close update"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="drawer-b">
+      <div class="col" style="gap: 8px">
+        <div class="row" style="gap: 8px"><span class="pill neutral">Read</span><span class="tiny muted">Marked as read when you opened it</span></div>
+        <h2 id="dr-h" class="w2i-dt">“Friday wrap-up” has an update</h2>
+        <p class="small muted">Delivered today at 15:12</p>
+      </div>
+      <section class="w2i-what" aria-labelledby="what-h">
+        <h3 id="what-h" class="w2i-dl">WORKFLOW STEP</h3>
+        <p class="w2i-quote">Step 4 finished: Aura sent you an update</p>
+        <p class="small">The run that started today at 15:00 is done.</p>
+      </section>
+      <p class="w2i-final"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>To keep things private, this update doesn't show what the workflow read or wrote. Open the run to see each step.</span></p>
+      <button class="btn primary" type="button" style="width: 100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>View run</button>
+      <details class="details w2i-adv">
+        <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Advanced</summary>
+        <div class="db"><dl class="kv">
+          <dt>Update ID</dt><dd><span class="mono">c41a9e05-6b3d-4a71-9f28-d7e5b0c38e27</span><button class="w2i-cp" type="button" aria-label="Copy update ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd>
+          <dt>Workflow ID</dt><dd><span class="mono">4c0e7b52-91d8-4e3a-b6f0-58c2d7e3a19f</span><button class="w2i-cp" type="button" aria-label="Copy workflow ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd><dt>Run ID</dt><dd><span class="mono">b6f8d1a4-3c27-4f9e-a05b-7e19c8d45e02</span><button class="w2i-cp" type="button" aria-label="Copy run ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd><dt>Step</dt><dd>4</dd>
+          <dt>Result ID</dt><dd><span class="mono">93d0a6e8-5f41-4b2c-8d97-c3e05b2a1f6c</span><button class="w2i-cp" type="button" aria-label="Copy result ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></dd>
+        </dl></div>
+      </details>
+    </div>
+  </aside>
+  
+  </div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

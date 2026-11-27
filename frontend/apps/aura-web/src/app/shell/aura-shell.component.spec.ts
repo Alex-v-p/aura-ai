@@ -54,6 +54,12 @@ describe('shell template accessibility', () => {
     expect(templateSource).toContain('[cdkTrapFocus]="drawerOpen"');
   });
 
+  it('puts the drawer dialog role on a wrapper, never on the <nav> landmark', () => {
+    expect(templateSource).toContain('<div id="primary-navigation" class="sidebar"');
+    expect(templateSource).toContain('<nav class="sidebar-nav" aria-label="Main">');
+    expect(templateSource).not.toMatch(/<nav[^>]*role=/);
+  });
+
   it('names icon-only buttons and marks the current page', () => {
     expect(templateSource).toContain('label="Open menu"');
     expect(templateSource).toContain('label="New chat"');

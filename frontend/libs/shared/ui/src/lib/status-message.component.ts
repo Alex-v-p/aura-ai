@@ -16,6 +16,8 @@ export type StatusLive = 'polite' | 'assertive' | 'off';
   standalone: true,
   imports: [IconComponent, IconButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `title` is an input; keep a static title="…" from becoming a host tooltip.
+  host: { '[attr.title]': 'null' },
   template: `
     @if (!hidden()) {
       <div [class]="'status status-' + tone" [attr.role]="role">

@@ -151,3 +151,13 @@ def pytest_runtest_makereport(
         report.outcome = "failed"
         report.longrepr = f"AURA_REQUIRE_DB=1: a database test skipped instead of running: {reason}"
     return report
+
+
+@pytest.fixture(autouse=True)
+def _reset_warning_rate_limiter() -> Generator[None]:
+    """Each test starts with a fresh shared rate limiter for swallowed-failure warnings."""
+    from aura_core.platform.logging import DEFAULT_RATE_LIMITER
+
+    DEFAULT_RATE_LIMITER.reset()
+    yield
+    DEFAULT_RATE_LIMITER.reset()

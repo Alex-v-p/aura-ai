@@ -65,12 +65,9 @@ from aura_core.domains.automation.reminders.public import (
 from aura_core.domains.automation.reminders.recurrence import next_occurrence, validate_timezone
 from aura_core.domains.governance.audit.public import SqlAuditRepository
 from aura_core.domains.governance.identity.public import SqlIdentityRepository
+from aura_core.platform.clock import utc_now
 from aura_core.platform.outbox import SqlOutboxRepository, make_aggregate_command
 from aura_core.platform.telemetry import MetadataMetrics, Stopwatch, new_span_id
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _owner(issuer: str, subject: str) -> tuple[str, str]:
@@ -472,7 +469,7 @@ class MemoryReminderRepository:
         clock: Callable[[], datetime] | None = None,
         metrics: MetadataMetrics | None = None,
     ) -> None:
-        self._clock = clock or _now
+        self._clock = clock or utc_now
         self._items: dict[UUID, Reminder] = {}
         self._series: dict[UUID, ReminderSeries] = {}
         self._occurrences: dict[UUID, ReminderOccurrence] = {}
@@ -1800,7 +1797,7 @@ class SqlReminderRepository:
         metrics: MetadataMetrics | None = None,
     ) -> None:
         self.sessions = sessions
-        self._clock = clock or _now
+        self._clock = clock or utc_now
         self._outbox = SqlOutboxRepository()
         self._audit = SqlAuditRepository()
         self._identities = SqlIdentityRepository()

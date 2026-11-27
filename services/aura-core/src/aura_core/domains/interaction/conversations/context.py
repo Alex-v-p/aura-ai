@@ -5,6 +5,7 @@ is not folded into the system prompt or conversation messages, so a provider
 cannot mistake recalled text for Aura governance or tool instructions.
 """
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol, cast
@@ -23,7 +24,10 @@ from aura_core.domains.knowledge.documents.ports import (
     DocumentSearchPort,
     DocumentSearchResult,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.runtime.models.capacity import estimate_tokens
+
+LOGGER = logging.getLogger(__name__)
 
 
 class MemoryAdmissionMetrics(Protocol):
@@ -328,8 +332,8 @@ def record_memory_context_admission(
                 outcome="ok",
                 dependency="memory_store",
             )
-    except Exception:
-        return
+    except Exception as exc:
+        log_swallowed(LOGGER, "conversations.memory_context_admission_telemetry", exc)
 
 
 def build_context(

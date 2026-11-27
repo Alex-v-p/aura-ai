@@ -1,6 +1,6 @@
 # Daily action and workflow initiative
 
-> Status: implementation plan for AURA-0126
+> Status: implementation plan (written as archived work item [`AURA-0126`](../history/work-items/archived/AURA-0126.yaml))
 >
 > Scope: four ordered Aura Core and Aura Web stages covering a daily action
 > center, read-only calendar planning, scheduled bounded briefings, and a
@@ -9,8 +9,8 @@
 This plan translates the owner's selected product sequence into independently
 activatable delivery slices. It does not authorize product code, contracts,
 migrations, provider access, dependencies, deployment changes, or protected
-baseline changes. Each slice requires its own validated work item and the
-reviews named below.
+baseline changes. Each slice is its own branch and PR and gets the reviews
+named below.
 
 ## Outcome and sequencing
 
@@ -33,7 +33,7 @@ existing reminders + approvals + notifications + conversations
            Stage 4: typed sequential durable workflows
 ```
 
-Stages are ordered dependencies, not one release or one work item. Stage 1 can
+Stages are ordered dependencies, not one release or one slice. Stage 1 can
 start immediately. Stages 2 through 4 stop at their decision gates until the
 owner records the required choices. A later stage must not broaden an earlier
 stage's permissions, data retention, provider access, or execution budgets by
@@ -123,13 +123,13 @@ mutations.
 
 ### Delivery boundary
 
-This is one frontend-owned work item using existing Aura API operations and
+This is one frontend-owned slice using existing Aura API operations and
 SSE stores. It requires no Core contract, database migration, provider,
 deployment, or runtime telemetry change.
 
 The owning frontend worker should establish one deliberate feature-library
 boundary for the cross-feature presentation rather than placing business
-behavior in the application shell. The work item must identify and register
+behavior in the application shell. The slice must identify and register
 the exact library dependency direction before implementation. The shell owns
 only route, navigation, and provider composition.
 
@@ -145,7 +145,6 @@ Expected path families:
 - the selected new or existing Aura daily-action feature library
 - focused Storybook and Aura Web end-to-end specifications
 - `tooling/architecture/modules.yaml` only if registration is required
-- work-item delivery records
 
 ### Interaction and recovery requirements
 
@@ -192,12 +191,12 @@ Ship the route and redirect together after full-stack acceptance. Rollback is
 a frontend-only route/navigation reversal; it must not delete or mutate any
 Core data. Existing management routes remain the recovery path throughout.
 
-### Minimum roles
+### Minimum review
 
-- Implementation: Frontend Worker and Test and Evaluation Engineer.
-- Review: General Reviewer, Aura UX/UI Reviewer, and Architecture Guardian.
-- Integration: not required if one frontend writer owns the slice; otherwise
-  use the Integration Maintainer.
+- One `implementer` owns the slice; when several write, the orchestrating
+  session merges them one at a time ([orchestration](../workflows/orchestration.md)).
+- Review focus: general, architecture, and Aura UX/UI (the `reviewer` agent
+  and PR review; `ux-evaluator` for the browser pass).
 
 ## Stage 2 — Read-only calendar-backed daily planning
 
@@ -214,7 +213,7 @@ Implementation is blocked until the owner approves all of the following:
    discovered calendars require explicit opt-in.
 
 If these choices cannot fit the existing ADR-0015 secrets and credential
-boundary, the planning work item returns `ADR_REQUIRED` before contract or
+boundary, the planning slice returns `ADR_REQUIRED` before contract or
 provider implementation.
 
 ### Product outcome
@@ -248,14 +247,14 @@ Calendar create, update, delete, RSVP, attendee changes, automatic rescheduling,
 background content synchronization, calendar-to-memory writes, and model-facing
 calendar tools are non-goals.
 
-### Work-item decomposition
+### Slice decomposition
 
-Use four sequential work items:
+Use four sequential slices:
 
 1. **Calendar decisions and contract:** record the owner policy, define the
    provider-neutral application API and additive OpenAPI resources, specify
-   private/public fields, threat cases, limits, and contract tests. The
-   Contract Steward owns this item with Core and frontend consumer review.
+   private/public fields, threat cases, limits, and contract tests. This
+   contract slice comes first, with Core and frontend consumer review.
 2. **Calendar platform and OAuth boundary:** configure runtime-injected OAuth
    client credentials, exact HTTPS callback allowlists, least-privilege
    read-only scopes, fixed Google endpoints and provider egress, readiness,
@@ -333,13 +332,14 @@ new reads, then revokes and removes the owner-authorized credential according
 to the approved lifecycle while retaining only the minimum content-free audit
 required by policy. `/today` continues with existing Aura-owned sections.
 
-### Minimum roles
+### Minimum review
 
-- Implementation: Contract Steward, Core Worker, Platform Worker, Frontend
-  Worker, and Test and Evaluation Engineer.
-- Review: General Reviewer, Architecture Guardian, Security and Privacy
-  Reviewer, Observability Steward, and Aura UX/UI Reviewer.
-- Integration: Integration Maintainer because the stage has multiple writers.
+- Several `implementer` slices with disjoint files (contract first, then Core,
+  platform, frontend and evaluation); the orchestrating session merges them one
+  at a time ([orchestration](../workflows/orchestration.md)).
+- Review focus: general, architecture, security and privacy, observability,
+  and Aura UX/UI (the `reviewer` agent and PR review; `ux-evaluator` for the
+  browser pass).
 
 ## Stage 3 — Scheduled bounded briefings
 
@@ -375,9 +375,9 @@ one bounded Aura run using a pinned agent revision and immutable execution
 policy. The result is delivered through the approved owner-private Aura Web
 representation and remains inspectable with its schedule and run lineage.
 
-### Work-item decomposition
+### Slice decomposition
 
-Use three sequential work items:
+Use three sequential slices:
 
 1. **Briefing decisions, contracts, notification evolution, and state model:** define schedule,
    occurrence, result, lineage, cancellation, retry, privacy, and event
@@ -488,14 +488,15 @@ the owner to cancel or inspect running work, and preserves authoritative
 history according to the approved retention policy. It never deletes runs or
 results merely to downgrade.
 
-### Minimum roles
+### Minimum review
 
-- Implementation: Contract Steward, Core Worker, Frontend Worker, Platform
-  Worker where scheduler/deployment wiring is required, and Test and Evaluation
-  Engineer.
-- Review: General Reviewer, Architecture Guardian, Security and Privacy
-  Reviewer, Observability Steward, and Aura UX/UI Reviewer.
-- Integration: Integration Maintainer.
+- Several `implementer` slices with disjoint files (contract first, then Core,
+  platform where scheduler or deployment wiring is required, frontend and
+  evaluation); the orchestrating session merges them one
+  at a time ([orchestration](../workflows/orchestration.md)).
+- Review focus: general, architecture, security and privacy, observability,
+  and Aura UX/UI (the `reviewer` agent and PR review; `ux-evaluator` for the
+  browser pass).
 
 ## Stage 4 — Typed sequential durable workflows
 
@@ -517,7 +518,7 @@ trust model, return `ADR_REQUIRED`.
 #### Owner-approved first defaults
 
 The owner closed this gate on 2026-10-27 for the first bounded slice. These
-defaults are design authority for the three follow-on Stage 4 work items; they
+defaults are design authority for the three follow-on Stage 4 slices; they
 are not contracts or implementation by themselves.
 
 The catalogue is closed to exactly four step kinds. Every object described
@@ -806,9 +807,8 @@ independently of any executor backend.
 
 ### Ordered Stage 4 checkpoints
 
-Use four sequential checkpoints. Each checkpoint requires its own validated
-work item, required handoff and reviews, and passing checks before the next one
-begins:
+Use four sequential checkpoints. Each checkpoint is its own reviewed slice
+with passing checks before the next one begins:
 
 1. **Workflow decisions and threat model:** close the gates above, define abuse
    cases, bounded resource policy, retention, and executor independence. The
@@ -965,20 +965,21 @@ publication and instance admission, preserves inspection and cancellation, and
 lets already completed history remain truthful. It does not reinterpret or
 automatically rerun incomplete instances.
 
-### Minimum roles
+### Minimum review
 
-- Implementation: Contract Steward, Core Worker, Frontend Worker, Platform
-  Worker, and Test and Evaluation Engineer.
-- Review: General Reviewer, Architecture Guardian, Security and Privacy
-  Reviewer, Observability Steward, and Aura UX/UI Reviewer.
-- Integration: Integration Maintainer.
+- Several `implementer` slices with disjoint files (contract first, then Core,
+  platform, frontend and evaluation); the orchestrating session merges them one
+  at a time ([orchestration](../workflows/orchestration.md)).
+- Review focus: general, architecture, security and privacy, observability,
+  and Aura UX/UI (the `reviewer` agent and PR review; `ux-evaluator` for the
+  browser pass).
 
 ## Future observability and evaluation contracts
 
-AURA-0126 changes documentation only, so it affects no runtime observable
-component. Future runtime work items must either adopt the following proposed
+This plan changes documentation only, so it affects no runtime observable
+component. Future runtime slices must either adopt the following proposed
 Aura-owned identities and register their exact manifests or replace them with
-an Architecture Guardian- and Observability Steward-reviewed equivalent before
+an equivalent reviewed for architecture and observability before
 implementation. Stage 1 adds no runtime telemetry; its behavior is evaluated
 through frontend unit, accessibility, browser, and request-amplification tests.
 
@@ -1023,7 +1024,7 @@ For every component above:
   `deadline`, `budget`, and `internal`, again narrowed per component.
 - Component spans measure active local operation time only. Schedule lag and
   approval wait are explicit measurements, not inflated active spans. Each
-  future work item must test span start/end semantics, error mapping, and that
+  future slice must test span start/end semantics, error mapping, and that
   prohibited or identifier-derived values cannot enter metric dimensions.
 - Ordinary diagnostics and replay fixtures are metadata-only and synthetic by
   default. Any explicitly authorized evaluation artifact follows the existing
@@ -1040,8 +1041,8 @@ For every component above:
 
 ## Activation order and branch checkpoints
 
-Activate only one bounded work item at a time unless its validated parallelism
-plan proves disjoint ownership. The intended order is:
+Run one bounded slice at a time unless the plan shows the slices own disjoint
+files. The intended order is:
 
 1. Stage 1 Action Center.
 2. Stage 2 owner decision and contract.
@@ -1056,17 +1057,15 @@ plan proves disjoint ownership. The intended order is:
 11. Stage 4 Core execution.
 12. Stage 4 Aura Web management.
 
-Create a focused local Git checkpoint only after each work item has an
-implementation handoff, all required checks, blocking review clearance, and an
-integration report where multiple writers were used. Push only with explicit
-task-specific owner authorization. Never weaken tests, architecture checks,
+Merge a slice only after its checks pass and its review findings are fixed;
+work branches come back through a PR into `dev`
+([orchestration](../workflows/orchestration.md)). Never weaken tests, architecture checks,
 evaluation thresholds, privacy rules, or protected baselines to advance a
 stage.
 
 ## Planning completion criteria
 
-A future Delivery Lead may activate Stage 1 directly from this plan. For every
-later stage it must first confirm the decision gate, create a fresh repository
-map against the then-current branch, allocate a stable work-item identifier,
-and validate exact allowed and forbidden paths. This plan supplies sequence and
+A future session may start Stage 1 directly from this plan. For every later
+stage it must first confirm the decision gate, map the repository against the
+then-current branch, and give each slice a brief that names the files it owns. This plan supplies sequence and
 constraints; it is not standing implementation authority.

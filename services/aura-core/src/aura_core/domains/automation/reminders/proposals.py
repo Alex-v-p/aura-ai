@@ -29,6 +29,7 @@ from aura_core.domains.automation.reminders.public import (
     ensure_due_at_future,
     normalize_content,
 )
+from aura_core.platform.clock import as_utc, utc_now
 from aura_core.platform.database.base import Base
 
 PROPOSAL_EXPIRY = timedelta(hours=1)
@@ -126,14 +127,13 @@ class ReminderCommandProposalRow(Base):
 
 class MemoryReminderProposalRepository:
     def __init__(self, *, clock: Callable[[], datetime] | None = None) -> None:
-        self._clock = clock or (lambda: datetime.now(UTC))
+        self._clock = clock or utc_now
         self._items: dict[UUID, ReminderProposal] = {}
         self._commands: dict[UUID, ReminderCommandProposal] = {}
         self._lock = asyncio.Lock()
 
     def _now(self) -> datetime:
-        value = self._clock()
-        return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+        return as_utc(self._clock())
 
     async def create(
         self,
@@ -216,11 +216,10 @@ class SqlReminderProposalRepository:
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.sessions = sessions
-        self._clock = clock or (lambda: datetime.now(UTC))
+        self._clock = clock or utc_now
 
     def _now(self) -> datetime:
-        value = self._clock()
-        return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+        return as_utc(self._clock())
 
     async def create(
         self,
