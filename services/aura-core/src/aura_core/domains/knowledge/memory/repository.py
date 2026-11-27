@@ -18,6 +18,7 @@ from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
+from aura_core.domains.knowledge.memory.candidate_actions import candidate_review_provenance
 from aura_core.domains.knowledge.memory.persistence import (
     MemoryActionOutcomeRow,
     MemoryCandidateRow,
@@ -1253,6 +1254,8 @@ class SqlMemoryRepository:
                 query = query.where(MemoryRow.status == criteria.status.value)
             elif not criteria.include_historical:
                 query = query.where(MemoryRow.status == MemoryLifecycleStatus.ACTIVE.value)
+            if criteria.pinned is not None:
+                query = query.where(MemoryRow.pinned == criteria.pinned)
             if criteria.created_from is not None:
                 query = query.where(MemoryRow.created_at >= criteria.created_from)
             if criteria.created_to is not None:
@@ -3215,13 +3218,7 @@ class SqlMemoryRepository:
             fingerprint=fingerprint,
             resume=pending_command,
         )
-        provenance = [
-            MemoryProvenance(
-                uuid5(MEMORY_ID_NAMESPACE, f"candidate-review:{candidate.id}"),
-                "run",
-                observed_at=datetime.now(UTC),
-            )
-        ]
+        provenance = [candidate_review_provenance(candidate, job, datetime.now(UTC))]
         if candidate.action in {MemoryAction.CREATE, MemoryAction.REINFORCE}:
             matches = await self.list_memories(
                 issuer,

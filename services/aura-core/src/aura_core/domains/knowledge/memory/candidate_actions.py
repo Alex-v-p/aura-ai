@@ -16,6 +16,7 @@ from aura_core.domains.knowledge.memory.contracts import (
     MemoryCandidate,
     MemoryKind,
     MemoryProcessingJob,
+    MemoryProvenance,
     MemoryRecord,
     MemoryRetentionBasis,
     MemoryScope,
@@ -266,4 +267,32 @@ def action_from_provider(
         raise MemoryValidationError("structured memory action is malformed") from exc
 
 
-__all__ = ["MemoryCandidateExecutionService", "action_from_provider"]
+def candidate_review_provenance(
+    candidate: MemoryCandidate, job: MemoryProcessingJob | None, observed_at: datetime
+) -> MemoryProvenance:
+    """Identifier-only provenance for an owner-approved candidate.
+
+    The id stays derived from the candidate so approval replays converge.  The
+    origin message is the first stored grounded message, falling back to the
+    job's first user message; no evidence text is copied.
+    """
+
+    message_ids = candidate.grounded_message_ids or (
+        job.user_message_ids if job is not None else ()
+    )
+    return MemoryProvenance(
+        uuid5(MEMORY_ID_NAMESPACE, f"candidate-review:{candidate.id}"),
+        "run",
+        source_id=job.run_id if job is not None else None,
+        conversation_id=job.conversation_id if job is not None else None,
+        run_id=job.run_id if job is not None else None,
+        message_id=message_ids[0] if message_ids else None,
+        observed_at=observed_at,
+    )
+
+
+__all__ = [
+    "MemoryCandidateExecutionService",
+    "action_from_provider",
+    "candidate_review_provenance",
+]

@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID, uuid4, uuid5
 
+from aura_core.domains.knowledge.memory.candidate_actions import candidate_review_provenance
 from aura_core.domains.knowledge.memory.contracts import (
     DEFAULT_MEMORY_HALF_LIFE_DAYS,
     DEFAULT_MEMORY_IMPORTANCE,
@@ -620,15 +621,7 @@ class _MemoryStoreBase(MemoryRepository):
             )
             if decision.state is CandidateState.REJECTED:
                 raise MemoryValidationError("edited memory candidate failed deterministic policy")
-        provenance = [
-            MemoryProvenance(
-                uuid5(MEMORY_ID_NAMESPACE, f"candidate-review:{candidate.id}"),
-                "run",
-                source_id=job.run_id if job is not None else None,
-                run_id=job.run_id if job is not None else None,
-                observed_at=self._now(),
-            )
-        ]
+        provenance = [candidate_review_provenance(candidate, job, self._now())]
         if candidate.action in {MemoryAction.REINFORCE, MemoryAction.CREATE}:
             matches = await self.list_memories(
                 issuer,
@@ -776,6 +769,7 @@ class _MemoryStoreBase(MemoryRepository):
 class MemoryStore(_MemoryStoreBase):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)
+
     async def list_embedding_generations(
         self, issuer: str, subject: str, *, status: str | None = None
     ) -> list[MemoryEmbeddingGeneration]:
@@ -848,6 +842,8 @@ class MemoryStore(_MemoryStoreBase):
             ):
                 continue
             if criteria.status and item.status is not criteria.status:
+                continue
+            if criteria.pinned is not None and item.pinned is not criteria.pinned:
                 continue
             if criteria.provenance_type and not any(
                 source.source_type == criteria.provenance_type for source in item.provenance
