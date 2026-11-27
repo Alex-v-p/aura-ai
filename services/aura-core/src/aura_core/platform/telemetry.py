@@ -286,6 +286,7 @@ _METRICS: Mapping[str, frozenset[str]] = {
             "persistence_duration_ms",
             "title_persistence_duration_ms",
             "conversation_attachment_admission_outcome",
+            "conversation_library_save_outcome",
         }
     ),
     "aura.runtime.model_inference": frozenset(
@@ -814,6 +815,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
             "conversation.branch.create",
             "conversation.branch.get",
             "conversation.branch.list",
+            "conversation.library.save",
             "run.claim",
             "run.finish",
         }

@@ -73,6 +73,10 @@ from aura_core.domains.interaction.conversations.dto import (
     WebCitation,
     now,
 )
+from aura_core.domains.interaction.conversations.library import (
+    LibraryAnswer,
+    answer_for_library,
+)
 from aura_core.domains.interaction.conversations.titles import (
     pending_title_for,
     validate_manual_title,
@@ -529,6 +533,14 @@ class ConversationStore:
             raise ConversationNotFound
         return conversation
 
+    async def library_answer(
+        self, conversation_id: UUID, message_id: UUID, subject: str, issuer: str
+    ) -> LibraryAnswer:
+        """Read one owner-scoped stored assistant answer on any branch."""
+
+        conversation = await self._get_raw(conversation_id, subject, issuer)
+        return answer_for_library(conversation, message_id)
+
     async def resolve_attachment_availability(self, conversation: Conversation) -> Conversation:
         """Resolve current resource state without mutating conversation history.
 
@@ -724,6 +736,10 @@ class ConversationStore:
         ):
             return False
         if filters.archive_state is ConversationArchiveState.ARCHIVED and item.archived_at is None:
+            return False
+        if filters.pinned is True and item.pinned_at is None:
+            return False
+        if filters.pinned is False and item.pinned_at is not None:
             return False
         if filters.q is not None and filters.q.casefold() not in item.title.casefold():
             return False
@@ -1239,11 +1255,12 @@ class ConversationStore:
         trace_id: str | None = None,
         parent_span_id: str | None = None,
         metrics: PromptMetricsPort | None = None,
+        pinned: bool | None = None,
     ) -> Conversation:
         del trace_id, parent_span_id, metrics
         if issuer is None:
             raise ValueError("issuer is required")
-        if title is None and archived is None:
+        if title is None and archived is None and pinned is None:
             raise InvalidConversationMetadata("at least one metadata field is required")
         if title is not None:
             try:
@@ -1254,7 +1271,10 @@ class ConversationStore:
             normalized_title = None
         conversation = await self._get_raw(conversation_id, subject, issuer)
         was_archived = conversation.archived_at is not None
-        fingerprint = _fingerprint("metadata", conversation_id, normalized_title, archived, version)
+        was_pinned = conversation.pinned_at is not None
+        fingerprint = metadata_fingerprint(
+            conversation_id, normalized_title, archived, version, pinned
+        )
         key = (issuer, subject, idempotency_key)
         existing = self._idempotency.get(key)
         if existing is not None:
@@ -1271,6 +1291,8 @@ class ConversationStore:
                     raise ArchivedConversationConflict
             if archived is True and conversation.current_run is not None:
                 raise ActiveRunConflict
+            if pinned is True and archived is True:
+                raise ArchivedConversationConflict
             if normalized_title is not None:
                 conversation.title = normalized_title
                 conversation.title_state = TitleState.MANUAL
@@ -1278,6 +1300,10 @@ class ConversationStore:
                 conversation.archived_at = now()
             elif archived is False:
                 conversation.archived_at = None
+            if pinned is True and not was_pinned:
+                conversation.pinned_at = now()
+            elif pinned is False:
+                conversation.pinned_at = None
             conversation.version += 1
             conversation.updated_at = now()
         self._idempotency[key] = conversation
@@ -1302,6 +1328,14 @@ class ConversationStore:
                 issuer=issuer,
                 subject=subject,
                 metadata=audit_metadata,
+            )
+        if pinned is True and not was_pinned:
+            await self.record_auth_audit(
+                "conversation.pin", "ok", issuer=issuer, subject=subject, metadata=audit_metadata
+            )
+        if pinned is False and was_pinned:
+            await self.record_auth_audit(
+                "conversation.unpin", "ok", issuer=issuer, subject=subject, metadata=audit_metadata
             )
         return conversation
 
@@ -2530,6 +2564,28 @@ def filters_fingerprint(filters: ConversationListFilters) -> str:
         value.archive_state,
         value.activity_from.isoformat() if value.activity_from else None,
         value.activity_to.isoformat() if value.activity_to else None,
+        # Appended only when set so cursors issued before the pinned filter
+        # existed keep their fingerprint.
+        *(() if value.pinned is None else (f"pinned={str(value.pinned).lower()}",)),
+    )
+
+
+def metadata_fingerprint(
+    conversation_id: UUID,
+    normalized_title: str | None,
+    archived: bool | None,
+    version: int,
+    pinned: bool | None = None,
+) -> str:
+    """Fingerprint a metadata command; ``pinned`` is appended only when set."""
+
+    return _fingerprint(
+        "metadata",
+        conversation_id,
+        normalized_title,
+        archived,
+        version,
+        *(() if pinned is None else (f"pinned={str(pinned).lower()}",)),
     )
 
 
