@@ -74,6 +74,25 @@ export class WorkflowEditorActions {
     return revision;
   }
 
+  /**
+   * Fresh visit to /workflows/:id (after `inspect`): the stored draft (`latestDraftId`) wins, so
+   * Save draft / Save and use work against it; otherwise prefill from the saved version. With
+   * neither, the editor shows its "Start editing" fallback. A draft gone in between (404) falls
+   * back to the saved version without a page error.
+   */
+  async loadStartingPoint(workflowId: string): Promise<void> {
+    if (this.store.draft()?.workflowId === workflowId) return;
+    const draftId = this.store.selectedWorkflow()?.id === workflowId ? this.store.selectedWorkflow()?.latestDraftId : null;
+    if (draftId) {
+      if (await this.store.openDraft(workflowId, draftId)) return;
+      const status = this.store.errorStatus();
+      if (status === 401 || status === 403) return; // the session reset; the banner / host explains
+      if (status === 404) { this.store.notice.set(null); this.store.errorStatus.set(null); this.store.status.set('idle'); }
+    }
+    const revision = this.store.revision();
+    this.store.authoring.set(revision ? authoringOf(revision) : emptyWorkflowDraft());
+  }
+
   /** Server copy behind "Use the latest instead" after `refreshDraft` kept local edits. */
   private latestServer: ReturnType<typeof authoringOf> | null = null;
 

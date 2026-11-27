@@ -65,7 +65,7 @@
         @if (actionError(); as failure) {
           <aura-status-message tone="danger" live="assertive" [title]="failure.title">
             <span>{{ failure.message }}</span>
-            @if (failure.refresh) { <button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button> }
+            @if (failure.refresh) { <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button></div> }
           </aura-status-message>
         }
         @if (nowState(); as now) {
@@ -80,15 +80,18 @@
               </aura-status-message>
             }
             @case ('busy') {
-              <aura-status-message tone="info" title="A briefing is already on its way">
-                <span>It shows up under Past briefings when it's ready.</span>
-                <button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button>
+              <aura-status-message tone="info" title="A briefing is already on its way" data-testid="now-busy">
+                <span>It shows up under Past briefings when it's ready. Refresh to check on it.</span>
+                <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button></div>
               </aura-status-message>
             }
             @case ('slow') {
-              <aura-status-message tone="info" title="It's taking longer than usual">
-                <span>Your briefing shows up under Past briefings when it's ready. You can leave this page.</span>
-                <button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button>
+              <aura-status-message tone="warning" title="This is taking longer than usual" data-testid="now-slow">
+                <span>Aura stopped checking on this briefing. Refresh to see whether it arrived, or try again.</span>
+                <div class="banner-actions">
+                  <button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button>
+                  <button auraButton type="button" size="sm" (click)="getOneNow()">Try again</button>
+                </div>
               </aura-status-message>
             }
           }

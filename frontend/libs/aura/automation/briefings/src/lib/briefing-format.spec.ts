@@ -21,6 +21,7 @@ describe('briefing format', () => {
     expect(scheduleTimeFact(schedule, 'Europe/Berlin', now)).toBe('Every day at 07:30 · next tomorrow, 07:30');
     expect(scheduleTimeFact(schedule, 'Europe/London', now)).toBe('Every day at 07:30 (Berlin time) · next tomorrow, 07:30');
     expect(scheduleTimeFact({ ...schedule, status: 'paused' } as BriefingSchedule, 'Europe/Berlin', now)).toBe('Every day at 07:30');
+    expect(scheduleTimeFact({ ...schedule, status: 'paused', cadence: { ...schedule.cadence, localTime: '07:30:00' } } as BriefingSchedule, 'Europe/Berlin', now)).toBe('Every day at 07:30');
     expect(scheduleSourcesFact(schedule, new Map([['a', 'Work'], ['b', 'Family']]))).toBe('Work and Family calendars · 1 file · your reminders');
     expect(scheduleSourcesFact(schedule, new Map())).toBe('2 calendars · 1 file · your reminders');
     expect(lastResultFact(schedule, occurrence('completed'), now)).toBe("Today's arrived at 07:31");

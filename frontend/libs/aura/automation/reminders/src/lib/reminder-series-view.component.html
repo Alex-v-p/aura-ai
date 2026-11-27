@@ -90,12 +90,12 @@
   <div class="layout">
     <section class="past aura-card" aria-labelledby="series-past-heading">
       <div class="section-head"><h3 id="series-past-heading">Past reminders</h3><span class="meta">Newest first</span></div>
-      @if (store.occurrences().items.length === 0) {
+      @if (pastOccurrences().length === 0) {
         <aura-state-panel icon="history" tone="neutral" layout="centered" [headingLevel]="3" title="No past reminders yet"
           [message]="s.nextOccurrence ? 'The first one is on ' + dayTime(s.nextOccurrence) + '.' : 'Past reminders show up here once Aura has reminded you.'" />
       } @else {
         <ul class="occurrences">
-          @for (item of store.occurrences().items; track item.id) {
+          @for (item of pastOccurrences(); track item.id) {
             <li class="occurrence">
               <div class="occurrence-copy"><span class="occurrence-date">{{ dayTime(item.dueAt) }}</span><span class="meta">{{ outcomeDetail(item) }}</span></div>
               <aura-pill [tone]="outcomeTone(item)">{{ outcomeLabel(item) }}</aura-pill>
@@ -104,7 +104,7 @@
         </ul>
         @if (olderError()) { <aura-status-message tone="danger" live="assertive">Older reminders could not be loaded. Try again in a moment.</aura-status-message> }
         @if (store.occurrences().nextCursor) {
-          <aura-load-more [shown]="store.occurrences().items.length" [hasMore]="true" [loading]="store.occurrencesLoadingMore()" itemLabel="past reminders" (loadMore)="showOlder()" />
+          <aura-load-more [shown]="pastOccurrences().length" [hasMore]="true" [loading]="store.occurrencesLoadingMore()" itemLabel="past reminders" (loadMore)="showOlder()" />
         }
       }
     </section>

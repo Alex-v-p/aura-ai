@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from aura_core.domains.automation.briefings.manual import ManualBriefingAdmission
+from aura_core.domains.automation.briefings.manual import STALE_AFTER, ManualBriefingAdmission
 from aura_core.domains.automation.briefings.public import (
     BriefingDailyCadence,
     BriefingExecutionPolicyReferences,
@@ -21,6 +21,7 @@ from aura_core.domains.automation.briefings.public import (
     BriefingScheduleStatus,
     BriefingSourceCompleteness,
     BriefingSourceGrants,
+    BriefingTransitionError,
 )
 from aura_core.domains.automation.briefings.repository import MemoryBriefingRepository
 from aura_core.domains.automation.briefings.scheduler import briefing_wake_command
@@ -304,3 +305,33 @@ def test_manual_wake_uses_the_validated_worker_envelope() -> None:
         schedule_id,
         occurrence.id,
     )
+
+
+@pytest.mark.asyncio
+async def test_stuck_occurrence_older_than_the_stale_bound_no_longer_blocks_get_one_now() -> None:
+    repository = MemoryBriefingRepository()
+    schedule = await _schedule(repository)
+    admission = ManualBriefingAdmission(repository)
+    stuck = await admission.request_now(
+        ISSUER, OWNER, schedule.id, expected_version=schedule.version, idempotency_key="first"
+    )
+    with pytest.raises(BriefingTransitionError):
+        await admission.request_now(
+            ISSUER, OWNER, schedule.id, expected_version=schedule.version, idempotency_key="busy"
+        )
+    # Just inside the bound it still counts as on its way.
+    almost = datetime.now(UTC) - STALE_AFTER + timedelta(minutes=1)
+    repository.occurrences[stuck.id] = replace(stuck, updated_at=almost)
+    with pytest.raises(BriefingTransitionError):
+        await admission.request_now(
+            ISSUER, OWNER, schedule.id, expected_version=schedule.version, idempotency_key="busy2"
+        )
+    abandoned = datetime.now(UTC) - STALE_AFTER - timedelta(minutes=1)
+    repository.occurrences[stuck.id] = replace(
+        stuck, status=BriefingOccurrenceStatus.RUNNING, updated_at=abandoned
+    )
+    fresh = await admission.request_now(
+        ISSUER, OWNER, schedule.id, expected_version=schedule.version, idempotency_key="again"
+    )
+    assert fresh.id != stuck.id and fresh.status is BriefingOccurrenceStatus.ADMITTED
+    assert fresh.sequence == stuck.sequence + 1

@@ -6,6 +6,7 @@ import { ReminderActions } from './reminder-actions';
 import { dateTimeLabel, daysFrom, shortWhen, timeLabel } from './reminder-format';
 import type { ReminderSeriesRouteAction } from './reminder-hub';
 import type { ReminderSeries } from './reminder-models';
+import { describeRecurrence } from './reminder-recurrence';
 import { ReminderStore } from './reminder-store';
 
 /** Repeating reminder in the Upcoming agenda (active or paused) with its … menu (REM-11). */
@@ -58,7 +59,8 @@ export class ReminderSeriesRowComponent {
 
   paused(): boolean { return this.series.status === 'paused'; }
   busy(): boolean { return this.store.saving() && this.store.seriesMutationOutcome() === 'pending'; }
-  rule(): string { return this.series.readableRule || 'Repeats'; }
+  /** Same words as the drawer and the repeating reminder page (one formatter). */
+  rule(): string { return this.series.recurrence ? describeRecurrence(this.series.recurrence) : this.series.readableRule || 'Repeats'; }
   when(): string { const next = this.series.nextOccurrence; return next ? (this.showDate ? dateTimeLabel(next) : timeLabel(next)) : ''; }
   skipHint(): string { const next = this.series.nextOccurrence; if (!next) return ''; return daysFrom(new Date(next), this.now) === 0 ? `today ${timeLabel(next)}` : shortWhen(next, this.now); }
   pause(): void { void this.actions.pauseSeries(this.series); }
