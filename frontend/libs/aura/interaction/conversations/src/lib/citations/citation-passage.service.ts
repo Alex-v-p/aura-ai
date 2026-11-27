@@ -75,7 +75,9 @@ export class CitationPassageService {
       trim(this.derived);
       return view;
     }
-    const entry = this.entry(cacheKey(source));
+    // A plain lookup: templates call this for every listed source on every render, so it must
+    // never reorder or evict (a report can list more sources than the cache holds).
+    const entry = this.entry(cacheKey(source), false);
     const claim = ref.kind === 'web' ? (source.claim ?? '') : '';
     let view = entry.views.get(claim);
     if (!view) {
@@ -115,8 +117,10 @@ export class CitationPassageService {
     this.researchIds.clear();
   }
 
-  private entry(key: string): Entry {
+  /** The cache entry for `key`; with `touch`, marks it most recently used and trims the cache. */
+  private entry(key: string, touch = true): Entry {
     let entry = this.entries.get(key);
+    if (entry && !touch) return entry;
     if (entry) {
       // Re-insert so the Map's order is least recently used first.
       this.entries.delete(key);
@@ -124,7 +128,7 @@ export class CitationPassageService {
       entry = { raw: signal<RawPassage>({ status: 'idle' }), views: new Map(), inFlight: false };
     }
     this.entries.set(key, entry);
-    trim(this.entries, (dropped) => !dropped.inFlight);
+    if (touch) trim(this.entries, (dropped) => !dropped.inFlight && dropped !== entry);
     return entry;
   }
 
