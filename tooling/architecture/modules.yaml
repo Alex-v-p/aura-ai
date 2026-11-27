@@ -1467,6 +1467,7 @@ modules:
   python_modules:
   - aura_core.domains.knowledge.memory.repository
   dependencies:
+  - aura-core.domains.knowledge.memory.candidate-actions
   - aura-core.domains.knowledge.memory.persistence
   - aura-core.domains.knowledge.memory.public
   - aura-core.domains.knowledge.memory.task-cursor
@@ -1498,6 +1499,7 @@ modules:
   python_modules:
   - aura_core.domains.knowledge.memory.store
   dependencies:
+  - aura-core.domains.knowledge.memory.candidate-actions
   - aura-core.domains.knowledge.memory.contracts
   - aura-core.domains.knowledge.memory.repository-ports
   - aura-core.domains.knowledge.memory.task-cursor
@@ -2037,8 +2039,17 @@ modules:
   - aura-core.domains.knowledge.memory.public
   - aura-core.entrypoints.api.errors
   - aura-core.entrypoints.api.routes.dependencies
+  - aura-core.entrypoints.api.routes.memory-payloads
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
+- id: aura-core.entrypoints.api.routes.memory-payloads
+  root: services/aura-core/src/aura_core/entrypoints/api/routes/memory_payloads.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/entrypoints/api/routes/memory_payloads.py
+  python_modules:
+  - aura_core.entrypoints.api.routes.memory_payloads
+  dependencies:
+  - aura-core.domains.knowledge.memory.public
 - id: aura-core.entrypoints.api.routes.models
   root: services/aura-core/src/aura_core/entrypoints/api/routes/models.py
   kind: python

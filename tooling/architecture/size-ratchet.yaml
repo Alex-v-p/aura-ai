@@ -29,13 +29,13 @@ ceilings:
     services/aura-core/src/aura_core/domains/knowledge/documents/repository.py: 1330
     services/aura-core/src/aura_core/domains/knowledge/memory/contracts.py: 1432
     services/aura-core/src/aura_core/domains/knowledge/memory/processing.py: 2265
-    services/aura-core/src/aura_core/domains/knowledge/memory/repository.py: 3930
-    services/aura-core/src/aura_core/domains/knowledge/memory/store.py: 1969
+    services/aura-core/src/aura_core/domains/knowledge/memory/repository.py: 3927
+    services/aura-core/src/aura_core/domains/knowledge/memory/store.py: 1965
     services/aura-core/src/aura_core/domains/knowledge/research/public.py: 2545
     services/aura-core/src/aura_core/entrypoints/api/routes/agents.py: 578
     services/aura-core/src/aura_core/entrypoints/api/routes/calendar.py: 672
     services/aura-core/src/aura_core/entrypoints/api/routes/conversations.py: 1149
-    services/aura-core/src/aura_core/entrypoints/api/routes/memories.py: 814
+    services/aura-core/src/aura_core/entrypoints/api/routes/memories.py: 691
     services/aura-core/src/aura_core/entrypoints/api/routes/personas.py: 517
     services/aura-core/src/aura_core/entrypoints/api/routes/runs.py: 580
     services/aura-core/src/aura_core/entrypoints/api/routes/workflows.py: 612
