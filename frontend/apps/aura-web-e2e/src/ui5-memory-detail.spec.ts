@@ -59,24 +59,20 @@ async function mockMemory(page: Page) {
 }
 
 test.describe('ui5 memory detail', () => {
-  test('corrects a memory with a reason and shows the new text and history', async ({ page }) => {
+  test('edits a memory in place with a reason and shows the new text and history', async ({ page }) => {
     const calls = await mockMemory(page);
     await page.goto('/memory/memory-trains');
     await expect(page.getByRole('heading', { name: 'Prefers trains over short flights', exact: true })).toBeVisible();
     await expect(page.getByText('All my assistants')).toBeVisible();
     await expect(page.getByText(`"I'd rather take the train than fly"`)).toBeVisible();
 
-    await page.getByRole('button', { name: 'Correct', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
     const text = page.getByRole('textbox', { name: 'Memory', exact: true });
     await expect(text).toHaveValue('Prefers trains over short flights');
     await text.fill('Prefers trains for trips under 5 hours, also for work trips');
-    await page.getByRole('button', { name: 'Save correction' }).click();
-    await expect(page.getByText('Add a reason to save.')).toBeVisible();
-    expect(calls.correct).toHaveLength(0);
-
-    await page.getByRole('textbox', { name: 'Why is this changing?' }).fill('Also applies to work trips now');
-    await page.getByRole('button', { name: 'Save correction' }).click();
-    await expect(page.getByText('Correction saved. The old version is in History.')).toBeVisible();
+    await page.getByRole('textbox', { name: /Why is this changing\?/ }).fill('Also applies to work trips now');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved. The old version is in History.')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Prefers trains for trips under 5 hours, also for work trips', exact: true })).toBeVisible();
     await expect(page.getByText('Why: "Also applies to work trips now"')).toBeVisible();
     expect(calls.correct[0]).toMatchObject({ content: 'Prefers trains for trips under 5 hours, also for work trips', reason: 'Also applies to work trips now', expectedVersion: 1 });
@@ -129,12 +125,12 @@ test.describe('ui5 memory detail', () => {
     await expect(title).toBeVisible();
     await expect(page).toHaveURL(/\/memory\/memory-trains/);
 
-    await page.getByRole('button', { name: 'Correct', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
     const text = page.getByRole('textbox', { name: 'Memory', exact: true });
     await text.fill('Changed but not saved');
     await page.keyboard.press('Escape');
     await expect(text).toHaveValue('Changed but not saved');
-    await expect(title).toBeVisible();
+    await expect(page).toHaveURL(/\/memory\/memory-trains/);
     expect(calls.status).toHaveLength(0);
     expect(calls.purge).toHaveLength(0);
   });

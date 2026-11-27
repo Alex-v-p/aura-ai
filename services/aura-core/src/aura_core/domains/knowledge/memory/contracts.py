@@ -1145,9 +1145,9 @@ class MemoryFilters:
     confidence_max: float | None = None
     created_from: datetime | None = None
     created_to: datetime | None = None
-    # Cursors are transport-neutral, owner/filter-bound sort positions.  The
-    # API keeps the literal query out of URLs; repositories only receive the
-    # decoded position after its owner/filter binding has been checked.
+    pinned: bool | None = None  # None selects pinned and unpinned memories.
+    # Transport-neutral sort position; the API keeps the query out of URLs and
+    # checks the owner/filter binding before a repository receives it.
     cursor_updated_at: datetime | None = None
     cursor_id: UUID | None = None
 

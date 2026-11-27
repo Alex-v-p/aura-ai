@@ -8,6 +8,7 @@ import { AuraToastService } from '@aura/shared/ui';
 import { MemoryDetailComponent, type MemoryDetailNavigation } from './memory-detail.component';
 import { FakeApiError, fakeDetail, fakeMemoryApi, fakeRevision, fakeSummary } from './memory-detail-testing';
 import type { MemoryDetailAction } from './memory-detail-words';
+import { MEMORY_EDIT_DEFAULT_REASON } from './memory-edit-support';
 import { MEMORY_API, type MemoryApi } from './memory-models';
 
 getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
@@ -57,6 +58,18 @@ function button(el: HTMLElement, name: string): HTMLButtonElement {
   return found;
 }
 
+function hasButton(el: HTMLElement, name: string): boolean {
+  return [...el.querySelectorAll('button')].some((item) => item.textContent?.trim() === name);
+}
+
+function typeIn(box: HTMLTextAreaElement, value: string): void { box.value = value; box.dispatchEvent(new Event('input')); }
+
+function contentBox(el: HTMLElement): HTMLTextAreaElement {
+  const box = el.querySelector<HTMLTextAreaElement>('aura-memory-detail-correct textarea[name="content"]');
+  if (!box) throw new Error('No edit form');
+  return box;
+}
+
 function detail(fixture: ComponentFixture<HostComponent>): MemoryDetailComponent {
   return fixture.debugElement.children[0].children[0].componentInstance as MemoryDetailComponent;
 }
@@ -76,7 +89,7 @@ describe('MemoryDetailComponent', () => {
     expect(el.textContent).toContain('Why Aura knows this');
     expect(el.textContent).toContain(`"I'd rather take the train"`);
     expect(el.textContent).toContain("Aura can't show which chat this came from yet.");
-    expect(el.textContent).toContain('Corrected by you');
+    expect(el.textContent).toContain('Edited by you');
     expect(el.textContent).toContain('Why: "Long-haul is fine by plane"');
     expect(el.textContent).toContain('Very sure (92%)');
     expect(el.textContent).toContain('Version 2 (current)');
@@ -137,43 +150,114 @@ describe('MemoryDetailComponent', () => {
     expect(api.updatePin).toHaveBeenLastCalledWith('memory-1', false, 4, { type: 'user' });
   });
 
-  it('saves a correction with its reason and shows the new text', async () => {
-    const { el, api, show, fixture } = await setup();
-    button(el, 'Correct').click();
+  it('edits in place: the form takes the place of the text, focused with the caret at the end', async () => {
+    const { el, fixture } = await setup();
+    expect(el.querySelector('h3.title')?.textContent).toContain('Prefers trains over short flights');
+    button(el, 'Edit').click();
     await settle(fixture);
-    const [content, reason] = [...el.querySelectorAll('textarea')];
-    expect(content.value).toBe('Prefers trains over short flights');
-    content.value = 'Prefers trains for trips under 5 hours';
-    content.dispatchEvent(new Event('input'));
-    button(el, 'Save correction').click();
+    const head = el.querySelector('header.head') as HTMLElement;
+    expect(head.querySelector('h3.title')).toBeNull();
+    expect(head.firstElementChild?.tagName.toLowerCase()).toBe('aura-memory-detail-correct');
+    expect(head.querySelector('.meta')).not.toBeNull();
+    expect(el.textContent).toContain('Edit memory');
+    expect(hasButton(el, 'Edit')).toBe(false);
+    expect(hasButton(el, 'Pin')).toBe(false);
+    expect(el.querySelector('aura-memory-detail-banner')).toBeNull();
+    const box = contentBox(el);
+    expect(box.value).toBe('Prefers trains over short flights');
+    expect(document.activeElement).toBe(box);
+    expect(box.selectionStart).toBe(box.value.length);
+    expect(box.selectionEnd).toBe(box.value.length);
+  });
+
+  it('saves an edit without a reason by sending the default one, then shows the new text', async () => {
+    const { el, api, show, host, fixture } = await setup();
+    button(el, 'Edit').click();
     await settle(fixture);
-    expect(el.textContent).toContain('Add a reason to save.');
-    expect(api.correctMemory).not.toHaveBeenCalled();
-    reason.value = 'Also for work trips';
-    reason.dispatchEvent(new Event('input'));
-    button(el, 'Save correction').click();
+    typeIn(contentBox(el), 'Prefers trains for trips under 5 hours');
+    button(el, 'Save').click();
     await settle(fixture);
-    expect(api.correctMemory).toHaveBeenCalledWith('memory-1', { type: 'user' }, expect.objectContaining({ content: 'Prefers trains for trips under 5 hours', reason: 'Also for work trips', expectedVersion: 3 }));
-    expect(show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Correction saved. The old version is in History.' }));
-    expect(el.querySelector('h3')?.textContent).toContain('Prefers trains for trips under 5 hours');
+    expect(api.correctMemory).toHaveBeenCalledWith('memory-1', { type: 'user' }, expect.objectContaining({
+      content: 'Prefers trains for trips under 5 hours', reason: MEMORY_EDIT_DEFAULT_REASON, expectedVersion: 3,
+    }));
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Saved. The old version is in History.' }));
+    expect(el.querySelector('h3.title')?.textContent).toContain('Prefers trains for trips under 5 hours');
     expect(el.querySelector('aura-memory-detail-correct')).toBeNull();
+    expect(document.activeElement?.textContent?.trim()).toBe('Edit');
+    expect(host.changed).toBe(1);
+  });
+
+  it('sends the reason you write', async () => {
+    const { el, api, fixture } = await setup();
+    button(el, 'Edit').click();
+    await settle(fixture);
+    typeIn(contentBox(el), 'Prefers trains for trips under 5 hours');
+    typeIn(el.querySelector('aura-memory-detail-correct textarea[name="reason"]') as HTMLTextAreaElement, '  Also for work trips ');
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.correctMemory).toHaveBeenCalledWith('memory-1', { type: 'user' }, expect.objectContaining({ reason: 'Also for work trips' }));
+  });
+
+  it('saves with Ctrl+Enter in the text box', async () => {
+    const { el, api, fixture } = await setup();
+    button(el, 'Edit').click();
+    await settle(fixture);
+    const box = contentBox(el);
+    typeIn(box, 'Prefers night trains');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle(fixture);
+    expect(api.correctMemory).toHaveBeenCalledWith('memory-1', { type: 'user' }, expect.objectContaining({ content: 'Prefers night trains', reason: MEMORY_EDIT_DEFAULT_REASON }));
+    expect(el.querySelector('h3.title')?.textContent).toContain('Prefers night trains');
+  });
+
+  it('closes without saving when nothing changed', async () => {
+    const { el, api, show, fixture } = await setup();
+    button(el, 'Edit').click();
+    await settle(fixture);
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(api.correctMemory).not.toHaveBeenCalled();
+    expect(el.querySelector('aura-memory-detail-correct')).toBeNull();
+    expect(show).toHaveBeenCalledWith({ message: 'Nothing changed, so nothing was saved.' });
   });
 
   it('keeps the edited text after a version conflict and loads the latest version', async () => {
     const { el, api, fixture } = await setup();
     api.correctMemory.mockRejectedValueOnce(new FakeApiError(409));
-    button(el, 'Correct').click();
+    button(el, 'Edit').click();
     await settle(fixture);
-    const [content, reason] = [...el.querySelectorAll('textarea')];
-    content.value = 'Edited text'; content.dispatchEvent(new Event('input'));
-    reason.value = 'Because'; reason.dispatchEvent(new Event('input'));
-    button(el, 'Save correction').click();
+    typeIn(contentBox(el), 'Edited text');
+    button(el, 'Save').click();
     await settle(fixture);
-    expect(el.textContent).toContain("Couldn't save your correction");
+    expect(el.textContent).toContain("Couldn't save your changes");
+    expect(el.textContent).toContain('Someone changed this memory a moment ago.');
+    expect(hasButton(el, 'Try again')).toBe(true);
     button(el, 'Load the latest version').click();
     await settle(fixture);
     expect(api.getMemory).toHaveBeenCalledTimes(2);
-    expect(el.querySelector('textarea')?.value).toBe('Edited text');
+    expect(contentBox(el).value).toBe('Edited text');
+  });
+
+  it('keeps the draft when saving fails and offers Try again', async () => {
+    const { el, api, fixture } = await setup();
+    api.correctMemory.mockRejectedValueOnce(new FakeApiError(500));
+    button(el, 'Edit').click();
+    await settle(fixture);
+    typeIn(contentBox(el), 'Edited text');
+    button(el, 'Save').click();
+    await settle(fixture);
+    expect(el.textContent).toContain('Your changes are still here. Try again.');
+    expect(contentBox(el).value).toBe('Edited text');
+    button(el, 'Try again').click();
+    await settle(fixture);
+    expect(api.correctMemory).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('h3.title')?.textContent).toContain('Edited text');
+  });
+
+  it('opens the edit form from the correct deep link', async () => {
+    const { el } = await setup(fakeDetail(), { action: 'correct' });
+    expect(el.querySelector('h3.title')).toBeNull();
+    expect(contentBox(el).value).toBe('Prefers trains over short flights');
   });
 
   it('turns a memory off after a short confirm and offers Undo', async () => {
@@ -268,7 +352,7 @@ describe('MemoryDetailComponent', () => {
     expect(el.textContent).toContain('Archived on 21 Nov');
     expect(button(el, 'Bring back')).toBeTruthy();
     expect(button(el, 'Delete permanently')).toBeTruthy();
-    expect([...el.querySelectorAll('button')].some((item) => item.textContent?.trim() === 'Correct')).toBe(false);
+    expect(hasButton(el, 'Edit')).toBe(false);
   });
 
   it('keeps Escape inside a dialog away from the drawer', async () => {
@@ -284,26 +368,65 @@ describe('MemoryDetailComponent', () => {
     expect(host.escapes).toBe(1);
   });
 
-  it('keeps a changed Correct form on Escape and closes an unchanged one', async () => {
-    const { el, host, fixture } = await setup();
-    button(el, 'Correct').click();
+  it('keeps typed changes on Escape, without closing the drawer', async () => {
+    const { el, api, host, fixture } = await setup();
+    button(el, 'Edit').click();
     await settle(fixture);
-    const content = el.querySelector('textarea') as HTMLTextAreaElement;
-    content.value = 'Something new';
-    content.dispatchEvent(new Event('input'));
-    content.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const box = contentBox(el);
+    typeIn(box, 'Something new');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await settle(fixture);
     expect(el.querySelector('aura-memory-detail-correct')).not.toBeNull();
-    expect((el.querySelector('textarea') as HTMLTextAreaElement).value).toBe('Something new');
+    expect(contentBox(el).value).toBe('Something new');
     expect(host.escapes).toBe(0);
-    detail(fixture).cancelCorrect();
+    expect(host.closed).toBe(0);
+    expect(api.correctMemory).not.toHaveBeenCalled();
+  });
+
+  it('keeps a typed reason on Escape, even when the text is unchanged', async () => {
+    const { el, api, host, fixture } = await setup();
+    button(el, 'Edit').click();
     await settle(fixture);
-    button(el, 'Correct').click();
+    const reason = el.querySelector('aura-memory-detail-correct textarea[name="reason"]') as HTMLTextAreaElement;
+    typeIn(reason, 'We moved to the library');
+    reason.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await settle(fixture);
-    el.querySelector('textarea')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(el.querySelector('aura-memory-detail-correct')).not.toBeNull();
+    expect((el.querySelector('aura-memory-detail-correct textarea[name="reason"]') as HTMLTextAreaElement).value).toBe('We moved to the library');
+    expect(contentBox(el).value).toBe('Prefers trains over short flights');
+    expect(host.escapes).toBe(0);
+    expect(api.correctMemory).not.toHaveBeenCalled();
+  });
+
+  it('cancels an unchanged edit on Escape, keeps the drawer open and returns focus to Edit', async () => {
+    const { el, api, host, fixture } = await setup();
+    button(el, 'Edit').click();
+    await settle(fixture);
+    const box = contentBox(el);
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await settle(fixture);
     expect(el.querySelector('aura-memory-detail-correct')).toBeNull();
+    expect(el.querySelector('h3.title')?.textContent).toContain('Prefers trains over short flights');
     expect(host.escapes).toBe(0);
+    expect(host.closed).toBe(0);
+    expect(document.activeElement?.textContent?.trim()).toBe('Edit');
+    expect(api.correctMemory).not.toHaveBeenCalled();
+    (el.querySelector('aura-memory-detail') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(host.escapes).toBe(1);
+  });
+
+  it('cancels from the Cancel button and starts fresh next time', async () => {
+    const { el, fixture } = await setup();
+    button(el, 'Edit').click();
+    await settle(fixture);
+    typeIn(contentBox(el), 'Something new');
+    button(el, 'Cancel').click();
+    await settle(fixture);
+    expect(el.querySelector('aura-memory-detail-correct')).toBeNull();
+    expect(document.activeElement?.textContent?.trim()).toBe('Edit');
+    button(el, 'Edit').click();
+    await settle(fixture);
+    expect(contentBox(el).value).toBe('Prefers trains over short flights');
   });
 
   it('only pins from the pin deep link when the memory is not pinned yet', async () => {

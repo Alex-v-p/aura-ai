@@ -1798,3 +1798,52 @@ async def test_sql_memory_policy_replay_conflict_scope_and_fallback_grant(
     )
     assert sum(not isinstance(item, Exception) for item in concurrent) == 1
     assert sum(isinstance(item, ConfigurationVersionConflict) for item in concurrent) == 1
+
+
+@pytest.mark.asyncio
+async def test_sql_pinned_filter_and_candidate_approval_provenance_ids(
+    sql_memory_store: tuple[SqlMemoryRepository, AsyncEngine],
+) -> None:
+    store, _engine = sql_memory_store
+    pinned = await _create(store, content="The owner keeps a fictional pinned note.")
+    loose = await _create(store, content="The owner keeps a fictional loose note.")
+    await store.set_pinned(
+        ISSUER, OWNER, pinned.id, pinned=True, expected_version=1, idempotency_key="sql-pin"
+    )
+    only_pinned = await store.list_memories(ISSUER, OWNER, MemoryFilters(pinned=True))
+    only_loose = await store.list_memories(ISSUER, OWNER, MemoryFilters(pinned=False))
+    assert [item.id for item in only_pinned] == [pinned.id]
+    assert [item.id for item in only_loose] == [loose.id]
+    assert len(await store.list_memories(ISSUER, OWNER, MemoryFilters())) == 2
+
+    first, second = sorted((uuid4(), uuid4()), key=str)
+    job = MemoryProcessingJob(
+        uuid4(), ISSUER, OWNER, uuid4(), uuid4(), user_message_ids=(first, second)
+    )
+    await store.enqueue_processing_job(job)
+    candidate = await store.persist_candidate(
+        MemoryCandidate(
+            uuid4(),
+            job.id,
+            ISSUER,
+            OWNER,
+            MemoryAction.CREATE,
+            "The owner prefers fictional window seats.",
+            MemoryKind.PREFERENCE,
+            MemoryScope(MemoryScopeType.USER),
+            0.9,
+            importance=0.7,
+            half_life_days=30,
+            grounded_message_ids=(second,),
+        )
+    )
+    approved = await store.approve_candidate(
+        ISSUER, OWNER, candidate.id, expected_version=1, idempotency_key="sql-approve-ids"
+    )
+    assert approved.memory_id is not None
+    record = await store.get_memory(ISSUER, OWNER, approved.memory_id)
+    (source,) = record.provenance
+    assert source.source_type == "run"
+    assert source.run_id == job.run_id
+    assert source.conversation_id == job.conversation_id
+    assert source.message_id == second

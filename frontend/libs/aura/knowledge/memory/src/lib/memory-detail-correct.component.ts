@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, EventEmitter, inject, Inp
 import type { MemoryKind, MemoryRevision } from '@aura/aura-api-client';
 import { AuraPreferencesService, ButtonComponent, FieldComponent, IconComponent, AuraInputDirective, StatusMessageComponent } from '@aura/shared/ui';
 import { MEMORY_CONTENT_MAX_LENGTH } from './memory-add-support';
+import { MEMORY_EDIT_DEFAULT_REASON } from './memory-edit-support';
 import {
   CONFIDENCE_OPTIONS, confidenceWord, FADE_OPTIONS, fadeWord, IMPORTANCE_OPTIONS, importanceWord, KIND_OPTIONS, kindWord, percent, withCurrent,
 } from './memory-detail-words';
@@ -19,12 +20,21 @@ export function correctDraftFrom(revision: MemoryRevision): MemoryCorrectDraft {
   return { content: revision.content, reason: '', kind: revision.kind, confidence: revision.confidence, importance: revision.importance, halfLifeDays: revision.halfLifeDays };
 }
 
+/** True when the text or a setting differs from the revision (the reason alone is not a change). */
+export function correctDraftChanged(draft: MemoryCorrectDraft, revision: MemoryRevision): boolean {
+  return draft.content.trim() !== revision.content.trim() || draft.kind !== revision.kind || draft.confidence !== revision.confidence
+    || draft.importance !== revision.importance || draft.halfLifeDays !== revision.halfLifeDays;
+}
+
 /** Required decorator inputs are set before the first render. */
 function unset<T>(): T { return undefined as unknown as T; }
 
 let nextId = 0;
 
-/** MEM-09: inline Correct form. The parent owns the draft so it survives a reload after a conflict. */
+/**
+ * MEM-09: edit a memory in place. The detail shows this form where the memory text was. The parent
+ * owns the draft so it survives a reload after a conflict. Ctrl/Cmd+Enter saves; the parent handles Escape.
+ */
 @Component({
   selector: 'aura-memory-detail-correct',
   standalone: true,
@@ -32,18 +42,20 @@ let nextId = 0;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form class="correct" (submit)="submit($event)" novalidate [attr.aria-labelledby]="ids + '-title'">
-      <h4 [id]="ids + '-title'">Correct this memory</h4>
+      <h3 class="sr-only" [id]="ids + '-title'">Edit memory</h3>
       @if (errorValue(); as message) {
-        <aura-status-message tone="danger" title="Couldn't save your correction" live="assertive">
+        <aura-status-message tone="danger" title="Couldn't save your changes" live="assertive">
           {{ message }}
           @if (conflictValue()) { <button auraButton size="sm" type="button" icon="refresh" (click)="reloadLatest.emit()">Load the latest version</button> }
         </aura-status-message>
       }
       <aura-field label="Memory" [for]="ids + '-content'" [error]="contentError()">
-        <textarea auraInput [id]="ids + '-content'" name="content" rows="4" [attr.maxlength]="maxLength" [value]="draftValue().content" (input)="patch({ content: value($event) })"></textarea>
+        <textarea auraInput [id]="ids + '-content'" name="content" rows="4" [attr.maxlength]="maxLength" [value]="draftValue().content"
+          (input)="patch({ content: value($event) })" (keydown)="saveShortcut($event)"></textarea>
       </aura-field>
-      <aura-field label="Why is this changing?" [for]="ids + '-reason'" help="Kept in History so you can see what changed." [error]="reasonError()">
-        <textarea auraInput [id]="ids + '-reason'" name="reason" rows="2" maxlength="1000" [value]="draftValue().reason" (input)="patch({ reason: value($event) })"></textarea>
+      <aura-field label="Why is this changing?" [for]="ids + '-reason'" [help]="reasonHelp" optional>
+        <textarea auraInput [id]="ids + '-reason'" name="reason" rows="2" maxlength="1000" [value]="draftValue().reason"
+          (input)="patch({ reason: value($event) })" (keydown)="saveShortcut($event)"></textarea>
       </aura-field>
       <details class="advanced">
         <summary><aura-icon name="chevron-right" [size]="16" />Advanced</summary>
@@ -82,23 +94,23 @@ let nextId = 0;
           }
         </div>
       </details>
-      <p class="hint">Your text stays here if saving fails.</p>
       <div class="actions">
-        <button auraButton type="button" (click)="cancelled.emit()">Cancel</button>
-        <button auraButton variant="primary" type="submit" [busy]="savingValue()" [disabled]="savingValue()">{{ savingValue() ? 'Saving…' : errorValue() ? 'Try again' : 'Save correction' }}</button>
+        <button auraButton type="button" [disabled]="savingValue()" (click)="cancelled.emit()">Cancel</button>
+        <button auraButton variant="primary" type="submit" [busy]="savingValue()" [disabled]="savingValue()">{{ savingValue() ? 'Saving…' : errorValue() ? 'Try again' : 'Save' }}</button>
       </div>
     </form>
   `,
   styles: [`
     :host { display: block; }
     .correct { background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--r-md); display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
-    h4 { font: var(--text-card-title); margin: 0; }
+    .sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
     textarea { min-height: 72px; resize: vertical; max-height: 320px; }
+    /* Grows with the text where the browser supports it (rows="4" elsewhere). */
+    textarea[name="content"] { field-sizing: content; min-height: 6.5em; }
     .advanced summary { align-items: center; border-radius: var(--r-sm); color: var(--text); cursor: pointer; display: inline-flex; font: var(--text-label); gap: var(--space-1); list-style: none; min-height: 32px; }
     .advanced summary::-webkit-details-marker { display: none; }
     .advanced[open] summary aura-icon { transform: rotate(90deg); }
     .grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); padding-top: var(--space-3); }
-    .hint { color: var(--text-muted); font: var(--text-meta); margin: 0; }
     .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; }
     @media (max-width: 480px) { .actions { flex-direction: column-reverse; } .actions button { width: 100%; } }
   `],
@@ -118,6 +130,7 @@ export class MemoryDetailCorrectComponent {
   @Output() readonly reloadLatest = new EventEmitter<void>();
   readonly ids = `memory-correct-${nextId++}`;
   readonly maxLength = MEMORY_CONTENT_MAX_LENGTH;
+  readonly reasonHelp = `Kept in History. Leave it empty and History says "${MEMORY_EDIT_DEFAULT_REASON}".`;
   readonly technical = inject(AuraPreferencesService).showTechnicalDetails;
   private readonly attempted = signal(false);
 
@@ -126,14 +139,17 @@ export class MemoryDetailCorrectComponent {
   readonly importanceOptions = computed(() => withCurrent(IMPORTANCE_OPTIONS, this.draftValue().importance, (value) => `${importanceWord(value)}, ${value.toFixed(2)}`));
   readonly fadeOptions = computed(() => withCurrent(FADE_OPTIONS, this.draftValue().halfLifeDays, fadeWord));
   readonly contentError = computed(() => this.attempted() && !this.draftValue().content.trim() ? 'Write what Aura should remember.' : null);
-  readonly reasonError = computed(() => this.attempted() && !this.draftValue().reason.trim() ? 'Add a reason to save.' : null);
 
   submit(event: Event): void {
     event.preventDefault();
     this.attempted.set(true);
     const draft = this.draftValue();
-    if (this.savingValue() || !draft.content.trim() || !draft.reason.trim()) return;
+    if (this.savingValue() || !draft.content.trim()) return;
     this.save.emit(draft);
+  }
+  /** Ctrl+Enter (Cmd+Enter on a Mac) saves from either text box. */
+  saveShortcut(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) this.submit(event);
   }
   patch(change: Partial<MemoryCorrectDraft>): void { this.draftValue.update((draft) => ({ ...draft, ...change })); this.draftChange.emit(this.draftValue()); }
   patchNumber(key: 'confidence' | 'importance' | 'halfLifeDays', event: Event, min: number, max: number): void {
