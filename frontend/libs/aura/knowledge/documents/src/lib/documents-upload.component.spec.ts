@@ -218,9 +218,11 @@ describe('DocumentsUploadComponent', () => {
   });
 
   it('announces state changes, not every percent', () => {
-    const store = mockStore([item('a', { filename: 'a.pdf', state: 'uploading', progress: 10 })]);
+    const store = mockStore([]);
     const fixture = render(store);
     const announcer = host(fixture).querySelector('[data-testid=upload-announcer]') as HTMLElement;
+    store.uploads.set([item('a', { filename: 'a.pdf', state: 'uploading', progress: 10 })]);
+    fixture.detectChanges();
     expect(text(announcer)).toBe('a.pdf: Uploading');
     fixture.componentInstance.announcement.set('');
     store.uploads.set([item('a', { filename: 'a.pdf', state: 'uploading', progress: 40 })]);
@@ -229,6 +231,16 @@ describe('DocumentsUploadComponent', () => {
     store.uploads.set([item('a', { filename: 'a.pdf', state: 'ready', documentId: 'doc-a' })]);
     fixture.detectChanges();
     expect(text(announcer)).toBe('a.pdf: Ready');
+  });
+
+  it('does not re-announce existing rows when the page is rebuilt (drawer open/close)', () => {
+    const store = mockStore([item('a', { filename: 'a.pdf', state: 'ready', documentId: 'doc-a' }), item('b', { filename: 'b.pdf', state: 'uploading', progress: 50 })]);
+    const fixture = render(store);
+    const announcer = host(fixture).querySelector('[data-testid=upload-announcer]') as HTMLElement;
+    expect(text(announcer)).toBe('');
+    store.uploads.set([item('a', { filename: 'a.pdf', state: 'ready', documentId: 'doc-a' }), item('b', { filename: 'b.pdf', state: 'queued', documentId: 'doc-b' })]);
+    fixture.detectChanges();
+    expect(text(announcer)).toBe('b.pdf: Waiting');
   });
 });
 

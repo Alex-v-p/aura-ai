@@ -49,6 +49,11 @@ const DEFAULT_MESSAGES: Readonly<Partial<Record<UploadRowKind, string>>> = {
   refused: 'Aura could not add this file.',
 };
 
+/** What the live region says for a row: the rejection pill, else the row's state pill. */
+function announceLabel(item: DocumentUploadItem): string {
+  return item.state === 'failed' && item.rejection ? documentRejectionCopy(item.rejection, item.filename, item.byteCount).pill : PILLS[uploadRowKind(item)].label;
+}
+
 export function uploadRowKind(item: DocumentUploadItem): UploadRowKind {
   switch (item.state) {
     case 'validating':
@@ -135,13 +140,16 @@ export class DocumentsUploadComponent {
   private readonly announced = new Map<string, string>();
 
   constructor() {
+    // The page is rebuilt on every drawer open/close; rows that already exist were announced before, so
+    // seed their current state silently and announce only transitions that happen from now on.
+    for (const item of this.store.uploads()) this.announced.set(item.key, announceLabel(item));
     effect(() => {
       const items = this.store.uploads();
       const changes: string[] = [];
       const seen = new Set<string>();
       for (const item of items) {
         seen.add(item.key);
-        const label = item.state === 'failed' && item.rejection ? documentRejectionCopy(item.rejection, item.filename, item.byteCount).pill : PILLS[uploadRowKind(item)].label;
+        const label = announceLabel(item);
         if (this.announced.get(item.key) !== label) { this.announced.set(item.key, label); changes.push(`${item.filename}: ${label}`); }
       }
       for (const key of [...this.announced.keys()]) if (!seen.has(key)) this.announced.delete(key);

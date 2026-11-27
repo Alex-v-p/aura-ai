@@ -323,3 +323,67 @@ describe('DocumentsStoreState library behaviour', () => {
     expect(state.resetEpoch()).toBe(epoch + 1);
   });
 });
+
+describe('DocumentsStoreState page rebuilds and polling', () => {
+  it('ensureLoaded reuses rows already loaded for the same query and resumes polling', async () => {
+    vi.useFakeTimers();
+    const list = vi.fn().mockResolvedValue({ items: [detail('doc-1', 'processing')], nextCursor: 'next' });
+    const state = new DocumentsStoreState(fakeApi({ list }));
+    await state.ensureLoaded();
+    expect(list).toHaveBeenCalledTimes(1);
+    state.stopPolling();
+    expect(vi.getTimerCount()).toBe(0);
+    await state.ensureLoaded();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(state.documents().nextCursor).toBe('next');
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('ensureLoaded loads again after a failed load or a session reset', async () => {
+    const list = vi.fn().mockRejectedValueOnce({ status: 503, message: 'down' }).mockResolvedValue(page(detail('doc-1', 'ready')));
+    const state = new DocumentsStoreState(fakeApi({ list }));
+    await state.ensureLoaded();
+    expect(state.error()).not.toBeNull();
+    await state.ensureLoaded();
+    expect(list).toHaveBeenCalledTimes(2);
+    state.resetSessionState();
+    await state.ensureLoaded();
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it('consumeDeleted returns the deleted event once', () => {
+    const state = new DocumentsStoreState(fakeApi());
+    state.lastDeleted.set({ id: 'doc-1', filename: 'doc-1.txt', seq: 1 });
+    expect(state.consumeDeleted()?.id).toBe('doc-1');
+    expect(state.consumeDeleted()).toBeNull();
+    expect(state.lastDeleted()).toBeNull();
+  });
+
+  it('backs off the status poll on server or network errors (doubling, max 30 s) and resets on success', async () => {
+    vi.useFakeTimers();
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const get = vi.fn()
+      .mockRejectedValueOnce({ status: 503, message: 'down' })
+      .mockRejectedValueOnce({ status: 0, message: 'offline' })
+      .mockResolvedValueOnce(detail('doc-1', 'processing'));
+    const state = new DocumentsStoreState(fakeApi({ get }));
+    state.documents.set(page(detail('doc-1', 'processing')));
+    const poll = (state as unknown as { poll(id: string): Promise<void> }).poll.bind(state);
+    await poll('doc-1');
+    await poll('doc-1');
+    await poll('doc-1');
+    const delays = setTimeoutSpy.mock.calls.map((call) => call[1]);
+    expect(delays).toEqual([3600, 7200, 1800]);
+    state.stopPolling();
+  });
+
+  it('caps the poll backoff at 30 seconds', async () => {
+    vi.useFakeTimers();
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const state = new DocumentsStoreState(fakeApi({ get: vi.fn().mockRejectedValue({ status: 503, message: 'down' }) }));
+    const poll = (state as unknown as { poll(id: string): Promise<void> }).poll.bind(state);
+    for (let attempt = 0; attempt < 8; attempt += 1) await poll('doc-1');
+    expect(setTimeoutSpy.mock.calls.at(-1)?.[1]).toBe(30_000);
+    state.stopPolling();
+  });
+});

@@ -68,6 +68,8 @@ export class DocumentsListComponent {
   protected readonly loadedCount = computed(() => this.store.hasMore() ? null : this.items().length);
   protected readonly firstLoad = computed(() => this.store.loading() && !this.searching() && this.items().length === 0 && !this.store.error());
   protected readonly listError = computed(() => Boolean(this.store.error()) && !this.store.query() && this.items().length === 0 && !this.store.loading());
+  /** A reload failed while loaded rows are still showing (the rows stay). */
+  protected readonly refreshError = computed(() => Boolean(this.store.error()) && !this.store.query() && this.items().length > 0 && !this.store.loading());
   protected readonly empty = computed(() => !this.store.loading() && !this.store.error() && this.items().length === 0);
   protected readonly filterName = computed(() => {
     const option = DOCUMENT_TYPE_FILTERS.find((entry) => entry.value === this.store.typeFilter());
