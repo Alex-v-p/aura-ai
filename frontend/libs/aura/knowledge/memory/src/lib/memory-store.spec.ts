@@ -1,8 +1,9 @@
 import { getTestBed, TestBed } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FakeApiError, fakeDetail, fakeMemoryApi } from './memory-detail-testing';
-import { canSaveMemoryConfiguration, defaultMemoryPolicySettings, expectedMemoryConfigurationVersion, hasMemoryAdvancedFilters, hydratedMemoryModelIds, hydratedMemoryPolicySettings, isActionableReviewCandidate, isMissingMemoryConfiguration, isSelectableMemoryModel, loadMemorySettings, MEMORY_API, memoryAgentFilterChange, memoryScopeFilterChange, normalizeMemoryFilters, recommendedMemoryModelId, reconcileMemorySettingsRequests, saveMemorySettings } from './memory-models';
+import type { MemoryPage } from '@aura/aura-api-client';
+import { FakeApiError, fakeDetail, fakeMemoryApi, fakeSummary } from './memory-detail-testing';
+import { type MemoryFilters, canSaveMemoryConfiguration, defaultMemoryPolicySettings, expectedMemoryConfigurationVersion, hasMemoryAdvancedFilters, hydratedMemoryModelIds, hydratedMemoryPolicySettings, isActionableReviewCandidate, isMissingMemoryConfiguration, isSelectableMemoryModel, loadMemorySettings, MEMORY_API, memoryAgentFilterChange, memoryScopeFilterChange, normalizeMemoryFilters, recommendedMemoryModelId, reconcileMemorySettingsRequests, saveMemorySettings } from './memory-models';
 import { MemoryStore } from './memory-store';
 
 getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
@@ -231,5 +232,142 @@ describe('MemoryStore state', () => {
     expect(store.selected()).toBeNull();
     expect(store.lastErrorStatus()).toBe(403);
     expect(store.notice()).toBe('You do not have permission to view this memory.');
+  });
+});
+
+/** A list API that answers the main list and the Pinned section separately (fictional content). */
+function pinnedListApi() {
+  const fail = { main: null as FakeApiError | null, shelf: null as FakeApiError | null };
+  const api = {
+    fail,
+    listMemories: vi.fn(async (cursor?: string, filters: MemoryFilters = {}): Promise<MemoryPage> => {
+      if (filters.pinned === true) {
+        if (fail.shelf) throw fail.shelf;
+        return cursor ? { items: [fakeSummary('pinned-3', 'Waters the plants on Sundays', { pinned: true })], nextCursor: null } : { items: [fakeSummary('pinned-1', 'Prefers window seats', { pinned: true }), fakeSummary('pinned-2', 'Likes oat milk', { pinned: true })], nextCursor: 'pinned-next' };
+      }
+      if (fail.main) throw fail.main;
+      return cursor ? { items: [fakeSummary('memory-3', 'Reads before bed')], nextCursor: null } : { items: [fakeSummary('memory-1', 'Takes the early train'), fakeSummary('memory-2', 'Plays chess on Fridays')], nextCursor: 'main-next' };
+    }),
+  };
+  return api;
+}
+
+const ids = (page: MemoryPage) => page.items.map((item) => item.id);
+
+describe('MemoryStore pinned section', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('splits the default view into unpinned memories and a Pinned section', async () => {
+    const api = pinnedListApi();
+    const store = storeWith(api);
+    await store.load({ scopeType: 'all', status: 'active' });
+    expect(api.listMemories).toHaveBeenCalledTimes(2);
+    expect(api.listMemories).toHaveBeenCalledWith(undefined, { scopeType: 'all', status: 'active', pinned: false });
+    expect(api.listMemories).toHaveBeenCalledWith(undefined, { scopeType: 'all', status: 'active', pinned: true });
+    expect(ids(store.memories())).toEqual(['memory-1', 'memory-2']);
+    expect(ids(store.pinnedMemories())).toEqual(['pinned-1', 'pinned-2']);
+    expect(store.pinnedHasMore()).toBe(true);
+    // The user's own filters never carry the implicit `pinned: false`.
+    expect(store.filters()).toEqual({ scopeType: 'all', status: 'active' });
+    expect(store.loading()).toBe(false);
+  });
+
+  it('loads one list and clears the Pinned section when filtering on Pinned', async () => {
+    const api = pinnedListApi();
+    const store = storeWith(api);
+    await store.load({ scopeType: 'all', status: 'active' });
+    api.listMemories.mockClear();
+    await store.load({ scopeType: 'all', status: 'active', pinned: true });
+    expect(api.listMemories).toHaveBeenCalledTimes(1);
+    expect(api.listMemories).toHaveBeenCalledWith(undefined, { scopeType: 'all', status: 'active', pinned: true });
+    expect(ids(store.memories())).toEqual(['pinned-1', 'pinned-2']);
+    expect(store.pinnedMemories()).toEqual({ items: [], nextCursor: null });
+    expect(store.filters()).toEqual({ scopeType: 'all', status: 'active', pinned: true });
+  });
+
+  it('loads one list for an explicit unpinned filter', async () => {
+    const api = pinnedListApi();
+    const store = storeWith(api);
+    await store.load({ scopeType: 'all', pinned: false });
+    expect(api.listMemories).toHaveBeenCalledTimes(1);
+    expect(api.listMemories).toHaveBeenCalledWith(undefined, { scopeType: 'all', pinned: false });
+    expect(store.pinnedMemories().items).toEqual([]);
+  });
+
+  it('keeps both lists when either request fails and reports the failure', async () => {
+    const api = pinnedListApi();
+    const store = storeWith(api);
+    await store.load({ scopeType: 'all', status: 'active' });
+    const memories = store.memories();
+    const pinned = store.pinnedMemories();
+
+    api.fail.shelf = new FakeApiError(503);
+    await store.load({ scopeType: 'all', status: 'active', q: 'train' });
+    expect(store.memories()).toBe(memories);
+    expect(store.pinnedMemories()).toBe(pinned);
+    expect(store.notice()).toBe('Memory service is temporarily unavailable. Your draft is still here.');
+    expect(store.lastErrorStatus()).toBe(503);
+    expect(store.loading()).toBe(false);
+
+    api.fail.shelf = null;
+    api.fail.main = new FakeApiError(500);
+    await store.load({ scopeType: 'all', status: 'active' });
+    expect(store.memories()).toBe(memories);
+    expect(store.pinnedMemories()).toBe(pinned);
+    expect(store.notice()).toBe('We could not load your memories.');
+    expect(store.lastErrorStatus()).toBe(500);
+  });
+
+  it('continues the main list as unpinned and the Pinned section with its own cursor', async () => {
+    const api = pinnedListApi();
+    const store = storeWith(api);
+    await store.load({ scopeType: 'all', status: 'active' });
+    api.listMemories.mockClear();
+    await store.loadMore();
+    expect(api.listMemories).toHaveBeenCalledWith('main-next', { scopeType: 'all', status: 'active', pinned: false });
+    expect(ids(store.memories())).toEqual(['memory-1', 'memory-2', 'memory-3']);
+    await store.loadMorePinned();
+    expect(api.listMemories).toHaveBeenLastCalledWith('pinned-next', { scopeType: 'all', status: 'active', pinned: true });
+    expect(ids(store.pinnedMemories())).toEqual(['pinned-1', 'pinned-2', 'pinned-3']);
+    expect(store.pinnedHasMore()).toBe(false);
+    expect(store.pinnedLoadingMore()).toBe(false);
+  });
+
+  it('continues a Pinned-filtered list with the same filter', async () => {
+    const api = pinnedListApi();
+    const store = storeWith(api);
+    await store.load({ scopeType: 'all', pinned: true });
+    api.listMemories.mockClear();
+    await store.loadMore();
+    expect(api.listMemories).toHaveBeenCalledWith('pinned-next', { scopeType: 'all', pinned: true });
+    await store.loadMorePinned();
+    expect(api.listMemories).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the Pinned section on a session reset', async () => {
+    const api = pinnedListApi();
+    const store = storeWith(api);
+    await store.load({ scopeType: 'all', status: 'active' });
+    store.resetSessionState();
+    expect(store.memories()).toEqual({ items: [], nextCursor: null });
+    expect(store.pinnedMemories()).toEqual({ items: [], nextCursor: null });
+    expect(store.pinnedHasMore()).toBe(false);
+  });
+
+  it('drops a split load that finishes after a session reset', async () => {
+    const api = pinnedListApi();
+    const store = storeWith(api);
+    const pending = store.load({ scopeType: 'all', status: 'active' });
+    store.resetSessionState();
+    await pending;
+    expect(store.memories().items).toEqual([]);
+    expect(store.pinnedMemories().items).toEqual([]);
+  });
+
+  it('keeps pinned when normalizing filters and does not count it as a More filter', () => {
+    expect(normalizeMemoryFilters({ scopeType: 'all', pinned: true })).toEqual({ scopeType: 'all', pinned: true });
+    expect(normalizeMemoryFilters({ scopeType: 'all', pinned: false })).toEqual({ scopeType: 'all', pinned: false });
+    expect(normalizeMemoryFilters({ scopeType: 'all', pinned: undefined })).toEqual({ scopeType: 'all' });
+    expect(hasMemoryAdvancedFilters({ scopeType: 'all', pinned: true })).toBe(false);
   });
 });

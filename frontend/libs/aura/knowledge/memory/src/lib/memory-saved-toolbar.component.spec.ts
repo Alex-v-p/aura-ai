@@ -79,6 +79,26 @@ describe('MemorySavedToolbarComponent', () => {
     expect(events.clears).toBe(1);
   });
 
+  it('has a Pinned toggle chip that turns the Pinned filter on and off', async () => {
+    const off = await render({ scopeType: 'all', status: 'active' });
+    const chip = buttonByText(off.el, 'Pinned');
+    expect(chip.getAttribute('type')).toBe('button');
+    expect(chip.getAttribute('aria-pressed')).toBe('false');
+    expect(chip.querySelector('aura-icon')).toBeTruthy();
+    chip.click();
+    expect(off.events.filters).toEqual([{ scopeType: 'all', status: 'active', pinned: true }]);
+    TestBed.resetTestingModule(); document.body.innerHTML = '';
+
+    const on = await render({ scopeType: 'all', status: 'active', pinned: true });
+    const pressed = buttonByText(on.el, 'Pinned');
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    pressed.click();
+    expect(on.events.filters).toEqual([{ scopeType: 'all', status: 'active', pinned: undefined }]);
+    // Pinned alone counts as filtered, so Clear filters is offered; it is not a More filter.
+    expect(buttonByText(on.el, 'Clear filters')).toBeTruthy();
+    expect(buttonByText(on.el, 'More filters').querySelector('aura-badge')).toBeNull();
+  });
+
   it('hides Clear filters on the default view', async () => {
     const { el } = await render({ scopeType: 'all', status: 'active' });
     expect(buttonByText(el, 'Clear filters')).toBeUndefined();

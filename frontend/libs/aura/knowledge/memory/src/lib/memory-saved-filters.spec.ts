@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   defaultSavedFilters, hasSavedFilters, memoryStatusLabel, memoryStatusPill, memoryToastText, memoryUpdatedLabel, moreFiltersCount,
-  moreFiltersSummary, savedFiltersFromQuery, savedListQuery,
+  moreFiltersSummary, savedFiltersFromQuery, savedListQuery, savedQueryChanged,
 } from './memory-saved-filters';
 
 const convertToParamMap = (values: Record<string, string>) => ({ get: (key: string): string | null => values[key] ?? null });
@@ -20,6 +20,28 @@ describe('memory saved filters', () => {
     expect(savedListQuery({ status: 'active' })).toEqual({});
     expect(savedListQuery({})).toEqual({ status: 'all' });
     expect(savedListQuery({ q: 'train', status: 'disabled', kind: 'semantic' })).toEqual({ q: 'train', status: 'disabled' });
+  });
+
+  it('keeps the Pinned filter in the URL as pinned=1', () => {
+    expect(savedListQuery({ status: 'active', pinned: true })).toEqual({ pinned: '1' });
+    expect(savedListQuery({ status: 'active', pinned: false })).toEqual({});
+    expect(savedFiltersFromQuery({ scopeType: 'all' }, convertToParamMap({ pinned: '1' })).pinned).toBe(true);
+    expect(savedFiltersFromQuery({ scopeType: 'all', pinned: true }, convertToParamMap({})).pinned).toBeUndefined();
+    expect(savedFiltersFromQuery({}, convertToParamMap({ pinned: 'true' })).pinned).toBeUndefined();
+    expect(savedFiltersFromQuery({}, convertToParamMap({ pinned: '0' })).pinned).toBeUndefined();
+    expect('pinned' in defaultSavedFilters()).toBe(false);
+    expect(hasSavedFilters({ ...defaultSavedFilters(), pinned: true })).toBe(true);
+    expect(moreFiltersCount({ ...defaultSavedFilters(), pinned: true })).toBe(0);
+  });
+
+  it('notices when search, status or Pinned changed in the URL', () => {
+    const base = { scopeType: 'all' as const, status: 'active' as const };
+    expect(savedQueryChanged(base, { ...base, kind: 'preference' })).toBe(false);
+    expect(savedQueryChanged({ ...base, q: undefined }, { ...base, q: '' })).toBe(false);
+    expect(savedQueryChanged({ ...base, pinned: undefined }, { ...base, pinned: false })).toBe(false);
+    expect(savedQueryChanged(base, { ...base, q: 'train' })).toBe(true);
+    expect(savedQueryChanged(base, { ...base, status: 'dormant' })).toBe(true);
+    expect(savedQueryChanged(base, { ...base, pinned: true })).toBe(true);
   });
 
   it('names statuses in plain words', () => {
