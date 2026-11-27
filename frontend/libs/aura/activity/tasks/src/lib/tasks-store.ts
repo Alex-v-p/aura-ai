@@ -181,7 +181,8 @@ export class TasksStore {
   }
   private keyFor(keyId: string, version: number): string {
     const kept = this.mutationKeys.get(keyId);
-    if (kept) return kept;
+    // A kept key is only replayed for the same starting version; a newer version gets a new key.
+    if (kept && this.keyBaselines.get(keyId) === version) return kept;
     const key = stableKey(keyId);
     this.mutationKeys.set(keyId, key);
     this.keyBaselines.set(keyId, version);
