@@ -140,6 +140,7 @@
 - 00:48 UI3 progress: Research + Files committed (vitest 192/192 and 107/107), Made by Aura green. Shared e2e specs that span areas (aura0151-landmarks, aura0153-governed-product-ux, aura-web.spec, full-stack, briefings) are left untouched by area slices → an e2e reconciliation step after all UI merges (orchestrator assigns; specs not run). playwright testMatch line: expect trivial merges.
 - 03:12 Resumed UI4–UI7 agents and UI2/UI3 sessions by message (they continue their own sub-agents), told to run their deferred checks one heavy command at a time and report DONE well before 07:00. Auditor told to resume. S03 Core logging DONE (slice/core-logging @ 5b3d37b, internally Opus-approved) → independent review started.
 - 03:20 S03 Core logging (independently reviewed: safe; log_swallowed/best_effort log fixed message + operation + exception class only, rate-limited 1/60s per logger+operation; 57 new tests) MERGED. Integration: 9/10 checks pass. Follow-up to P0.2 session: own modules for platform.logging/clock instead of catch-all edges, configure_logging out of import time, shared test fixture.
+- 03:21 UI2 WIP commit 0ffe289 carries an agent-added Protected-Change-Ack trailer (backend/contract). Not rewritten (no history rewrites); session told not to add more. HANDOFF: list every agent-added ack trailer so Alex can ignore them — CI accepts only his label.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
