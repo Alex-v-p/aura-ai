@@ -18,6 +18,8 @@ export interface MemoryFilters {
   readonly createdFrom?: string;
   readonly createdTo?: string;
   readonly includeHistorical?: boolean;
+  /** true = only pinned, false = only unpinned, omitted = both. A toolbar chip, not a More filter. */
+  readonly pinned?: boolean;
 }
 
 /** Review candidates must be owner-actionable; incomplete provider diagnostics
@@ -103,6 +105,7 @@ export function normalizeMemoryFilters(filters: MemoryFilters): MemoryFilters {
     ...(filters.createdFrom ? { createdFrom: filters.createdFrom } : {}),
     ...(filters.createdTo ? { createdTo: filters.createdTo } : {}),
     ...(filters.includeHistorical ? { includeHistorical: true } : {}),
+    ...(typeof filters.pinned === 'boolean' ? { pinned: filters.pinned } : {}),
   };
 }
 

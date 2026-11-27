@@ -56,7 +56,7 @@ describe('MemorySavedRowComponent', () => {
     const items = openMenu(el);
     fixture.detectChanges();
     const labels = items.map((item) => item.textContent?.trim());
-    expect(labels).toEqual(['Pin', 'Correct…', 'Turn off', 'Archive', 'Link to another memory…', 'Delete permanently…']);
+    expect(labels).toEqual(['Pin', 'Edit…', 'Turn off', 'Archive', 'Link to another memory…', 'Delete permanently…']);
     expect(items.at(-1)?.classList).toContain('tone-danger');
     items[0].click();
     expect(actions).toEqual(['pin']);
@@ -73,7 +73,7 @@ describe('MemorySavedRowComponent', () => {
     expect(actions).toEqual(['reactivate']);
   });
 
-  it('offers Bring back on an archived memory, without Correct or Turn off', async () => {
+  it('offers Bring back on an archived memory, without Edit or Turn off', async () => {
     const { el, actions } = await render(fakeMemory('m6', 'Old gym membership', { status: 'archived' }));
     const items = openMenu(el);
     const labels = items.map((item) => item.textContent?.trim());
@@ -93,5 +93,40 @@ describe('MemorySavedRowComponent', () => {
   it('names the menu button after the memory', async () => {
     const { el } = await render(fakeMemory('m5', 'Vegetarian'));
     expect(el.querySelector('button[aria-haspopup="menu"]')?.getAttribute('aria-label')).toBe('More actions for "Vegetarian"');
+  });
+
+  it('has a named checkbox for bulk actions, ticked apart from the drawer highlight', async () => {
+    const { fixture, el } = await render(fakeMemory('m8', 'Vegetarian'));
+    const changes: boolean[] = [];
+    fixture.componentInstance.checkedChange.subscribe((on) => changes.push(on));
+    const box = el.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    expect(box.closest('label')?.textContent?.trim()).toBe('Select "Vegetarian"');
+    box.click();
+    expect(changes).toEqual([true]);
+    fixture.componentRef.setInput('checked', true);
+    fixture.detectChanges();
+    expect(box.checked).toBe(true);
+    expect(el.querySelector('.row')?.classList).toContain('checked');
+    expect(el.querySelector('.row')?.classList).not.toContain('selected');
+    fixture.componentRef.setInput('checkDisabled', true);
+    fixture.detectChanges();
+    expect(box.disabled).toBe(true);
+  });
+
+  it('says where the memory came from after the update time, only when it is known', async () => {
+    const source = { type: 'conversation_message' as const, conversationId: 'c1', messageId: 'msg1', runId: null, observedAt: new Date().toISOString() };
+    const { el } = await render(fakeMemory('m9', 'Prefers window seats', { source }));
+    const meta = el.querySelector('.meta') as HTMLElement;
+    expect(meta.querySelector('aura-memory-source-line')).not.toBeNull();
+    const text = meta.textContent ?? '';
+    expect(text.indexOf('From a chat')).toBeGreaterThan(text.indexOf('Updated just now'));
+    expect(text.split('·')).toHaveLength(3);
+    expect(meta.querySelector('aura-memory-source-line a')?.getAttribute('href')).toBe('/conversation/c1?message=msg1');
+    TestBed.resetTestingModule();
+    document.body.innerHTML = '';
+    const plain = await render(fakeMemory('m10', 'No source', { source: null }));
+    const plainMeta = plain.el.querySelector('.meta') as HTMLElement;
+    expect(plainMeta.querySelector('aura-memory-source-line')).toBeNull();
+    expect(plainMeta.textContent?.trim().endsWith('Updated just now')).toBe(true);
   });
 });

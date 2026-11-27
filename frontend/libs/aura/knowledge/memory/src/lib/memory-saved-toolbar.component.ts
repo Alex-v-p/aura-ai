@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild, signal } from '@angular/core';
-import { AuraInputDirective, BadgeComponent, ButtonComponent, IconComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective } from '@aura/shared/ui';
+import { AuraInputDirective, BadgeComponent, ButtonComponent, ChipComponent, IconComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective } from '@aura/shared/ui';
 import type { MemoryFilters } from './memory-models';
 import { MemorySavedFilterPanelComponent, type MemoryAssistantOption } from './memory-saved-filter-panel.component';
 import { MEMORY_STATUS_CHOICES, hasSavedFilters, memoryStatusChoice, memoryStatusLabel, moreFiltersCount, moreFiltersSummary, type MemoryStatusChoice } from './memory-saved-filters';
@@ -8,13 +8,13 @@ const SEARCH_MAX = 200;
 
 /**
  * Saved list toolbar (MEM-03/04): search (max 200 characters; the page debounces), the Status
- * menu, the More filters toggle with a count badge, Clear filters, and the folded summary line.
+ * menu, the Pinned chip, the More filters toggle with a count badge, Clear filters, and the folded summary line.
  * Status counts are not shown: the list API has no per-status totals.
  */
 @Component({
   selector: 'aura-memory-saved-toolbar',
   standalone: true,
-  imports: [AuraInputDirective, BadgeComponent, ButtonComponent, IconComponent, MemorySavedFilterPanelComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective],
+  imports: [AuraInputDirective, BadgeComponent, ButtonComponent, ChipComponent, IconComponent, MemorySavedFilterPanelComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tool" role="search" aria-label="Find memories">
@@ -34,6 +34,7 @@ const SEARCH_MAX = 200;
           }
         </aura-menu>
       </ng-template>
+      <button auraChip type="button" icon="pin" class="pinned" [selected]="pinnedOnly" (click)="togglePinned()">Pinned</button>
       <button #moreToggle auraButton type="button" icon="sliders" [attr.aria-expanded]="panelOpen" aria-controls="memory-more-filters" (click)="panelToggle.emit()">
         More filters@if (moreCount > 0) { <aura-badge [count]="moreCount" [label]="moreCount === 1 ? '1 filter on' : moreCount + ' filters on'" /> }
       </button>
@@ -55,11 +56,14 @@ const SEARCH_MAX = 200;
     .search aura-icon { left: 12px; pointer-events: none; position: absolute; }
     .search input { padding-left: 36px; }
     .status { white-space: nowrap; }
+    /* The shared chip, at the height of the Status and More filters buttons next to it. */
+    .pinned { height: var(--control-height); }
     .unmarked { padding-left: 36px; }
     .limit, .summary { color: var(--text-muted); font: var(--text-meta); margin: 0; }
     .summary { align-items: center; display: flex; gap: 6px; }
     .sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
     @media (max-width: 760px) { .search { flex-basis: 100%; } }
+    @media (max-width: 760px), (pointer: coarse) { .pinned { height: 44px; } }
   `],
 })
 export class MemorySavedToolbarComponent {
@@ -89,6 +93,7 @@ export class MemorySavedToolbarComponent {
   get statusLabel(): string { return memoryStatusLabel(this.current); }
   get moreCount(): number { return moreFiltersCount(this.current); }
   get filtered(): boolean { return hasSavedFilters(this.current); }
+  get pinnedOnly(): boolean { return this.current.pinned === true; }
   get summary(): string { return moreFiltersSummary(this.current, this.agentName); }
 
   onInput(event: Event): void {
@@ -97,6 +102,8 @@ export class MemorySavedToolbarComponent {
     this.atLimit.set(value.length >= SEARCH_MAX);
     this.searchChange.emit(value);
   }
+
+  togglePinned(): void { this.filtersChange.emit({ ...this.current, pinned: this.current.pinned ? undefined : true }); }
 
   closePanel(): void {
     this.panelToggle.emit();

@@ -10,7 +10,7 @@ import {
 import { MemoryDetailActions, type MemoryActionResult } from './memory-detail-actions.service';
 import { MemoryDetailAdvancedComponent } from './memory-detail-advanced.component';
 import { MemoryDetailBannerComponent } from './memory-detail-banner.component';
-import { correctDraftFrom, MemoryDetailCorrectComponent, type MemoryCorrectDraft } from './memory-detail-correct.component';
+import { correctDraftChanged, correctDraftFrom, MemoryDetailCorrectComponent, type MemoryCorrectDraft } from './memory-detail-correct.component';
 import { MemoryDetailDeleteDialogComponent } from './memory-detail-delete-dialog.component';
 import { MemoryDetailInfoComponent } from './memory-detail-info.component';
 import { MemoryDetailLinkDialogComponent, type MemoryLinkChoice } from './memory-detail-link-dialog.component';
@@ -18,6 +18,7 @@ import { MemoryDetailStatusDialogComponent } from './memory-detail-status-dialog
 import {
   kindWord, MEMORY_PURGE_PHRASE, scopeWord, shortDate, statusDialogCopy, statusTone, statusWord, type MemoryDetailAction, type MemoryStatusTarget,
 } from './memory-detail-words';
+import { editReasonToSend } from './memory-edit-support';
 import { memoryCurrentReturnPath, memorySignInUrl } from './memory-sign-in';
 import { MemoryStore } from './memory-store';
 
@@ -80,7 +81,12 @@ let agentNamesRequested = false;
         @case ('ready') {
           @if (detail(); as d) {
             <header class="head">
-              <h3 class="title">{{ d.currentRevision.content }}</h3>
+              @if (correcting() && draft(); as value) {
+                <aura-memory-detail-correct [draft]="value" (draftChange)="draft.set($event)" [saving]="store.saving()" [error]="correctError()" [conflict]="correctConflict()"
+                  (save)="saveCorrect($event)" (cancelled)="cancelCorrect()" (reloadLatest)="reloadLatest()" />
+              } @else {
+                <h3 class="title">{{ d.currentRevision.content }}</h3>
+              }
               <div class="meta">
                 @if (d.pinned) { <aura-pill tone="accent">Pinned</aura-pill> }
                 @if (d.status !== 'active') { <aura-pill [tone]="statusTone(d.status)">{{ statusWord(d.status) }}</aura-pill> }
@@ -89,18 +95,20 @@ let agentNamesRequested = false;
               </div>
             </header>
 
-            <aura-memory-detail-banner [detail]="d" [disabled]="saving()" (turnBackOn)="openStatus('active')" />
+            @if (!correcting()) {
+              <aura-memory-detail-banner [detail]="d" [disabled]="saving()" (turnBackOn)="openStatus('active')" />
 
-            <div class="actions">
-              @if (d.status === 'archived') {
-                <button auraButton variant="primary" size="sm" type="button" icon="undo" [disabled]="saving()" (click)="openStatus('active')">Bring back</button>
-                <button auraButton variant="danger" size="sm" type="button" icon="trash" [disabled]="saving()" (click)="openDialog('delete')">Delete permanently</button>
-              } @else {
-                @if (!correcting()) { <button auraButton size="sm" type="button" icon="pencil" (click)="openCorrect()">Correct</button> }
-                <button auraButton size="sm" type="button" icon="pin" [attr.aria-pressed]="d.pinned" [busy]="pinning()" [disabled]="saving()" (click)="togglePin()">{{ d.pinned ? 'Unpin' : 'Pin' }}</button>
-                <button auraButton variant="ghost" size="sm" type="button" iconEnd="chevron-down" [auraMenuTriggerFor]="moreMenu" data-more-actions>More actions</button>
-              }
-            </div>
+              <div class="actions">
+                @if (d.status === 'archived') {
+                  <button auraButton variant="primary" size="sm" type="button" icon="undo" [disabled]="saving()" (click)="openStatus('active')">Bring back</button>
+                  <button auraButton variant="danger" size="sm" type="button" icon="trash" [disabled]="saving()" (click)="openDialog('delete')">Delete permanently</button>
+                } @else {
+                  <button auraButton size="sm" type="button" icon="pencil" data-edit-memory (click)="openCorrect()">Edit</button>
+                  <button auraButton size="sm" type="button" icon="pin" [attr.aria-pressed]="d.pinned" [busy]="pinning()" [disabled]="saving()" (click)="togglePin()">{{ d.pinned ? 'Unpin' : 'Pin' }}</button>
+                  <button auraButton variant="ghost" size="sm" type="button" iconEnd="chevron-down" [auraMenuTriggerFor]="moreMenu" data-more-actions>More actions</button>
+                }
+              </div>
+            }
             @if (inlineError(); as message) { <aura-status-message tone="danger" live="assertive">{{ message }}</aura-status-message> }
 
             <ng-template #moreMenu>
@@ -116,11 +124,6 @@ let agentNamesRequested = false;
                 <button auraMenuItem icon="trash" tone="danger" (triggered)="openDialog('delete')">Delete permanently…</button>
               </aura-menu>
             </ng-template>
-
-            @if (correcting() && draft(); as value) {
-              <aura-memory-detail-correct [draft]="value" (draftChange)="draft.set($event)" [saving]="store.saving()" [error]="correctError()" [conflict]="correctConflict()"
-                (save)="saveCorrect($event)" (cancelled)="cancelCorrect()" (reloadLatest)="reloadLatest()" />
-            }
 
             <aura-memory-detail-info [detail]="d" [scopeLabel]="scopeLabel()" />
             <aura-memory-detail-advanced [detail]="d" [knownTexts]="knownTexts()" (navigate)="openLinked($event)" />
@@ -209,19 +212,12 @@ export class MemoryDetailComponent {
     return 'loading';
   });
   readonly saving = computed(() => this.working() || this.store.saving());
-  readonly correctDirty = computed(() => {
-    const draft = this.draft();
-    const current = this.detail()?.currentRevision;
-    if (!draft || !current) return false;
-    const start = correctDraftFrom(current);
-    return (Object.keys(start) as Array<keyof MemoryCorrectDraft>).some((key) => draft[key] !== start[key]);
-  });
   readonly agentName = computed(() => {
     const scope = this.detail()?.scope ?? this.dialogDetail()?.scope;
     return scope?.type === 'agent' ? this.agents.agents().find((agent) => agent.id === scope.agentProfileId)?.displayName ?? null : null;
   });
   readonly scopeLabel = computed(() => { const detail = this.detail(); return detail ? scopeWord(detail.scope, this.agentName()) : ''; });
-  readonly knownTexts = computed(() => new Map(this.store.memories().items.map((item) => [item.id, item.currentRevision.content])));
+  readonly knownTexts = computed(() => new Map([...this.store.pinnedMemories().items, ...this.store.memories().items].map((item) => [item.id, item.currentRevision.content])));
   readonly statusWord = statusWord;
   readonly statusTone = statusTone;
   readonly date = shortDate;
@@ -286,32 +282,43 @@ export class MemoryDetailComponent {
     else if (action === 'pin' && !detail.pinned) void this.togglePin();
   }
 
-  // Correct (MEM-09)
+  // Edit in place (MEM-09). The action is still called 'correct' so `?action=correct` links keep working.
   openCorrect(): void {
     const detail = this.detail();
     if (!detail) return;
-    this.draft.set(correctDraftFrom(detail.currentRevision));
+    if (!this.correcting()) this.draft.set(correctDraftFrom(detail.currentRevision));
     this.correctError.set(null);
     this.correctConflict.set(false);
     this.correcting.set(true);
-    this.focusAfterRender('aura-memory-detail-correct textarea');
+    afterNextRender(() => {
+      const box = this.host.nativeElement.querySelector<HTMLTextAreaElement>('aura-memory-detail-correct textarea[name="content"]');
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }, { injector: this.injector });
   }
-  cancelCorrect(): void { this.correcting.set(false); this.correctError.set(null); this.correctConflict.set(false); }
+  cancelCorrect(): void {
+    this.correcting.set(false); this.correctError.set(null); this.correctConflict.set(false);
+    this.focusEdit();
+  }
   async saveCorrect(draft: MemoryCorrectDraft): Promise<void> {
     const detail = this.detail();
-    if (!detail) return;
+    if (!detail || this.store.saving()) return;
+    // Nothing to save: close the form instead of adding an identical version to History.
+    if (!correctDraftChanged(draft, detail.currentRevision)) { this.cancelCorrect(); this.toast.show({ message: 'Nothing changed, so nothing was saved.' }); return; }
     this.correctError.set(null);
     const ok = await this.store.correct(detail.id, {
-      content: draft.content.trim(), reason: draft.reason.trim(), kind: draft.kind, confidence: draft.confidence,
+      content: draft.content.trim(), reason: editReasonToSend(draft.reason), kind: draft.kind, confidence: draft.confidence,
       importance: draft.importance, halfLifeDays: draft.halfLifeDays, expectedVersion: detail.version,
     });
     if (ok) {
       this.correcting.set(false);
-      this.toast.show({ message: 'Correction saved. The old version is in History.', tone: 'success' });
+      this.toast.show({ message: 'Saved. The old version is in History.', tone: 'success' });
+      this.focusEdit();
       this.emitChanged();
       return;
     }
-    const failure = this.failure('correct this memory');
+    const failure = this.failure('edit this memory');
     this.correctConflict.set(failure === 'conflict');
     this.correctError.set(failure === 'conflict'
       ? 'Someone changed this memory a moment ago. Your changes are still here: load the latest version, then save again.'
@@ -430,15 +437,21 @@ export class MemoryDetailComponent {
 
   /**
    * Escape inside one of our dialogs must close only that dialog, not the drawer around this
-   * component; Escape in the Correct form closes the form, and keeps it when there are changes.
+   * component; Escape while editing cancels the edit (not while it saves) and keeps the drawer open.
    */
   onEscape(event: Event): void {
     if (this.dialog() !== null) { event.stopPropagation(); return; }
     if (!this.correcting()) return;
     event.stopPropagation();
-    if (!this.correctDirty()) this.cancelCorrect();
+    // Escape never throws away typed text (a reason included): it closes the form only when nothing was typed or changed.
+    const draft = this.draft(), detail = this.detail();
+    const typed = !!draft && (!!draft.reason.trim() || (!!detail && correctDraftChanged(draft, detail.currentRevision)));
+    if (this.store.saving() || typed) return;
+    this.cancelCorrect();
   }
 
+  /** Back to the Edit button (or the first action of an archived memory) once the form is gone. */
+  private focusEdit(): void { this.focusAfterRender('[data-edit-memory], .actions button'); }
   private focusAfterRender(selector: string, onlyIfLost = false): void {
     afterNextRender(() => {
       const active = document.activeElement;
