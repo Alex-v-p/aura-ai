@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 99a1a8e327e1f896dec7d558db9b07b593794337977038629bc5c03e93708363
+// Contract SHA-256: 5a8b3e29f0d93ba7fcfc3df138b3281b6517b592fdcfa7d07ac7ab2dca7cdd3a
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
@@ -302,6 +302,8 @@ export type CreateReminderRequest = { readonly "content": string; readonly "dueA
 
 export type ReminderTransitionRequest = { readonly "expectedVersion": number; };
 
+export type ReminderUpdateRequest = { readonly "expectedVersion": number; readonly "content"?: string; readonly "dueAt"?: string; };
+
 export type RecurrenceFrequency = "daily" | "selected_weekday" | "weekly" | "monthly";
 
 export type RecurrenceRule = { readonly "frequency": "daily" | "selected_weekday" | "weekly" | "monthly"; readonly "interval": number; readonly "weekdays"?: ReadonlyArray<number>; readonly "monthDay"?: number | null; };
@@ -385,6 +387,10 @@ export type ResearchNotification = { readonly "id": string; readonly "researchId
 export type NotificationPage = { readonly "items": ReadonlyArray<Notification>; readonly "nextCursor": string | null; readonly "unacknowledgedCount": number; };
 
 export type NotificationAcknowledgeRequest = { readonly "expectedVersion": number; };
+
+export type NotificationAcknowledgeAllRequest = { readonly "deliveredUpTo"?: string | null; };
+
+export type NotificationBulkAcknowledgement = { readonly "acknowledgedCount": number; readonly "unacknowledgedCount": number; readonly "hasMore": boolean; };
 
 export type NotificationStreamEvent = ReminderNotificationLifecycleEvent | BriefingNotificationLifecycleEvent | WorkflowNotificationLifecycleEvent | ResearchNotificationLifecycleEvent | NotificationHeartbeatEvent;
 
@@ -556,7 +562,7 @@ export type BriefingSchedulePage = { readonly "items": ReadonlyArray<BriefingSch
 
 export type BriefingVersionCommand = { readonly "expectedVersion": number; };
 
-export type BriefingOccurrence = { readonly "id": string; readonly "scheduleId": string; readonly "sequence": number; readonly "status": BriefingOccurrenceStatus; readonly "version": number; readonly "dueAt": string; readonly "dueLocalDate": string; readonly "dueLocalTime": string; readonly "timeZone": ClientTimeZone; readonly "sourceCompleteness": BriefingSourceCompleteness; readonly "runId": string | null; readonly "resultId": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "startedAt": string | null; readonly "finishedAt": string | null; };
+export type BriefingOccurrence = { readonly "id": string; readonly "scheduleId": string; readonly "sequence": number; readonly "status": BriefingOccurrenceStatus; readonly "version": number; readonly "dueAt": string; readonly "dueLocalDate": string; readonly "dueLocalTime": string; readonly "timeZone": ClientTimeZone; readonly "sourceCompleteness": BriefingSourceCompleteness; readonly "runId": string | null; readonly "resultId": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "startedAt": string | null; readonly "finishedAt": string | null; readonly "trigger"?: "scheduled" | "manual"; };
 
 export type BriefingOccurrencePage = { readonly "items": ReadonlyArray<BriefingOccurrence>; readonly "nextCursor": string | null; };
 
@@ -877,6 +883,7 @@ export interface AuraApiOperations {
   readonly getReminder: { readonly response: Reminder; readonly body: never; readonly path: { readonly "reminder_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly completeReminder: { readonly response: Reminder; readonly body: ReminderTransitionRequest; readonly path: { readonly "reminder_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly cancelReminder: { readonly response: Reminder; readonly body: ReminderTransitionRequest; readonly path: { readonly "reminder_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
+  readonly updateReminder: { readonly response: Reminder; readonly body: ReminderUpdateRequest; readonly path: { readonly "reminder_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly listReminderSeries: { readonly response: ReminderSeriesPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly createReminderSeries: { readonly response: ReminderSeries; readonly body: CreateReminderSeriesRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getReminderSeries: { readonly response: ReminderSeries; readonly body: never; readonly path: { readonly "series_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
@@ -894,6 +901,7 @@ export interface AuraApiOperations {
   readonly listNotifications: { readonly response: NotificationPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "status"?: NotificationStatus; readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getNotification: { readonly response: Notification; readonly body: never; readonly path: { readonly "notification_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly acknowledgeNotification: { readonly response: Notification; readonly body: NotificationAcknowledgeRequest; readonly path: { readonly "notification_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
+  readonly acknowledgeAllNotifications: { readonly response: NotificationBulkAcknowledgement; readonly body: NotificationAcknowledgeAllRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly streamNotificationEvents: { readonly response: NotificationStreamEvent; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "Last-Event-ID"?: string; }; };
   readonly listWorkflows: { readonly response: WorkflowDefinitionPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly createWorkflowDraft: { readonly response: WorkflowDraft; readonly body: CreateWorkflowDraftRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -928,6 +936,7 @@ export interface AuraApiOperations {
   readonly deleteBriefingSchedule: { readonly response: BriefingDeletionReceipt; readonly body: DeleteBriefingScheduleRequest; readonly path: { readonly "schedule_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly listBriefingOccurrences: { readonly response: BriefingOccurrencePage; readonly body: never; readonly path: { readonly "schedule_id": string; }; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getBriefingOccurrence: { readonly response: BriefingOccurrence; readonly body: never; readonly path: { readonly "schedule_id": string; readonly "occurrence_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly requestBriefingNow: { readonly response: BriefingOccurrence; readonly body: BriefingVersionCommand; readonly path: { readonly "schedule_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly deleteBriefingOccurrenceHistory: { readonly response: BriefingDeletionReceipt; readonly body: DeleteBriefingHistoryRequest; readonly path: { readonly "schedule_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getBriefingResult: { readonly response: BriefingResult; readonly body: never; readonly path: { readonly "result_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly deleteBriefingResult: { readonly response: BriefingDeletionReceipt; readonly body: DeleteBriefingResultRequest; readonly path: { readonly "result_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -1061,6 +1070,7 @@ export const AURA_API_OPERATIONS = {
   getReminder: { method: 'GET', pathTemplate: '/api/v1/reminders/{reminder_id}', requestMode: 'none', responseMode: 'json' },
   completeReminder: { method: 'POST', pathTemplate: '/api/v1/reminders/{reminder_id}/complete', requestMode: 'json', responseMode: 'json' },
   cancelReminder: { method: 'POST', pathTemplate: '/api/v1/reminders/{reminder_id}/cancel', requestMode: 'json', responseMode: 'json' },
+  updateReminder: { method: 'POST', pathTemplate: '/api/v1/reminders/{reminder_id}/update', requestMode: 'json', responseMode: 'json' },
   listReminderSeries: { method: 'GET', pathTemplate: '/api/v1/reminder-series', requestMode: 'none', responseMode: 'json' },
   createReminderSeries: { method: 'POST', pathTemplate: '/api/v1/reminder-series', requestMode: 'json', responseMode: 'json' },
   getReminderSeries: { method: 'GET', pathTemplate: '/api/v1/reminder-series/{series_id}', requestMode: 'none', responseMode: 'json' },
@@ -1078,6 +1088,7 @@ export const AURA_API_OPERATIONS = {
   listNotifications: { method: 'GET', pathTemplate: '/api/v1/notifications', requestMode: 'none', responseMode: 'json' },
   getNotification: { method: 'GET', pathTemplate: '/api/v1/notifications/{notification_id}', requestMode: 'none', responseMode: 'json' },
   acknowledgeNotification: { method: 'POST', pathTemplate: '/api/v1/notifications/{notification_id}/acknowledge', requestMode: 'json', responseMode: 'json' },
+  acknowledgeAllNotifications: { method: 'POST', pathTemplate: '/api/v1/notifications/acknowledge-all', requestMode: 'json', responseMode: 'json' },
   streamNotificationEvents: { method: 'GET', pathTemplate: '/api/v1/notifications/stream', requestMode: 'none', responseMode: 'event-stream' },
   listWorkflows: { method: 'GET', pathTemplate: '/api/v1/workflows', requestMode: 'none', responseMode: 'json' },
   createWorkflowDraft: { method: 'POST', pathTemplate: '/api/v1/workflows', requestMode: 'json', responseMode: 'json' },
@@ -1112,6 +1123,7 @@ export const AURA_API_OPERATIONS = {
   deleteBriefingSchedule: { method: 'POST', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/deletions', requestMode: 'json', responseMode: 'json' },
   listBriefingOccurrences: { method: 'GET', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/occurrences', requestMode: 'none', responseMode: 'json' },
   getBriefingOccurrence: { method: 'GET', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/occurrences/{occurrence_id}', requestMode: 'none', responseMode: 'json' },
+  requestBriefingNow: { method: 'POST', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/manual-occurrences', requestMode: 'json', responseMode: 'json' },
   deleteBriefingOccurrenceHistory: { method: 'POST', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/history-deletions', requestMode: 'json', responseMode: 'json' },
   getBriefingResult: { method: 'GET', pathTemplate: '/api/v1/briefing-results/{result_id}', requestMode: 'none', responseMode: 'json' },
   deleteBriefingResult: { method: 'POST', pathTemplate: '/api/v1/briefing-results/{result_id}/deletions', requestMode: 'json', responseMode: 'json' },

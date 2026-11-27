@@ -38,6 +38,12 @@ export interface ExperimentWorkspaceData {
   readonly attribution: EvaluationAttribution | null;
 }
 
+/** The list sources `load()` reads, in request order. `failedSources()` names the ones that did not answer. */
+export const EXPERIMENT_SOURCES = ['experiments', 'baselines', 'regressions', 'history', 'suites', 'evaluators', 'results', 'deployments'] as const;
+export type ExperimentSource = (typeof EXPERIMENT_SOURCES)[number];
+/** Sources that page with a cursor ("Load more"). */
+export type ExperimentPagedSource = 'experiments' | 'baselines' | 'regressions' | 'history';
+
 const emptyData = (): ExperimentWorkspaceData => ({ experiments: null, baselines: null, regressions: null, history: null, suites: null, evaluators: null, results: null, cases: null, deployments: null, attribution: null });
 let fallbackId = 1;
 const id = (): string => typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `00000000-0000-4000-8000-${String(fallbackId++).padStart(12, '0')}`;
@@ -59,6 +65,10 @@ export class ExperimentWorkspaceStore {
   readonly busyAction = signal<string | null>(null);
   readonly selectedRegression = signal<EvaluationRegression | null>(null);
   readonly lastUpdatedAt = signal<string | null>(null);
+  /** Sources that failed on the last `load()` (drives the single "Some sources are unavailable" banner). */
+  readonly failedSources = signal<readonly ExperimentSource[]>([]);
+  /** The paged source currently loading its next page, if any. */
+  readonly loadingMore = signal<ExperimentPagedSource | null>(null);
 
   async load(): Promise<void> {
     const generation = ++this.requestGeneration;
@@ -87,6 +97,7 @@ export class ExperimentWorkspaceStore {
       this.data.set(next);
       const selected = this.selectedRegression();
       if (selected) this.selectedRegression.set(next.regressions?.items.find((item) => item.regressionId === selected.regressionId && item.regressionVersion === selected.regressionVersion) ?? null);
+      this.failedSources.set(EXPERIMENT_SOURCES.filter((_, index) => results[index].status === 'rejected'));
       const rejected = results.filter((item) => item.status === 'rejected').length;
       const fulfilled = results.length - rejected;
       this.state.set(this.stateFor(next, rejected > 0, fulfilled));
@@ -176,7 +187,43 @@ export class ExperimentWorkspaceStore {
     } catch (cause) { this.captureError(cause, 'Attribution evidence is unavailable.'); }
   }
 
-  clear(): void { this.requestGeneration += 1; this.data.set(emptyData()); this.selectedRegression.set(null); this.actionKeys.clear(); this.promotionCommands.clear(); this.state.set('loading'); this.error.set(null); this.notice.set(null); this.busyAction.set(null); this.lastUpdatedAt.set(null); }
+  /** Loads the next page of a paged source and appends it. Returns false when there is nothing more or it failed. */
+  async loadMore(source: ExperimentPagedSource): Promise<boolean> {
+    const current = this.data()[source];
+    const cursor = current?.nextCursor;
+    if (!current || !cursor || this.loadingMore()) return false;
+    const generation = this.requestGeneration;
+    this.loadingMore.set(source);
+    try {
+      const query = { page_size: 100, cursor } as const;
+      const operation = ({ experiments: 'listExperiments', baselines: 'listBaselines', regressions: 'listRegressions', history: 'listEvaluationHistory' } as const)[source];
+      const page = await this.gateway.execute(operation, { ...blankInput(operation), query } as never) as { readonly items: readonly unknown[]; readonly nextCursor: string | null };
+      if (generation !== this.requestGeneration) return false;
+      this.data.update((value) => {
+        const previous = value[source];
+        if (!previous) return value;
+        return { ...value, [source]: { ...previous, ...page, items: [...previous.items, ...page.items] } };
+      });
+      return true;
+    } catch (cause) {
+      if (generation === this.requestGeneration) this.captureError(cause, 'More rows could not be loaded.');
+      return false;
+    } finally {
+      if (generation === this.requestGeneration) this.loadingMore.set(null);
+    }
+  }
+
+  /** Pages through regressions until `regressionId` is loaded (bounded). Returns the newest version found, or null. */
+  async ensureRegression(regressionId: string, maxPages = 10): Promise<EvaluationRegression | null> {
+    const find = () => this.data().regressions?.items.filter((item) => item.regressionId === regressionId) ?? [];
+    for (let page = 0; !find().length && page < maxPages; page += 1) {
+      if (!this.data().regressions?.nextCursor || !(await this.loadMore('regressions'))) break;
+    }
+    const matches = find();
+    return matches.length ? matches[matches.length - 1] : null;
+  }
+
+  clear(): void { this.requestGeneration += 1; this.failedSources.set([]); this.loadingMore.set(null); this.data.set(emptyData()); this.selectedRegression.set(null); this.actionKeys.clear(); this.promotionCommands.clear(); this.state.set('loading'); this.error.set(null); this.notice.set(null); this.busyAction.set(null); this.lastUpdatedAt.set(null); }
   async retry(): Promise<void> { await this.load(); }
   setEvaluationLiveDisconnected(disconnected: boolean): void { if (disconnected) this.state.set('disconnected'); else if (this.state() === 'disconnected') this.state.set(this.data().experiments ? 'stale' : 'loading'); }
 

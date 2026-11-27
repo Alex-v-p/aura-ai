@@ -25,12 +25,28 @@ export interface ReminderSeriesUpdateInput extends ReminderSeriesCommandInput {
   readonly recurrence?: RecurrenceInput;
 }
 
+/** Body of `updateReminder`: edit text and/or move the due time (RFC 3339, future). */
+export interface ReminderUpdateInput {
+  readonly expectedVersion: number;
+  readonly content?: string;
+  readonly dueAt?: string;
+}
+
+/** A change a caller asks the store to apply to one reminder. */
+export interface ReminderChange {
+  readonly content?: string;
+  readonly dueAt?: string;
+}
+
 export interface RemindersApi {
   list(view: ReminderView, cursor?: string): Promise<ReminderPage>;
   get(id: string): Promise<Reminder>;
   create(content: string, dueAt: string, idempotencyKey?: string): Promise<Reminder>;
   complete(id: string, expectedVersion: number): Promise<Reminder>;
   cancel(id: string, expectedVersion: number): Promise<Reminder>;
+  update(id: string, body: ReminderUpdateInput, idempotencyKey?: string): Promise<Reminder>;
+  /** Standalone snooze (no loaded store needed): reads the current version, then moves `dueAt` to `until` (ISO-8601 UTC). */
+  snooze(reminderId: string, until: string): Promise<Reminder>;
   listSeries(cursor?: string): Promise<ReminderSeriesPage>;
   createSeries(content: string, recurrence: RecurrenceInput, idempotencyKey?: string): Promise<ReminderSeries>;
   getSeries(id: string): Promise<ReminderSeries>;

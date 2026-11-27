@@ -1,6 +1,99 @@
-import { describe, expect, it } from 'vitest';
+import { getTestBed, TestBed } from '@angular/core/testing';
+import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SavedQuery, SavedQueryDefinition } from '@aura/observatory-api-client';
+import { OBSERVATORY_GATEWAY } from '../../observatory-gateway';
+import { ObservatoryStore } from '../../observatory-store';
 import { dashboardExecutionKey, dashboardOperationForKind, incompatibleDashboardQuery, parseDashboardExecution } from './operations-dashboard-contracts';
+import { OperationsWorkspaceStore } from './operations-workspace.store';
+
+function liveHarness() {
+  const emptyPage = { items: [], nextCursor: null, snapshotAt: '2026-11-26T10:00:00.000Z', partial: false };
+  const gateway = {
+    ensureSession: vi.fn(async () => undefined),
+    execute: vi.fn(async () => emptyPage),
+    connectOperationsLive: vi.fn((onOpen: () => void) => onOpen()),
+    disconnectOperationsLive: vi.fn(),
+  };
+  TestBed.configureTestingModule({
+    providers: [
+      { provide: OBSERVATORY_GATEWAY, useValue: gateway },
+      { provide: ObservatoryStore, useValue: { requireSession: vi.fn() } },
+    ],
+  });
+  return { store: TestBed.inject(OperationsWorkspaceStore), gateway };
+}
+const flush = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); };
+
+describe('operations live updates are reference-counted', () => {
+  beforeAll(() => getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting()));
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('is one shared root instance', () => {
+    liveHarness();
+    expect(TestBed.inject(OperationsWorkspaceStore)).toBe(TestBed.inject(OperationsWorkspaceStore));
+  });
+
+  it('loads and connects on the first hold, and keeps the stream until the last page releases', async () => {
+    const { store, gateway } = liveHarness();
+    store.retainLive();
+    await flush();
+    expect(gateway.execute).toHaveBeenCalledTimes(8);
+    expect(gateway.connectOperationsLive).toHaveBeenCalledTimes(1);
+    store.retainLive();
+    await flush();
+    expect(gateway.execute).toHaveBeenCalledTimes(8);
+    expect(store.liveHolds()).toBe(2);
+    store.releaseLive();
+    expect(gateway.disconnectOperationsLive).not.toHaveBeenCalled();
+    store.releaseLive();
+    expect(gateway.disconnectOperationsLive).toHaveBeenCalledTimes(1);
+    expect(store.data().dashboards).not.toBeNull();
+    store.releaseLive();
+    expect(store.liveHolds()).toBe(0);
+    expect(gateway.disconnectOperationsLive).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the stream when a destroyed copy owns it, and leaves it alone otherwise', async () => {
+    const { store, gateway } = liveHarness();
+    store.ngOnDestroy();
+    expect(gateway.disconnectOperationsLive).not.toHaveBeenCalled();
+    void store.load();
+    await flush();
+    store.ngOnDestroy();
+    expect(gateway.disconnectOperationsLive).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the new incident id, rejects a second change while one runs, and deletes an exact saved query', async () => {
+    const { store, gateway } = liveHarness();
+    store.data.set({ ...store.data(), instances: { items: [{ instanceId: 'i-1', instanceVersion: '1', state: 'firing' } as never], nextCursor: null, snapshotAt: '', partial: false } });
+    let release: (() => void) | undefined;
+    gateway.execute.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ incidentId: 'inc-9' } as never); }));
+    const creating = store.createIncident('Calendar sync failing', 'warning', 'degraded');
+    await flush();
+    await expect(store.deleteAnnotation({ annotationId: 'a', annotationVersion: '1' } as never)).rejects.toMatchObject({ name: 'OperationsCommandBusyError' });
+    release?.();
+    await expect(creating).resolves.toBe('inc-9');
+    await store.deleteSavedQuery({ queryId: 'q-1', queryVersion: '2' } as never);
+    expect(gateway.execute).toHaveBeenCalledWith('deleteSavedQuery', expect.objectContaining({
+      path: { query_id: 'q-1', resource_version: '2' },
+      headers: expect.objectContaining({ 'X-Observatory-Confirmation': 'delete-saved-query' }),
+    }));
+  });
+
+  it('reopens the stream for the next page after a release', async () => {
+    const { store, gateway } = liveHarness();
+    store.retainLive();
+    await flush();
+    store.releaseLive();
+    store.retainLive();
+    await flush();
+    expect(gateway.connectOperationsLive).toHaveBeenCalledTimes(2);
+    void store.load();
+    await flush();
+    expect(gateway.connectOperationsLive).toHaveBeenCalledTimes(2);
+  });
+});
 
 const observedAt = '2026-10-21T09:00:00.000Z';
 const query = (definition: SavedQueryDefinition, queryId = 'query-1'): SavedQuery => ({ queryId, queryVersion: '1.0.0', name: 'Operations query', definition, createdAt: observedAt });

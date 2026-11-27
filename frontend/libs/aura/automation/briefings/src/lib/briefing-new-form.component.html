@@ -1,0 +1,99 @@
+<div class="intro">
+  <a class="crumb" routerLink="/briefings"><aura-icon name="arrow-left" [size]="16" />Back to Briefings</a>
+  <h2 id="briefing-heading" tabindex="-1">New briefing</h2>
+  <p class="aura-muted">Aura puts your calendar, reminders and chosen files into one short read each day.</p>
+</div>
+
+@if (forbidden()) {
+  <aura-no-permission action="create briefings" message="Only the owner can create briefings." />
+} @else {
+  @if (sessionEnded()) {
+    <aura-status-message tone="warning" title="Your session ended" live="assertive">
+      Sign in again to finish. Your draft is kept on this page.
+      <div class="banner-actions"><button auraButton type="button" size="sm" (click)="signIn()">Sign in again</button></div>
+    </aura-status-message>
+  } @else if (capabilityUnavailable()) {
+    <aura-status-message tone="danger" title="Briefings aren't available right now" live="assertive">
+      Aura can't schedule new briefings at the moment. Your draft is kept; try again later.
+      <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" (click)="retryCapabilities()">Try again</button></div>
+    </aura-status-message>
+  } @else if (createFailed() && store.notice(); as notice) {
+    <aura-status-message tone="danger" title="Your briefing wasn't created" live="assertive">
+      {{ notice }} Your picks are kept.
+    </aura-status-message>
+  }
+
+  <form class="form" aria-labelledby="briefing-heading" novalidate (submit)="$event.preventDefault(); submit()">
+    <section class="section" aria-labelledby="briefing-basics-heading">
+      <h3 id="briefing-basics-heading">Basics</h3>
+      <aura-field label="Name" for="briefing-display-name" [error]="fieldError('displayName')">
+        <input auraInput id="briefing-display-name" name="displayName" maxlength="80" autocomplete="off" #nameInput [value]="draft().displayName" (input)="setName(nameInput.value)" />
+      </aura-field>
+      <div class="pair">
+        <aura-field label="Time" for="briefing-local-time" [help]="timeHelp()" [error]="fieldError('localTime')">
+          <input auraInput id="briefing-local-time" name="localTime" type="time" #timeInput [value]="draft().localTime" (input)="setTime(timeInput.value)" />
+        </aura-field>
+        @if (agentsLoading()) {
+          <div class="assistant-loading" role="status" aria-live="polite">
+            <span class="label">Assistant</span>
+            <aura-skeleton variant="block" height="40px" />
+            <span class="aura-meta">Loading assistants…</span>
+          </div>
+        } @else if (!assistantOptions().length) {
+          <div class="assistant-none">
+            <span class="label">Assistant</span>
+            <p class="aura-meta">None of your assistants can write briefings yet.</p>
+            <a auraButton size="sm" icon="plus" routerLink="/agents">Create an assistant</a>
+            @if (fieldError('agentRevisionId'); as message) { <p class="field-error" id="agentRevisionId-error"><aura-icon name="circle-alert" [size]="16" />{{ message }}</p> }
+          </div>
+        } @else {
+          <aura-field label="Assistant" for="briefing-agent-revision" help="The assistant that writes your briefing." [error]="fieldError('agentRevisionId')">
+            <select auraInput id="briefing-agent-revision" name="agentRevisionId" #assistantSelect (change)="setAssistant(assistantSelect.value)">
+              @if (!draft().agentRevisionId) { <option value="" selected>Choose an assistant</option> }
+              @for (option of assistantOptions(); track option.revisionId) {
+                <option [value]="option.revisionId" [selected]="option.revisionId === draft().agentRevisionId">{{ option.label }}</option>
+              }
+              @for (item of unavailableAssistants(); track item.id) { <option disabled>{{ item.label }}</option> }
+            </select>
+          </aura-field>
+        }
+      </div>
+    </section>
+
+    <aura-briefing-sources-fields (signIn)="signIn()" />
+
+    @if (sourcesError(); as message) {
+      <aura-status-message tone="danger" title="Check what to include" live="assertive">{{ message }}</aura-status-message>
+    }
+
+    <details class="advanced" [open]="!!fieldError('timeZone')">
+      <summary><aura-icon name="sliders" [size]="16" />Advanced: timezone and assistant version</summary>
+      <div class="advanced-body">
+        <aura-field label="Timezone" for="briefing-timezone" help="The time above is in this timezone." [error]="fieldError('timeZone')">
+          <select auraInput id="briefing-timezone" name="timeZone" #zoneSelect (change)="setTimeZone(zoneSelect.value)">
+            @if (!draft().timeZone) { <option value="" selected>Choose a timezone</option> }
+            @for (zone of timeZones(); track zone) { <option [value]="zone" [selected]="zone === draft().timeZone">{{ zoneLabel(zone) }}</option> }
+          </select>
+        </aura-field>
+        @if (selectedAssistant(); as assistant) {
+          <p class="aura-meta">Assistant version: <b>{{ assistant.label }}, version {{ assistant.revision }}</b>. The briefing keeps using this version.</p>
+        }
+      </div>
+    </details>
+
+    <div class="footer">
+      <span class="aura-meta" aria-live="polite">{{ sourcesNotReady() && store.sourcesLoading() ? 'Loading your calendars and files…' : firstRun() }}</span>
+      <div class="actions">
+        <button auraButton type="button" variant="ghost" [disabled]="store.saving()" (click)="cancel()">Discard draft</button>
+        <button auraButton type="submit" variant="primary" [busy]="store.saving()" [disabled]="!canCreate()" [attr.title]="sourcesNotReady() ? 'Waiting for your calendars and files' : null">{{ store.saving() ? 'Creating…' : 'Create briefing' }}</button>
+      </div>
+    </div>
+  </form>
+}
+
+<aura-dialog [open]="discardOpen()" title="Discard this briefing?" description="The name, time and the calendars and files you picked will be cleared. Nothing has been scheduled yet." size="sm" role="alertdialog" (closed)="keepDraft()">
+  <div dialogActions>
+    <button auraButton type="button" (click)="keepDraft()">Keep draft</button>
+    <button auraButton type="button" variant="danger" (click)="confirmDiscard()">Discard draft</button>
+  </div>
+</aura-dialog>

@@ -11,8 +11,8 @@ const collectionStyles = readFileSync('libs/aura/integrations/calendar/src/lib/c
 
 describe('calendar workspace contracts', () => {
   it('has accessible connection, selection, and agenda landmarks', () => {
-    expect(page).toContain('aria-labelledby="calendar-status-heading"');
-    expect(page).toContain('aria-labelledby="connection-heading"');
+    expect(page).toContain('aria-labelledby="calendar-status-heading connection-status"');
+    expect(page).toContain('id="calendar-status-heading" tabindex="-1"');
     expect(page).toContain('aria-labelledby="selection-heading"');
     expect(page).toContain('aria-labelledby="agenda-heading"');
     expect(page).toContain('type="checkbox"');
@@ -63,18 +63,18 @@ describe('calendar workspace contracts', () => {
     expect(page).toContain('store.connection()?.lastError');
     expect(page).toContain('lastError.message');
     expect(page).toContain('connectionRecoveryGuidance(lastError.recoveryAction)');
-    expect(collection).toContain('store.connection()?.availableActions');
-    expect(collection).toContain('store.connection()?.readsEnabled');
+    // The raw actions and reads flag moved to the calendar page's Advanced disclosure (CONN-12);
+    // status-only mode and the Advanced rows are asserted on the rendered pages in
+    // integrations-page.component.spec.ts and calendar-management-page.component.spec.ts.
     expect(collection).toContain('store.connection()?.lastError');
     expect(collection).toContain('connectionRecoveryGuidance(lastError.recoveryAction)');
-    expect(page).toContain('store.connection()?.availableActions');
-    expect(page).toContain('store.connection()?.readsEnabled');
     expect(page).toContain('confirmingDisconnect()');
     expect(page).toContain('busy()');
     expect(page).toContain('id="refresh-agenda"');
     expect(pages).toContain("this.settleFocus(this.store.error() ? null : 'refresh-agenda')");
-    expect(page).toContain("error.recovery !== 'wait'");
-    expect(page).toContain("error.recovery !== 'connect'");
+    expect(page).toContain("store.error()?.recovery === 'wait'");
+    expect(page).toContain("store.error()?.recovery !== 'connect'");
+    expect(pages).toContain("error.recovery !== 'wait' && error.recovery !== 'connect'");
     expect(pages).toContain("styleUrl: './calendar-management-page.component.css'");
     expect(pages).toContain('await this.store.load()');
     expect(pages).toContain('this.store.connection()?.status === \'connecting\'');
@@ -83,8 +83,9 @@ describe('calendar workspace contracts', () => {
     expect(pages).toContain('const needsRecoveryFocus = error?.retryable === true');
     expect(pages).toContain('this.afterRender(() => { const recoveryAction');
     expect(managementStyles).toContain('min-height: 2.75rem');
-    expect(managementStyles).toContain('width: 2.75rem; height: 2.75rem');
-    expect(collectionStyles).toContain('min-height: 2.75rem');
+    expect(managementStyles).toContain('min-height: 52px');
+    expect(managementStyles).toContain('@media (pointer: coarse)');
+    expect(collectionStyles).toContain('min-height: 44px');
   });
 
   it('uses server conflict pages as the only conflict authority', () => {

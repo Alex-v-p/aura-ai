@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -67,6 +68,8 @@ class BriefingOccurrenceRow(Base):
     principal_subject: Mapped[str] = mapped_column(String(255), nullable=False)
     occurrence_sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="scheduled")
+    # 'scheduled' (daily cadence) or 'manual' ("get one now"); see triggers.py.
+    origin: Mapped[str] = mapped_column(String(16), nullable=False, server_default="scheduled")
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     due_local_date: Mapped[date] = mapped_column(Date, nullable=False)
     due_local_time: Mapped[time] = mapped_column(String(8), nullable=False)
@@ -83,7 +86,14 @@ class BriefingOccurrenceRow(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
-        UniqueConstraint("schedule_id", "due_local_date", name="uq_briefing_occurrence_local_date"),
+        # One cadence occurrence per local date; manual occurrences are extra.
+        Index(
+            "uq_briefing_occurrence_local_date",
+            "schedule_id",
+            "due_local_date",
+            unique=True,
+            postgresql_where=text("origin = 'scheduled'"),
+        ),
         UniqueConstraint(
             "schedule_id", "occurrence_sequence", name="uq_briefing_occurrence_sequence"
         ),
@@ -98,6 +108,7 @@ class BriefingOccurrenceRow(Base):
             "source_completeness IN ('complete','partial','unavailable','unknown')",
             name="ck_briefing_occurrence_source_completeness",
         ),
+        CheckConstraint("origin IN ('scheduled','manual')", name="ck_briefing_occurrence_origin"),
         Index("ix_briefing_occurrence_due_claim", "status", "due_at"),
     )
 

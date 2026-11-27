@@ -103,7 +103,10 @@ async function assertPrivacy(page: Page): Promise<void> {
   const serialized = JSON.stringify(snapshot);
   for (const canary of PRIVATE_CANARIES) expect(serialized).not.toContain(canary);
   expect(snapshot.urls.every((value) => !PRIVATE_CANARIES.some((canary) => value.includes(canary)))).toBeTruthy();
-  expect(snapshot.storageKeys.every((key) => key === 'aura-theme')).toBeTruthy();
+  // Allowlist: the theme, and the shell's last-visited hub tab (shell-navigation.ts), which may only hold bare hub routes.
+  expect(snapshot.storageKeys.every((key) => key === 'aura-theme' || key === 'aura-nav-last-tab')).toBeTruthy();
+  const navTabs = await page.evaluate(() => sessionStorage.getItem('aura-nav-last-tab'));
+  if (navTabs !== null) expect(Object.values(JSON.parse(navTabs) as Record<string, string>).every((route) => /^\/[a-z]+$/.test(route))).toBeTruthy();
   expect(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash).not.toContain(PRIVATE_QUESTION_CANARY);
 }
 
@@ -167,18 +170,21 @@ test.describe('AURA-0153 governed product UX', () => {
     await taskLink.focus();
     await taskLink.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/tasks/${TASK_ID}$`));
-    await expect(page.getByRole('status').filter({ hasText: /Live updates are reconnecting/ })).toBeVisible();
+    // An empty event stream keeps dropping; after 3s the drawer says so in plain words.
+    await expect(page.getByRole('status').filter({ hasText: /Reconnecting…|Live updates are paused/ })).toBeVisible({ timeout: 10_000 });
     await expect.poll(() => fixture.requests.filter((request) => request.path === `/api/v1/tasks/${TASK_ID}`).length).toBeGreaterThan(1);
     await assertPrivacy(page);
-    await page.getByRole('button', { name: /Back to tasks/ }).press('Enter');
+    await page.locator('aside[role="dialog"]').getByRole('button', { name: 'Close', exact: true }).press('Enter');
     await expect(page).toHaveURL(/\/tasks$/);
     await page.goto(`/conversation/${CONVERSATION_ID}`);
     const artifactLink = page.getByRole('link', { name: `Open generated artifact ${ARTIFACT_ID}` });
     await artifactLink.focus();
     await artifactLink.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/artifacts/${ARTIFACT_ID}$`));
-    const artifactBack = page.getByRole('link', { name: /Back to artifacts/ });
-    await expect(artifactBack).toHaveAttribute('href', '/artifacts');
+    // The item opens in the Made by Aura drawer; its Close button leads back to the list.
+    const artifactDrawer = page.getByRole('dialog', { name: 'Deleted item' });
+    await expect(artifactDrawer).toBeVisible();
+    const artifactBack = artifactDrawer.getByRole('button', { name: 'Close', exact: true });
     await artifactBack.focus();
     await expect(artifactBack).toBeFocused();
     await artifactBack.press('Enter');
@@ -194,52 +200,58 @@ test.describe('AURA-0153 governed product UX', () => {
     await installFixture(page, { taskHasSourceDetail: false, workflowTask: true });
     await page.goto(`/tasks/${TASK_ID}`);
     await expect(page.getByRole('heading', { name: PRIVATE_SOURCE_LABEL_CANARY })).toBeVisible();
-    await expect(page.getByText(/does not expose a direct detail view/)).toBeVisible();
-    await expect(page.getByRole('link', { name: /Open source/ })).toHaveCount(0);
+    await expect(page.getByText(/Workflow runs don't open from here/)).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Open (research|file)$/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Go to Workflows' }).first()).toHaveAttribute('href', '/workflows');
     const result = await new AxeBuilder({ page }).analyze();
     expect(result.violations, 'Task detail has accessibility violations').toEqual([]);
   });
 
   test('renders table-driven research recovery explanations and truthful actions', async ({ page }) => {
     const fixture = await installFixture(page);
+    // The report drawer's outcome banner (research-view.ts researchReason): a bold title, not a heading.
     const scenarios: ReadonlyArray<{ readonly name: string; readonly scenario: ResearchScenario; readonly heading: string; readonly copy: string; readonly action: 'new' | 'extend' | 'none' }> = [
-      { name: 'partial', scenario: { outcome: 'partial' }, heading: 'Research is partial', copy: 'coverage remains incomplete', action: 'new' },
-      { name: 'budget extension available', scenario: { outcome: 'budget_exhausted', canExtend: true }, heading: 'Research reached its budget', copy: 'You may extend the admitted budget once', action: 'extend' },
-      { name: 'budget extension already used', scenario: { outcome: 'budget_exhausted', canExtend: true, extensionAccepted: true }, heading: 'Research reached its budget', copy: 'already been used', action: 'new' },
-      { name: 'budget extension unavailable', scenario: { outcome: 'budget_exhausted' }, heading: 'Research reached its budget', copy: 'extension is unavailable', action: 'new' },
-      { name: 'interrupted', scenario: { outcome: 'interrupted' }, heading: 'Research was interrupted', copy: 'Start new research', action: 'new' },
-      { name: 'provider disabled', scenario: { outcome: 'failed', failureClass: 'provider_disabled' }, heading: 'Web research is disabled', copy: 'capability is currently disabled', action: 'none' },
-      { name: 'provider unavailable', scenario: { outcome: 'failed', failureClass: 'provider_unavailable' }, heading: 'Research provider unavailable', copy: 'Start new research', action: 'new' },
+      { name: 'partial', scenario: { outcome: 'partial' }, heading: "Part of the question isn't covered", copy: 'The partial report is below.', action: 'new' },
+      { name: 'budget extension available', scenario: { outcome: 'budget_exhausted', canExtend: true }, heading: 'Aura reached its limit before it was done', copy: 'the answer may be incomplete', action: 'extend' },
+      { name: 'budget extension already used', scenario: { outcome: 'budget_exhausted', canExtend: true, extensionAccepted: true }, heading: 'Aura used all its sources again', copy: 'You already used Keep going once', action: 'new' },
+      { name: 'budget extension unavailable', scenario: { outcome: 'budget_exhausted' }, heading: 'Aura reached its limit before it was done', copy: 'the answer may be incomplete', action: 'new' },
+      { name: 'interrupted', scenario: { outcome: 'interrupted' }, heading: 'Aura was interrupted', copy: 'It stopped before the research was complete', action: 'new' },
+      { name: 'provider disabled', scenario: { outcome: 'failed', failureClass: 'provider_disabled' }, heading: 'Web research was turned off', copy: 'web research is off', action: 'none' },
+      { name: 'provider unavailable', scenario: { outcome: 'failed', failureClass: 'provider_unavailable' }, heading: "The web search service wasn't reachable", copy: 'Aura stopped before it could write a report', action: 'new' },
     ];
     for (const item of scenarios) {
       fixture.setResearchScenario(item.scenario);
       await page.goto(`/research/${RESEARCH_ID}?scenario=${item.name.replaceAll(' ', '-')}`);
-      await expect(page.getByRole('heading', { name: item.heading })).toBeVisible();
-      await expect(page.locator('.recovery')).toContainText(item.copy);
-      await expect(page.getByRole('button', { name: 'Extend admitted budget once' })).toHaveCount(item.action === 'extend' ? 1 : 0);
-      await expect(page.getByRole('link', { name: 'Start new research' })).toHaveCount(item.action === 'new' ? 1 : 0);
+      const outcome = page.locator('.outcome');
+      await expect(outcome.locator('.status-title')).toHaveText(item.heading);
+      await expect(outcome).toContainText(item.copy);
+      await expect(page.getByRole('button', { name: 'Keep going (once)' })).toHaveCount(item.action === 'extend' ? 1 : 0);
+      await expect(page.getByRole('button', { name: 'Start new research' })).toHaveCount(item.action === 'new' ? 1 : 0);
     }
   });
 
   test('keeps deletion cleanup recovery actionable, versioned, and keyboard reachable', async ({ page }) => {
     const fixture = await installFixture(page, { retryDelayMs: 500 });
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
-    await expect(page.getByRole('heading', { name: 'Artifact cleanup needs a retry' })).toBeVisible();
-    await expect(page.locator('[aria-live="assertive"]')).toContainText('cleanup needs a retry');
-    const retry = page.getByRole('button', { name: 'Retry cleanup' });
+    // deletion_failed renders an assertive (role=alert) banner in the Made by Aura drawer.
+    await expect(page.getByRole('alert').filter({ hasText: "Deleting didn't finish" })).toBeVisible();
+    const retry = page.getByRole('button', { name: 'Finish deleting' });
     await retry.focus();
     await expect(retry).toBeEnabled();
     await retry.press('Enter');
-    await expect(page.getByText(/Retrying artifact cleanup/)).toBeVisible();
-    await expect(retry).toBeDisabled();
-    await expect(page.getByRole('heading', { name: 'Artifact deleted' })).toBeVisible();
+    // The button reads "Retrying cleanup…" while busy; the sr-only status announces the same.
+    const busyRetry = page.getByTestId('retry');
+    await expect(busyRetry).toHaveText(/Retrying cleanup…/);
+    await expect(page.locator('aura-made-tombstone p.sr-only[role="status"]')).toHaveText('Retrying cleanup…');
+    await expect(busyRetry).toBeDisabled();
+    await expect(page.getByRole('heading', { name: 'This item was deleted' })).toBeVisible();
     await expect(fixture.requests.some((request) => request.path.endsWith(`/artifacts/${ARTIFACT_ID}/deletions/retry`) && request.method === 'POST')).toBeTruthy();
     const command = fixture.requests.find((request) => request.path.endsWith(`/artifacts/${ARTIFACT_ID}/deletions/retry`));
     expect(fixture.requests.filter((request) => request.path.endsWith(`/artifacts/${ARTIFACT_ID}/deletions/retry`))).toHaveLength(1);
     expect(command?.body).toContain('expectedVersion');
     expect(command?.body).toContain('4');
     expect(command?.idempotencyKey).toBeTruthy();
-    await expect(page.locator('[role="status"][tabindex="-1"]')).toBeFocused();
+    await expect(page.getByRole('dialog', { name: 'Deleted item' })).toBeVisible();
     await assertPrivacy(page);
     const result = await new AxeBuilder({ page }).analyze();
     expect(result.violations, 'Artifact detail has accessibility violations').toEqual([]);
@@ -249,14 +261,16 @@ test.describe('AURA-0153 governed product UX', () => {
     const fixture = await installFixture(page, { researchCleanupState: 'deletion_failed', retryDelayMs: 500 });
     await installPrivacyRecorder(page);
     await page.goto(`/research/${RESEARCH_ID}`);
-    const retry = page.getByRole('button', { name: 'Retry cleanup' });
-    await expect(page.locator('[aria-live="assertive"]')).toContainText('cleanup needs a retry');
+    const retry = page.getByRole('button', { name: 'Finish deleting' });
+    await expect(page.getByRole('status').filter({ hasText: "Deleting didn't finish" })).toBeVisible();
     await retry.focus();
     await retry.press('Enter');
-    await expect(page.getByText(/Retrying research cleanup/)).toBeVisible();
+    const announcement = page.locator('aura-research-deleted p.announcement[role="status"][tabindex="-1"]');
+    await expect(announcement).toHaveText('Finishing the delete…');
     await expect(retry).toBeDisabled();
-    await expect(page.getByRole('heading', { name: 'Research source deleted' })).toBeVisible();
-    await expect(page.locator('[role="status"][tabindex="-1"]')).toBeFocused();
+    await expect(page.locator('aura-research-deleted .status-title')).toHaveText('Research deleted');
+    await expect(announcement).toContainText('Research deleted.');
+    await expect(announcement).toBeFocused();
     const recoveryAxe = await new AxeBuilder({ page }).analyze();
     expect(recoveryAxe.violations, 'Research cleanup recovery has accessibility violations').toEqual([]);
     const commands = fixture.requests.filter((request) => request.path.endsWith(`/research/${RESEARCH_ID}/deletions/retry`));
@@ -272,14 +286,15 @@ test.describe('AURA-0153 governed product UX', () => {
     const fixture = await installFixture(page, { researchCleanupState: 'cleanup_unknown', retryDelayMs: 500 });
     await installPrivacyRecorder(page);
     await page.goto(`/research/${RESEARCH_ID}`);
-    const reconcile = page.getByRole('button', { name: 'Reconcile cleanup' });
-    await expect(page.locator('[aria-live="assertive"]')).toContainText('cleanup is being reconciled');
+    const reconcile = page.getByRole('button', { name: 'Check again' });
+    await expect(page.getByRole('status').filter({ hasText: "Aura can't confirm the delete finished" })).toBeVisible();
     await reconcile.focus();
     await reconcile.press('Enter');
-    await expect(page.getByText(/Reconciling research cleanup/)).toBeVisible();
+    const announcement = page.locator('aura-research-deleted p.announcement[role="status"][tabindex="-1"]');
+    await expect(announcement).toHaveText('Checking again…');
     await expect(reconcile).toBeDisabled();
-    await expect(page.getByRole('heading', { name: 'Research source deleted' })).toBeVisible();
-    await expect(page.locator('[role="status"][tabindex="-1"]')).toBeFocused();
+    await expect(page.locator('aura-research-deleted .status-title')).toHaveText('Research deleted');
+    await expect(announcement).toBeFocused();
     const commands = fixture.requests.filter((request) => request.path.endsWith(`/research/${RESEARCH_ID}/deletions/reconcile`));
     expect(commands).toHaveLength(1);
     expect(commands[0].method).toBe('POST');
@@ -293,14 +308,16 @@ test.describe('AURA-0153 governed product UX', () => {
     const fixture = await installFixture(page, { artifactCleanupState: 'cleanup_unknown', retryDelayMs: 500 });
     await installPrivacyRecorder(page);
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
-    const reconcile = page.getByRole('button', { name: 'Reconcile cleanup' });
-    await expect(page.locator('[aria-live="assertive"]')).toContainText('cleanup is being reconciled');
+    const reconcile = page.getByRole('button', { name: 'Check again' });
+    await expect(page.getByRole('status').filter({ hasText: "Aura can't confirm the delete finished" })).toBeVisible();
     await reconcile.focus();
     await reconcile.press('Enter');
-    await expect(page.getByText(/Reconciling artifact cleanup/)).toBeVisible();
-    await expect(reconcile).toBeDisabled();
-    await expect(page.getByRole('heading', { name: 'Artifact deleted' })).toBeVisible();
-    await expect(page.locator('[role="status"][tabindex="-1"]')).toBeFocused();
+    const busyReconcile = page.getByTestId('reconcile');
+    await expect(busyReconcile).toHaveText(/Checking…/);
+    await expect(page.locator('aura-made-tombstone p.sr-only[role="status"]')).toHaveText('Checking…');
+    await expect(busyReconcile).toBeDisabled();
+    await expect(page.getByRole('heading', { name: 'This item was deleted' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Deleted item' })).toBeVisible();
     const commands = fixture.requests.filter((request) => request.path.endsWith(`/artifacts/${ARTIFACT_ID}/deletions/reconcile`));
     expect(commands).toHaveLength(1);
     expect(commands[0].method).toBe('POST');
@@ -310,7 +327,7 @@ test.describe('AURA-0153 governed product UX', () => {
     await assertPrivacy(page);
     fixture.setArtifactState('active');
     await page.goto(`/artifacts/${ARTIFACT_ID}?preview=1`);
-    await expect(page.locator('pre')).toContainText(PRIVATE_ARTIFACT_CONTENT_CANARY);
+    await expect(page.locator('.preview-section .preview')).toContainText(PRIVATE_ARTIFACT_CONTENT_CANARY);
     await assertPrivacy(page);
     await page.evaluate(() => fetch('/api/v1/auth/logout', { method: 'POST' }));
     await assertPrivacy(page);
@@ -325,14 +342,16 @@ test.describe('AURA-0153 governed product UX', () => {
     await installPrivacyRecorder(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`/research/${RESEARCH_ID}`);
-    const deleteButton = page.getByRole('button', { name: 'Delete retained research' });
+    const deleteButton = page.getByRole('button', { name: 'Delete research', exact: true });
     await deleteButton.focus();
     await deleteButton.press('Enter');
-    await expect(page.getByRole('alertdialog')).toBeVisible();
-    const dialogAxe = await new AxeBuilder({ page }).include('[role="alertdialog"]').analyze();
+    const confirmDialog = page.getByRole('dialog', { name: 'Delete this research?' });
+    await expect(confirmDialog).toBeVisible();
+    await expect(confirmDialog).toHaveAttribute('aria-modal', 'true');
+    const dialogAxe = await new AxeBuilder({ page }).include('dialog[open]').analyze();
     expect(dialogAxe.violations, 'Confirmation dialog has accessibility violations').toEqual([]);
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(confirmDialog).toHaveCount(0);
     await expect(deleteButton).toBeFocused();
     const motionAndZoom = await page.evaluate(() => {
       const skeleton = document.createElement('div');
@@ -361,7 +380,7 @@ test.describe('AURA-0153 governed product UX', () => {
     await expect(deleteButton).toBeFocused();
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
     await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
-    const retryAtZoom = page.getByRole('button', { name: 'Retry cleanup' });
+    const retryAtZoom = page.getByRole('button', { name: 'Finish deleting' });
     await retryAtZoom.scrollIntoViewIfNeeded();
     await expect(retryAtZoom).toBeVisible();
     const recoveryBounds = await retryAtZoom.boundingBox();

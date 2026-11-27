@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal, type OnDestroy } from '@angular/core';
 import type {
   AlertAcknowledgementReason,
   AlertInstance,
@@ -51,9 +51,31 @@ const page = <T>(value: unknown, label: string): Page<T> => {
 const idempotency = (): string => typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `operations-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const now = (): string => new Date().toISOString();
 
-/** Ephemeral owner operations state. It intentionally has no storage, cache, or URL synchronization. */
-@Injectable()
-export class OperationsWorkspaceStore {
+/**
+ * Ephemeral owner operations state. It intentionally has no storage, cache, or URL synchronization.
+ *
+ * One instance per app (`providedIn: 'root'`), shared by More › Alerts and dashboards and by
+ * Problems › Alerts / Incidents, so every page sees the same snapshot and there is a single
+ * operations live (SSE) stream. Don't add it to a component's `providers`: a second instance
+ * would not receive live updates, because the gateway keeps one operations stream.
+ *
+ * Live updates are reference-counted:
+ * - A page that shows operations data calls `retainLive()` when it opens and `releaseLive()`
+ *   when it closes (for example `inject(DestroyRef).onDestroy(...)`). Calls must be paired.
+ * - The first hold loads the snapshot; the stream opens after that load succeeds. Further holds
+ *   reuse the snapshot (call `refresh()` to reload).
+ * - When the last hold is released the stream closes and the snapshot is kept
+ *   (`disconnect(true)`), so moving between these pages never flashes empty.
+ * - `disconnect()` still force-closes the stream and clears the snapshot (sign-out) whatever
+ *   the hold count is; it does not reset the count.
+ * - `load()` / `refresh()` keep working without holds: a successful load always (re)opens the
+ *   stream, as before. A page that only calls `load()` therefore still gets live updates, but
+ *   only pages that hold live updates close the stream when they leave. Router navigation
+ *   destroys the old page before it creates the new one, so a release followed by the next
+ *   page's `retainLive()` or `load()` reopens the stream cleanly.
+ */
+@Injectable({ providedIn: 'root' })
+export class OperationsWorkspaceStore implements OnDestroy {
   private readonly gateway = inject(OBSERVATORY_GATEWAY) as ObservatoryGatewayPort;
   private readonly observatoryStore = inject(ObservatoryStore, { optional: true });
   private generation = 0;
@@ -61,6 +83,11 @@ export class OperationsWorkspaceStore {
   private loadPending = false;
   private liveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   private liveOpen = false;
+  private liveHoldCount = 0;
+  /** This instance's callbacks are wired to the gateway's stream (its onOpen fired). */
+  private ownsLiveStream = false;
+  /** Number of open pages holding live updates (see the class comment). */
+  readonly liveHolds = signal(0);
   readonly state = signal<OperationsWorkspaceState>('loading');
   readonly data = signal<OperationsWorkspaceData>(emptyData());
   readonly error = signal<string | null>(null);
@@ -153,7 +180,30 @@ export class OperationsWorkspaceStore {
   }
 
   refresh(): void { void this.load(); }
-  disconnect(preserveSnapshot = false): void { this.generation += 1; this.loadPending = false; this.gateway.disconnectOperationsLive(); this.liveOpen = false; if (this.liveRefreshTimer) clearTimeout(this.liveRefreshTimer); this.liveRefreshTimer = null; if (!preserveSnapshot) { this.data.set(emptyData()); this.error.set(null); this.notice.set(null); } }
+
+  /** A page that shows operations data opened: the first hold loads and then opens the live stream. */
+  retainLive(): void {
+    this.liveHoldCount += 1;
+    this.liveHolds.set(this.liveHoldCount);
+    if (this.liveHoldCount === 1) void this.load();
+  }
+
+  /** That page closed: the last release closes the live stream and keeps the snapshot. */
+  releaseLive(): void {
+    if (this.liveHoldCount === 0) return;
+    this.liveHoldCount -= 1;
+    this.liveHolds.set(this.liveHoldCount);
+    if (this.liveHoldCount === 0) this.disconnect(true);
+  }
+
+  /**
+   * Only a component-scoped copy is ever destroyed (the root instance lives as long as the app).
+   * If that copy's callbacks own the gateway's single stream, close it, so the root instance can
+   * open its own stream afterwards instead of finding a stream wired to a destroyed store.
+   */
+  ngOnDestroy(): void { if (this.ownsLiveStream) this.disconnect(true); }
+
+  disconnect(preserveSnapshot = false): void { this.generation += 1; this.loadPending = false; this.gateway.disconnectOperationsLive(); this.liveOpen = false; this.ownsLiveStream = false; if (this.liveRefreshTimer) clearTimeout(this.liveRefreshTimer); this.liveRefreshTimer = null; if (!preserveSnapshot) { this.data.set(emptyData()); this.error.set(null); this.notice.set(null); } }
 
   async createDashboard(name: string, description: string, queryId: string, queryVersion: string): Promise<void> {
     const query = this.data().queries?.items.find((item) => item.queryId === queryId && item.queryVersion === queryVersion);
@@ -190,6 +240,11 @@ export class OperationsWorkspaceStore {
     await this.command('create saved query', 'createSavedQuery', { name: name.trim(), definition: definition as never, createdAt: now() });
   }
 
+  /** Deletes this exact saved query version (dashboards that use it then show "saved view removed"). */
+  async deleteSavedQuery(query: SavedQuery): Promise<void> {
+    await this.command('delete saved query', 'deleteSavedQuery', { expectedVersion: query.queryVersion, requestedAt: now() }, { query_id: query.queryId, resource_version: query.queryVersion }, 'delete-saved-query');
+  }
+
   async acknowledge(instance: AlertInstance, reason: AlertAcknowledgementReason): Promise<void> {
     await this.command('acknowledge alert', 'acknowledgeAlertInstance', { instanceVersion: instance.instanceVersion, reason, acknowledgedAt: now() }, { instance_id: instance.instanceId });
   }
@@ -203,11 +258,13 @@ export class OperationsWorkspaceStore {
     await this.command('clear suppression', 'clearAlertSuppression', { expectedVersion: suppression.suppressionVersion, clearedAt: now() }, { suppression_id: suppression.suppressionId }, 'clear-suppression');
   }
 
-  async createIncident(title: string, severity: OperationalSeverity, impact: IncidentImpact, selectedAlertIds: ReadonlySet<string> = new Set()): Promise<void> {
+  /** Resolves with the new incident's id (null when the reply carries none). */
+  async createIncident(title: string, severity: OperationalSeverity, impact: IncidentImpact, selectedAlertIds: ReadonlySet<string> = new Set()): Promise<string | null> {
     const instances = this.data().instances?.items ?? [];
     const relatedAlerts = instances.filter((instance) => instance.state === 'firing' && (selectedAlertIds.size === 0 || selectedAlertIds.has(instance.instanceId))).map((instance) => ({ resourceType: 'alert_instance' as const, resourceId: instance.instanceId, resourceVersion: instance.instanceVersion }));
     if (!relatedAlerts.length) throw new Error('Select or retain at least one firing alert before creating an incident.');
-    await this.command('create incident', 'createIncident', { title: title.trim(), severity, impact, relatedAlerts, evidence: [], createdAt: now() });
+    const created = await this.command('create incident', 'createIncident', { title: title.trim(), severity, impact, relatedAlerts, evidence: [], createdAt: now() });
+    return isRecord(created) && typeof created['incidentId'] === 'string' ? created['incidentId'] : null;
   }
 
   async transitionIncident(incident: Incident, targetState: IncidentState, impact: IncidentImpact, resolutionNote: string | null): Promise<void> {
@@ -224,15 +281,21 @@ export class OperationsWorkspaceStore {
     await this.command('delete annotation', 'deleteAnnotation', { expectedVersion: annotation.annotationVersion, requestedAt: now() }, { annotation_id: annotation.annotationId, resource_version: annotation.annotationVersion }, 'delete-annotation');
   }
 
-  private async command<K extends 'createDashboard' | 'createSavedQuery' | 'acknowledgeAlertInstance' | 'createAlertSuppression' | 'clearAlertSuppression' | 'createIncident' | 'transitionIncident' | 'createAnnotation' | 'deleteAnnotation'>(label: string, operation: K, body: unknown, path: Record<string, string> = {}, confirmation?: string): Promise<void> {
-    if (this.busyAction()) return;
+  /**
+   * One change at a time: a second command while one runs rejects with
+   * `OperationsCommandBusyError` (nothing is sent) instead of resolving as if it had worked.
+   * Resolves with the API reply.
+   */
+  private async command<K extends 'createDashboard' | 'createSavedQuery' | 'deleteSavedQuery' | 'acknowledgeAlertInstance' | 'createAlertSuppression' | 'clearAlertSuppression' | 'createIncident' | 'transitionIncident' | 'createAnnotation' | 'deleteAnnotation'>(label: string, operation: K, body: unknown, path: Record<string, string> = {}, confirmation?: string): Promise<unknown> {
+    if (this.busyAction()) throw new OperationsCommandBusyError(this.busyAction() ?? label);
     this.busyAction.set(label);
     this.notice.set(null);
     try {
       await this.gateway.ensureSession();
-      await this.gateway.execute(operation, { ...blankInput(operation), path, body, headers: { 'X-Observatory-CSRF': '', 'Idempotency-Key': idempotency(), ...(confirmation ? { 'X-Observatory-Confirmation': confirmation } : {}) } } as never);
+      const reply = await this.gateway.execute(operation, { ...blankInput(operation), path, body, headers: { 'X-Observatory-CSRF': '', 'Idempotency-Key': idempotency(), ...(confirmation ? { 'X-Observatory-Confirmation': confirmation } : {}) } } as never);
       this.notice.set(`${label[0].toUpperCase()}${label.slice(1)} accepted. Refreshing operation state.`);
       await this.load();
+      return reply;
     } catch (cause) {
       if (cause instanceof ObservatorySessionRequiredError) { this.state.set('unauthorized'); this.error.set('Your owner session has ended. Sign in again to continue.'); this.observatoryStore?.requireSession(this.error() ?? 'Owner Observatory session required.'); }
       else this.error.set(`${label[0].toUpperCase()}${label.slice(1)} failed. Your draft is preserved; retry when the service is available.`);
@@ -243,7 +306,7 @@ export class OperationsWorkspaceStore {
   private hasData(): boolean { return Object.values(this.data()).some((value) => value !== null); }
   private connectLive(): void {
     if (this.liveOpen) return;
-    this.gateway.connectOperationsLive(() => { this.liveOpen = true; if (this.state() === 'disconnected') this.state.set('ready'); }, () => this.scheduleLiveRefresh(), () => { this.liveOpen = false; this.state.set('disconnected'); });
+    this.gateway.connectOperationsLive(() => { this.liveOpen = true; this.ownsLiveStream = true; if (this.state() === 'disconnected') this.state.set('ready'); }, () => this.scheduleLiveRefresh(), () => { this.liveOpen = false; this.state.set('disconnected'); });
   }
   private scheduleLiveRefresh(): void {
     if (this.liveRefreshTimer) return;
@@ -251,5 +314,13 @@ export class OperationsWorkspaceStore {
   }
 }
 
-const isSessionError = (cause: unknown): boolean => cause instanceof ObservatorySessionRequiredError || (cause instanceof Error && /session|unauthori[sz]ed|401/i.test(cause.message));
+/** Another change is still being saved; nothing was sent. */
+export class OperationsCommandBusyError extends Error {
+  constructor(readonly runningAction: string) {
+    super(`Another change (${runningAction}) is still being saved. Try again when it finishes.`);
+    this.name = 'OperationsCommandBusyError';
+  }
+}
+
+const isSessionError =(cause: unknown): boolean => cause instanceof ObservatorySessionRequiredError || (cause instanceof Error && /session|unauthori[sz]ed|401/i.test(cause.message));
 const isUnavailableError = (cause: unknown): boolean => cause instanceof Error && /\b(502|503|504)\b|unavailable|network|failed to fetch/i.test(cause.message);

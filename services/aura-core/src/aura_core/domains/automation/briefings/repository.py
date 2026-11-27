@@ -64,13 +64,11 @@ from aura_core.domains.automation.briefings.public import (
     occurrence_id,
     owner_key,
 )
+from aura_core.domains.automation.briefings.triggers import admissible, admits, scheduled_on
+from aura_core.platform.clock import utc_now
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
 
 _CURSOR_SECRET = b"aura-briefing-cursor-v1"
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _record_span(
@@ -162,9 +160,7 @@ async def _replayed_command(
     if row is None:
         return None
     if row.fingerprint != fingerprint:
-        raise BriefingIdempotencyConflict(
-            "idempotency key was already used for another command"
-        )
+        raise BriefingIdempotencyConflict("idempotency key was already used for another command")
     return row.response
 
 
@@ -202,7 +198,7 @@ def _receipt_from_payload(payload: dict[str, object]) -> BriefingDeletionReceipt
 
 
 def _normalise_now(value: datetime | None) -> datetime:
-    current = value or _now()
+    current = value or utc_now()
     if current.tzinfo is None:
         return current.replace(tzinfo=UTC)
     return current.astimezone(UTC)
@@ -429,7 +425,7 @@ class MemoryBriefingRepository(BriefingRepository):
             return cast(BriefingSchedule, existing[1])
         if schedule.version != expected_version:
             raise BriefingVersionConflict("briefing schedule version is stale")
-        current = _now()
+        current = utc_now()
         if operation == "schedule.pause":
             if schedule.status is not BriefingScheduleStatus.ACTIVE:
                 raise BriefingTransitionError("only an active schedule can be paused")
@@ -613,7 +609,7 @@ class MemoryBriefingRepository(BriefingRepository):
             return cast(BriefingDeletionReceipt, existing[1])
         if schedule.version != expected_version:
             raise BriefingVersionConflict("briefing schedule version is stale")
-        current = _now()
+        current = utc_now()
         if cancel_run is not None:
             for item in self.occurrences.values():
                 if (
@@ -820,7 +816,7 @@ class MemoryBriefingRepository(BriefingRepository):
                 BriefingOccurrenceStatus.UNKNOWN,
             }
         )
-        current = _now()
+        current = utc_now()
         receipt = BriefingDeletionReceipt(
             uuid4(), BriefingDeletionScope.OCCURRENCE_HISTORY, schedule_id, None, None, current
         )
@@ -862,7 +858,7 @@ class MemoryBriefingRepository(BriefingRepository):
             return cast(BriefingDeletionReceipt, existing[1])
         if result.version != expected_version:
             raise BriefingVersionConflict("briefing result version is stale")
-        current = _now()
+        current = utc_now()
         updated = replace(
             result,
             status=BriefingResultStatus.DELETED,
@@ -1008,7 +1004,7 @@ class MemoryBriefingRepository(BriefingRepository):
         expected_version: int | None = None,
     ) -> BriefingOccurrence:
         schedule = self._get_schedule(issuer, subject, schedule_id)
-        if schedule.status is not BriefingScheduleStatus.ACTIVE:
+        if not admits(schedule.status, self.occurrences.get(occurrence_id)):
             raise BriefingTransitionError("briefing schedule is not active")
         item = await self.get_occurrence(issuer, subject, schedule_id, occurrence_id)
         if expected_version is not None and item.version != expected_version:
@@ -1022,7 +1018,7 @@ class MemoryBriefingRepository(BriefingRepository):
             BriefingOccurrenceStatus.ADMITTED,
         }:
             raise BriefingTransitionError("briefing occurrence is not schedulable")
-        current = _now()
+        current = utc_now()
         updated = replace(
             item,
             status=BriefingOccurrenceStatus.ADMITTED,
@@ -1438,7 +1434,7 @@ class SqlBriefingRepository(BriefingRepository):
         idempotency_key: str,
         target: BriefingScheduleStatus,
     ) -> BriefingSchedule:
-        current = _now()
+        current = utc_now()
         operation = (
             "schedule.pause"
             if target is BriefingScheduleStatus.PAUSED
@@ -1513,12 +1509,7 @@ class SqlBriefingRepository(BriefingRepository):
                     _, next_due_at = next_due(current, cadence)
                     row.next_due_at = next_due_at
                     local_date = next_due_at.astimezone(ZoneInfo(cadence.time_zone)).date()
-                    existing_occurrence = await session.scalar(
-                        select(BriefingOccurrenceRow).where(
-                            BriefingOccurrenceRow.schedule_id == row.id,
-                            BriefingOccurrenceRow.due_local_date == local_date,
-                        )
-                    )
+                    existing_occurrence = await session.scalar(scheduled_on(row.id, local_date))
                     if existing_occurrence is None:
                         max_sequence = await session.scalar(
                             select(func.max(BriefingOccurrenceRow.occurrence_sequence)).where(
@@ -1580,7 +1571,7 @@ class SqlBriefingRepository(BriefingRepository):
         idempotency_key: str,
         cancel_run: BriefingCancellationPort | None = None,
     ) -> BriefingDeletionReceipt:
-        current = _now()
+        current = utc_now()
         payload = {
             "scheduleId": str(schedule_id),
             "expectedVersion": expected_version,
@@ -1876,7 +1867,7 @@ class SqlBriefingRepository(BriefingRepository):
         expected_schedule_version: int,
         idempotency_key: str,
     ) -> BriefingDeletionReceipt:
-        current = _now()
+        current = utc_now()
         payload = {
             "scheduleId": str(schedule_id),
             "expectedScheduleVersion": expected_schedule_version,
@@ -1974,7 +1965,7 @@ class SqlBriefingRepository(BriefingRepository):
         expected_version: int,
         idempotency_key: str,
     ) -> BriefingDeletionReceipt:
-        current = _now()
+        current = utc_now()
         payload = {
             "resultId": str(result_id),
             "expectedVersion": expected_version,
@@ -2061,7 +2052,7 @@ class SqlBriefingRepository(BriefingRepository):
         expected_version: int | None = None,
     ) -> BriefingOccurrence:
         """Bind a scheduled occurrence to a run in one guarded transaction."""
-        current = _now()
+        current = utc_now()
         async with self.sessions() as session:
             async with session.begin():
                 row = await session.scalar(
@@ -2075,7 +2066,7 @@ class SqlBriefingRepository(BriefingRepository):
                         BriefingOccurrenceRow.schedule_id == schedule_id,
                         BriefingOccurrenceRow.principal_issuer == issuer,
                         BriefingOccurrenceRow.principal_subject == subject,
-                        BriefingScheduleRow.status == BriefingScheduleStatus.ACTIVE.value,
+                        admissible(),
                     )
                     .with_for_update()
                 )
@@ -2367,10 +2358,7 @@ class SqlBriefingRepository(BriefingRepository):
                                 schedule.next_due_at = next_due_at
                                 schedule.updated_at = now
                                 existing_next = await session.scalar(
-                                    select(BriefingOccurrenceRow).where(
-                                        BriefingOccurrenceRow.schedule_id == schedule.id,
-                                        BriefingOccurrenceRow.due_local_date == next_date,
-                                    )
+                                    scheduled_on(schedule.id, next_date)
                                 )
                                 if existing_next is None:
                                     max_sequence = await session.scalar(
@@ -2402,12 +2390,7 @@ class SqlBriefingRepository(BriefingRepository):
                                         schedule.id,
                                     )
                                 break
-                            skipped = await session.scalar(
-                                select(BriefingOccurrenceRow).where(
-                                    BriefingOccurrenceRow.schedule_id == schedule.id,
-                                    BriefingOccurrenceRow.due_local_date == next_date,
-                                )
-                            )
+                            skipped = await session.scalar(scheduled_on(schedule.id, next_date))
                             if skipped is None:
                                 max_sequence = await session.scalar(
                                     select(func.max(BriefingOccurrenceRow.occurrence_sequence)).where(
@@ -2477,6 +2460,7 @@ def _occurrence_from_row(row: BriefingOccurrenceRow) -> BriefingOccurrence:
         row.started_at,
         row.finished_at,
         row.version,
+        row.origin,
     )
 
 

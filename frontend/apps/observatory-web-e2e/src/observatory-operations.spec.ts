@@ -1,5 +1,25 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { createInsightsRequestLog, handleInsightsRequest } from './support/observatory-insights-fixture';
+import {
+  contentLink,
+  expectPath,
+  openDestination,
+  openTab,
+  pageHeading,
+  sectionTabs,
+} from './support/observatory-nav';
+
+/**
+ * The old Operations workspace, split by the redesign (design summary section 5):
+ * - live alerts and incidents are Problems tabs: `/problems/alerts` (OBS-P-05, P-06, M-14, M-17
+ *   dialogs 1-2) and `/problems/incidents` (OBS-P-07..09, M-16, M-17 dialog 5);
+ * - the setup is More › Alerts and dashboards: dashboards `/more/alerts[/dashboards/:id]`
+ *   (OBS-M-11..13), quiet periods `/more/alerts/quiet` (OBS-M-15), notes `/more/alerts/notes`
+ *   (OBS-M-18);
+ * - saved queries are Activity charts › Saved views `/more/charts/saved` (OBS-M-10).
+ * `/operations` opens `/problems/alerts`.
+ */
 
 const observedAt = '2026-10-21T09:00:00.000Z';
 const csrf = 'operations-fixture-csrf-token-0123456789abcdef';
@@ -351,6 +371,18 @@ const regressionResult = {
   snapshotAt: observedAt,
   partial: false,
 };
+/** The rule behind the alert, so the alert reads as "Slow answers" instead of an id. */
+const alertRule = {
+  ruleId: 'rule-1',
+  ruleVersion: '1.0.0',
+  name: 'Slow answers',
+  severity: 'warning',
+  condition: { metric: 'operation_duration_ms', aggregation: 'p95', comparator: 'greater_than', threshold: 400 },
+  cadence: { evaluationIntervalSeconds: 60 },
+  state: 'enabled',
+  createdAt: observedAt,
+  updatedAt: observedAt,
+};
 const incident = {
   incidentId: 'incident-1',
   incidentVersion: '1.0.0',
@@ -365,6 +397,33 @@ const incident = {
   resolutionNote: null,
   createdAt: observedAt,
   updatedAt: observedAt,
+};
+/** A fixed incident: its only forward move is the final Closed step, which asks first. */
+const resolvedIncident = {
+  incidentId: 'incident-2',
+  incidentVersion: '1.0.0',
+  title: 'Queue backlog',
+  state: 'resolved',
+  severity: 'error',
+  impact: 'limited',
+  relatedAlerts: [],
+  evidence: [],
+  resolutionNote: 'Resolved through Observatory owner workflow.',
+  createdAt: '2026-10-21T07:00:00.000Z',
+  updatedAt: '2026-10-21T08:00:00.000Z',
+};
+/** An earlier, finished pause: listed in Quiet periods, nothing to clear. */
+const endedSuppression = {
+  suppressionId: 'suppression-1',
+  suppressionVersion: '1.0.0',
+  scope: 'rule',
+  target: { resourceType: 'alert_rule', resourceId: 'rule-1', resourceVersion: '1.0.0' },
+  startsAt: '2026-10-20T09:00:00.000Z',
+  endsAt: '2026-10-20T10:00:00.000Z',
+  state: 'expired',
+  reason: 'maintenance',
+  createdAt: '2026-10-20T09:00:00.000Z',
+  clearedAt: null,
 };
 const annotation = {
   annotationId: 'annotation-1',
@@ -458,7 +517,7 @@ const instance = {
   suppressed: false,
   acknowledged: false,
 };
-const page = (items: ReadonlyArray<unknown>) => ({
+const collection = (items: ReadonlyArray<unknown>) => ({
   items,
   nextCursor: null,
   snapshotAt: observedAt,
@@ -476,42 +535,234 @@ const savedQueryExecution = (kind: string, queryId: string, result: unknown) => 
     ? { nextCursor: null }
     : {}),
 });
+const executionResults: Readonly<Record<string, () => unknown>> = {
+  'query-1': () => savedQueryExecution('analytics', 'query-1', analyticsSnapshot),
+  'query-run': () => savedQueryExecution('run_search', 'query-run', runPage),
+  'query-trace': () => savedQueryExecution('trace_search', 'query-trace', runPage),
+  'query-comparison': () => savedQueryExecution('run_comparison', 'query-comparison', comparisonResult),
+  'query-regression': () => savedQueryExecution('regression_search', 'query-regression', regressionResult),
+  'query-health': () => savedQueryExecution('component_health', 'query-health', healthResult),
+};
 
+type Json = Record<string, unknown>;
+
+type OperationsFixtureOptions = {
+  readonly allKinds?: boolean;
+  /**
+   * Serve the operations stream with a short reconnect delay, so an event queued with
+   * `queueLiveEvent()` reaches the page within about a second.
+   */
+  readonly liveEvents?: boolean;
+};
+
+type OperationsFixture = {
+  /** Every command the page sent (POST), with its JSON body. */
+  readonly posts: Array<{ readonly path: string; readonly body: Json }>;
+  /** Paths of every saved-query execution (one per dashboard panel run). */
+  readonly executions: string[];
+  /** The next operations stream connection delivers one `operations.changed` event. */
+  queueLiveEvent(): void;
+  /** While on, every saved-query execution answers 503 (a panel refresh that fails). */
+  setPanelFailures(on: boolean): void;
+};
+
+function readBody(postData: string | null): Json {
+  if (!postData) return {};
+  try {
+    const parsed: unknown = JSON.parse(postData);
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Json) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The mocked operations API. It keeps state like the real service (an acknowledged alert stays
+ * acknowledged, a new incident shows up in the list), so every flow can check the page after
+ * the change instead of only the request.
+ */
 async function installOperationsFixture(
   pageHandle: Page,
-  options: {
-    readonly liveEvent?: boolean;
-    readonly failAfterInitial?: boolean;
-    readonly allKinds?: boolean;
-  } = {},
-): Promise<void> {
-  let annotationPresent = true;
-  let dashboardRequests = 0;
+  options: OperationsFixtureOptions = {},
+): Promise<OperationsFixture> {
+  const posts: Array<{ readonly path: string; readonly body: Json }> = [];
+  const executions: string[] = [];
+  const insightsLog = createInsightsRequestLog();
+  let queuedLiveEvents = 0;
+  let panelFailures = false;
+  let created = 0;
+  let currentInstance: Json = { ...instance };
+  let suppressions: Json[] = [endedSuppression];
+  let incidents: Json[] = [incident, resolvedIncident];
+  let annotations: Json[] = [annotation];
+  const dashboards: Json[] = [options.allKinds ? allKindsDashboard : dashboard];
+  const queries: Json[] = options.allKinds
+    ? [query, runQuery, traceQuery, comparisonQuery, regressionQuery, healthQuery]
+    : [query, runQuery];
+
   await pageHandle.route('**/api/v1/**', async (route: Route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    const nowIso = new Date().toISOString();
     if (path.endsWith('/auth/me')) {
       await route.fulfill({ json: { csrfToken: csrf } });
       return;
     }
     if (path.endsWith('/operations/events')) {
-      if (options.liveEvent) await new Promise((resolve) => setTimeout(resolve, 500));
+      const event = queuedLiveEvents > 0;
+      if (event) queuedLiveEvents -= 1;
       await route.fulfill({
         status: 200,
         headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' },
-        body: options.liveEvent
-          ? 'event: operations.changed\ndata: {"resourceType":"dashboard","resourceId":"dashboard-1","resourceVersion":"1.0.0"}\n\n'
-          : ': connected\n\n',
+        body: `${options.liveEvents ? 'retry: 300\n' : ''}${
+          event
+            ? `id: live-${Date.now()}\nevent: operations.changed\ndata: {"resourceType":"dashboard","resourceId":"dashboard-1","resourceVersion":"1.0.0"}\n\n`
+            : ': connected\n\n'
+        }`,
       });
       return;
     }
-    if (path.includes('/evaluation/')) {
-      await route.fulfill({ json: page([]) });
+    if (await handleInsightsRequest(route, path, url, method, {}, insightsLog)) return;
+
+    if (method === 'POST') {
+      const body = readBody(request.postData());
+      posts.push({ path, body });
+      if (path.endsWith('/alert-instances/instance-1/acknowledgements')) {
+        currentInstance = { ...currentInstance, acknowledged: true };
+        await route.fulfill({
+          status: 201,
+          json: {
+            acknowledgementId: 'ack-1',
+            acknowledgementVersion: '1.0.0',
+            instance: { resourceType: 'alert_instance', resourceId: 'instance-1', resourceVersion: '1.0.0' },
+            reason: body['reason'] ?? 'investigating',
+            acknowledgedAt: nowIso,
+          },
+        });
+        return;
+      }
+      if (path.endsWith('/alert-suppressions')) {
+        const suppression = {
+          suppressionId: `suppression-new-${++created}`,
+          suppressionVersion: '1.0.0',
+          scope: body['scope'] ?? 'instance',
+          target: body['target'] ?? { resourceType: 'alert_instance', resourceId: 'instance-1', resourceVersion: '1.0.0' },
+          startsAt: nowIso,
+          endsAt: null,
+          state: 'active',
+          reason: body['reason'] ?? 'noise_reduction',
+          createdAt: nowIso,
+          clearedAt: null,
+        };
+        suppressions = [...suppressions, suppression];
+        currentInstance = { ...currentInstance, suppressed: true };
+        await route.fulfill({ status: 201, json: suppression });
+        return;
+      }
+      const clearMatch = /\/alert-suppressions\/([^/]+)\/clear$/.exec(path);
+      if (clearMatch) {
+        const id = decodeURIComponent(clearMatch[1] ?? '');
+        suppressions = suppressions.map((item) =>
+          item['suppressionId'] === id ? { ...item, state: 'cleared', clearedAt: nowIso } : item,
+        );
+        currentInstance = { ...currentInstance, suppressed: false };
+        await route.fulfill({ json: suppressions.find((item) => item['suppressionId'] === id) ?? {} });
+        return;
+      }
+      const transitionMatch = /\/incidents\/([^/]+)\/transitions$/.exec(path);
+      if (transitionMatch) {
+        const id = decodeURIComponent(transitionMatch[1] ?? '');
+        incidents = incidents.map((item) =>
+          item['incidentId'] === id
+            ? { ...item, state: body['targetState'], impact: body['impact'] ?? item['impact'], updatedAt: nowIso }
+            : item,
+        );
+        await route.fulfill({ status: 201, json: incidents.find((item) => item['incidentId'] === id) ?? {} });
+        return;
+      }
+      if (path.endsWith('/incidents')) {
+        const opened = {
+          incidentId: `incident-new-${++created}`,
+          incidentVersion: '1.0.0',
+          title: body['title'],
+          state: 'open',
+          severity: body['severity'],
+          impact: body['impact'],
+          relatedAlerts: body['relatedAlerts'] ?? [],
+          evidence: [],
+          resolutionNote: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        incidents = [...incidents, opened];
+        await route.fulfill({ status: 201, json: opened });
+        return;
+      }
+      const deleteMatch = /\/annotations\/([^/]+)\/versions\/[^/]+\/delete$/.exec(path);
+      if (deleteMatch) {
+        const id = decodeURIComponent(deleteMatch[1] ?? '');
+        annotations = annotations.filter((item) => item['annotationId'] !== id);
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      if (path.endsWith('/annotations')) {
+        const note = {
+          annotationId: `annotation-new-${++created}`,
+          annotationVersion: '1.0.0',
+          target: body['target'],
+          text: body['text'],
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        annotations = [...annotations, note];
+        await route.fulfill({ status: 201, json: note });
+        return;
+      }
+      if (path.endsWith('/dashboards')) {
+        const made = {
+          dashboardId: `dashboard-new-${++created}`,
+          dashboardVersion: '1.0.0',
+          name: body['name'],
+          description: body['description'] ?? '',
+          panels: body['panels'] ?? [],
+          createdAt: nowIso,
+        };
+        dashboards.push(made);
+        await route.fulfill({ status: 201, json: made });
+        return;
+      }
+      if (path.endsWith('/saved-queries')) {
+        const saved = {
+          queryId: `query-new-${++created}`,
+          queryVersion: '1.0.0',
+          name: body['name'],
+          definition: body['definition'],
+          createdAt: nowIso,
+        };
+        queries.push(saved);
+        await route.fulfill({ status: 201, json: saved });
+        return;
+      }
+      await route.fulfill({ status: 201, json: { ok: true } });
+      return;
+    }
+
+    const executeMatch = /\/saved-queries\/([^/]+)\/versions\/[^/]+\/execute$/.exec(path);
+    if (executeMatch) {
+      executions.push(path);
+      if (panelFailures) {
+        await route.fulfill({ status: 503, json: { code: 'unavailable', detail: 'panel refresh unavailable' } });
+        return;
+      }
+      const result = executionResults[decodeURIComponent(executeMatch[1] ?? '')];
+      await route.fulfill(result ? { json: result() } : { status: 404, json: { code: 'not_found' } });
       return;
     }
     if (path.endsWith('/dashboard-presets')) {
       await route.fulfill({
-        json: page([
+        json: collection([
           {
             presetId: 'system-overview',
             presetVersion: '1.0.0',
@@ -525,102 +776,31 @@ async function installOperationsFixture(
       return;
     }
     if (path.endsWith('/dashboards')) {
-      dashboardRequests += 1;
-      if (options.failAfterInitial && dashboardRequests > 1) {
-        await route.fulfill({ status: 503, json: { detail: 'dashboard refresh unavailable' } });
-        return;
-      }
-      await route.fulfill({ json: page([options.allKinds ? allKindsDashboard : dashboard]) });
-      return;
-    }
-    if (path.endsWith('/saved-queries/query-1/versions/1.0.0/execute')) {
-      await route.fulfill({ json: savedQueryExecution('analytics', 'query-1', analyticsSnapshot) });
-      return;
-    }
-    if (path.endsWith('/saved-queries/query-run/versions/1.0.0/execute')) {
-      await route.fulfill({ json: savedQueryExecution('run_search', 'query-run', runPage) });
-      return;
-    }
-    if (path.endsWith('/saved-queries/query-trace/versions/1.0.0/execute')) {
-      await route.fulfill({ json: savedQueryExecution('trace_search', 'query-trace', runPage) });
-      return;
-    }
-    if (path.endsWith('/saved-queries/query-comparison/versions/1.0.0/execute')) {
-      await route.fulfill({
-        json: savedQueryExecution('run_comparison', 'query-comparison', comparisonResult),
-      });
-      return;
-    }
-    if (path.endsWith('/saved-queries/query-regression/versions/1.0.0/execute')) {
-      await route.fulfill({
-        json: savedQueryExecution('regression_search', 'query-regression', regressionResult),
-      });
-      return;
-    }
-    if (path.endsWith('/saved-queries/query-health/versions/1.0.0/execute')) {
-      await route.fulfill({
-        json: savedQueryExecution('component_health', 'query-health', healthResult),
-      });
+      await route.fulfill({ json: collection(dashboards) });
       return;
     }
     if (path.endsWith('/saved-queries')) {
-      await route.fulfill({
-        json: page(
-          options.allKinds
-            ? [query, runQuery, traceQuery, comparisonQuery, regressionQuery, healthQuery]
-            : [query, runQuery],
-        ),
-      });
+      await route.fulfill({ json: collection(queries) });
       return;
     }
     if (path.endsWith('/alert-rules')) {
-      await route.fulfill({ json: page([]) });
-      return;
-    }
-    if (path.endsWith('/alert-instances/instance-1/acknowledgements')) {
-      await route.fulfill({
-        status: 201,
-        json: {
-          acknowledgementId: 'ack-1',
-          acknowledgementVersion: '1.0.0',
-          instance: {
-            resourceType: 'alert_instance',
-            resourceId: 'instance-1',
-            resourceVersion: '1.0.0',
-          },
-          reason: 'investigating',
-          acknowledgedAt: observedAt,
-        },
-      });
+      await route.fulfill({ json: collection([alertRule]) });
       return;
     }
     if (path.endsWith('/alert-instances')) {
-      await route.fulfill({ json: page([instance]) });
+      await route.fulfill({ json: collection([currentInstance]) });
       return;
     }
     if (path.endsWith('/alert-suppressions')) {
-      await route.fulfill({ json: page([]) });
+      await route.fulfill({ json: collection(suppressions) });
       return;
     }
     if (path.endsWith('/incidents')) {
-      await route.fulfill({ json: page([incident]) });
-      return;
-    }
-    if (
-      path.includes('/annotations/annotation-1/versions/') &&
-      path.endsWith('/delete') &&
-      request.method() === 'POST'
-    ) {
-      annotationPresent = false;
-      await route.fulfill({ status: 204 });
+      await route.fulfill({ json: collection(incidents) });
       return;
     }
     if (path.endsWith('/annotations')) {
-      await route.fulfill({ json: page(annotationPresent ? [annotation] : []) });
-      return;
-    }
-    if (request.method() === 'POST') {
-      await route.fulfill({ status: 201, json: { ok: true } });
+      await route.fulfill({ json: collection(annotations) });
       return;
     }
     if (path.endsWith('/overview')) {
@@ -643,14 +823,6 @@ async function installOperationsFixture(
     }
     if (path.endsWith('/runs')) {
       await route.fulfill({ json: runPage });
-      return;
-    }
-    if (
-      path.endsWith('/components') ||
-      path.endsWith('/deployments') ||
-      path.endsWith('/health/history')
-    ) {
-      await route.fulfill({ json: page([]) });
       return;
     }
     if (path.endsWith('/analytics/metrics')) {
@@ -676,390 +848,265 @@ async function installOperationsFixture(
       await route.fulfill({ json: analyticsSnapshot });
       return;
     }
-    await route.fulfill({ status: 200, json: {} });
+    // Any other read is an empty collection, so pages show their honest empty state.
+    await route.fulfill({ json: collection([]) });
   });
+
+  return {
+    posts,
+    executions,
+    queueLiveEvent: () => {
+      queuedLiveEvents += 1;
+    },
+    setPanelFailures: (on: boolean) => {
+      panelFailures = on;
+    },
+  };
 }
 
-async function openOperations(page: Page): Promise<void> {
-  const menu = page.getByRole('button', { name: 'Open Observatory navigation', exact: true });
-  if ((page.viewportSize()?.width ?? 1280) <= 832) {
-    await menu.click();
-    await page
-      .locator('#observatory-sections')
-      .getByRole('button', { name: 'Operations', exact: true })
-      .click();
-    return;
+/** Opens the signed-in app at `path` and waits for the header, the section tabs and the h1. */
+async function openApp(pageHandle: Page, path: string): Promise<void> {
+  await pageHandle.goto(path);
+  await expect(pageHandle.getByRole('banner').getByText('Aura Observatory', { exact: true })).toBeVisible();
+  await expect(sectionTabs(pageHandle)).toBeVisible();
+  await expect(pageHeading(pageHandle)).toBeVisible();
+}
+
+/** Problems › Alerts or Incidents, the way the owner gets there: Problems tab, then the tab. */
+async function openProblemsTab(pageHandle: Page, tab: 'Alerts' | 'Incidents', keyboard = false): Promise<void> {
+  await openTab(pageHandle, 'Problems', keyboard);
+  const link = pageHandle
+    .getByRole('navigation', { name: 'Kind of problem' })
+    .getByRole('link', { name: new RegExp(`^${tab}\\b`) });
+  if (keyboard) {
+    await link.focus();
+    await link.press('Enter');
+  } else {
+    await link.click();
   }
-  await page.getByRole('button', { name: 'Operations', exact: true }).click();
+  await expectPath(pageHandle, tab === 'Alerts' ? '/problems/alerts' : '/problems/incidents');
+  await expect(pageHandle.getByRole('heading', { level: 2, name: tab === 'Alerts' ? 'Alerts in this period' : 'Incidents', exact: true })).toBeVisible();
 }
 
-async function selectOperationsWorkspace(
-  page: Page,
-  tab: 'alerts' | 'incidents' | 'queries' | 'annotations',
-): Promise<void> {
-  if ((page.viewportSize()?.width ?? 1280) <= 700) {
-    await page.getByRole('combobox', { name: 'Operations workspace' }).selectOption(tab);
-    return;
-  }
-  const name =
-    tab === 'alerts'
-      ? /^Alert triage/
-      : tab === 'incidents'
-        ? /^Incidents/
-        : tab === 'queries'
-          ? 'Saved queries'
-          : 'Annotations';
-  await page
-    .getByRole('navigation', { name: 'Operations workspaces' })
-    .getByRole('button', { name, exact: typeof name === 'string' })
-    .click();
+/** More › Alerts and dashboards, then the dashboard row with this name. */
+async function openDashboard(pageHandle: Page, name: string): Promise<void> {
+  await openDestination(pageHandle, 'Alerts and dashboards');
+  await pageHandle.getByRole('main').getByRole('link', { name: new RegExp(name) }).first().click();
+  await expect(pageHeading(pageHandle)).toHaveText(name);
 }
 
-test.describe('Observatory operations workspaces', () => {
-  test('triages grouped alerts and preserves responsive, memory-only operation state', async ({
+function panel(pageHandle: Page, title: string): Locator {
+  return pageHandle.getByRole('main').getByRole('article', { name: title, exact: true });
+}
+
+function toast(pageHandle: Page, text: string | RegExp): Locator {
+  return pageHandle.getByRole('region', { name: 'Notifications' }).getByText(text);
+}
+
+function headerRefresh(pageHandle: Page): Locator {
+  return pageHandle.getByRole('banner').getByRole('button', { name: 'Refresh', exact: true });
+}
+
+async function expectNoPageScroll(pageHandle: Page): Promise<void> {
+  await pageHandle.evaluate(() => {
+    window.scrollTo(500, 0);
+  });
+  const layout = await pageHandle.evaluate(() => ({
+    rootWidth: document.documentElement.getBoundingClientRect().width,
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+    scrollX: window.scrollX,
+  }));
+  expect(layout.rootWidth).toBeLessThanOrEqual(layout.clientWidth + 1);
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+  expect(layout.scrollX).toBe(0);
+}
+
+async function expectNothingStored(pageHandle: Page): Promise<void> {
+  await expect(
+    pageHandle.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })),
+  ).resolves.toEqual({ local: 0, session: 0 });
+}
+
+async function expectNoAxeViolations(pageHandle: Page): Promise<void> {
+  const result = await new AxeBuilder({ page: pageHandle }).include('#main-content').analyze();
+  expect(result.violations).toEqual([]);
+}
+
+test.describe('Observatory operations: Problems › Alerts and Incidents, More › Alerts and dashboards', () => {
+  test('triages a firing alert with a reason, keeps the choice on cancel, and keeps operation state in memory only', async ({
     page,
   }) => {
-    await installOperationsFixture(page);
-    let acknowledgementRequests = 0;
-    page.on('request', (request) => {
-      if (
-        request.method() === 'POST' &&
-        request.url().includes('/alert-instances/instance-1/acknowledgements')
-      )
-        acknowledgementRequests += 1;
-    });
-    await page.goto('/');
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Operational metadata' }),
-    ).toBeVisible();
-    await openOperations(page);
-    await expect(
-      page.getByRole('heading', { name: 'Dashboards, alerts, and incidents' }),
-    ).toBeVisible();
-    await selectOperationsWorkspace(page, 'alerts');
-    await expect(page.getByText('firing', { exact: true })).toBeVisible();
-    await page.getByLabel('Acknowledgement reason for instance-1').selectOption('investigating');
-    const acknowledge = page.getByRole('button', { name: 'Acknowledge', exact: true });
+    const fixture = await installOperationsFixture(page);
+    // The old Operations address opens the live alerts.
+    await openApp(page, '/operations');
+    await expectPath(page, '/problems/alerts');
+    await expect(page.getByRole('heading', { level: 2, name: 'Alerts in this period' })).toBeVisible();
+
+    const alerts = page.getByRole('region', { name: 'Alerts in this period' });
+    await expect(alerts.getByRole('rowheader', { name: /Slow answers/ })).toBeVisible();
+    await expect(alerts.getByText('Firing', { exact: true })).toBeVisible();
+    await expect(alerts.getByText('Warning', { exact: true })).toBeVisible();
+    await expect(alerts.getByText('420 ms', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 firing', { exact: true })).toBeVisible();
+    // Raw rule, group and instance ids sit behind Advanced.
+    await page.getByRole('main').getByText('Advanced', { exact: true }).click();
+    await expect(page.getByText(/rule rule-1 · group group-1 · instance instance-1/)).toBeVisible();
+
+    const acknowledge = page.getByRole('button', { name: 'Acknowledge Slow answers', exact: true });
     await acknowledge.focus();
     await acknowledge.press('Enter');
-    const acknowledgementDialog = page.getByRole('dialog');
-    await expect(acknowledgementDialog).toContainText('Acknowledge alert instance');
-    await expect(acknowledgementDialog).toContainText('Rule rule-1 · group group-1');
-    await expect(acknowledgementDialog).toContainText('Future state changes remain visible.');
-    expect(acknowledgementRequests).toBe(0);
+    const dialog = page.getByRole('dialog', { name: 'Acknowledge "Slow answers"?' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("This tells Aura you've seen it. It doesn't fix anything.");
+    await expect(dialog).toContainText('The alert stays in the list and still recovers by itself.');
+    await expect(dialog.getByRole('radio', { name: /I'm looking into it/ })).toBeChecked();
+    await dialog.getByRole('radio', { name: /Known issue/ }).check();
+    expect(fixture.posts.filter((post) => post.path.endsWith('/acknowledgements'))).toHaveLength(0);
     await page.keyboard.press('Escape');
-    await expect(acknowledgementDialog).toBeHidden();
+    await expect(dialog).toBeHidden();
     await expect(acknowledge).toBeFocused();
+    expect(fixture.posts).toHaveLength(0);
+
+    // Reopening keeps the reason picked before Cancel.
     await acknowledge.press('Enter');
-    await acknowledgementDialog.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect.poll(() => acknowledgementRequests).toBe(1);
-    await expect(page.getByText('Acknowledge alert accepted.')).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: /Known issue/ })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Acknowledge', exact: true }).click();
+    await expect.poll(() => fixture.posts.filter((post) => post.path.endsWith('/acknowledgements')).length).toBe(1);
+    expect(fixture.posts[0]?.body['reason']).toBe('known_issue');
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, 'Alert acknowledged')).toBeVisible();
+    await expect(alerts.getByText('Acknowledged: Known issue', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Acknowledge Slow answers', exact: true })).toHaveCount(0);
+
     await expect(
       page.evaluate(() => ({
         local: localStorage.length,
         session: sessionStorage.length,
         url: location.href,
       })),
-    ).resolves.toMatchObject({ local: 0, session: 0, url: expect.not.stringContaining('Latency') });
+    ).resolves.toMatchObject({
+      local: 0,
+      session: 0,
+      url: expect.not.stringMatching(/Slow|known_issue|Known/),
+    });
     await page.setViewportSize({ width: 360, height: 740 });
     await expect(page.locator('body')).toHaveCSS('overflow-x', 'visible');
+    await expectNoPageScroll(page);
   });
 
-  test('supports keyboard workspace navigation and keeps live content out of browser persistence', async ({
-    page,
-  }) => {
-    await installOperationsFixture(page);
-    await page.goto('/');
-    await openOperations(page);
-    await expect(
-      page.getByRole('heading', { name: 'Dashboards, alerts, and incidents' }),
-    ).toBeVisible();
-    const tabs = page.getByRole('navigation', { name: 'Operations workspaces' });
-    if ((page.viewportSize()?.width ?? 1280) <= 700) {
-      const workspace = page.getByRole('combobox', { name: 'Operations workspace' });
-      await expect(workspace).toBeVisible();
-      await workspace.selectOption('queries');
-    } else {
-      await expect(tabs).toBeVisible();
-      const queriesTab = tabs.getByRole('button', { name: 'Saved queries', exact: true });
-      await queriesTab.focus();
-      await queriesTab.press('Enter');
-    }
-    await expect(page.getByRole('heading', { name: 'New bounded saved query' })).toBeVisible();
-    await expect(page.getByLabel('Query name')).toBeVisible();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('heading', { name: 'New bounded saved query' })).toBeVisible();
-    await expect(
-      page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length })),
-    ).resolves.toEqual({ local: 0, session: 0 });
-    await expect(page.locator('body')).toHaveCSS('overflow-x', 'visible');
-  });
+  test('pauses an alert after a confirm and clears the pause again in Quiet periods', async ({ page }) => {
+    const fixture = await installOperationsFixture(page);
+    await openApp(page, '/health');
+    await openProblemsTab(page, 'Alerts');
 
-  test('renders bounded dashboard panels and uses an accessible confirmation dialog for destructive alert actions', async ({
-    page,
-  }) => {
-    await installOperationsFixture(page);
-    await page.goto('/');
-    await openOperations(page);
-    await expect(
-      page.getByRole('heading', { name: 'Dashboards, alerts, and incidents' }),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'View panels' })).toBeVisible();
-    const viewPanels = page.getByRole('button', { name: 'View panels' });
-    await viewPanels.focus();
-    await viewPanels.press('Enter');
-    await expect(
-      page.getByRole('heading', { name: 'Owner operations panel workspace' }),
-    ).toBeVisible();
-    await expect(page.getByRole('table', { name: /Latency.*measured data/ })).toBeVisible();
-    await expect(
-      page.getByRole('table', { name: /Latency.*measured data/ }).getByText('470', { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole('table', { name: /Run results runs/ })).toBeVisible();
-    await expect(page.getByText('Incompatible panel', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry panel', exact: true })).toHaveCount(0);
-    await expect(page.locator('p.metric-freshness').first()).toContainText(
-      /fresh · observed through/,
-    );
-    await selectOperationsWorkspace(page, 'alerts');
-    const suppress = page.getByRole('button', { name: 'Suppress', exact: true });
-    await suppress.focus();
-    await suppress.press('Enter');
-    const suppressionDialog = page.getByRole('dialog');
-    await expect(suppressionDialog).toContainText('Suppress alert instance');
-    await expect(suppressionDialog).toContainText('Alert group group-1');
-    await expect(suppressionDialog).toContainText('the observation remains available');
-    const suppressionRequests = page.waitForRequest(
-      (request) => request.method() === 'POST' && request.url().includes('/alert-suppressions'),
-    );
+    const pause = page.getByRole('button', { name: 'Pause Slow answers', exact: true });
+    await pause.focus();
+    await pause.press('Enter');
+    const pauseDialog = page.getByRole('dialog', { name: 'Pause "Slow answers"?' });
+    await expect(pauseDialog).toContainText("You won't be warned when this alert fires again, until you clear the pause.");
+    await expect(pauseDialog).toContainText('Aura keeps recording it, so the numbers stay complete.');
     await page.keyboard.press('Escape');
-    await expect(suppressionDialog).toBeHidden();
-    await expect(suppress).toBeFocused();
-    await suppress.focus();
-    await suppress.press('Enter');
-    await suppressionDialog.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await suppressionRequests;
-    await expect(page.getByText('Suppress alert accepted.')).toBeVisible();
+    await expect(pauseDialog).toBeHidden();
+    await expect(pause).toBeFocused();
+    expect(fixture.posts).toHaveLength(0);
+
+    await pause.press('Enter');
+    const suppression = page.waitForRequest(
+      (request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/alert-suppressions'),
+    );
+    await pauseDialog.getByRole('button', { name: 'Pause alert', exact: true }).click();
+    await suppression;
+    expect(fixture.posts[0]?.body).toMatchObject({
+      scope: 'instance',
+      target: { resourceType: 'alert_instance', resourceId: 'instance-1' },
+    });
+    await expect(toast(page, 'Alert paused.')).toBeVisible();
+    const alerts = page.getByRole('region', { name: 'Alerts in this period' });
+    await expect(alerts.getByText('Firing · paused', { exact: true })).toBeVisible();
+    await expect(alerts.getByRole('link', { name: 'Paused · Clear in More' })).toBeVisible();
+
+    // The toast leads to Quiet periods, where the new pause can be cleared after a confirm.
+    await page
+      .getByRole('region', { name: 'Notifications' })
+      .getByRole('button', { name: 'See quiet periods', exact: true })
+      .click();
+    await expectPath(page, '/more/alerts/quiet');
+    const quiet = page.getByRole('region', { name: 'Quiet periods' });
+    await expect(quiet.getByText('Paused', { exact: true })).toBeVisible();
+    await expect(quiet.getByText('Ended', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 paused now · 1 earlier', { exact: true })).toBeVisible();
+
+    const clear = quiet.getByRole('button', { name: 'Clear the pause on Slow answers', exact: true });
+    await clear.click();
+    const clearDialog = page.getByRole('alertdialog', { name: 'Start warning you again?' });
+    await expect(clearDialog).toContainText('This clears the pause on “Slow answers”.');
+    await page.keyboard.press('Escape');
+    await expect(clearDialog).toBeHidden();
+    await expect(clear).toBeFocused();
+    await clear.click();
+    await clearDialog.getByRole('button', { name: 'Clear pause', exact: true }).click();
+    await expect.poll(() => fixture.posts.filter((post) => post.path.endsWith('/clear')).length).toBe(1);
+    await expect(toast(page, "Pause cleared. You'll be warned again.")).toBeVisible();
+    await expect(page.getByText('0 paused now · 2 earlier', { exact: true })).toBeVisible();
+    await expect(quiet.getByRole('button', { name: /^Clear/ })).toHaveCount(0);
   });
 
-  test('keeps all result kinds local and focusable at mobile 400 percent zoom', async ({
+  test('moves an incident along its lifecycle, asks before the final Closed step, and avoids page overflow at narrow zoom', async ({
     page,
   }) => {
-    await installOperationsFixture(page, { allKinds: true });
-    await page.goto('/');
-    await openOperations(page);
-    await page.setViewportSize({ width: 390, height: 844 });
-    const shellHeading = page.getByRole('heading', { name: 'Dashboards, alerts, and incidents' });
-    const beforeActivation = await shellHeading.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return {
-        left: rect.left,
-        right: rect.right,
-        scrollX: window.scrollX,
-        documentWidth: document.documentElement.scrollWidth,
-        viewportWidth: document.documentElement.clientWidth,
-      };
-    });
-    expect(beforeActivation.scrollX).toBe(0);
-    expect(beforeActivation.right).toBeLessThanOrEqual(beforeActivation.viewportWidth + 1);
-    const viewPanels = page.getByRole('button', { name: 'View panels' }).first();
-    await viewPanels.focus();
-    await viewPanels.press('Enter');
-    await expect(
-      page.getByRole('heading', { name: 'All result kinds panel workspace' }),
-    ).toBeVisible();
-    await page.evaluate(() => {
-      window.scrollTo(500, 0);
-    });
-    const selected390 = await page.evaluate(() => ({
-      rootWidth: document.documentElement.getBoundingClientRect().width,
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-      scrollX: window.scrollX,
-    }));
-    expect(selected390.rootWidth).toBeLessThanOrEqual(selected390.clientWidth + 1);
-    expect(selected390.scrollWidth).toBeLessThanOrEqual(selected390.clientWidth);
-    expect(selected390.scrollX).toBe(0);
-    await page.evaluate(() => {
-      document.documentElement.style.zoom = '4';
-    });
-    const resultTableScroller = page.getByRole('region', {
-      name: /Dashboard result table for Run results/,
-    });
-    await expect(resultTableScroller).toBeVisible();
-    await resultTableScroller.focus();
-    await expect(resultTableScroller).toBeFocused();
-    const beforeTableScroll = await resultTableScroller.evaluate((element) => ({
-      left: element.scrollLeft,
-      width: element.scrollWidth,
-      clientWidth: element.clientWidth,
-    }));
-    expect(beforeTableScroll.width).toBeGreaterThan(beforeTableScroll.clientWidth);
-    await resultTableScroller.press('ArrowRight');
-    await expect
-      .poll(() => resultTableScroller.evaluate((element) => element.scrollLeft))
-      .toBeGreaterThan(beforeTableScroll.left);
-    await expect(
-      page.getByRole('table', { name: /Analytics measurements UTC point measurements/ }),
-    ).toBeVisible();
-    await expect(page.getByRole('table', { name: /Run results runs/ })).toBeVisible();
-    await expect(page.getByRole('table', { name: /Trace results trace candidates/ })).toBeVisible();
-    await expect(page.getByRole('table', { name: /Run comparison run comparison/ })).toBeVisible();
-    await expect(
-      page.getByRole('table', { name: /Regression decisions regression decisions/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole('table', { name: /Component health component health/ }),
-    ).toBeVisible();
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const active = document.activeElement;
-          if (!(active instanceof HTMLElement)) return false;
-          const rect = active.getBoundingClientRect();
-          return (
-            rect.left < window.innerWidth &&
-            rect.right > 0 &&
-            rect.top < window.innerHeight &&
-            rect.bottom > 0
-          );
-        }),
-      )
-      .toBeTruthy();
-    await page.evaluate(() => {
-      window.scrollTo(500, 0);
-    });
-    const rootLayout = await page.evaluate(() => ({
-      rootWidth: document.documentElement.getBoundingClientRect().width,
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-      scrollX: window.scrollX,
-    }));
-    expect(rootLayout.rootWidth).toBeLessThanOrEqual(rootLayout.clientWidth + 1);
-    expect(rootLayout.scrollWidth).toBeLessThanOrEqual(rootLayout.clientWidth);
-    expect(rootLayout.scrollX).toBe(0);
-    const afterActivation = await page.evaluate(() => {
-      const heading = document.querySelector<HTMLElement>('#dashboard-preview-heading');
-      const workspace = document.querySelector<HTMLElement>('.dashboard-preview');
-      const bounds = (element: HTMLElement | null) => {
-        const rect = element?.getBoundingClientRect();
-        return rect
-          ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
-          : null;
-      };
-      return {
-        heading: bounds(heading),
-        workspace: bounds(workspace),
-        scrollX: window.scrollX,
-        documentWidth: document.documentElement.getBoundingClientRect().width,
-        scrollWidth: document.documentElement.scrollWidth,
-        viewportWidth: document.documentElement.clientWidth,
-      };
-    });
-    expect(afterActivation.scrollX).toBe(0);
-    expect(afterActivation.documentWidth).toBeLessThanOrEqual(afterActivation.viewportWidth);
-    expect(afterActivation.scrollWidth).toBeLessThanOrEqual(afterActivation.viewportWidth);
-    expect(afterActivation.heading?.left).toBeGreaterThanOrEqual(-1);
-    expect(afterActivation.heading?.right).toBeLessThanOrEqual(afterActivation.viewportWidth + 1);
-    expect(afterActivation.workspace?.left).toBeGreaterThanOrEqual(-1);
-    expect(afterActivation.workspace?.right).toBeLessThanOrEqual(afterActivation.viewportWidth + 1);
-    await page.evaluate(() => {
-      document.documentElement.style.zoom = '';
-    });
-  });
-
-  test('re-executes the selected dashboard on live refresh, keeps point parity, and clears removed versions', async ({
-    page,
-  }) => {
-    await installOperationsFixture(page, { liveEvent: true });
-    let analyticsRequests = 0;
-    page.on('request', (request) => {
-      if (new URL(request.url()).pathname.endsWith('/saved-queries/query-1/versions/1.0.0/execute'))
-        analyticsRequests += 1;
-    });
-    await page.goto('/');
-    await openOperations(page);
-    await page.getByRole('button', { name: 'View panels' }).focus();
-    await page.getByRole('button', { name: 'View panels' }).press('Enter');
-    await expect(
-      page.getByRole('table', { name: /Latency trend UTC point measurements/ }),
-    ).toBeVisible();
-    await expect(
-      page
-        .getByRole('table', { name: /Latency trend UTC point measurements/ })
-        .locator('tbody tr')
-        .nth(1)
-        .getByRole('rowheader'),
-    ).toContainText('2026-10-21T08:30:00.000Z');
-    await expect.poll(() => analyticsRequests).toBeGreaterThan(1);
-    await page.route('**/api/v1/dashboards**', async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          json: { items: [], nextCursor: null, snapshotAt: observedAt, partial: false },
-        });
-        return;
-      }
-      await route.fallback();
-    });
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(
-      page.getByRole('heading', { name: 'Owner operations panel workspace' }),
-    ).toHaveCount(0);
-  });
-
-  test('keeps incident transitions valid and avoids page overflow at narrow zoom', async ({
-    page,
-  }) => {
-    await installOperationsFixture(page);
-    await page.goto('/');
-    await openOperations(page);
-    await expect(
-      page.getByRole('heading', { name: 'Dashboards, alerts, and incidents' }),
-    ).toBeVisible();
-    const dashboardView = page.getByRole('button', { name: 'View panels' }).first();
-    await dashboardView.focus();
-    await dashboardView.press('Enter');
-    await expect(
-      page.getByRole('heading', { name: 'Owner operations panel workspace' }),
-    ).toBeVisible();
+    const fixture = await installOperationsFixture(page);
+    await openApp(page, '/health');
+    await openDashboard(page, 'Owner operations');
     await page.setViewportSize({ width: 320, height: 568 });
     await page.evaluate(() => {
       document.documentElement.style.zoom = '2';
-      window.scrollTo(500, 0);
     });
-    const selected320 = await page.evaluate(() => ({
-      rootWidth: document.documentElement.getBoundingClientRect().width,
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-      scrollX: window.scrollX,
-    }));
-    expect(selected320.rootWidth).toBeLessThanOrEqual(selected320.clientWidth + 1);
-    expect(selected320.scrollWidth).toBeLessThanOrEqual(selected320.clientWidth);
-    expect(selected320.scrollX).toBe(0);
+    await expectNoPageScroll(page);
     await page.evaluate(() => {
       document.documentElement.style.zoom = '';
     });
-    const operationsTabs = page.getByRole('navigation', { name: 'Operations workspaces' });
-    if ((page.viewportSize()?.width ?? 1280) > 700) await expect(operationsTabs).toBeVisible();
-    await selectOperationsWorkspace(page, 'incidents');
-    await expect(page.getByText('investigating', { exact: true })).toBeVisible();
-    const stateSelect = page.getByLabel('Next state');
-    await expect(stateSelect).toHaveValue('mitigated');
-    await expect(stateSelect.locator('option')).toHaveCount(3);
-    await expect(stateSelect.locator('option').allTextContents()).resolves.toEqual([
-      'mitigated',
-      'resolved',
-      'open',
+
+    await openProblemsTab(page, 'Incidents');
+    const elevated = page.getByRole('article', { name: 'Elevated latency' });
+    await expect(elevated.getByText('Looking into it', { exact: true }).first()).toBeVisible();
+    await expect(elevated.getByRole('list', { name: 'Status: Looking into it' })).toBeVisible();
+    await expect(elevated.getByText('Degraded: some things fail')).toBeVisible();
+    await expect(elevated.getByRole('link', { name: 'Slow answers' })).toBeVisible();
+    const moveTo = elevated.getByLabel('Move to');
+    await expect(moveTo).toHaveValue('mitigated');
+    await expect(moveTo.locator('option')).toHaveCount(3);
+    await expect(moveTo.locator('option').allTextContents()).resolves.toEqual([
+      'Worked around',
+      'Fixed',
+      'Back to Open',
     ]);
-    await page.getByRole('button', { name: 'Transition', exact: true }).click();
-    const transitionDialog = page.getByRole('dialog');
-    await expect(transitionDialog).toContainText('Transition incident to mitigated');
-    await expect(transitionDialog).toContainText('investigating → mitigated');
-    await expect(transitionDialog).toContainText('cannot be undone from this view');
+    await elevated.getByRole('button', { name: 'Change status', exact: true }).click();
+    await expect.poll(() => fixture.posts.filter((post) => post.path.endsWith('/incident-1/transitions')).length).toBe(1);
+    expect(fixture.posts[0]?.body).toMatchObject({ targetState: 'mitigated', impact: 'degraded' });
+    await expect(toast(page, 'Status changed to Worked around')).toBeVisible();
+    await expect(elevated.getByRole('list', { name: 'Status: Worked around' })).toBeVisible();
+
+    // Closed is final, so it asks first; Escape changes nothing and returns focus.
+    const backlog = page.getByRole('article', { name: 'Queue backlog' });
+    await expect(backlog.getByLabel('Move to')).toHaveValue('closed');
+    const change = backlog.getByRole('button', { name: 'Change status', exact: true });
+    await change.click();
+    const closeDialog = page.getByRole('alertdialog', { name: 'Close "Queue backlog"?' });
+    await expect(closeDialog).toContainText("Closing is final: a closed incident can't be reopened or changed.");
+    await expect(closeDialog).toContainText('Status goes from Fixed to Closed.');
     await page.keyboard.press('Escape');
-    await expect(transitionDialog).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Transition', exact: true })).toBeFocused();
-    await selectOperationsWorkspace(page, 'alerts');
+    await expect(closeDialog).toBeHidden();
+    await expect(change).toBeFocused();
+    expect(fixture.posts.filter((post) => post.path.endsWith('/incident-2/transitions'))).toHaveLength(0);
+    await change.click();
+    await closeDialog.getByRole('button', { name: 'Close incident', exact: true }).click();
+    await expect.poll(() => fixture.posts.filter((post) => post.path.endsWith('/incident-2/transitions')).length).toBe(1);
+    await expect(toast(page, 'Incident closed')).toBeVisible();
+    await expect(backlog.getByText('Closed. No further changes.')).toBeVisible();
+    await expect(backlog.getByLabel('Move to')).toHaveCount(0);
+
+    await openProblemsTab(page, 'Alerts');
     await page.setViewportSize({ width: 320, height: 568 });
     await page.evaluate(() => {
       document.documentElement.style.zoom = '2';
@@ -1076,140 +1123,422 @@ test.describe('Observatory operations workspaces', () => {
     });
   });
 
-  test('retains a saved-query draft and shows an inline error when the command is rejected', async ({
+  test('opens an incident from the form, which needs a title and a firing alert', async ({ page }) => {
+    const fixture = await installOperationsFixture(page);
+    await openApp(page, '/problems/incidents');
+    await expect(page.getByRole('heading', { level: 2, name: 'Incidents' })).toBeVisible();
+
+    await page.getByRole('main').getByRole('button', { name: 'Open an incident', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Open an incident' });
+    await expect(dialog).toContainText('Related alerts (firing now)');
+    await dialog.getByRole('button', { name: 'Create incident', exact: true }).click();
+    await expect(dialog).toContainText('Give the incident a short title.');
+    await expect(dialog).toContainText('Pick at least one.');
+    expect(fixture.posts).toHaveLength(0);
+
+    await dialog.getByLabel('Title').fill('Answers time out');
+    await dialog.getByLabel('Impact').selectOption({ label: 'Major: a main feature is down' });
+    await dialog.getByRole('checkbox', { name: /Slow answers/ }).check();
+    await dialog.getByRole('button', { name: 'Create incident', exact: true }).click();
+    await expect.poll(() => fixture.posts.filter((post) => post.path.endsWith('/incidents')).length).toBe(1);
+    expect(fixture.posts[0]?.body).toMatchObject({
+      title: 'Answers time out',
+      impact: 'major',
+      relatedAlerts: [{ resourceType: 'alert_instance', resourceId: 'instance-1' }],
+    });
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, 'Incident opened')).toBeVisible();
+    const opened = page.getByRole('article', { name: 'Answers time out' });
+    await expect(opened.getByText('New', { exact: true })).toBeVisible();
+    await expect(opened.getByRole('list', { name: 'Status: Open' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Answers time out' })).toBeFocused();
+  });
+
+  test('supports keyboard navigation between the alert pages and keeps live content out of browser persistence', async ({
     page,
   }) => {
+    await installOperationsFixture(page);
+    await openApp(page, '/health');
+    await openProblemsTab(page, 'Alerts', true);
+    await openProblemsTab(page, 'Incidents', true);
+
+    await openDestination(page, 'Alerts and dashboards', true);
+    await expect(pageHeading(page)).toHaveText('Alerts and dashboards');
+    await expect(page.getByRole('heading', { level: 2, name: 'Your dashboards' })).toBeVisible();
+    if ((page.viewportSize()?.width ?? 1280) <= 560) {
+      // Phones get one "Show" menu instead of the section tabs.
+      const show = page.getByRole('combobox', { name: 'Show' });
+      await expect(show).toBeVisible();
+      await show.selectOption('quiet');
+    } else {
+      const sections = page.getByRole('navigation', { name: 'Alerts and dashboards sections' });
+      await expect(sections).toBeVisible();
+      const quietTab = sections.getByRole('link', { name: /^Quiet periods/ });
+      await quietTab.focus();
+      await quietTab.press('Enter');
+    }
+    await expectPath(page, '/more/alerts/quiet');
+    await expect(page.getByRole('region', { name: 'Quiet periods' })).toBeVisible();
+
+    // Saved queries are Activity charts › Saved views now.
+    await openDestination(page, 'Activity charts', true);
+    const savedViews = contentLink(page, 'Saved views');
+    await savedViews.focus();
+    await savedViews.press('Enter');
+    await expectPath(page, '/more/charts/saved');
+    await expect(pageHeading(page)).toHaveText('Saved views');
+    await expect(page.getByRole('region', { name: 'Saved views' }).getByText('Latency by component')).toBeVisible();
+    const newView = page.getByRole('button', { name: 'New saved view', exact: true });
+    await newView.focus();
+    await newView.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Save this view' });
+    await expect(dialog.getByLabel('Name')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(dialog.getByLabel('Name')).toBeVisible();
+    await expectNothingStored(page);
+    await expect(page.locator('body')).toHaveCSS('overflow-x', 'visible');
+  });
+
+  test('renders bounded dashboard panels with their measured numbers and honest gaps', async ({ page }) => {
+    await installOperationsFixture(page);
+    await openApp(page, '/health');
+    await openDestination(page, 'Alerts and dashboards');
+    const row = page.getByRole('main').getByRole('link', { name: /Owner operations/ });
+    await row.focus();
+    await row.press('Enter');
+    await expectPath(page, '/more/alerts/dashboards/dashboard-1');
+    await expect(pageHeading(page)).toHaveText('Owner operations');
+    await expect(page.getByText(/Bounded metadata 4 panels, each one fetched on its own\./)).toBeVisible();
+
+    const latency = panel(page, 'Latency');
+    const summary = latency.getByRole('region', { name: 'Latency summary' });
+    await expect(summary).toBeVisible();
+    await expect(summary.getByRole('cell', { name: '470 ms', exact: true })).toBeVisible();
+    await expect(latency.getByText('Results by group (1)')).toBeVisible();
+    await expect(latency.getByText(/^Data from /)).toBeVisible();
+
+    const trend = panel(page, 'Latency trend');
+    await expect(
+      trend.getByRole('img', { name: /Latency trend, line chart for .*: 2 of 2 points have data, from 420 ms to 470 ms\./ }),
+    ).toBeVisible();
+    await trend.getByText('Show the numbers', { exact: true }).click();
+    const points = trend.getByRole('region', { name: /^Latency trend numbers, / });
+    await expect(points.locator('tbody tr')).toHaveCount(2);
+    await expect(points.locator('tbody tr').nth(0)).toContainText('420 ms');
+    await expect(points.locator('tbody tr').nth(1)).toContainText('470 ms');
+
+    const runs = panel(page, 'Run results').getByRole('region', { name: 'Run results' });
+    await expect(runs).toBeVisible();
+    await expect(runs.getByRole('link', { name: /^Open run/ })).toHaveAttribute('href', '/problems/run-1');
+
+    const incompatible = panel(page, 'Incompatible analytics panel');
+    await expect(incompatible.getByText("This panel can't be shown", { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry panel', exact: true })).toHaveCount(0);
+
+    // Ids and versions sit behind Advanced.
+    await page.getByRole('main').getByText('Advanced', { exact: true }).click();
+    await expect(page.getByText('Dashboard dashboard-1 · version 1.0.0.')).toBeVisible();
+  });
+
+  test('creates a dashboard from a saved view and opens it', async ({ page }) => {
+    const fixture = await installOperationsFixture(page);
+    await openApp(page, '/more/alerts');
+    await page.getByRole('main').getByRole('button', { name: 'New dashboard', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'New dashboard' });
+    await expect(dialog).toContainText('A dashboard starts with one panel made from a saved view.');
+    await dialog.getByRole('button', { name: 'Create dashboard', exact: true }).click();
+    await expect(dialog).toContainText('Give the dashboard a name.');
+    await expect(dialog).toContainText('Choose a saved view for the first panel.');
+    await expect(dialog.getByLabel('Name')).toBeFocused();
+    expect(fixture.posts).toHaveLength(0);
+
+    await dialog.getByLabel('Name').fill('Morning check');
+    await dialog.getByLabel('First panel').selectOption({ label: 'Latency by component' });
+    await dialog.getByRole('button', { name: 'Create dashboard', exact: true }).click();
+    await expect.poll(() => fixture.posts.filter((post) => post.path.endsWith('/dashboards')).length).toBe(1);
+    expect(fixture.posts[0]?.body).toMatchObject({
+      name: 'Morning check',
+      panels: [{ query: { queryId: 'query-1', queryVersion: '1.0.0' } }],
+    });
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, 'Dashboard "Morning check" created.')).toBeVisible();
+    await page
+      .getByRole('region', { name: 'Notifications' })
+      .getByRole('button', { name: 'Open it', exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/more\/alerts\/dashboards\/dashboard-new-\d+$/);
+    await expect(pageHeading(page)).toHaveText('Morning check');
+    await expect(panel(page, 'Latency by component').getByRole('region', { name: 'Latency by component summary' })).toBeVisible();
+  });
+
+  test('keeps all result kinds local and focusable at mobile 400 percent zoom', async ({ page }) => {
+    await installOperationsFixture(page, { allKinds: true });
+    await openApp(page, '/health');
+    await openDestination(page, 'Alerts and dashboards');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const shellHeading = pageHeading(page);
+    const beforeActivation = await shellHeading.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return { right: rect.right, scrollX: window.scrollX, viewportWidth: document.documentElement.clientWidth };
+    });
+    expect(beforeActivation.scrollX).toBe(0);
+    expect(beforeActivation.right).toBeLessThanOrEqual(beforeActivation.viewportWidth + 1);
+    const row = page.getByRole('main').getByRole('link', { name: /All result kinds/ });
+    await row.focus();
+    await row.press('Enter');
+    await expect(pageHeading(page)).toHaveText('All result kinds');
+    await expectNoPageScroll(page);
+
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '4';
+    });
+    const resultTableScroller = page.getByRole('region', { name: 'Run results', exact: true });
+    await expect(resultTableScroller).toBeVisible();
+    await resultTableScroller.focus();
+    await expect(resultTableScroller).toBeFocused();
+    const beforeTableScroll = await resultTableScroller.evaluate((element) => ({
+      left: element.scrollLeft,
+      width: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    expect(beforeTableScroll.width).toBeGreaterThan(beforeTableScroll.clientWidth);
+    await resultTableScroller.press('ArrowRight');
+    await expect
+      .poll(() => resultTableScroller.evaluate((element) => element.scrollLeft))
+      .toBeGreaterThan(beforeTableScroll.left);
+
+    const analytics = panel(page, 'Analytics measurements');
+    await analytics.getByText('Show the numbers', { exact: true }).click();
+    await expect(analytics.getByRole('region', { name: /^Analytics measurements numbers, / })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Trace results', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Run comparison', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Regression decisions', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Component health', exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const active = document.activeElement;
+          if (!(active instanceof HTMLElement)) return false;
+          const rect = active.getBoundingClientRect();
+          return rect.left < window.innerWidth && rect.right > 0 && rect.top < window.innerHeight && rect.bottom > 0;
+        }),
+      )
+      .toBeTruthy();
+    await expectNoPageScroll(page);
+    const afterActivation = await page.evaluate(() => {
+      const heading = document.querySelector<HTMLElement>('#main-content h1');
+      const main = document.querySelector<HTMLElement>('#main-content');
+      const bounds = (element: HTMLElement | null) => {
+        const rect = element?.getBoundingClientRect();
+        return rect ? { left: rect.left, right: rect.right } : null;
+      };
+      return {
+        heading: bounds(heading),
+        main: bounds(main),
+        scrollX: window.scrollX,
+        viewportWidth: document.documentElement.clientWidth,
+      };
+    });
+    expect(afterActivation.scrollX).toBe(0);
+    expect(afterActivation.heading?.left).toBeGreaterThanOrEqual(-1);
+    expect(afterActivation.heading?.right).toBeLessThanOrEqual(afterActivation.viewportWidth + 1);
+    expect(afterActivation.main?.left).toBeGreaterThanOrEqual(-1);
+    expect(afterActivation.main?.right).toBeLessThanOrEqual(afterActivation.viewportWidth + 1);
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '';
+    });
+  });
+
+  test('re-runs the open dashboard on a live update and shows the gap once its version is removed', async ({
+    page,
+  }) => {
+    const fixture = await installOperationsFixture(page, { liveEvents: true });
+    const analyticsRuns = () => fixture.executions.filter((path) => path.includes('/saved-queries/query-1/')).length;
+    await openApp(page, '/health');
+    await openDashboard(page, 'Owner operations');
+    const trend = panel(page, 'Latency trend');
+    await trend.getByText('Show the numbers', { exact: true }).click();
+    const points = trend.getByRole('region', { name: /^Latency trend numbers, / });
+    // Same number of rows as the series has points.
+    await expect(points.locator('tbody tr')).toHaveCount(analyticsSnapshot.series[0]?.points.length ?? 0);
+    await expect(points.locator('tbody tr').nth(1)).toContainText('470 ms');
+    await expect.poll(analyticsRuns).toBeGreaterThanOrEqual(2);
+    const beforeLiveUpdate = analyticsRuns();
+
+    fixture.queueLiveEvent();
+    await expect.poll(analyticsRuns).toBeGreaterThan(beforeLiveUpdate);
+
+    await page.route('**/api/v1/dashboards**', async (route) => {
+      if (route.request().method() === 'GET') {
+        await route.fulfill({ json: { items: [], nextCursor: null, snapshotAt: observedAt, partial: false } });
+        return;
+      }
+      await route.fallback();
+    });
+    await headerRefresh(page).click();
+    await expect(page.getByRole('heading', { name: "We can't find this dashboard" })).toBeVisible();
+    await expect(panel(page, 'Latency')).toHaveCount(0);
+  });
+
+  test('keeps measured panel numbers and offers Retry panel when a manual refresh fails', async ({ page }) => {
+    const fixture = await installOperationsFixture(page);
+    await openApp(page, '/health');
+    await openDashboard(page, 'Owner operations');
+    const latency = panel(page, 'Latency');
+    await expect(latency.getByRole('region', { name: 'Latency summary' }).getByRole('cell', { name: '470 ms', exact: true })).toBeVisible();
+
+    fixture.setPanelFailures(true);
+    await headerRefresh(page).click();
+    await expect(latency.getByText("This panel couldn't refresh", { exact: true })).toBeVisible();
+    await expect(latency.getByText(/^Showing the numbers from /)).toBeVisible();
+    await expect(latency.getByRole('region', { name: 'Latency summary' }).getByRole('cell', { name: '470 ms', exact: true })).toBeVisible();
+    await expect(panel(page, 'Run results').getByRole('region', { name: 'Run results' })).toBeVisible();
+
+    // Each panel retries on its own.
+    fixture.setPanelFailures(false);
+    await latency.getByRole('button', { name: 'Retry panel', exact: true }).click();
+    await expect(latency.getByText("This panel couldn't refresh", { exact: true })).toHaveCount(0);
+    await expect(latency.getByRole('region', { name: 'Latency summary' })).toBeVisible();
+  });
+
+  test('keeps measured panel numbers and announces a refresh that fails after a live update', async ({ page }) => {
+    const fixture = await installOperationsFixture(page, { liveEvents: true });
+    await openApp(page, '/health');
+    await openDashboard(page, 'Owner operations');
+    const latency = panel(page, 'Latency');
+    await expect(latency.getByRole('region', { name: 'Latency summary' })).toBeVisible();
+
+    fixture.setPanelFailures(true);
+    fixture.queueLiveEvent();
+    await expect(latency.getByRole('status').filter({ hasText: "This panel couldn't refresh" })).toBeVisible();
+    await expect(latency.getByRole('region', { name: 'Latency summary' }).getByRole('cell', { name: '470 ms', exact: true })).toBeVisible();
+    await expect(latency.getByRole('button', { name: 'Retry panel', exact: true })).toBeVisible();
+    await expect(panel(page, 'Run results').getByRole('region', { name: 'Run results' })).toBeVisible();
+  });
+
+  test('retains a saved-view draft and shows the error inside the dialog when saving is rejected', async ({ page }) => {
     await installOperationsFixture(page);
     await page.route('**/api/v1/saved-queries', async (route) => {
       if (route.request().method() === 'POST') {
-        await route.fulfill({
-          status: 422,
-          json: { detail: 'saved query rejected by bounded validation' },
-        });
+        await route.fulfill({ status: 422, json: { detail: 'saved query rejected by bounded validation' } });
         return;
       }
-      await route.continue();
+      await route.fallback();
     });
-    await page.goto('/');
-    await openOperations(page);
-    await expect(
-      page.getByRole('heading', { name: 'Dashboards, alerts, and incidents' }),
-    ).toBeVisible();
-    await selectOperationsWorkspace(page, 'queries');
-    const name = page.getByLabel('Query name');
+    await openApp(page, '/more/charts/saved');
+    await page.getByRole('button', { name: 'New saved view', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save this view' });
+    const name = dialog.getByLabel('Name');
     await name.fill('Keep this draft');
-    await page.getByRole('button', { name: 'Save bounded query', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save view', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText("Couldn't save the view");
+    await expect(dialog.getByRole('alert')).toContainText("The Observatory didn't answer. Try again.");
+    await expect(dialog).toBeVisible();
     await expect(name).toHaveValue('Keep this draft');
-    await expect(page.locator('.inline-error')).toHaveText(
-      'The operation could not be completed. Your draft is preserved; retry when the service is available.',
-    );
+    await expect(page.getByText('saved query rejected by bounded validation')).toHaveCount(0);
   });
 
-  test('deletes an annotation and restores focus to its collection heading', async ({ page }) => {
+  test('saves a note and keeps the text when the first save is rejected', async ({ page }) => {
+    const fixture = await installOperationsFixture(page);
+    let annotationPosts = 0;
+    await page.route('**/api/v1/annotations', async (route) => {
+      if (route.request().method() === 'POST' && annotationPosts++ === 0) {
+        await route.fulfill({ status: 503, json: { code: 'unavailable' } });
+        return;
+      }
+      await route.fallback();
+    });
+    await openApp(page, '/more/alerts/notes');
+    await expect(page.getByRole('heading', { level: 2, name: 'Add a note' })).toBeVisible();
+    await page.getByRole('radiogroup', { name: 'What is it about?' }).getByText('An incident', { exact: true }).click();
+    await page.getByLabel('Which incident?').selectOption({ label: 'Elevated latency' });
+    const text = page.getByLabel('Note', { exact: true });
+    await text.fill('Latency rose after the evening release.');
+    await page.getByRole('button', { name: 'Save note', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: "Couldn't save the note" })).toContainText(
+      'Your note is still here. Try again in a moment.',
+    );
+    await expect(text).toHaveValue('Latency rose after the evening release.');
+
+    await page.getByRole('button', { name: 'Save note', exact: true }).click();
+    await expect.poll(() => fixture.posts.filter((post) => post.path.endsWith('/annotations')).length).toBe(1);
+    expect(fixture.posts[0]?.body).toMatchObject({
+      target: { targetType: 'incident', targetId: 'incident-1', targetVersion: '1.0.0' },
+      text: 'Latency rose after the evening release.',
+    });
+    await expect(toast(page, 'Note saved.')).toBeVisible();
+    await expect(text).toHaveValue('');
+    await expect(page.getByText('Latency rose after the evening release.', { exact: true })).toBeVisible();
+    expect(page.url()).not.toContain('Latency');
+    await expectNothingStored(page);
+  });
+
+  test('deletes a note after a confirm and moves focus to the notes list', async ({ page }) => {
     await installOperationsFixture(page);
-    await page.goto('/');
-    await openOperations(page);
-    await selectOperationsWorkspace(page, 'annotations');
-    const deleteButton = page.getByRole('button', { name: 'Delete annotation', exact: true });
-    await expect(deleteButton).toBeVisible();
+    await openApp(page, '/health');
+    await openDestination(page, 'Alerts and dashboards');
+    if ((page.viewportSize()?.width ?? 1280) <= 560) {
+      await page.getByRole('combobox', { name: 'Show' }).selectOption('notes');
+    } else {
+      await page
+        .getByRole('navigation', { name: 'Alerts and dashboards sections' })
+        .getByRole('link', { name: /^Notes/ })
+        .click();
+    }
+    await expectPath(page, '/more/alerts/notes');
+    await expect(page.getByText('Investigate the bounded latency sample.', { exact: true })).toBeVisible();
+    const deleteButton = page.getByRole('button', { name: 'Delete this note', exact: true });
     await deleteButton.focus();
     await deleteButton.press('Enter');
-    const annotationDialog = page.getByRole('dialog');
-    await expect(annotationDialog).toContainText('Delete annotation');
-    await expect(annotationDialog).toContainText('This exact annotation target');
-    await expect(annotationDialog).toContainText('permanently removed');
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this note?' });
+    await expect(dialog).toContainText('“Investigate the bounded latency sample.”');
+    await expect(dialog).toContainText('The note is deleted for good.');
     await page.keyboard.press('Escape');
-    await expect(annotationDialog).toBeHidden();
+    await expect(dialog).toBeHidden();
     await expect(deleteButton).toBeFocused();
     await deleteButton.press('Enter');
-    await annotationDialog.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect(page.getByText('Delete annotation accepted.')).toBeVisible();
-    await expect(page.locator('#annotation-heading')).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Delete annotation', exact: true })).toHaveCount(
-      0,
-    );
-  });
-
-  test('retains measured dashboard panels and announces a manual refresh failure', async ({
-    page,
-  }) => {
-    await installOperationsFixture(page, { failAfterInitial: true });
-    await page.goto('/');
-    await openOperations(page);
-    await page.getByRole('button', { name: 'View panels' }).focus();
-    await page.getByRole('button', { name: 'View panels' }).press('Enter');
-    await expect(page.getByRole('table', { name: /Latency.*measured data/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(
-      page.getByRole('alert').filter({ hasText: 'Refresh failed' }).first(),
-    ).toContainText('Refresh failed');
-    await expect(page.locator('.metric-freshness').first()).toContainText('stale');
-    await expect(page.getByRole('button', { name: 'Retry operation views' })).toBeVisible();
-    await expect(
-      page.locator('.dashboard-preview').getByText('470', { exact: true }).first(),
-    ).toBeVisible();
-    await expect(page.getByRole('table', { name: /Run results runs/ })).toBeVisible();
-  });
-
-  test('retains measured dashboard panels and announces an SSE refresh failure', async ({
-    page,
-  }) => {
-    await installOperationsFixture(page, { liveEvent: true, failAfterInitial: true });
-    await page.goto('/');
-    await openOperations(page);
-    await page.getByRole('button', { name: 'View panels' }).focus();
-    await page.getByRole('button', { name: 'View panels' }).press('Enter');
-    await expect(page.getByRole('table', { name: /Latency.*measured data/ })).toBeVisible();
-    await expect(
-      page.getByRole('alert').filter({ hasText: 'Refresh failed' }).first(),
-    ).toContainText('Refresh failed');
-    await expect(page.locator('.metric-freshness').first()).toContainText('stale');
-    await expect(
-      page.locator('.dashboard-preview').getByText('470', { exact: true }).first(),
-    ).toBeVisible();
-    await expect(page.getByRole('table', { name: /Run results runs/ })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Delete note', exact: true }).click();
+    await expect(toast(page, 'Note deleted.')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Recent notes' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Delete this note', exact: true })).toHaveCount(0);
+    await expect(page.getByText('No notes yet', { exact: true })).toBeVisible();
   });
 
   test('passes axe in ready dark reduced-motion high-contrast mode', async ({ page }) => {
     await installOperationsFixture(page);
-    await page.emulateMedia({
-      colorScheme: 'dark',
-      reducedMotion: 'reduce',
-      forcedColors: 'active',
-    });
-    await page.goto('/');
-    await openOperations(page);
-    const viewPanels = page.getByRole('button', { name: 'View panels' }).first();
-    await viewPanels.focus();
-    await viewPanels.press('Enter');
-    await expect(
-      page.getByRole('heading', { name: 'Owner operations panel workspace' }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole('region', { name: /Dashboard result table/ }).first(),
-    ).toBeVisible();
-    const result = await new AxeBuilder({ page })
-      .include('observatory-operations-workspace')
-      .analyze();
-    expect(result.violations).toEqual([]);
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce', forcedColors: 'active' });
+    await openApp(page, '/health');
+    await openDashboard(page, 'Owner operations');
+    await expect(page.getByRole('region', { name: 'Latency summary' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Run results', exact: true })).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    await openProblemsTab(page, 'Alerts');
+    await expect(page.getByRole('region', { name: 'Alerts in this period' })).toBeVisible();
+    await expectNoAxeViolations(page);
+    await openProblemsTab(page, 'Incidents');
+    await expect(page.getByRole('article', { name: 'Elevated latency' })).toBeVisible();
+    await expectNoAxeViolations(page);
   });
 
-  test('passes axe while the operations snapshot is loading', async ({ page }) => {
+  test('passes axe while the alerts are loading', async ({ page }) => {
     await installOperationsFixture(page);
-    await page.route('**/api/v1/**', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 750));
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/v1/alert-instances*', async (route) => {
+      await held;
       await route.fallback();
     });
-    await page.goto('/');
-    await openOperations(page);
-    await expect(page.getByText('Loading owner operation workspaces…')).toBeVisible();
-    const result = await new AxeBuilder({ page })
-      .include('observatory-operations-workspace')
-      .analyze();
-    expect(result.violations).toEqual([]);
+    await openApp(page, '/problems/alerts');
+    await expect(page.getByRole('status').filter({ hasText: 'Loading alerts' })).toBeAttached();
+    await expectNoAxeViolations(page);
+    release();
+    await expect(page.getByRole('region', { name: 'Alerts in this period' })).toBeVisible();
   });
 
-  test('passes axe in the rejected operation-data state', async ({ page }) => {
+  test('passes axe when the alert list is rejected while the rest loads', async ({ page }) => {
     await installOperationsFixture(page);
     await page.route('**/api/v1/alert-instances*', async (route) => {
       if (route.request().method() === 'GET') {
@@ -1218,18 +1547,37 @@ test.describe('Observatory operations workspaces', () => {
       }
       await route.fallback();
     });
-    await page.goto('/');
-    await openOperations(page);
-    await expect(page.getByText(/rejected/i).first()).toBeVisible();
-    const viewPanels = page.getByRole('button', { name: 'View panels' }).first();
-    await viewPanels.focus();
-    await viewPanels.press('Enter');
-    await expect(
-      page.getByRole('heading', { name: 'Owner operations panel workspace' }),
-    ).toBeVisible();
-    const result = await new AxeBuilder({ page })
-      .include('observatory-operations-workspace')
-      .analyze();
-    expect(result.violations).toEqual([]);
+    await openApp(page, '/problems/alerts');
+    await expect(page.getByRole('heading', { name: "Couldn't load alerts" })).toBeVisible();
+    await expect(page.getByText('bounded fixture rejection')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+
+    await openDestination(page, 'Alerts and dashboards');
+    await expect(page.getByRole('status').filter({ hasText: "Some lists couldn't load" })).toContainText(
+      "We couldn't load alerts. Everything else is up to date.",
+    );
+    await page.getByRole('main').getByRole('link', { name: /Owner operations/ }).click();
+    await expect(pageHeading(page)).toHaveText('Owner operations');
+    await expect(page.getByRole('region', { name: 'Latency summary' })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test('shows the empty alert and incident states with a way forward', async ({ page }) => {
+    await installOperationsFixture(page);
+    await page.route('**/api/v1/alert-instances*', async (route) => {
+      await route.fulfill({ json: collection([]) });
+    });
+    await page.route('**/api/v1/incidents*', async (route) => {
+      if (route.request().method() === 'GET') {
+        await route.fulfill({ json: collection([]) });
+        return;
+      }
+      await route.fallback();
+    });
+    await openApp(page, '/problems/alerts');
+    await expect(page.getByRole('heading', { name: 'No alerts open' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'See alert rules' })).toHaveAttribute('href', '/more/alerts');
+    await openProblemsTab(page, 'Incidents');
+    await expect(page.getByRole('heading', { name: 'No incidents' })).toBeVisible();
   });
 });

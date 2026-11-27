@@ -1,0 +1,10 @@
+:host { display: contents; }
+.run-now-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.date-time { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.date-time input { flex: 1 1 10rem; min-width: 0; }
+.date-time .time { flex: 0 1 8rem; }
+.count { color: var(--text-muted); font: var(--text-meta); margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.count.over { color: var(--danger-text); }
+.note { color: var(--text-muted); font: var(--text-meta); margin: 0; }
+aura-status-message p { margin: 0 0 var(--space-2); }
+.sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }

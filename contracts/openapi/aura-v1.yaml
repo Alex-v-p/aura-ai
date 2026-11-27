@@ -958,6 +958,24 @@
         }
       }
     },
+    "/api/v1/reminders/{reminder_id}/update": {
+      "post": {
+        "operationId": "updateReminder",
+        "tags": ["Reminders"],
+        "description": "Changes the text and/or due time of one scheduled or fired (not yet done) reminder. Moving the due time reschedules it; a fired reminder moved into the future becomes scheduled again. Snooze uses this call with a new dueAt.",
+        "parameters": [{ "$ref": "#/components/parameters/ReminderId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReminderUpdateRequest" } } } },
+        "responses": {
+          "200": { "description": "Reminder updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Reminder" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+        }
+      }
+    },
     "/api/v1/reminder-series": {
       "get": {
         "operationId": "listReminderSeries",
@@ -1213,6 +1231,23 @@
         }
       }
     },
+    "/api/v1/notifications/acknowledge-all": {
+      "post": {
+        "operationId": "acknowledgeAllNotifications",
+        "tags": ["Notifications"],
+        "description": "Acknowledges the caller's delivered notifications delivered at or before deliveredUpTo (all delivered when omitted or null), oldest first, at most 500 per call. Each one changes exactly as acknowledgeNotification would and emits the same notification.acknowledged event. Repeat with a new Idempotency-Key while hasMore is true. Replaying the same Idempotency-Key with the same body returns the originally recorded result without acknowledging anything new; reusing it with a different body returns 409.",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationAcknowledgeAllRequest" } } } },
+        "responses": {
+          "200": { "description": "Bounded owner-scoped bulk acknowledgement result without changing referenced reminders", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationBulkAcknowledgement" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+        }
+      }
+    },
     "/api/v1/notifications/stream": {
       "get": {
         "operationId": "streamNotificationEvents",
@@ -1449,6 +1484,19 @@
         "responses": {
           "200": { "description": "Owner-scoped occurrence and lineage", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BriefingOccurrence" } } } },
           "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/briefing-schedules/{schedule_id}/manual-occurrences": {
+      "post": {
+        "operationId": "requestBriefingNow",
+        "tags": ["Briefings"],
+        "description": "Admits one extra occurrence of an active or paused schedule now (\"Get one now\"). It runs through the same worker path as a scheduled occurrence and does not move the schedule's next due time. 409 when the schedule is deleted, its version changed, or an occurrence is already queued or running.",
+        "parameters": [{ "$ref": "#/components/parameters/BriefingScheduleId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BriefingVersionCommand" } } } },
+        "responses": {
+          "202": { "description": "Occurrence admitted", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BriefingOccurrence" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" }, "422": { "$ref": "#/components/responses/UnprocessableEntity" }
         }
       }
     },
@@ -3384,6 +3432,16 @@
         "required": ["expectedVersion"],
         "properties": { "expectedVersion": { "type": "integer", "minimum": 1 } }
       },
+      "ReminderUpdateRequest": {
+        "type": "object", "additionalProperties": false,
+        "description": "At least one of content or dueAt is required.",
+        "required": ["expectedVersion"],
+        "properties": {
+          "expectedVersion": { "type": "integer", "minimum": 1 },
+          "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "dueAt": { "type": "string", "format": "date-time", "description": "RFC 3339 timestamp with an explicit offset. Must resolve to a strictly future instant and is normalized to UTC." }
+        }
+      },
       "RecurrenceFrequency": { "type": "string", "enum": ["daily", "selected_weekday", "weekly", "monthly"] },
       "RecurrenceRule": {
         "type": "object", "additionalProperties": false,
@@ -3781,6 +3839,19 @@
         "required": ["expectedVersion"],
         "properties": { "expectedVersion": { "type": "integer", "minimum": 1 } }
       },
+      "NotificationAcknowledgeAllRequest": {
+        "type": "object", "additionalProperties": false,
+        "properties": { "deliveredUpTo": { "type": ["string", "null"], "format": "date-time", "description": "Only notifications delivered at or before this instant are acknowledged, so later arrivals stay unread. Omitted or null acknowledges every delivered notification." } }
+      },
+      "NotificationBulkAcknowledgement": {
+        "type": "object", "additionalProperties": false,
+        "required": ["acknowledgedCount", "unacknowledgedCount", "hasMore"],
+        "properties": {
+          "acknowledgedCount": { "type": "integer", "minimum": 0, "maximum": 500 },
+          "unacknowledgedCount": { "type": "integer", "minimum": 0, "description": "The caller's delivered notifications still unread after this call, including ones delivered after deliveredUpTo." },
+          "hasMore": { "type": "boolean", "description": "True when notifications at or before deliveredUpTo remain past the 500-per-call limit." }
+        }
+      },
       "NotificationStreamEvent": {
         "description": "Metadata-only notification stream envelope. Reminder content, briefing output and source content, workflow content, research questions, answers, citations, evidence, URLs, artifacts, notification content, owner identity, prompts, responses, credentials, provider material, and hidden reasoning are prohibited.",
         "oneOf": [
@@ -4138,7 +4209,8 @@
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
           "startedAt": { "type": ["string", "null"], "format": "date-time" },
-          "finishedAt": { "type": ["string", "null"], "format": "date-time" }
+          "finishedAt": { "type": ["string", "null"], "format": "date-time" },
+          "trigger": { "type": "string", "enum": ["scheduled", "manual"], "description": "Optional. 'scheduled' for the daily cadence, 'manual' for a \"Get one now\" occurrence. Absent means scheduled." }
         }
       },
       "BriefingOccurrencePage": {

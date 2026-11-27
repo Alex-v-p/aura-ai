@@ -1,0 +1,71 @@
+<section class="run-history" aria-labelledby="run-history-heading">
+  <h2 id="run-history-heading">Run history</h2>
+
+  @if (!ready()) {
+    <aura-loading-state label="Loading run history…" skeleton="text" [count]="3" />
+  } @else if (loadError()) {
+    <aura-status-message tone="danger" title="Couldn't load runs">
+      <p>Your workflow is fine.</p>
+      <button auraButton type="button" size="sm" icon="refresh" [busy]="retrying()" (click)="retry()">Try again</button>
+    </aura-status-message>
+  } @else if (!runs().length && !partly().length) {
+    @if (published()) {
+      <p class="muted small">No runs yet. Use Run now to try it.</p>
+      <button auraButton type="button" size="sm" icon="play" class="start" (click)="runNowOpen.set(true)">Run now</button>
+    } @else {
+      <p class="muted small">No runs yet. Press Save and use, then Run now.</p>
+    }
+  } @else {
+    <ul class="runs">
+      @for (row of partly(); track row.instanceId) {
+        <li class="run">
+          <div class="run-head"><p class="run-when">{{ row.when }}</p><aura-pill tone="neutral">Partly cleared</aura-pill></div>
+          <p class="muted small">{{ keptSentence(row) }}</p>
+          <div class="row"><button auraButton type="button" size="sm" (click)="openClearRest(row)">Clear the rest</button></div>
+        </li>
+      }
+      @for (run of visible(); track run.id) {
+        <li class="run" [class.is-failed]="word(run).tone === 'danger'">
+          <div class="run-head"><p class="run-when">{{ when(run.admittedAt) }}</p><aura-pill [tone]="word(run).tone">{{ word(run).label }}</aura-pill></div>
+          @if (timeline(run); as lines) {
+            @if (lines.length) {
+              <ul class="steps">
+                @for (line of lines; track $index) {
+                  <li [class]="'line tone-' + line.tone"><aura-icon [name]="line.icon" [size]="16" /><span>{{ line.text }}@if (line.inbox) { · <a routerLink="/approvals">Open in Inbox</a> }</span></li>
+                }
+              </ul>
+            }
+          }
+          <div class="row">
+            @if (replayStep(run); as step) { <button auraButton type="button" size="sm" icon="refresh" (click)="openReplay(run, step)">Try step {{ step.ordinal }} again</button> }
+            @if (canCancel(run)) { <button auraButton type="button" size="sm" variant="ghost" icon="stop" (click)="openCancel(run)">Cancel run</button> }
+            <a class="details-link" [routerLink]="['/workflows', workflowId, 'instances', run.id]">Details<span class="sr-only"> of the run from {{ when(run.admittedAt) }}</span></a>
+          </div>
+        </li>
+      }
+    </ul>
+    @if (runs().length > shown()) {
+      <div class="older">
+        <span class="muted small" aria-live="polite">Showing {{ visible().length }} of {{ runs().length }} runs</span>
+        <button auraButton type="button" size="sm" variant="ghost" (click)="showOlder()">Show older runs</button>
+      </div>
+    }
+  }
+</section>
+
+<aura-dialog [open]="confirm() !== null" [title]="confirmTitle()" [description]="confirmCopy()" size="sm" [dismissible]="!confirmBusy()" (closed)="closeConfirm()">
+  @if (confirmError(); as error) { <aura-status-message tone="danger" live="assertive"><p>{{ error }}</p></aura-status-message> }
+  <div dialogActions>
+    @if (confirm()?.kind === 'cancel') {
+      <button auraButton type="button" [disabled]="confirmBusy()" (click)="closeConfirm()">Keep running</button>
+      <button auraButton type="button" variant="danger" [busy]="confirmBusy()" [disabled]="confirmBusy()" (click)="confirmAction()">{{ confirmBusy() ? 'Cancelling…' : 'Cancel run' }}</button>
+    } @else {
+      <button auraButton type="button" [disabled]="confirmBusy()" (click)="closeConfirm()">Cancel</button>
+      <button auraButton type="button" variant="primary" [busy]="confirmBusy()" [disabled]="confirmBusy()" (click)="confirmAction()">{{ confirmBusy() ? 'Trying again…' : 'Try again' }}</button>
+    }
+  </div>
+</aura-dialog>
+
+<aura-workflow-run-clear-dialog [open]="clearing() !== null" [workflowId]="workflowId" [target]="clearing()?.target ?? null" [scopes]="clearing()?.kept ?? []" [rest]="true" (closed)="clearing.set(null)" />
+
+<aura-workflow-run-now-dialog [open]="runNowOpen()" [workflowId]="workflowId" (closed)="runNowOpen.set(false)" />

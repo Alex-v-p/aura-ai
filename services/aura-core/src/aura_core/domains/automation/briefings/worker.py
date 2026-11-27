@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import inspect
+import logging
 from typing import Protocol
 from uuid import UUID, uuid5
 
 from aura_core.domains.automation.briefings.execution import BriefingRunResult
 from aura_core.domains.automation.briefings.public import BRIEFING_ID_NAMESPACE
 from aura_core.domains.automation.briefings.recovery import MAX_RETRY_ATTEMPTS, retry_decision
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.outbox import BRIEFING_WAKE_SUBJECT, OutboxCommand
+
+LOGGER = logging.getLogger(__name__)
 
 BRIEFING_EVENT_TOPIC = BRIEFING_WAKE_SUBJECT
 BRIEFING_AGGREGATE_TYPE = "automation.briefing"
@@ -123,7 +127,8 @@ async def run_once(worker: BriefingWorker, consumer: BriefingConsumer) -> object
     except TypeError, ValueError:
         await consumer.reject(error_class="validation")
         return None
-    except Exception:
+    except Exception as exc:
+        log_swallowed(LOGGER, "briefings.worker.process", exc)
         count = int(getattr(consumer, "delivery_count", 1))
         if count >= MAX_RETRY_ATTEMPTS:
             finalize = getattr(worker.application, "fail_command", None)

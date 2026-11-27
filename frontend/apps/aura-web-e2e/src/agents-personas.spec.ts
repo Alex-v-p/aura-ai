@@ -123,216 +123,170 @@ async function installConfigurationFake(page: Page): Promise<void> {
   });
 }
 
-async function expectStepControlsToFit(page: Page, expectedCount: number): Promise<void> {
-  const steps = page.locator('.stepper button');
-  await expect(steps).toHaveCount(expectedCount);
-  const viewport = page.viewportSize();
-  if (!viewport) throw new Error('Expected a configured viewport for the responsive stepper check.');
-  for (let index = 0; index < expectedCount; index += 1) {
-    const box = await steps.nth(index).boundingBox();
-    if (!box) throw new Error(`Step ${index + 1} is not visible in the configured viewport.`);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  }
+function personalityOption(page: Page, name: string) {
+  // The picker renders its options as menuitemradio inside a menu.
+  return page.getByRole('menu').locator('[role="menuitem"], [role="menuitemradio"]').filter({ hasText: name });
 }
 
 test.beforeEach(async ({ page }) => { await installConfigurationFake(page); });
 
-test('exposes keyboard-accessible agent and persona management routes', async ({ page }, testInfo) => {
+test('exposes keyboard-accessible assistant and personality management routes', async ({ page }) => {
   await page.goto('/agents');
-  await expect(page.getByRole('heading', { name: /agents/i })).toBeVisible();
-  await expect(page.locator('.feature-card').filter({ hasText: 'Aura' }).getByText('Neutral')).toBeVisible();
-  if (testInfo.project.name === 'mobile') {
-    const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
-    await page.getByRole('button', { name: 'Open navigation' }).click();
-    await expect(navigation).toHaveClass(/is-mobile-open/);
-    await expect(page.getByRole('link', { name: /personas/i })).toBeVisible();
-    await navigation.getByRole('button', { name: 'Close navigation' }).click();
-    await expect(navigation).toBeHidden();
-  } else {
-    await expect(page.getByRole('link', { name: /personas/i })).toBeVisible();
-  }
-  await page.getByRole('link', { name: 'Create agent' }).click();
-  if (testInfo.project.name === 'mobile') await expectStepControlsToFit(page, 6);
-  const displayName = page.getByLabel(/display name/i);
-  await displayName.fill('Researcher');
-  await page.getByLabel(/purpose/i).fill('Research questions carefully.');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel(/persona revision/i).selectOption('persona-neutral-r1');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel(/behavioral guidance/i).fill('Cite sources.');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText('Researcher')).toBeVisible();
-  await page.getByRole('button', { name: 'Publish agent' }).click();
+  await expect(page.getByRole('heading', { name: 'Assistants', level: 1 })).toBeVisible();
+  await expect(page.locator('aura-agent-list-card').filter({ hasText: 'Aura' }).getByText('Personality: Neutral')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Personalities', exact: true })).toHaveAttribute('href', '/personas');
+  // The one-page form replaced the six-step builder; phone fit is covered by ui5-new-assistant.spec.ts.
+  await page.getByRole('link', { name: 'New assistant' }).first().click();
+  await expect(page).toHaveURL(/\/agents\/new$/);
+  await page.getByLabel('Name', { exact: true }).fill('Researcher');
+  await page.getByLabel("What it's for").fill('Research questions carefully.');
+  await page.getByRole('button', { name: /Personality/ }).click();
+  await personalityOption(page, 'Neutral').click();
+  await page.getByLabel('Instructions').fill('Cite sources.');
+  await page.getByRole('button', { name: 'Create assistant' }).click();
+  await expect(page).toHaveURL(/\/agents\/agent-aura$/);
   await page.goto('/agents');
   await expect(page.getByRole('link', { name: /Researcher/ }).first()).toBeVisible();
   await page.goto('/personas');
-  await expect(page.getByRole('heading', { name: /personas/i })).toBeVisible();
-  await expect(page.getByText('Neutral')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assistants', level: 1 })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Personalities' }).getByRole('link', { name: /Neutral/ })).toBeVisible();
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
-  if (testInfo.project.name === 'mobile') {
-    await page.getByRole('link', { name: 'Create persona' }).click();
-    await expectStepControlsToFit(page, 4);
-  }
 });
 
-test('keeps persona preview ephemeral and exposes assignment history without technical noise', async ({ page }) => {
+test('keeps personality preview ephemeral and shows which assistants use it', async ({ page }) => {
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== 'GET' && path.startsWith('/api/') && path !== '/api/v1/personas/preview') writes.push(`${request.method()} ${path}`);
+  });
   await page.goto('/personas/persona-neutral');
-  await expect(page.getByRole('heading', { name: 'Neutral', level: 1 })).toBeVisible();
-  if (test.info().project.name === 'mobile') {
-    const sectionChooser = page.getByLabel('Persona section', { exact: true });
-    await sectionChooser.selectOption('used-by');
-    await expect(page.getByRole('heading', { name: 'Assigned agents' })).toBeVisible();
-    await sectionChooser.selectOption('preview');
-    await expect(page.getByRole('heading', { name: 'Try this persona' })).toBeVisible();
-  } else {
-    await expect(page.getByRole('heading', { name: 'Assigned agents' })).toBeVisible();
-  }
-  await page.getByLabel(/test prompt/i).fill('Give me one calm next step.');
-  await page.getByLabel('Model').selectOption('qwen2.5:7b');
-  await page.getByRole('button', { name: /generate ephemeral preview/i }).click();
-  await expect(page.getByRole('status')).toContainText(/calm fixture preview/i);
-  await expect(page.getByText(/not saved/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Neutral', level: 2 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Used by' })).toBeVisible();
+  const tryIt = page.locator('[data-persona-try-it]');
+  await tryIt.getByLabel('Test message').fill('Give me one calm next step.');
+  await tryIt.getByText('Advanced', { exact: true }).click();
+  await tryIt.getByLabel('Model for this preview').selectOption('qwen2.5:7b');
+  const preview = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/personas/preview');
+  await tryIt.getByRole('button', { name: 'Try', exact: true }).click();
+  await preview;
+  await expect(tryIt.locator('[data-try-it-reply]')).toContainText(/calm fixture preview/i);
+  await expect(tryIt.getByText(/not saved/i).first()).toBeVisible();
+  // Trying a personality never saves a version or writes into a chat.
+  expect(writes).toEqual([]);
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
 });
 
-test('keeps agent and persona library failures exclusive from empty states', async ({ page }) => {
+test('keeps assistant and personality list failures exclusive from empty states', async ({ page }) => {
   await page.route('**/api/v1/agents', async (route) => route.request().method() === 'GET'
     ? route.fulfill({ status: 503, json: { detail: 'Agents are temporarily unavailable.' } })
-    : route.continue());
+    : route.fallback());
   await page.goto('/agents');
-  await expect(page.getByText('Agents are unavailable')).toBeVisible();
-  await expect(page.getByText('No agents yet')).toHaveCount(0);
-  await expect(page.getByText(/0 agents/)).toHaveCount(0);
+  await expect(page.getByText("Assistants couldn't load")).toBeVisible();
+  await expect(page.locator('aura-agent-list-card')).toHaveCount(0);
+  await expect(page.getByText('Make one for a job')).toHaveCount(0);
+  await expect(page.getByText(/No turned-(on|off) assistants/)).toHaveCount(0);
+  await expect(page.getByText(/0 assistants/)).toHaveCount(0);
 
   await page.unroute('**/api/v1/agents');
   await page.route('**/api/v1/personas', async (route) => route.request().method() === 'GET'
     ? route.fulfill({ status: 503, json: { detail: 'Personas are temporarily unavailable.' } })
-    : route.continue());
+    : route.fallback());
   await page.goto('/personas');
-  await expect(page.getByText('Personas are unavailable')).toBeVisible();
-  await expect(page.getByText('No personas yet')).toHaveCount(0);
-  await expect(page.getByText(/0 personas/)).toHaveCount(0);
+  await expect(page.getByText("Personalities couldn't load")).toBeVisible();
+  await expect(page.getByText('Give Aura a voice')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Personalities' })).toHaveCount(0);
 });
 
-test('keeps the Agent route in explicit authentication recovery for 401', async ({ page }) => {
+test('keeps the assistant list in explicit sign-in recovery for 401', async ({ page }) => {
   await page.route('**/api/v1/agents', async (route) => route.request().method() === 'GET'
     ? route.fulfill({ status: 401, json: { detail: 'Sign in to manage agents.' } })
-    : route.continue());
+    : route.fallback());
   await page.goto('/agents');
 
-  await expect(page.getByText('Agents are unavailable')).toBeVisible();
-  await expect(page.getByText(/session has expired/i)).toBeVisible();
-  await expect(page.getByText('No agents yet')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Create agent' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Your session ended' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in again' })).toBeVisible();
+  await expect(page.locator('aura-agent-list-card')).toHaveCount(0);
+  await expect(page.getByText('Make one for a job')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'New assistant' })).toHaveCount(0);
 });
 
-test('keeps the Persona route in explicit permission recovery for 403', async ({ page }) => {
+test('keeps the personality list in explicit permission recovery for 403', async ({ page }) => {
   await page.route('**/api/v1/personas', async (route) => route.request().method() === 'GET'
     ? route.fulfill({ status: 403, json: { detail: 'Permission denied.' } })
-    : route.continue());
+    : route.fallback());
   await page.goto('/personas');
 
-  await expect(page.getByText('Personas are unavailable')).toBeVisible();
-  await expect(page.getByRole('alert').filter({ hasText: 'You do not have permission to view these personas.' })).toBeVisible();
-  await expect(page.getByText('No personas yet')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Create persona' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: "You can't see personalities" })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expect(page.getByText('Give Aura a voice')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'New personality' })).toHaveCount(0);
 });
 
 test('shows a recoverable detail failure instead of an indefinite loading state', async ({ page }) => {
-  await page.route('**/api/v1/agents/agent-aura', async (route) => route.request().method() === 'GET'
+  let failPersonas = true;
+  await page.route('**/api/v1/agents**', async (route) => route.request().method() === 'GET'
     ? route.fulfill({ status: 503, json: { detail: 'Agent details are temporarily unavailable.' } })
-    : route.continue());
-  await page.route('**/api/v1/personas/persona-neutral', async (route) => route.request().method() === 'GET'
+    : route.fallback());
+  await page.route('**/api/v1/personas**', async (route) => failPersonas && route.request().method() === 'GET'
     ? route.fulfill({ status: 503, json: { detail: 'Persona details are temporarily unavailable.' } })
-    : route.continue());
+    : route.fallback());
 
   await page.goto('/agents/agent-aura');
-  await expect(page.getByText('Agent details are unavailable')).toBeVisible();
-  await expect(page.getByText('Loading agent…')).toHaveCount(0);
+  await expect(page.getByText('Assistant details are unavailable')).toBeVisible();
+  await expect(page.getByText('Loading this assistant…')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 
   await page.goto('/personas/persona-neutral');
-  await expect(page.getByText('Persona details are unavailable')).toBeVisible();
-  await expect(page.getByText('Loading persona…')).toHaveCount(0);
+  await expect(page.getByText("Couldn't load this personality")).toBeVisible();
+  await expect(page.getByText('Loading this personality…')).toHaveCount(0);
+  failPersonas = false;
+  await page.getByRole('button', { name: 'Try again' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Neutral', level: 2 })).toBeVisible();
 });
 
-test('shows an unavailable Persona fallback when assignment data cannot load', async ({ page }) => {
+test('omits the personality line instead of showing an id when personalities cannot load', async ({ page }) => {
   await page.route('**/api/v1/personas', async (route) => route.request().method() === 'GET'
     ? route.fulfill({ status: 503, json: { detail: 'Personas are temporarily unavailable.' } })
-    : route.continue());
+    : route.fallback());
   await page.goto('/agents');
-  await expect(page.locator('.feature-card').filter({ hasText: 'Aura' }).getByText('Persona unavailable')).toBeVisible();
+  const card = page.locator('aura-agent-list-card').filter({ hasText: 'Aura' }).first();
+  await expect(card).toBeVisible();
+  await expect(card.getByText(/Personality:/)).toHaveCount(0);
+  await expect(card.getByText('persona-neutral-r1')).toHaveCount(0);
 });
 
-test('keeps Agent and Persona revision editors open after a conflict', async ({ page }) => {
+test('keeps assistant and personality edits after a save conflict', async ({ page }) => {
   await page.route('**/api/v1/agents/agent-aura/revisions', async (route) => route.request().method() === 'POST'
     ? route.fulfill({ status: 409, json: { detail: 'This agent changed elsewhere.' } })
-    : route.continue());
+    : route.fallback());
   await page.route('**/api/v1/personas/persona-neutral/revisions', async (route) => route.request().method() === 'POST'
     ? route.fulfill({ status: 409, json: { detail: 'This persona changed elsewhere.' } })
-    : route.continue());
+    : route.fallback());
 
   await page.goto('/agents/agent-aura');
-  await page.getByRole('button', { name: 'New revision' }).click();
-  await page.getByLabel(/display name/i).fill('Aura conflict draft');
-  await page.getByLabel(/purpose/i).fill('Keep the current purpose while resolving the conflict.');
-  await page.getByLabel(/behavioral guidance/i).fill('Keep this draft available.');
-  await expect(page.getByRole('option', { name: 'Neutral · revision 1' })).toBeAttached();
-  await page.getByRole('combobox', { name: 'Persona', exact: true }).selectOption({ label: 'Neutral · revision 1' });
-  await page.getByRole('button', { name: 'Save immutable revision' }).click();
-  await expect(page.getByRole('heading', { name: 'Shape the next version' })).toBeVisible();
-  await expect(page.getByLabel(/display name/i)).toHaveValue('Aura conflict draft');
+  await page.getByLabel('Name', { exact: true }).fill('Aura conflict draft');
+  await page.getByLabel("What it's for").fill('Keep the current purpose while resolving the conflict.');
+  await page.getByLabel('Instructions').fill('Keep this draft available.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/was changed somewhere else|Couldn't save\. Your changes are kept\./).first()).toBeVisible();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Aura conflict draft');
+  await expect(page.getByLabel('Instructions')).toHaveValue('Keep this draft available.');
 
   await page.goto('/personas/persona-neutral');
-  await page.getByRole('button', { name: 'New revision' }).click();
-  await page.getByLabel(/display name/i).fill('Neutral conflict draft');
-  await page.getByLabel(/description/i).fill('Keep this description while resolving the conflict.');
-  await page.getByLabel(/behavioral guidance/i).fill('Keep the persona draft available.');
-  await page.getByRole('button', { name: 'Save immutable revision' }).click();
-  await expect(page.getByRole('heading', { name: 'Shape the next persona' })).toBeVisible();
-  await expect(page.getByLabel(/display name/i)).toHaveValue('Neutral conflict draft');
+  await page.getByLabel('Name', { exact: true }).fill('Neutral conflict draft');
+  await page.getByLabel('Description', { exact: true }).fill('Keep this description while resolving the conflict.');
+  await page.getByLabel('How it talks').fill('Keep the persona draft available.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Neutral was changed somewhere else')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load latest, keep my edits' })).toBeVisible();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Neutral conflict draft');
+  await expect(page.getByLabel('How it talks')).toHaveValue('Keep the persona draft available.');
 });
 
-test('keeps Agent and Persona builder drafts after a failed publish', async ({ page }) => {
-  await page.route('**/api/v1/agents', async (route) => route.request().method() === 'POST'
-    ? route.fulfill({ status: 503, json: { detail: 'Agent publication is temporarily unavailable.' } })
-    : route.continue());
-  await page.route('**/api/v1/personas', async (route) => route.request().method() === 'POST'
-    ? route.fulfill({ status: 503, json: { detail: 'Persona publication is temporarily unavailable.' } })
-    : route.fulfill({ json: { items: [{ id: 'persona-neutral', status: 'active', version: 1, currentRevision: { id: 'persona-neutral-r1', profileId: 'persona-neutral', revision: 1, displayName: 'Neutral', description: 'A reusable interaction style.', instructions: 'Use a clear, calm style.', createdAt: new Date().toISOString() }, assignedAgentCount: 0 }] } }));
-
-  await page.goto('/agents/new');
-  await page.getByLabel(/display name/i).fill('Draft agent');
-  await page.getByLabel(/purpose/i).fill('A draft that should remain visible.');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('option', { name: 'Neutral · revision 1' })).toBeAttached();
-  await page.getByRole('combobox', { name: 'Persona revision', exact: true }).selectOption({ label: 'Neutral · revision 1' });
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel(/behavioral guidance/i).fill('Do not discard this draft.');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Publish agent' }).click();
-  await expect(page).toHaveURL(/\/agents\/new$/);
-  await expect(page.getByRole('heading', { name: 'Review and publish' })).toBeVisible();
-  await expect(page.getByText('Draft agent')).toBeVisible();
-
-  await page.goto('/personas/new');
-  await page.getByLabel(/display name/i).fill('Draft persona');
-  await page.getByLabel(/description/i).fill('A draft that should remain visible.');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel(/behavioral guidance/i).fill('Do not discard this draft.');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Publish persona' }).click();
-  await expect(page).toHaveURL(/\/personas\/new$/);
-  await expect(page.getByRole('heading', { name: 'Review and publish' })).toBeVisible();
-  await expect(page.getByText('Draft persona')).toBeVisible();
-});
+// "Keeps builder drafts after a failed publish" is covered by ui5-new-assistant.spec.ts
+// ("keeps everything typed when create fails") and ui5-new-personality.spec.ts (failNextCreate keeps the draft).
 
 test('confirms full-transcript sharing and renders an assignment transition marker', async ({ page }) => {
   await page.goto('/conversation/welcome');
@@ -356,15 +310,19 @@ test('confirms full-transcript sharing and renders an assignment transition mark
   await expect(page.getByText(/agent changed/i)).toBeVisible();
 });
 
-test('configures an immutable read-only memory tool policy with accessible controls', async ({ page }) => {
+test('saves a new read-only tool version with accessible controls', async ({ page }) => {
   await page.goto('/agents/agent-aura/tools');
-  await expect(page.getByRole('heading', { name: 'Tool policy' })).toBeVisible();
-  const search = page.getByRole('checkbox', { name: /search memory/i });
-  await expect(search).toBeChecked();
-  await search.uncheck();
-  await page.getByRole('button', { name: /save and attach revision/i }).click();
-  await expect(page.getByText(/revision 2/i)).toBeVisible();
-  await expect(page.getByText(/no tools granted/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What it can use' })).toBeVisible();
+  const search = page.getByRole('switch', { name: 'Search your memory' });
+  await expect(search).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('memory.search')).toHaveCount(0);
+  await search.click();
+  await expect(search).toHaveAttribute('aria-checked', 'false');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText("Saved. Aura won't use anything extra.")).toBeVisible();
+  const versions = page.getByRole('region', { name: 'Earlier versions' });
+  await expect(versions.getByText('Version 2')).toBeVisible();
+  await expect(versions.getByText('Nothing turned on').first()).toBeVisible();
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
 });

@@ -102,9 +102,7 @@ class _ComponentVersions(Mapping[str, str]):
         return len(self._canonical)
 
     def __contains__(self, key: object) -> bool:
-        return key in self._canonical or (
-            isinstance(key, str) and key in self._legacy_aliases
-        )
+        return key in self._canonical or (isinstance(key, str) and key in self._legacy_aliases)
 
     def __getitem__(self, key: str) -> str:
         try:
@@ -411,10 +409,7 @@ _METRICS: Mapping[str, frozenset[str]] = {
         {"workflow_notification_step_duration_ms"}
     ),
     "aura.automation.workflow_step.wait_until": frozenset(
-        {
-            "workflow_wait_command_duration_ms",
-            "workflow_wait_lag_ms",
-        }
+        {"workflow_wait_command_duration_ms", "workflow_wait_lag_ms"}
     ),
     "aura.automation.workflow_checkpoint": frozenset(
         {"workflow_checkpoint_persistence_duration_ms"}
@@ -446,7 +441,11 @@ _METRICS: Mapping[str, frozenset[str]] = {
         {"briefing_context_assembly_duration_ms", "briefing_outcome_count"}
     ),
     "aura.automation.briefing_persistence": frozenset(
-        {"briefing_result_persistence_duration_ms", "briefing_outcome_count"}
+        {
+            "briefing_result_persistence_duration_ms",
+            "briefing_manual_admission_duration_ms",
+            "briefing_outcome_count",
+        }
     ),
     "aura.automation.briefing_cancellation": frozenset(
         {"briefing_cancellation_duration_ms", "briefing_outcome_count"}
@@ -666,10 +665,7 @@ _METRICS: Mapping[str, frozenset[str]] = {
         }
     ),
     "aura.automation.calendar_conflict": frozenset(
-        {
-            "calendar_conflict_evaluation_duration_ms",
-            "calendar_conflict_evaluation_outcome",
-        }
+        {"calendar_conflict_evaluation_duration_ms", "calendar_conflict_evaluation_outcome"}
     ),
     "aura.execution.task_projection@1": frozenset(
         {
@@ -881,6 +877,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
             "reminder.list",
             "reminder.complete",
             "reminder.cancel",
+            "reminder.update",
             "reminder.series.create",
             "reminder.series.update",
             "reminder.series.pause",
@@ -914,7 +911,9 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
     ),
     "aura.execution.briefing_admission": frozenset({"briefing.admission"}),
     "aura.execution.briefing_context": frozenset({"briefing.context.assemble"}),
-    "aura.automation.briefing_persistence": frozenset({"briefing.result.persist"}),
+    "aura.automation.briefing_persistence": frozenset(
+        {"briefing.result.persist", "briefing.occurrence.manual_admit"}
+    ),
     "aura.automation.briefing_cancellation": frozenset({"briefing.cancel"}),
     "aura.automation.briefing_delivery": frozenset({"briefing.delivery"}),
     "aura.governance.approval_workflow": frozenset(
@@ -1018,9 +1017,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
     "aura.research.deletion@1": frozenset({"research.delete"}),
     "aura.artifacts.persistence@1": frozenset({"artifact.revision_write"}),
     "aura.artifacts.deletion@1": frozenset({"artifact.delete"}),
-    "aura.interaction.research_completion_delivery@1": frozenset(
-        {"research_completion.deliver"}
-    ),
+    "aura.interaction.research_completion_delivery@1": frozenset({"research_completion.deliver"}),
 }
 
 _SPAN_METRICS: Mapping[str, str] = {
@@ -1193,6 +1190,10 @@ _OPERATION_SPAN_METRICS: Mapping[tuple[str, str], str] = {
         "aura.automation.briefing_persistence",
         "briefing.result.persist",
     ): "briefing_result_persistence_duration_ms",
+    (
+        "aura.automation.briefing_persistence",
+        "briefing.occurrence.manual_admit",
+    ): "briefing_manual_admission_duration_ms",
     (
         "aura.automation.briefing_cancellation",
         "briefing.cancel",
@@ -2972,16 +2973,13 @@ class MetadataMetrics:
                 self._rejected += 1
                 return
             allowed_metric_dimensions = _RESEARCH_METRIC_DIMENSIONS.get(metric)
-            if (
-                allowed_metric_dimensions is not None
-                and not set(attributes).issubset(allowed_metric_dimensions)
+            if allowed_metric_dimensions is not None and not set(attributes).issubset(
+                allowed_metric_dimensions
             ):
                 self._rejected += 1
                 return
             dependency = attributes.get("dependency")
-            component_dependencies = _RESEARCH_COMPONENT_DEPENDENCIES.get(
-                component, frozenset()
-            )
+            component_dependencies = _RESEARCH_COMPONENT_DEPENDENCIES.get(component, frozenset())
             if metric == "research_unsupported_claim_count":
                 component_dependencies = component_dependencies | frozenset(
                     {"citation_validator", "model_gateway"}

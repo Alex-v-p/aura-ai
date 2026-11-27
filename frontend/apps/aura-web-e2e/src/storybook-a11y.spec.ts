@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const storybookBaseUrl = (
-  process.env.AURA_WEB_E2E_STORYBOOK_URL ??
-  `http://127.0.0.1:${process.env.AURA_WEB_E2E_STORYBOOK_PORT ?? '6300'}`
+  process.env['AURA_WEB_E2E_STORYBOOK_URL'] ??
+  `http://127.0.0.1:${process.env['AURA_WEB_E2E_STORYBOOK_PORT'] ?? '6300'}`
 ).replace(/\/$/, '');
 const themes = ['light', 'dark'] as const;
 const memoryStories = [
@@ -40,68 +40,41 @@ const documentStories = [
   'ready-detail-preview',
   'deletion-confirmation',
 ] as const;
-const reminderStories = [
-  'workspace',
-  'history',
-  'composer',
-  'detail',
-  'loading',
-  'empty',
-  'recovery',
-  'mobile',
-] as const;
-// These IDs mirror the named exports in apps/storybook/src/reminders.stories.ts.
-// Keep this list explicit: a typo here silently turns accessibility coverage
-// into a 404 page instead of exercising the recurring-reminder states.
-const recurringReminderStories = [
-  'recurring-composer',
-  'series-detail',
-  'series-history',
-  'paused',
-  'completed',
-  'canceled',
-  'dark',
-  'error-recovery',
-  'conflict',
-  'offline',
-  'unknown-outcome',
-] as const;
-const notificationStories = [
-  'inbox',
-  'briefing',
-  'history',
-  'detail',
-  'loading',
-  'empty',
-  'recovery',
-  'mobile',
-  'workflow',
-] as const;
-const approvalStories = [
-  'pending',
-  'history',
-  'detail',
-  'terminal-detail',
-  'loading',
-  'empty',
-  'authentication-error',
-  'permission-error',
-  'conflict',
-  'unknown-outcome',
-  'unavailable-stream',
-  'recovery',
-  'mobile',
-  'workflow-detail',
-] as const;
-const workflowStories = [
-  'empty-authoring',
-  'authored-workflow',
-  'waiting-for-approval',
-  'recovery-required',
-  'authenticated-error',
-  'permission-error',
-  'reconnecting',
-  'mobile-authoring',
+// These IDs mirror the named exports in apps/storybook/src/inbox.stories.ts
+// (title 'Aura/Redesign/Inbox and Connections'), which replaced the old approval inbox
+// and notification centre stories.
+const inboxStories = [
+  'needs-you-loaded',
+  'needs-you-decided',
+  'needs-you-empty',
+  'needs-you-loading',
+  'needs-you-error',
+  'needs-you-no-permission',
+  'needs-you-detail',
+  'updates-loaded',
+  'updates-empty',
+  'updates-loading',
+  'updates-error',
+  'updates-no-permission',
+  'updates-detail',
+  'tasks-loaded',
+  'tasks-empty',
+  'tasks-loading',
+  'tasks-error',
+  'tasks-signed-out',
+  'tasks-detail',
+  'connections-loaded',
+  'connections-empty',
+  'connections-loading',
+  'connections-error',
+  'connections-no-permission',
+  'connections-needs-reconnect',
+  'calendar-connected',
+  'calendar-needs-reconnect',
+  'calendar-empty',
+  'calendar-loading',
+  'calendar-error',
+  'calendar-no-permission',
 ] as const;
 const calendarStories = [
   'connected',
@@ -115,7 +88,53 @@ const calendarStories = [
   'empty-selection',
   'long-titles',
 ] as const;
-const briefingStories = ['management'] as const;
+// These IDs mirror the named exports in apps/storybook/src/automations.stories.ts
+// (title 'Aura/Automations'). Keep this list explicit: a typo here silently turns
+// accessibility coverage into a 404 page instead of exercising the screen.
+const automationStories = [
+  'reminders-upcoming',
+  'reminders-empty',
+  'reminders-loading',
+  'reminders-error',
+  'reminders-history',
+  'reminders-composer',
+  'reminder-detail',
+  'reminder-series-view',
+  'reminder-series-paused',
+  'briefings-list',
+  'briefings-empty',
+  'briefing-new-form',
+  'briefing-page',
+  'past-briefing',
+  'workflows-list',
+  'workflows-empty',
+  'workflows-loading',
+  'workflows-error',
+  'workflow-editor-blank',
+  'workflow-editor-from-template',
+  'workflow-editor-saved',
+  'workflow-run-running',
+  'workflow-run-waiting',
+  'workflow-run-failed',
+  'workflow-not-found',
+] as const;
+/** Text each story must show once it has settled, so a blank or wrong screen fails. */
+const automationStoryText: Partial<Record<(typeof automationStories)[number], string>> = {
+  'reminders-upcoming': 'Bring the library books back',
+  'reminders-history': 'Call the dentist',
+  'reminder-detail': 'Bring the library books back',
+  'reminder-series-view': 'Water the plants',
+  'reminder-series-paused': 'Water the plants',
+  'briefings-list': 'Morning briefing',
+  'briefing-page': 'Morning briefing',
+  'workflows-list': 'Friday wrap-up',
+  'workflows-empty': 'No workflows yet',
+  'workflows-error': 'Workflows are unavailable',
+  'workflow-editor-from-template': 'Weekly summary',
+  'workflow-editor-saved': 'Friday wrap-up',
+  'workflow-run-waiting': 'Waiting for your OK',
+  'workflow-not-found': "We can't find this workflow",
+};
 const applyStoryTheme = (theme: 'light' | 'dark'): void => {
   document.documentElement.dataset['theme'] = theme;
   document.documentElement.style.colorScheme = theme;
@@ -355,19 +374,19 @@ for (const story of calendarStories) {
       await expect(page.locator('.calendar-page').first()).toBeVisible();
       await applyAndSettleStoryTheme(page, theme);
       if (story === 'connected') {
-        await expect(page.getByRole('heading', { name: 'Readable calendars' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Calendars Aura can read' })).toBeVisible();
         await expect(page.getByText('Planning day', { exact: true })).toBeVisible();
         await expect(page.getByText('Focus block', { exact: true })).toBeVisible();
       }
       if (story === 'partial-read') {
-        await expect(page.locator('.calendar-page .notice')).toContainText(
-          /Some calendars could not be read/i,
+        await expect(page.locator('.calendar-page .agenda-panel')).toContainText(
+          "Some calendars couldn't be read",
         );
       }
       if (story === 'stale-snapshot') await expect(page.getByRole('alert')).toBeVisible();
       if (story === 'empty-selection') {
-        await expect(page.locator('.calendar-page .notice')).toContainText(
-          /Empty selection is allowed/i,
+        await expect(page.locator('.calendar-page .selection-panel')).toContainText(
+          'You can leave them all off.',
         );
       }
       if (story === 'long-titles') {
@@ -408,40 +427,6 @@ for (const story of managementStories) {
   }
 }
 
-for (const story of briefingStories) {
-  for (const theme of themes) {
-    test(`Briefing Storybook ${story} is accessible in ${theme} theme`, async ({
-      page,
-    }, testInfo) => {
-      test.skip(
-        testInfo.project.name !== 'desktop',
-        'Briefing Storybook axe coverage runs once in the desktop project.',
-      );
-      const assertNoRuntimeErrors = watchRuntimeErrors(page);
-      await page.goto(
-        `${storybookBaseUrl}/iframe.html?id=aura-automate-briefings--${story}&viewMode=story`,
-      );
-      await expect(page.locator('.briefing-page').first()).toBeVisible();
-      await applyAndSettleStoryTheme(page, theme);
-      await expect(page.getByRole('heading', { name: /briefing/i }).first()).toBeVisible();
-      if (story === 'responsive-and-private') {
-        await expect(page.getByText(/private result|metadata only/i).first()).toBeVisible();
-        await page.evaluate(() => {
-          document.documentElement.style.zoom = '2';
-        });
-        expect(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          ),
-        ).toBe(true);
-      }
-      const results = await new AxeBuilder({ page }).include('.briefing-page').analyze();
-      expect(results.violations).toEqual([]);
-      assertNoRuntimeErrors();
-    });
-  }
-}
-
 for (const story of memoryStories) {
   const storyThemes = story === 'mobile-dark-records' ? (['dark'] as const) : themes;
   for (const theme of storyThemes) {
@@ -455,9 +440,9 @@ for (const story of memoryStories) {
       await page.goto(
         `${storybookBaseUrl}/iframe.html?id=aura-memory-product--${story}&viewMode=story`,
       );
-      await expect(page.locator('.memory-page').first()).toBeVisible();
+      await expect(page.locator('aura-page').first()).toBeVisible();
       await applyAndSettleStoryTheme(page, theme);
-      const results = await new AxeBuilder({ page }).include('.memory-page').analyze();
+      const results = await new AxeBuilder({ page }).include('aura-page').analyze();
       expect(results.violations).toEqual([]);
     });
   }
@@ -476,7 +461,7 @@ for (const story of documentStories) {
       await page.goto(
         `${storybookBaseUrl}/iframe.html?id=aura-knowledge-documents--${story}&viewMode=story`,
       );
-      await expect(page.locator('.documents-page').first()).toBeVisible();
+      await expect(page.locator('aura-page').first()).toBeVisible();
       await applyAndSettleStoryTheme(page, theme);
       if (story === 'ready' || story === 'failed') {
         await expect(
@@ -485,330 +470,35 @@ for (const story of documentStories) {
           }),
         ).toBeVisible();
       }
-      const results = await new AxeBuilder({ page }).include('.documents-page').analyze();
+      const results = await new AxeBuilder({ page }).include('aura-page').analyze();
       expect(results.violations).toEqual([]);
       assertNoRuntimeErrors();
     });
   }
 }
 
-for (const story of reminderStories) {
+for (const story of inboxStories) {
   for (const theme of themes) {
-    test(`Reminder Storybook ${story} is accessible in ${theme} theme`, async ({
+    test(`Inbox Storybook ${story} is accessible in ${theme} theme`, async ({
       page,
     }, testInfo) => {
       test.skip(
         testInfo.project.name !== 'desktop',
-        'Storybook axe coverage runs once in the desktop project.',
+        'Inbox Storybook axe coverage runs once in the desktop project.',
       );
       const assertNoRuntimeErrors = watchRuntimeErrors(page);
       await page.goto(
-        `${storybookBaseUrl}/iframe.html?id=aura-reminders-product--${story}&viewMode=story`,
+        `${storybookBaseUrl}/iframe.html?id=aura-redesign-inbox-and-connections--${story}&viewMode=story`,
       );
-      await expect(page.locator('.reminders-page').first()).toBeVisible();
+      await expect(page.locator('aura-page').first()).toBeVisible({ timeout: 30_000 });
       await applyAndSettleStoryTheme(page, theme);
-      if (story === 'workspace') {
-        await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: /History/ })).toBeVisible();
-      }
-      if (story === 'history') {
-        await page.getByRole('button', { name: /History/ }).click();
-        await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
-        await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
-      }
-      if (story === 'briefing') {
-        const detail = page.getByRole('dialog', { name: 'Your daily briefing is ready.' });
-        await expect(detail).toBeVisible();
+      if (story.startsWith('needs-you-') || story.startsWith('updates-') || story.startsWith('tasks-'))
         await expect(
-          detail.getByRole('heading', { name: 'Dedicated briefing result', exact: true }),
+          page.getByRole('heading', { level: 1, name: 'Inbox', exact: true }),
         ).toBeVisible();
-        await expect(
-          detail.getByRole('button', { name: /Open dedicated briefing result/ }),
-        ).toBeDisabled();
-        await expect(page).toHaveURL(/aura-notifications-centre--briefing/);
-        await expect(page).not.toHaveURL(/briefing-result-story/);
-      }
-      if (story === 'composer') {
-        await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-        await expect(
-          page.getByRole('heading', { name: 'What should Aura remind you about?' }),
-        ).toBeVisible();
-      }
-      if (story === 'detail') {
-        const detail = page.getByRole('dialog', { name: 'Bring the library books back' });
-        await expect(detail).toBeVisible();
-        await expect(
-          detail.getByRole('button', { name: 'Mark complete', exact: true }),
-        ).toBeVisible();
-        await expect(
-          detail.getByRole('button', { name: 'Cancel reminder', exact: true }),
-        ).toBeVisible();
-        await expect(detail.getByText('Timezone', { exact: true })).toBeVisible();
-      }
-      if (story === 'loading')
-        await expect(
-          page.getByRole('status').filter({ hasText: 'Loading reminders' }),
-        ).toBeVisible();
-      if (story === 'empty')
-        await expect(
-          page.getByRole('heading', { name: 'No upcoming reminders', exact: true }),
-        ).toBeVisible();
-      if (story === 'recovery')
-        await expect(
-          page.getByRole('alert').filter({ hasText: 'temporarily unavailable' }),
-        ).toBeVisible();
-      const results = await new AxeBuilder({ page }).include('.reminders-page').analyze();
+      const results = await new AxeBuilder({ page }).include('aura-page').analyze();
       expect(results.violations).toEqual([]);
       assertNoRuntimeErrors();
-    });
-  }
-}
-
-for (const story of recurringReminderStories) {
-  for (const theme of themes) {
-    test(`Recurring reminder Storybook ${story} is accessible in ${theme} theme`, async ({
-      page,
-    }, testInfo) => {
-      test.skip(
-        testInfo.project.name !== 'desktop',
-        'Storybook axe coverage runs once in the desktop project.',
-      );
-      const assertNoRuntimeErrors = watchRuntimeErrors(page);
-      await page.goto(
-        `${storybookBaseUrl}/iframe.html?id=aura-reminders-recurring-experience--${story}&viewMode=story`,
-      );
-      await expect(page.locator('.reminders-page').first()).toBeVisible();
-      await applyAndSettleStoryTheme(page, theme);
-      if (
-        story === 'recurring-composer' ||
-        story === 'series-detail' ||
-        story === 'series-history'
-      ) {
-        await expect(page.getByRole('heading', { name: /reminder|repeat/i }).first()).toBeVisible();
-      }
-      if (story === 'recurring-composer') {
-        await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-        await expect(page.getByLabel('Repeat schedule', { exact: true })).toBeVisible();
-      }
-      if (story === 'error-recovery' || story === 'unknown-outcome')
-        await expect(
-          page.getByRole('alert').filter({ hasText: /unknown|reconcile/i }),
-        ).toBeVisible();
-      if (story === 'conflict')
-        await expect(
-          page.getByRole('alert').filter({ hasText: /conflict|changed/i }),
-        ).toBeVisible();
-      if (story === 'offline')
-        await expect(
-          page.getByRole('alert').filter({ hasText: /offline|unavailable/i }),
-        ).toBeVisible();
-      const results = await new AxeBuilder({ page }).include('.reminders-page').analyze();
-      expect(results.violations).toEqual([]);
-      assertNoRuntimeErrors();
-    });
-  }
-}
-
-for (const story of notificationStories) {
-  for (const theme of themes) {
-    test(`Notification Storybook ${story} is accessible in ${theme} theme`, async ({
-      page,
-    }, testInfo) => {
-      test.skip(
-        testInfo.project.name !== 'desktop',
-        'Storybook axe coverage runs once in the desktop project.',
-      );
-      await page.goto(
-        `${storybookBaseUrl}/iframe.html?id=aura-notifications-centre--${story}&viewMode=story`,
-      );
-      await expect(page.locator('.notifications-page').first()).toBeVisible();
-      await applyAndSettleStoryTheme(page, theme);
-      if (story === 'inbox') {
-        await expect(
-          page.getByRole('heading', { name: 'Notifications', exact: true }),
-        ).toBeVisible();
-        await expect(page.getByRole('button', { name: /Unread/ })).toBeVisible();
-      }
-      if (story === 'history') {
-        await expect(page.getByRole('button', { name: /History/ })).toHaveAttribute(
-          'aria-current',
-          'page',
-        );
-        await expect(page.getByText('Acknowledged', { exact: true })).toBeVisible();
-      }
-      if (story === 'detail') {
-        const detail = page.getByRole('dialog', { name: 'Bring the library books back' });
-        await expect(detail).toBeVisible();
-        await expect(
-          detail.getByRole('button', { name: 'Mark reminder complete', exact: true }),
-        ).toBeVisible();
-        await expect(detail.getByText(/Due/)).toBeVisible();
-        await expect(detail.getByText('Unknown time', { exact: true })).toHaveCount(0);
-      }
-      if (story === 'loading')
-        await expect(
-          page.getByRole('status').filter({ hasText: 'Loading notifications' }),
-        ).toBeVisible();
-      if (story === 'empty')
-        await expect(
-          page.getByRole('heading', { name: 'All caught up', exact: true }),
-        ).toBeVisible();
-      if (story === 'recovery')
-        await expect(
-          page.getByRole('alert').filter({ hasText: 'temporarily unavailable' }),
-        ).toBeVisible();
-      const results = await new AxeBuilder({ page }).include('.notifications-page').analyze();
-      expect(results.violations).toEqual([]);
-    });
-  }
-}
-
-for (const story of approvalStories) {
-  for (const theme of themes) {
-    test(`Approval Storybook ${story} is accessible in ${theme} theme`, async ({
-      page,
-    }, testInfo) => {
-      test.skip(
-        testInfo.project.name !== 'desktop',
-        'Approval Storybook axe coverage runs once in the desktop project.',
-      );
-      await page.goto(
-        `${storybookBaseUrl}/iframe.html?id=aura-governance-approval-inbox--${story}&viewMode=story`,
-      );
-      await expect(page.locator('.approvals-page').first()).toBeVisible();
-      await applyAndSettleStoryTheme(page, theme);
-      if (story === 'pending') {
-        await expect(page.getByRole('heading', { name: 'Approvals', exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: /Pending/ })).toBeVisible();
-        await expect(page.getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
-      }
-      if (story === 'history') {
-        await expect(page.getByRole('button', { name: /History/ })).toHaveAttribute(
-          'aria-current',
-          'page',
-        );
-        await expect(page.getByText('Approved', { exact: true })).toBeVisible();
-        await expect(page.getByText('Rejected', { exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
-      }
-      if (story === 'detail' || story === 'conflict' || story === 'unknown-outcome') {
-        const detail = page.getByRole('dialog', { name: /Create a reminder/ });
-        await expect(detail).toBeVisible();
-        await expect(detail.getByText('What will happen', { exact: true })).toBeVisible();
-        await expect(detail.getByText('Origin', { exact: true })).toBeVisible();
-        await expect(detail.getByText('Expires', { exact: true })).toBeVisible();
-        await expect(detail.getByText('Technical details', { exact: true })).toBeVisible();
-        await expect(detail.getByText('reminder.create v1', { exact: true })).not.toBeVisible();
-        await detail.getByText('Technical details', { exact: true }).click();
-        await expect(detail.getByText('reminder.create v1', { exact: true })).toBeVisible();
-        await expect(detail.getByText('approval-pending', { exact: true })).toBeVisible();
-        if (story === 'unknown-outcome') {
-          const unknownNotice = detail.getByRole('alert').filter({ hasText: 'outcome is unknown' });
-          await expect(unknownNotice).toBeVisible();
-          await expect(
-            unknownNotice.getByRole('button', { name: 'Retry', exact: true }),
-          ).toBeVisible();
-          await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-          await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
-        } else {
-          await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-          await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
-        }
-      }
-      if (story === 'terminal-detail') {
-        const detail = page.getByRole('dialog', { name: /Create a reminder/ });
-        await expect(detail).toBeVisible();
-        await expect(detail.getByRole('status').filter({ hasText: 'durable' })).toBeVisible();
-        await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-        await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
-      }
-      if (story === 'loading')
-        await expect(
-          page.getByRole('status').filter({ hasText: 'Loading pending approvals' }),
-        ).toBeVisible();
-      if (story === 'empty')
-        await expect(
-          page.getByRole('heading', { name: 'Nothing needs your decision', exact: true }),
-        ).toBeVisible();
-      if (story === 'authentication-error') {
-        const sessionAlert = page.getByRole('alert').filter({ hasText: 'session has expired' });
-        await expect(sessionAlert).toBeVisible();
-        await expect(sessionAlert.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(
-          0,
-        );
-      }
-      if (story === 'permission-error') {
-        const permissionAlert = page.getByRole('alert').filter({ hasText: 'permission' });
-        await expect(permissionAlert).toBeVisible();
-        await expect(
-          permissionAlert.getByRole('button', { name: 'Retry', exact: true }),
-        ).toHaveCount(0);
-      }
-      if (story === 'unavailable-stream')
-        await expect(
-          page.getByRole('button', { name: 'Retry live updates', exact: true }),
-        ).toBeVisible();
-      if (story === 'recovery') {
-        const recoveryNotice = page
-          .getByRole('alert')
-          .filter({ hasText: 'temporarily unavailable' });
-        await expect(recoveryNotice).toBeVisible();
-        await expect(
-          recoveryNotice.getByRole('button', { name: 'Retry', exact: true }),
-        ).toBeVisible();
-      }
-      const results = await new AxeBuilder({ page }).include('.approvals-page').analyze();
-      expect(results.violations).toEqual([]);
-    });
-  }
-}
-
-for (const story of workflowStories) {
-  for (const theme of themes) {
-    test(`Workflow Storybook ${story} is accessible in ${theme} theme`, async ({
-      page,
-    }, testInfo) => {
-      test.skip(
-        testInfo.project.name !== 'desktop',
-        'Workflow Storybook axe coverage runs once in the desktop project.',
-      );
-      await page.goto(
-        `${storybookBaseUrl}/iframe.html?id=aura-automate-workflows--${story}&viewMode=story`,
-      );
-      await expect(page.locator('.workflow-studio').first()).toBeVisible();
-      await applyAndSettleStoryTheme(page, theme);
-      if (story === 'empty-authoring') {
-        await expect(page.getByLabel('Workflow name', { exact: true })).toBeVisible();
-        await expect(
-          page.getByText('Unsaved content stays in memory', { exact: false }),
-        ).toBeVisible();
-      }
-      if (story === 'authored-workflow')
-        await expect(
-          page.getByRole('heading', { name: 'Prepare owner update', exact: true }),
-        ).toBeVisible();
-      if (story === 'waiting-for-approval') {
-        await expect(
-          page.getByRole('heading', { name: 'Run instance-story', exact: true }),
-        ).toBeVisible();
-        await expect(
-          page.getByRole('heading', { name: 'Step execution details', exact: true }),
-        ).toBeVisible();
-      }
-      if (story === 'recovery-required')
-        await expect(
-          page.getByRole('heading', { name: 'Run instance-recovery-story', exact: true }),
-        ).toBeVisible();
-      if (story === 'authenticated-error')
-        await expect(page.getByRole('link', { name: 'Sign in again', exact: true })).toBeVisible();
-      if (story === 'permission-error')
-        await expect(
-          page.getByRole('button', { name: 'Check permission again', exact: true }),
-        ).toBeVisible();
-      if (story === 'reconnecting')
-        await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible();
-      const results = await new AxeBuilder({ page }).include('.workflow-studio').analyze();
-      expect(results.violations).toEqual([]);
     });
   }
 }
@@ -818,7 +508,6 @@ const researchTasksArtifactsStories = [
   'auto-detached',
   'deep',
   'agent-led',
-  'task-recovery',
   'artifact-preview',
   'deletion-pending',
   'deletion-failed',
@@ -827,7 +516,7 @@ const researchTasksArtifactsStories = [
 
 for (const story of researchTasksArtifactsStories) {
   for (const theme of themes) {
-    test(`Research, Tasks, and Artifacts Storybook ${story} is accessible in ${theme} theme`, async ({
+    test(`Research and Artifacts Storybook ${story} is accessible in ${theme} theme`, async ({
       page,
     }, testInfo) => {
       test.skip(
@@ -838,55 +527,38 @@ for (const story of researchTasksArtifactsStories) {
       await page.goto(
         `${storybookBaseUrl}/iframe.html?id=aura-knowledge-and-activity-research-tasks-artifacts--${story}&viewMode=story`,
       );
-      const surface = page.locator('.research-page, .tasks-page, .artifacts-page').first();
+      const surface = page.locator('aura-page').first();
       await expect(surface).toBeVisible();
       await applyAndSettleStoryTheme(page, theme);
-      await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
-      if (
-        story === 'quick' ||
-        story === 'auto-detached' ||
-        story === 'deep' ||
-        story === 'agent-led'
-      ) {
-        await expect(page.getByRole('heading', { name: 'Research', exact: true })).toBeVisible();
-        await expect(page.getByLabel('Research question', { exact: true })).toBeVisible();
-        const mode =
-          story === 'quick'
-            ? { label: 'Quick', seconds: 90 }
-            : story === 'auto-detached'
-              ? { label: 'Auto', seconds: 360 }
-              : story === 'deep'
-                ? { label: 'Deep', seconds: 1200 }
-                : { label: 'Agent-led', seconds: 2400 };
-        const modeRadio = page.getByRole('radio', {
-          name: new RegExp(`^${mode.label}.*${mode.seconds} seconds default`),
-        });
+      // Research and Made by Aura are tabs of the redesigned Library page.
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Library', exact: true }),
+      ).toBeVisible();
+      if (story === 'quick' || story === 'auto-detached' || story === 'deep') {
+        await expect(page.getByRole('heading', { name: 'Start research', exact: true })).toBeVisible();
+        await expect(page.getByLabel('What do you want to know?', { exact: true })).toBeVisible();
+        const label = story === 'quick' ? 'Quick' : story === 'auto-detached' ? 'Standard' : 'Deep';
+        const modeRadio = page.getByRole('radio', { name: new RegExp(`^${label}`) });
         await modeRadio.check();
         await expect(modeRadio).toBeChecked();
       }
-      if (story === 'task-recovery') {
-        await expect(page.getByRole('heading', { name: 'Task Center', exact: true })).toBeVisible();
-        await expect(page.getByText(/unknown/i).first()).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Retry task', exact: true })).toBeVisible();
+      if (story === 'agent-led') {
+        await page.locator('summary', { hasText: 'Advanced' }).click();
+        const letAuraDecide = page.getByRole('checkbox', { name: /Let Aura decide how far to go/ });
+        await letAuraDecide.check();
+        await expect(letAuraDecide).toBeChecked();
       }
       if (story === 'artifact-preview') {
-        await expect(page.getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible();
         await expect(page.getByText(/bounded report preview/i)).toBeVisible();
         await expect(page.locator('.preview script')).toHaveCount(0);
       }
       if (story === 'deletion-pending') {
-        await expect(page.getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible();
-        await expect(page.getByText(/deletion pending/i).first()).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Retry cleanup', exact: true })).toHaveCount(
-          0,
-        );
+        await expect(page.getByText('Deleting this item', { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Finish deleting', exact: true })).toHaveCount(0);
       }
       if (story === 'deletion-failed') {
-        await expect(page.getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible();
-        await expect(page.getByText(/cleanup needs a retry/i).first()).toBeVisible();
-        await expect(
-          page.getByRole('button', { name: 'Retry cleanup', exact: true }),
-        ).toBeVisible();
+        await expect(page.getByText("Deleting didn't finish", { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Finish deleting', exact: true })).toBeVisible();
       }
       if (story === 'memory-draft') {
         await expect(
@@ -896,15 +568,10 @@ for (const story of researchTasksArtifactsStories) {
           page.getByRole('button', { name: 'Discard draft', exact: true }),
         ).toBeDisabled();
       }
-      const results = await new AxeBuilder({ page })
-        .include('.research-page, .tasks-page, .artifacts-page')
-        .analyze();
+      const results = await new AxeBuilder({ page }).include('aura-page').analyze();
       expect(results.violations).toEqual([]);
       if (theme === 'dark') {
-        const surface = page
-          .locator('.detail-card, .research-page, .tasks-page, .artifacts-page')
-          .first();
-        expect(await computedContrast(surface)).toBeGreaterThanOrEqual(4.5);
+        expect(await computedContrast(page.locator('body'))).toBeGreaterThanOrEqual(4.5);
       }
       await page.evaluate(() => {
         document.documentElement.style.zoom = '2';
@@ -914,6 +581,37 @@ for (const story of researchTasksArtifactsStories) {
           () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
         ),
       ).toBe(true);
+      assertNoRuntimeErrors();
+    });
+  }
+}
+
+for (const story of automationStories) {
+  for (const theme of themes) {
+    test(`Automations Storybook ${story} is accessible in ${theme} theme`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'desktop',
+        'Automations Storybook axe coverage runs once in the desktop project.',
+      );
+      const assertNoRuntimeErrors = watchRuntimeErrors(page);
+      await page.goto(
+        `${storybookBaseUrl}/iframe.html?id=aura-automations--${story}&viewMode=story`,
+      );
+      await expect(page.locator('aura-page').first()).toBeVisible();
+      await applyAndSettleStoryTheme(page, theme);
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Automations', exact: true }),
+      ).toBeVisible();
+      const text = automationStoryText[story];
+      if (text) await expect(page.getByText(text).first()).toBeVisible();
+      if (story === 'workflows-list' || story === 'workflows-empty')
+        await expect(page.getByRole('link', { name: 'Use template: Weekly summary', exact: true })).toBeVisible();
+      if (story.endsWith('-loading'))
+        await expect(page.locator('[aria-busy="true"]').first()).toBeVisible();
+      const results = await new AxeBuilder({ page }).include('aura-page').analyze();
+      expect(results.violations).toEqual([]);
       assertNoRuntimeErrors();
     });
   }
