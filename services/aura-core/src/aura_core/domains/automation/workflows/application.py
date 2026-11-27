@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 from aura_core.platform.logging import best_effort
 
+from . import drafts
 from .handlers import AgentRunHandler, ApprovalHandler, NotificationHandler, WaitUntilHandler
 from .public import (
     AgentRunStep,
@@ -187,10 +188,10 @@ class WorkflowApplicationService:
         )
 
     async def list_definitions(self, issuer: str, subject: str, **kwargs: object) -> object:
-        return await self.repository.list_definitions(issuer, subject, **kwargs)  # type: ignore[arg-type]
+        return await drafts.list_definitions(self.repository, issuer, subject, **kwargs)
 
     async def get_definition(self, issuer: str, subject: str, workflow_id: UUID) -> object:
-        return await self.repository.get_definition(issuer, subject, workflow_id)
+        return await drafts.get_definition(self.repository, issuer, subject, workflow_id)
 
     async def clone_draft(
         self, issuer: str, subject: str, workflow_id: UUID, **kwargs: object
@@ -977,9 +978,7 @@ class WorkflowApplicationService:
         if self.authority is not None:
             derive = getattr(self.authority, "derive", None)
             if callable(derive):
-                typed_derive = cast(
-                    Callable[..., Awaitable[object]], derive
-                )
+                typed_derive = cast(Callable[..., Awaitable[object]], derive)
                 result = await typed_derive(issuer, subject, revision=revision)
                 if not isinstance(result, WorkflowAuthoritySnapshot):
                     raise WorkflowTransitionError("workflow authority derivation is invalid")

@@ -176,6 +176,7 @@ def definition_public(value: object) -> dict[str, object]:
             "createdAt",
             "updatedAt",
             "retiredAt",
+            "latestDraftId",
         ),
     )
 
