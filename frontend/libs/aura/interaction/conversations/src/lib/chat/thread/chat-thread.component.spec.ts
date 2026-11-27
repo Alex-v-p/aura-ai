@@ -227,7 +227,69 @@ describe('ChatThreadComponent', () => {
     const edit = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Edit your message"]') as HTMLButtonElement;
     expect(edit.disabled).toBe(true);
     expect(edit.title).toBe('Restore the chat to edit messages');
-    expect(buttons(fixture, 'Try again')).toHaveLength(0);
+  });
+
+  it('shows Try again off with a tooltip on archived chats instead of hiding it', () => {
+    store.conversation.update((value) => ({ ...value, archivedAt: '2026-11-01T10:00:00Z' }));
+    const fixture = render();
+    const retry = buttons(fixture, 'Try again');
+    expect(retry).toHaveLength(1);
+    expect(retry[0].disabled).toBe(true);
+    expect(retry[0].title).toBe('Restore the chat to get a new answer');
+    retry[0].click();
+    expect(store.regenerateAssistant).not.toHaveBeenCalled();
+    // Copy and Save to Library stay usable.
+    expect(((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Copy answer"]') as HTMLButtonElement).disabled).toBe(false);
+    expect(buttons(fixture, 'Save to Library')[0].disabled).toBe(false);
+  });
+
+  it('shows the failure Try again off with a tooltip on archived chats', () => {
+    store.runStateSignal.set('error');
+    store.conversation.update((value) => ({ ...value, archivedAt: '2026-11-01T10:00:00Z', retryableRun: { id: 'r2' } }));
+    const fixture = render([userTurn], [makeRun('r2', 'failed')]);
+    const retry = buttons(fixture, 'Try again');
+    expect(retry).toHaveLength(1);
+    expect(retry[0].disabled).toBe(true);
+    expect(retry[0].title).toBe('Restore the chat to get a new answer');
+    retry[0].click();
+    expect(store.retry).not.toHaveBeenCalled();
+  });
+
+  it('keeps Try again on and without a tooltip on chats that are not archived', () => {
+    const fixture = render();
+    const retry = buttons(fixture, 'Try again')[0];
+    expect(retry.disabled).toBe(false);
+    expect(retry.hasAttribute('title')).toBe(false);
+  });
+
+  it('has no image loading status while no image preview is open', () => {
+    const fixture = render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('aura-dialog aura-loading-state')).toBeNull();
+    expect(el.textContent).not.toContain('Loading the image');
+    expect(el.textContent).not.toContain('Still loading');
+  });
+
+  it('shows the image loading status only while the preview loads, then clears it', async () => {
+    let resolve: (url: string | null) => void = () => undefined;
+    const attachments = TestBed.inject(ConversationAttachmentStore) as unknown as { preview: ReturnType<typeof vi.fn> };
+    attachments.preview.mockImplementation(() => new Promise<string | null>((done) => { resolve = done; }));
+    const image = { linkId: 'l1', sourceId: 's1', kind: 'image', availability: 'available', displayFilename: 'photo.png' };
+    const withImage = { ...userTurn, attachments: [image] } as unknown as ConversationTurn;
+    const fixture = render([withImage, answerTurn]);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).not.toContain('Loading the image');
+    (el.querySelector('[aria-label="Preview photo.png"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(el.querySelector('aura-dialog aura-loading-state')?.textContent).toContain('Loading the image');
+    resolve(null);
+    await flush(fixture);
+    expect(el.querySelector('aura-dialog aura-loading-state')).toBeNull();
+    expect(el.textContent).toContain("This image can't be shown right now.");
+    fixture.componentInstance.closePreview(false);
+    fixture.detectChanges();
+    expect(el.textContent).not.toContain('Loading the image');
+    expect(el.textContent).not.toContain("This image can't be shown right now.");
   });
 
   it('shows the recovered edit notice with an inline discard confirm', () => {

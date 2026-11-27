@@ -39,7 +39,9 @@ describe('RenameChatDialogComponent', () => {
     const { fixture, root, input, type, submit } = setup();
     expect(root.querySelector('h2')?.textContent).toContain('Rename chat');
     expect(input().value).toBe('Plan for the garden shed');
-    expect(root.querySelector('label[for="rename-chat-title"]')?.textContent).toContain('Chat name');
+    const label = root.querySelector('label[for="rename-chat-title"]') as HTMLLabelElement;
+    expect(label.textContent?.trim()).toBe('Chat name');
+    expect(label.classList.contains('sr-only')).toBe(false);
     expect(input().getAttribute('maxlength')).toBe('255');
     type('  Shed plans  ');
     submit();
