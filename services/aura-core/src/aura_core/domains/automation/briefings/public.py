@@ -17,6 +17,15 @@ from typing import Any, Protocol, cast
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from aura_core.domains.automation.briefings.errors import (  # re-exported public errors
+    BriefingError,  # noqa: F401
+    BriefingIdempotencyConflict,  # noqa: F401
+    BriefingNotFound,
+    BriefingTransitionError,
+    BriefingValidationError,
+    BriefingVersionConflict,  # noqa: F401
+)
+
 BRIEFING_COMPONENT = "aura.automation.briefing_persistence"
 BRIEFING_TOPIC = "aura.automation.briefings.v1"
 BRIEFING_ID_NAMESPACE = UUID("dd22d0d0-0b7b-4ea0-9e2e-20ab1be3df5a")
@@ -35,30 +44,6 @@ def briefing_phase_span_id(run_id: UUID | str, phase: str) -> str:
     else:
         raise BriefingValidationError("briefing trace identifier is invalid")
     return uuid5(BRIEFING_ID_NAMESPACE, f"briefing-phase:{run_key}:{phase}").hex[:16]
-
-
-class BriefingError(RuntimeError):
-    """Base class for content-free briefing failures."""
-
-
-class BriefingValidationError(BriefingError, ValueError):
-    pass
-
-
-class BriefingNotFound(BriefingError):
-    pass
-
-
-class BriefingVersionConflict(BriefingError):
-    pass
-
-
-class BriefingIdempotencyConflict(BriefingError):
-    pass
-
-
-class BriefingTransitionError(BriefingError):
-    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,6 +320,7 @@ class BriefingOccurrence:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     version: int = 1
+    origin: str = "scheduled"  # "scheduled" (daily cadence) or "manual" ("get one now")
 
     @property
     def owner(self) -> tuple[str, str]:
@@ -721,6 +707,7 @@ def as_occurrence_payload(item: BriefingOccurrence) -> dict[str, object]:
         "updatedAt": item.updated_at.isoformat(),
         "startedAt": item.started_at.isoformat() if item.started_at else None,
         "finishedAt": item.finished_at.isoformat() if item.finished_at else None,
+        "trigger": item.origin,
     }
 
 
@@ -861,6 +848,15 @@ class BriefingApplicationService:
     ) -> BriefingDeletionReceipt:
         kwargs.setdefault("cancel_run", self.cancellation_port)
         return await self.repository.delete_schedule(issuer, subject, schedule_id, **kwargs)  # type: ignore[arg-type]
+
+    async def request_now(
+        self, issuer: str, subject: str, schedule_id: UUID, **kwargs: object
+    ) -> BriefingOccurrence:
+        """Admit one extra "get one now" occurrence (see ``manual.py``)."""
+        from aura_core.domains.automation.briefings.manual import ManualBriefingAdmission
+
+        admission = ManualBriefingAdmission(self.repository)
+        return await admission.request_now(issuer, subject, schedule_id, **kwargs)  # type: ignore[arg-type]
 
     async def occurrences(
         self, issuer: str, subject: str, schedule_id: UUID, **kwargs: object
@@ -1067,11 +1063,7 @@ class BriefingTaskProjectionApplication:
             item = await self.get_occurrence_for_task_projection(
                 query.source_id, capability=capability
             )
-            return (
-                (item,)
-                if item.version >= query.minimum_source_version
-                else ()
-            )
+            return (item,) if item.version >= query.minimum_source_version else ()
         values = await self.list_occurrences_for_task_projection(
             cursor=query.cursor, limit=query.page_size, capability=capability
         )

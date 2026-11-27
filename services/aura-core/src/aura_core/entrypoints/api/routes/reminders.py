@@ -9,7 +9,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from aura_core.domains.automation.reminders.public import (
     RecurrenceFrequency,
@@ -17,8 +17,6 @@ from aura_core.domains.automation.reminders.public import (
     RecurrenceValidationError,
     ReminderIdempotencyConflict,
     ReminderNotFound,
-    ReminderOccurrence,
-    ReminderSeries,
     ReminderSeriesError,
     ReminderSeriesIdempotencyConflict,
     ReminderSeriesNotFound,
@@ -29,6 +27,8 @@ from aura_core.domains.automation.reminders.public import (
     ReminderVersionConflict,
     ReminderView,
     as_payload,
+    as_series_occurrence_payload,
+    as_series_payload,
 )
 from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
 from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
@@ -47,6 +47,34 @@ class ReminderCreateRequest(BaseModel):
 class ReminderTransitionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     expected_version: int = Field(alias="expectedVersion", ge=1)
+
+
+class ReminderUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    expected_version: int = Field(alias="expectedVersion", ge=1)
+    content: str | None = Field(default=None, min_length=1, max_length=2000)
+    due_at: datetime | None = Field(default=None, alias="dueAt")
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_null(cls, data: object) -> object:
+        # The contract makes both optional, not nullable: omit a field to keep it.
+        names = ("content", "dueAt", "due_at")
+        if isinstance(data, dict) and any(name in data and data[name] is None for name in names):
+            raise ValueError("content and dueAt cannot be null; omit them to keep them")
+        return data
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def trim_content(cls, value: object) -> object:
+        # Length limits apply to the trimmed text, as the domain stores it.
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def require_change(self) -> ReminderUpdateRequest:
+        if self.content is None and self.due_at is None:
+            raise ValueError("content or dueAt is required")
+        return self
 
 
 class RecurrenceRuleRequest(BaseModel):
@@ -240,75 +268,27 @@ async def cancel_reminder(
     return await _transition(request, reminder_id, body, session, idempotency_key, "cancel")
 
 
-def _readable_rule(rule: RecurrenceRule) -> str:
-    """Build a stable, private-owner-facing description of a rule."""
-
-    interval = rule.interval
-    if rule.frequency is RecurrenceFrequency.DAILY:
-        unit = "day" if interval == 1 else "days"
-        return f"Every {interval} {unit}"
-    names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-    days = ", ".join(names[day - 1] for day in rule.weekdays)
-    if rule.frequency is RecurrenceFrequency.SELECTED_WEEKDAY:
-        unit = "week" if interval == 1 else "weeks"
-        return f"Every {interval} {unit} on {days}"
-    if rule.frequency is RecurrenceFrequency.WEEKLY:
-        unit = "week" if interval == 1 else "weeks"
-        return f"Every {interval} {unit} on {days}"
-    unit = "month" if interval == 1 else "months"
-    return f"Every {interval} {unit} on day {rule.month_day}"
-
-
-def _series_payload(item: ReminderSeries) -> dict[str, object]:
-    recurrence = item.rule.to_payload()
-    recurrence["localStart"] = item.local_start.isoformat()
-    recurrence["timeZone"] = item.timezone
-    return {
-        "id": str(item.id),
-        "content": item.content,
-        "recurrence": recurrence,
-        "readableRule": _readable_rule(item.rule),
-        "timeZone": item.timezone,
-        "localStart": item.local_start.isoformat(),
-        "nextOccurrence": item.next_due_at.isoformat() if item.next_due_at else None,
-        "nextReminderId": str(item.next_reminder_id) if item.next_reminder_id else None,
-        "count": item.rule.count,
-        "endDate": item.rule.end_date.isoformat() if item.rule.end_date else None,
-        "status": item.status.value,
-        "version": item.version,
-        "createdAt": item.created_at.isoformat(),
-        "updatedAt": item.updated_at.isoformat(),
-        "missedCount": item.missed_count,
-        "occurrenceCount": item.occurrence_count,
-        "pausedAt": item.paused_at.isoformat() if item.paused_at else None,
-        "completedAt": item.completed_at.isoformat() if item.completed_at else None,
-        "canceledAt": item.canceled_at.isoformat() if item.canceled_at else None,
-    }
-
-
-def _occurrence_payload(item: ReminderOccurrence) -> dict[str, object]:
-    occurred_at = item.fired_at or item.completed_at or item.skipped_at
-    if occurred_at is None and item.status.value in {
-        "replaced",
-        "paused-window",
-        "series-canceled",
-    }:
-        occurred_at = item.updated_at
-    return {
-        "id": str(item.id),
-        "seriesId": str(item.series_id),
-        "reminderId": str(item.reminder_id),
-        "sequence": item.sequence,
-        "outcome": item.status.value,
-        "localDueAt": item.local_due_at.isoformat(),
-        "dueAt": item.due_at.isoformat(),
-        "occurredAt": occurred_at.isoformat() if occurred_at else None,
-        "createdAt": item.created_at.isoformat(),
-        "updatedAt": item.updated_at.isoformat(),
-        "skippedAt": item.skipped_at.isoformat() if item.skipped_at else None,
-        "firedAt": item.fired_at.isoformat() if item.fired_at else None,
-        "completedAt": item.completed_at.isoformat() if item.completed_at else None,
-    }
+@router.post("/api/v1/reminders/{reminder_id}/update")
+async def update_reminder(
+    request: Request,
+    reminder_id: UUID,
+    body: ReminderUpdateRequest,
+    session: Session = Depends(require_csrf),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+) -> dict[str, object]:
+    try:
+        item = await _state(request).reminder_service.update(
+            session.principal.issuer,
+            session.principal.subject,
+            reminder_id,
+            expected_version=body.expected_version,
+            idempotency_key=str(idempotency_key),
+            content=body.content,
+            due_at=body.due_at,
+        )
+    except Exception as exc:
+        raise _error(exc) from exc
+    return as_payload(item)
 
 
 @router.get("/api/v1/reminder-series")
@@ -328,7 +308,7 @@ async def list_reminder_series(
     except Exception as exc:
         raise _error(exc) from exc
     return {
-        "items": [_series_payload(item) for item in page.items],
+        "items": [as_series_payload(item) for item in page.items],
         "nextCursor": page.next_cursor,
     }
 
@@ -352,7 +332,7 @@ async def create_reminder_series(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _series_payload(item)
+    return as_series_payload(item)
 
 
 @router.get("/api/v1/reminder-series/{series_id}")
@@ -367,7 +347,7 @@ async def get_reminder_series(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _series_payload(item)
+    return as_series_payload(item)
 
 
 @router.get("/api/v1/reminder-series/{series_id}/occurrences")
@@ -389,7 +369,7 @@ async def list_reminder_series_occurrences(
     except Exception as exc:
         raise _error(exc) from exc
     return {
-        "items": [_occurrence_payload(item) for item in page.items],
+        "items": [as_series_occurrence_payload(item) for item in page.items],
         "nextCursor": page.next_cursor,
     }
 
@@ -413,7 +393,7 @@ async def _series_transition(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _series_payload(item)
+    return as_series_payload(item)
 
 
 @router.post("/api/v1/reminder-series/{series_id}/pause")
@@ -488,7 +468,7 @@ async def update_reminder_series(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _series_payload(item)
+    return as_series_payload(item)
 
 
 __all__ = ["router"]

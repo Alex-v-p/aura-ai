@@ -10,7 +10,7 @@ from alembic import op
 from sqlalchemy import Column, DateTime, inspect, text
 
 revision = "0035_conversation_pinned_at"
-down_revision = "0034_workflow_revision_updated"
+down_revision = "0036_briefing_manual_occurrences"
 branch_labels = None
 depends_on = None
 

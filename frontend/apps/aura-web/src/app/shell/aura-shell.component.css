@@ -3,6 +3,7 @@
 
 /* Sidebar (desktop: fixed column; phone: modal drawer) */
 .sidebar { background: var(--surface-subtle); border-right: 1px solid var(--border); box-sizing: border-box; display: flex; flex: 0 0 var(--sidebar-width); flex-direction: column; gap: 4px; height: 100dvh; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px; position: sticky; top: 0; width: var(--sidebar-width); }
+.sidebar-nav { display: flex; flex: 1 0 auto; flex-direction: column; gap: 4px; }
 .brand-row { align-items: center; display: flex; justify-content: space-between; gap: 8px; }
 .brand { align-items: center; border-radius: var(--r-sm); color: var(--text); display: inline-flex; font-size: 1.125rem; font-weight: 700; gap: 10px; padding: 4px 8px 12px; text-decoration: none; }
 .brand-mark { align-items: center; background: var(--accent); border-radius: 8px; color: var(--on-accent); display: inline-flex; flex: 0 0 28px; font-size: 15px; height: 28px; justify-content: center; width: 28px; }
@@ -30,6 +31,9 @@
 
 .side-foot { border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; margin-top: auto; padding-top: 8px; }
 .account .hint { color: var(--text-muted); flex: 0 0 auto; font-size: .75rem; font-weight: 400; }
+.account-checking { cursor: default; }
+.account-checking:hover { background: none; }
+.account-skeleton { flex: 0 1 auto; }
 .avatar { align-items: center; background: var(--accent-subtle); border-radius: 999px; color: var(--accent-text); display: inline-flex; flex: 0 0 24px; font-size: 11px; font-weight: 700; height: 24px; justify-content: center; width: 24px; }
 .avatar-lg { flex-basis: 32px; font-size: 13px; height: 32px; width: 32px; }
 

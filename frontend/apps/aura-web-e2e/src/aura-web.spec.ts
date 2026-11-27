@@ -1,84 +1,66 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-const DESTINATION_LABELS = [
-  'Today',
-  'Conversations',
-  'Agents',
-  'Personas',
-  'Memory',
-  'Documents',
-  'Reminders',
-  'Briefings',
-  'Calendar',
-  'Approvals',
-  'Notifications',
-] as const;
-const destinationTitle = (label: (typeof DESTINATION_LABELS)[number]): string =>
-  label === 'Calendar' ? 'Calendar integrations' : label;
+/** Sidebar destinations above the footer, in order (apps/aura-web/src/app/shell/shell-navigation.ts). Settings sits in the footer. */
+const PRIMARY_DESTINATIONS = ['Today', 'Chats', 'Library', 'Automations', 'Assistants', 'Inbox'] as const;
+type SidebarDestination = (typeof PRIMARY_DESTINATIONS)[number] | 'Settings';
 
-async function expectConnectDestinationGroup(navigation: Locator): Promise<void> {
-  const group = navigation.locator('.nav-group-connect');
-  await expect(group).toHaveCount(1);
-  await expect(group.locator('h2.nav-group-heading')).toHaveText('Connect');
-  await expect(
-    group.getByRole('link', { name: 'Calendar integrations', exact: true }),
-  ).toHaveAttribute('title', 'Calendar integrations');
+/** The sidebar landmark (`<nav aria-label="Main">`). Hidden from the accessibility tree while the phone drawer is closed. */
+function mainNavigation(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'Main', exact: true });
+}
+
+/** A sidebar destination by its visible label (the Inbox link's accessible name can carry a count). */
+function destinationLink(page: Page, label: SidebarDestination): Locator {
+  return page
+    .locator('#primary-navigation a.nav-link')
+    .filter({ has: page.locator('.nav-text', { hasText: new RegExp(`^${label}$`) }) });
+}
+
+/** Recent chats listed under Chats in the sidebar (at most five), without the "All chats" link. */
+function recentChatLinks(page: Page): Locator {
+  return page.locator('#primary-navigation ul.recent a.recent-link:not(.all-chats)');
+}
+
+/** The sidebar's New chat button (the phone top bar has its own icon button with the same name). */
+function newChatButton(page: Page): Locator {
+  return page.locator('#primary-navigation').getByRole('button', { name: 'New chat', exact: true });
 }
 
 function mobileNavigationTrigger(page: Page): Locator {
   return page.locator('button[aria-controls="primary-navigation"]');
 }
 
-async function settleMobileDrawer(page: Page, desired: 'open' | 'closed'): Promise<void> {
-  const navigation = page.locator('#primary-navigation');
-  const trigger = mobileNavigationTrigger(page);
-  const close = navigation.getByRole('button', { name: 'Close navigation' });
-  const state = async (): Promise<'open' | 'closed' | 'transitioning'> => {
-    const expanded = await trigger.getAttribute('aria-expanded');
-    const drawerOpen = await navigation.evaluate((element) =>
-      element.classList.contains('is-mobile-open'),
-    );
-    if (expanded === 'true' && drawerOpen) return 'open';
-    if (expanded === 'false' && !drawerOpen) return 'closed';
-    return 'transitioning';
-  };
+function drawerCloseButton(page: Page): Locator {
+  return page.locator('#primary-navigation').getByRole('button', { name: 'Close menu', exact: true });
+}
 
-  const current = await state();
+async function drawerState(page: Page): Promise<'open' | 'closed' | 'transitioning'> {
+  const expanded = await mobileNavigationTrigger(page).getAttribute('aria-expanded');
+  const drawerOpen = await page
+    .locator('#primary-navigation')
+    .evaluate((element) => element.classList.contains('is-open'));
+  if (expanded === 'true' && drawerOpen) return 'open';
+  if (expanded === 'false' && !drawerOpen) return 'closed';
+  return 'transitioning';
+}
+
+async function settleMobileDrawer(page: Page, desired: 'open' | 'closed'): Promise<void> {
+  const current = await drawerState(page);
   if (current === desired) return;
   if (current === 'transitioning') {
-    // Route changes can update the trigger and drawer class in separate
-    // change-detection turns. Let that user-visible transition settle before
-    // deciding whether a control action is needed.
-    await expect.poll(state).toMatch(/open|closed/);
-    const settled = await state();
-    if (settled === desired) return;
+    // A route change closes the drawer and updates the trigger in separate
+    // change-detection turns. Let that settle before acting.
+    await expect.poll(() => drawerState(page)).toMatch(/open|closed/);
+    if ((await drawerState(page)) === desired) return;
   }
-  if (desired === 'open') {
-    await trigger.click();
-    await expect.poll(state).toBe('open');
-  } else {
-    await close.click();
-    await expect.poll(state).toBe('closed');
-  }
+  if (desired === 'open') await mobileNavigationTrigger(page).click();
+  else await drawerCloseButton(page).click();
+  await expect.poll(() => drawerState(page)).toBe(desired);
 }
 
 async function waitForMobileDrawer(page: Page, desired: 'open' | 'closed'): Promise<void> {
-  const navigation = page.locator('#primary-navigation');
-  const trigger = mobileNavigationTrigger(page);
-  await expect
-    .poll(async () => {
-      const expanded = await trigger.getAttribute('aria-expanded');
-      const drawerOpen = await navigation.evaluate((element) =>
-        element.classList.contains('is-mobile-open'),
-      );
-      return expanded === 'true' && drawerOpen
-        ? 'open'
-        : expanded === 'false' && !drawerOpen
-          ? 'closed'
-          : 'transitioning';
-    })
-    .toBe(desired);
+  await expect.poll(() => drawerState(page)).toBe(desired);
 }
 
 async function waitForConversationReady(page: Page): Promise<void> {
@@ -91,206 +73,51 @@ async function waitForAttachmentComposerReady(page: Page): Promise<void> {
   await waitForConversationReady(page);
 }
 
-async function openConversationLibrary(
+/** Recent chats live in the sidebar on every route; on phones the drawer has to be open first. */
+async function openRecentChats(
   page: Page,
   testInfo: { readonly project: { readonly name: string } },
 ): Promise<void> {
-  const navigation = page.locator('#primary-navigation');
   if (testInfo.project.name === 'mobile') await settleMobileDrawer(page, 'open');
-  if (testInfo.project.name !== 'tablet') {
-    await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
-    return;
-  }
-  const dialog = page.getByRole('dialog', { name: /conversation library/i });
-  if (await dialog.isVisible()) return;
-  const trigger = navigation.getByRole('button', { name: 'Conversation library', exact: true });
-  await expect(trigger).toHaveCount(1);
-  await trigger.click();
-  await expect(page.getByRole('dialog', { name: /conversation library/i })).toBeVisible();
+  await expect(mainNavigation(page).getByRole('list', { name: 'Recent chats' })).toBeVisible();
 }
 
-async function navigateToConversationContext(
-  page: Page,
-  testInfo: { readonly project: { readonly name: string } },
-): Promise<void> {
-  if (!page.url().match(/\/conversation(?:\/|$)/)) {
-    const navigation = page.locator('#primary-navigation');
-    if (testInfo.project.name === 'mobile') await settleMobileDrawer(page, 'open');
-    await navigation.getByRole('link', { name: /^Conversations$/i }).click();
-    await expect(page).toHaveURL(/\/conversation(?:$|\?)/);
-    // Product links intentionally close the mobile drawer. Wait for that
-    // route-driven close before reopening the conversation library so the
-    // trigger and drawer cannot disagree during the transition.
-    if (testInfo.project.name === 'mobile') await waitForMobileDrawer(page, 'closed');
-  }
-  await openConversationLibrary(page, testInfo);
-}
-
-async function expectExpandedDestinationTiles(productNav: Locator): Promise<void> {
-  const metrics = await productNav.locator('a').evaluateAll((links) => {
-    return {
-      tiles: links.map((link) => {
-        const label = link.querySelector<HTMLElement>('.label');
-        const linkRect = link.getBoundingClientRect();
-        const labelRect = label?.getBoundingClientRect();
-        return {
-          left: linkRect.left,
-          top: linkRect.top,
-          width: linkRect.width,
-          height: linkRect.height,
-          right: linkRect.right,
-          labelText: label?.textContent?.trim() ?? '',
-          labelWidth: labelRect?.width ?? 0,
-          labelRight: labelRect?.right ?? 0,
-          labelClientWidth: label?.clientWidth ?? 0,
-          labelScrollWidth: label?.scrollWidth ?? 0,
-        };
-      }),
-    };
-  });
-
-  expect(metrics.tiles).toHaveLength(DESTINATION_LABELS.length);
-  expect(metrics.tiles.map((tile) => tile.labelText)).toEqual(DESTINATION_LABELS);
-  for (const tile of metrics.tiles) {
-    expect(tile.width).toBeGreaterThanOrEqual(220);
-    expect(tile.height).toBeGreaterThanOrEqual(44);
-    expect(tile.labelWidth).toBeGreaterThan(0);
-    expect(tile.labelClientWidth).toBeGreaterThanOrEqual(tile.labelScrollWidth);
-    expect(tile.labelRight).toBeLessThanOrEqual(tile.right + 1);
-  }
-}
-
-async function expectDestinationPresentation(productNav: Locator): Promise<void> {
-  const presentation = await productNav.locator('a').evaluateAll((links) =>
-    links.map((link) => {
-      const label = link.querySelector<HTMLElement>('.label');
+/** Labels, order, icons, current state and focus treatment of the sidebar destinations. */
+async function expectSidebarDestinations(page: Page): Promise<void> {
+  const links = page.locator('#primary-navigation ul.nav-list > li > a.nav-link');
+  const presentation = await links.evaluateAll((elements) =>
+    elements.map((link) => {
+      const label = link.querySelector<HTMLElement>('.nav-text');
       const icon = link.querySelector<SVGElement>('svg');
-      const iconShapes =
-        icon?.querySelectorAll('path, rect, polygon, polyline, line, ellipse').length ?? 0;
-      const linkStyle = getComputedStyle(link);
-      const before = getComputedStyle(link, '::before');
-      const after = getComputedStyle(link, '::after');
       const rect = link.getBoundingClientRect();
-      const marker = [before, after].find(
-        (style) =>
-          style.content !== 'none' &&
-          style.display !== 'none' &&
-          (style.content !== '""' ||
-            style.width !== 'auto' ||
-            style.height !== 'auto' ||
-            style.borderTopWidth !== '0px' ||
-            style.borderRightWidth !== '0px' ||
-            style.borderBottomWidth !== '0px' ||
-            style.borderLeftWidth !== '0px'),
-      );
       return {
-        accessibleName: link.getAttribute('aria-label') ?? link.textContent?.trim() ?? '',
-        title: link.getAttribute('title') ?? '',
         labelText: label?.textContent?.trim() ?? '',
-        labelWhiteSpace: label ? getComputedStyle(label).whiteSpace : '',
         labelClientWidth: label?.clientWidth ?? 0,
-        labelScrollWidth: label?.scrollWidth ?? 0,
         iconCount: link.querySelectorAll('svg').length,
-        iconShapes,
         iconViewBox: icon?.getAttribute('viewBox') ?? '',
-        iconDecorative: Boolean(
-          icon?.matches('[aria-hidden="true"]') || icon?.closest('[aria-hidden="true"]'),
-        ),
-        selected: link.getAttribute('aria-current') === 'page',
-        color: linkStyle.color,
-        selectedSurface: linkStyle.backgroundColor,
-        selectedBoxShadow: linkStyle.boxShadow,
-        markerVisible:
-          getComputedStyle(link.querySelector<HTMLElement>('.product-current-marker') ?? link)
-            .display !== 'none' || Boolean(marker),
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        height: rect.height,
+        iconDecorative: Boolean(icon?.closest('[aria-hidden="true"]')),
+        current: link.getAttribute('aria-current') === 'page',
+        background: getComputedStyle(link).backgroundColor,
         width: rect.width,
+        height: rect.height,
       };
     }),
   );
-
-  expect(presentation).toHaveLength(DESTINATION_LABELS.length);
-  expect(presentation.map((item) => item.labelText)).toEqual(DESTINATION_LABELS);
-  const trayStyle = await productNav.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      backgroundColor: style.backgroundColor,
-      border: style.border,
-      boxShadow: style.boxShadow,
-    };
-  });
-  expect(trayStyle.backgroundColor).toMatch(/rgba?\(0, 0, 0, 0\)|transparent/);
-  expect(trayStyle.border).toMatch(/0px/);
-  expect(trayStyle.boxShadow).toMatch(/none|0px 0px 0px 0px/);
-  for (const [index, item] of presentation.entries()) {
-    const expectedLabel = DESTINATION_LABELS[index];
-    const expectedTitle = expectedLabel ? destinationTitle(expectedLabel) : '';
-    expect(item.accessibleName).toMatch(/.+/);
-    expect(item.accessibleName).toBe(expectedTitle);
-    expect(item.title).toBe(expectedTitle);
-    expect(item.labelWhiteSpace).toBe('nowrap');
+  expect(presentation.map((item) => item.labelText)).toEqual([...PRIMARY_DESTINATIONS]);
+  for (const item of presentation) {
     expect(item.labelClientWidth).toBeGreaterThan(0);
-    expect(item.labelClientWidth).toBeGreaterThanOrEqual(item.labelScrollWidth);
     expect(item.iconCount).toBe(1);
-    expect(item.iconShapes).toBeGreaterThan(0);
     expect(item.iconViewBox).toMatch(/\S+/);
     expect(item.iconDecorative).toBe(true);
     expect(item.width).toBeGreaterThan(0);
-    expect(item.height).toBeGreaterThan(0);
+    // WCAG 2.2 target size (24px minimum); the sidebar rows are 38px.
+    expect(item.height).toBeGreaterThanOrEqual(24);
   }
-
-  const tray = await productNav.boundingBox();
-  if (!tray) throw new Error('Destination tray is not measurable.');
-  expect(presentation[0]?.left ?? 0).toBeGreaterThanOrEqual(tray.x);
-  expect(presentation.at(-1)?.right ?? 0).toBeLessThanOrEqual(tray.x + tray.width);
-
-  const selected = presentation.find((item) => item.selected);
-  expect(selected).toBeDefined();
-  expect(selected?.selectedSurface).not.toMatch(/rgba?\(0, 0, 0, 0\)|transparent/);
-  expect(selected?.markerVisible).toBe(true);
-}
-
-async function expectCompactDestinationControls(productNav: Locator): Promise<void> {
-  const controls = await productNav.locator('a').evaluateAll((links) =>
-    links.map((link) => {
-      const label = link.querySelector<HTMLElement>('.label');
-      const icon = link.querySelector<SVGElement>('svg');
-      return {
-        labelVisible: Boolean(
-          label &&
-          getComputedStyle(label).visibility !== 'hidden' &&
-          getComputedStyle(label).display !== 'none',
-        ),
-        accessibleName: link.getAttribute('aria-label') ?? link.textContent?.trim() ?? '',
-        title: link.getAttribute('title') ?? '',
-        iconCount: link.querySelectorAll('svg').length,
-        iconShapes:
-          icon?.querySelectorAll('path, rect, polygon, polyline, line, ellipse').length ?? 0,
-        iconViewBox: icon?.getAttribute('viewBox') ?? '',
-        iconDecorative: Boolean(
-          icon?.matches('[aria-hidden="true"]') || icon?.closest('[aria-hidden="true"]'),
-        ),
-        current: link.getAttribute('aria-current') === 'page',
-      };
-    }),
-  );
-
-  expect(controls).toHaveLength(DESTINATION_LABELS.length);
-  for (const [index, control] of controls.entries()) {
-    expect(control.labelVisible).toBe(false);
-    const expectedLabel = DESTINATION_LABELS[index];
-    const expectedTitle = expectedLabel ? destinationTitle(expectedLabel) : '';
-    expect(control.accessibleName).toBe(expectedTitle);
-    expect(control.title).toBe(expectedTitle);
-    expect(control.iconCount).toBe(1);
-    expect(control.iconShapes).toBeGreaterThan(0);
-    expect(control.iconViewBox).toMatch(/\S+/);
-    expect(control.iconDecorative).toBe(true);
-  }
-  expect(controls.filter((control) => control.current)).toHaveLength(1);
+  const current = presentation.filter((item) => item.current);
+  expect(current.length).toBeLessThanOrEqual(1);
+  for (const item of current) expect(item.background).not.toMatch(/rgba?\(0, 0, 0, 0\)|transparent/);
+  await expect(destinationLink(page, 'Settings')).toHaveCount(1);
+  await expect(page.locator('#primary-navigation button.account')).toHaveAttribute('aria-label', /^Account: /);
 }
 
 type ApiFakeOptions = { orderingFixture?: boolean; errorFixture?: boolean };
@@ -865,13 +692,9 @@ test('root and Aura home links resolve to the Today action center', async ({ pag
   if (testInfo.project.name === 'mobile') {
     await mobileNavigationTrigger(page).click();
   }
-  await expect(
-    page.locator('.product-nav').getByRole('link', { name: 'Today', exact: true }),
-  ).toHaveAttribute('aria-current', 'page');
-  await expect(
-    page.locator('.product-nav').getByRole('link', { name: 'Conversations', exact: true }),
-  ).toHaveAttribute('href', /\/conversation$/);
-  await expect(page.getByRole('link', { name: 'Aura home' }).first()).toHaveAttribute(
+  await expect(destinationLink(page, 'Today')).toHaveAttribute('aria-current', 'page');
+  await expect(destinationLink(page, 'Chats')).toHaveAttribute('href', /\/conversation$/);
+  await expect(page.getByRole('link', { name: 'Aura, go to Today' }).first()).toHaveAttribute(
     'href',
     /\/today$/,
   );
@@ -1012,413 +835,147 @@ test('persists the selected theme preference', async ({ page }, testInfo) => {
     'Theme persistence is covered once in the desktop project.',
   );
   await page.goto('/conversation');
-  await page.getByRole('button', { name: 'Preferences' }).click();
-  await page.getByRole('radio', { name: 'Dark' }).check();
+  // The theme lives in the account menu in the sidebar footer.
+  const account = page.locator('#primary-navigation button.account');
+  await account.click();
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
-  await page.getByRole('button', { name: 'Preferences' }).click();
-  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  await account.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(account).toHaveAttribute('aria-label', /theme dark$/);
 });
 
-test('supports desktop collapse and tablet rail navigation', async ({ page }, testInfo) => {
+test('shows the full sidebar on desktop and tablet without a collapse control', async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== 'desktop' && testInfo.project.name !== 'tablet',
-    'Navigation geometry is covered by desktop and tablet projects.',
+    'Sidebar layout is covered by desktop and tablet projects.',
   );
-  const navigation = page.locator('#primary-navigation');
-  if (testInfo.project.name === 'desktop') {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/conversation');
-    await expectConnectDestinationGroup(navigation);
-    await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
-    await expect(navigation).toHaveClass(/is-collapsed/);
-    await expect(navigation).toHaveCSS('flex-basis', '72px');
-    await page.waitForTimeout(220);
-    await expect(navigation.getByRole('button', { name: 'Expand navigation' })).toBeVisible();
-    await expect(navigation.locator('.wordmark-mark')).toBeVisible();
-    await expect(navigation.locator('.product-nav')).toBeVisible();
-    await expect(navigation.locator('.product-nav a')).toHaveCount(DESTINATION_LABELS.length);
-    await expectCompactDestinationControls(navigation.locator('.product-nav'));
-    await expect(navigation.locator('.conversation-nav')).toHaveCount(0);
-    await expect(navigation.locator('aura-theme-select')).toHaveCount(0);
-    await expect(navigation.locator('.conversation-link')).toHaveCount(0);
-    await expect(navigation.locator('button.new-conversation')).toHaveCSS('width', '44px');
-    const compactAlignment = await navigation.evaluate((element) => {
-      const rail = element.getBoundingClientRect();
-      const borderRight = Number.parseFloat(getComputedStyle(element).borderRightWidth);
-      const axis = rail.left + (rail.width - borderRight) / 2;
-      const center = (selector: string): number => {
-        const rect = element.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
-        return rect ? rect.left + rect.width / 2 : Number.NaN;
-      };
-      return {
-        axis,
-        width: rail.width,
-        borderRight,
-        mark: center('.wordmark-mark'),
-        expand: center('.collapse-button span'),
-        plus: center('.new-conversation > span[aria-hidden="true"]'),
-      };
-    });
-    expect(compactAlignment.width).toBeGreaterThanOrEqual(72);
-    expect(compactAlignment.borderRight).toBe(1);
-    expect(Math.abs(compactAlignment.mark - compactAlignment.axis)).toBeLessThanOrEqual(5);
-    expect(Math.abs(compactAlignment.expand - compactAlignment.axis)).toBeLessThanOrEqual(5);
-    expect(Math.abs(compactAlignment.plus - compactAlignment.axis)).toBeLessThanOrEqual(5);
-    await navigation.getByRole('button', { name: 'Expand navigation' }).click();
-    await page.waitForTimeout(60);
-    const expansionWidth = await navigation.evaluate(
-      (element) => element.getBoundingClientRect().width,
-    );
-    expect(expansionWidth).toBeLessThan(280);
-    await expect(navigation).not.toHaveClass(/is-collapsed/);
-    await expect(navigation).toHaveCSS('flex-basis', '280px');
-    await expect(navigation.locator('.conversation-nav')).toBeVisible();
-    await expect(navigation.locator('.conversation-link')).toBeVisible();
-    await navigation.getByRole('button', { name: 'Preferences' }).click();
-    await expect(navigation.getByRole('radio', { name: 'Dark' })).toBeVisible();
-    await expect(navigation.locator('.wordmark-text')).toBeVisible();
-    await expect(navigation.locator('button.new-conversation').locator('.label')).toBeVisible();
-    await expect(navigation.locator('.wordmark')).toHaveCSS('gap', '8.8px');
-    await expect(navigation.locator('button.new-conversation')).toHaveCSS('gap', '8px');
-    return;
-  }
-  await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/conversation');
-  await expectConnectDestinationGroup(navigation);
-  await expect(navigation).toHaveCSS('flex-basis', '72px');
-  await expect(navigation.locator('.product-nav')).toBeVisible();
-  await expect(navigation.locator('.product-nav a')).toHaveCount(DESTINATION_LABELS.length);
-  await expect(
-    navigation.locator('.product-nav').getByRole('link', { name: /^Conversations$/i }),
-  ).toBeVisible();
-  await expect(
-    navigation.locator('.product-nav').getByRole('link', { name: /^Agents$/i }),
-  ).toBeVisible();
-  await expect(
-    navigation.locator('.product-nav').getByRole('link', { name: /^Personas$/i }),
-  ).toBeVisible();
-  await expect(
-    navigation.locator('.product-nav').getByRole('link', { name: /^Memory$/i }),
-  ).toBeVisible();
-  await expect(
-    navigation.locator('.product-nav').getByRole('link', { name: /^Documents$/i }),
-  ).toBeVisible();
-  await expectCompactDestinationControls(navigation.locator('.product-nav'));
-  await expect(navigation.getByRole('button', { name: 'Preferences' })).toBeVisible();
-  await expect(navigation.locator('button.new-conversation')).toBeVisible();
-  await expect(navigation.locator('.conversation-nav')).toHaveCount(0);
-  await navigation.getByRole('button', { name: 'Conversation library' }).click();
-  await expect(page.getByRole('dialog', { name: /conversation library/i })).toBeVisible();
-  await expect(navigation.locator('button.new-conversation')).toHaveAttribute(
-    'title',
-    'New conversation',
-  );
-  await expect(page.locator('.conversation-link')).toHaveAttribute(
+  const sidebar = page.locator('#primary-navigation');
+  await expect(mainNavigation(page)).toBeVisible();
+  await expect(sidebar).not.toHaveAttribute('aria-hidden', 'true');
+  await expect(mobileNavigationTrigger(page)).toBeHidden();
+  await expectSidebarDestinations(page);
+  await expect(newChatButton(page)).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: /collapse|expand/i })).toHaveCount(0);
+  await expect(recentChatLinks(page).filter({ hasText: 'A thoughtful beginning' })).toHaveAttribute(
     'title',
     'A thoughtful beginning',
   );
-  const geometry = await page.evaluate(() => {
-    const conversationNav = document.querySelector<HTMLElement>(
-      '.conversation-library-context .conversation-nav',
-    );
-    const conversationLink = document.querySelector<HTMLElement>(
-      '.conversation-library-context .conversation-link',
-    );
-    return {
-      navigationWidth:
-        document.querySelector<HTMLElement>('#primary-navigation')?.getBoundingClientRect().width ??
-        0,
-      conversationNavWidth: conversationNav?.getBoundingClientRect().width ?? 0,
-      conversationLinkWidth: conversationLink?.getBoundingClientRect().width ?? 0,
-    };
+  await expect(sidebar.getByRole('link', { name: 'All chats', exact: true })).toHaveAttribute(
+    'href',
+    '/conversation?view=all',
+  );
+  const geometry = await sidebar.evaluate((element) => {
+    const rail = element.getBoundingClientRect();
+    const recent = element.querySelector<HTMLElement>('ul.recent a.recent-link')?.getBoundingClientRect();
+    return { width: rail.width, recentWidth: recent?.width ?? 0 };
   });
-  expect(geometry.conversationNavWidth).toBeGreaterThanOrEqual(geometry.navigationWidth - 25);
-  expect(geometry.conversationLinkWidth).toBeGreaterThan(40);
-  expect(geometry.conversationLinkWidth).toBeLessThanOrEqual(geometry.conversationNavWidth);
+  expect(geometry.width).toBeGreaterThanOrEqual(240);
+  expect(geometry.recentWidth).toBeGreaterThan(40);
+  expect(geometry.recentWidth).toBeLessThanOrEqual(geometry.width);
 });
 
-test('keeps compact destination controls fixed at breakpoint boundaries during live resize', async ({
+test('switches between the sidebar and the phone drawer at the 760px breakpoint during live resize', async ({
   page,
 }, testInfo) => {
   test.skip(
     testInfo.project.name !== 'desktop',
-    'Breakpoint geometry runs once in the desktop project.',
+    'Breakpoint coverage runs once in the desktop project.',
   );
-
-  const navigation = page.locator('#primary-navigation');
-  const productNav = navigation.locator('.product-nav');
-  const destinationLinks = productNav.getByRole('link');
+  const sidebar = page.locator('#primary-navigation');
 
   async function waitForViewport(width: number): Promise<void> {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
   }
 
-  async function measureGeometry(): Promise<{
-    newConversation: { top: number; bottom: number; width: number; height: number };
-    productNav: { top: number; bottom: number; width: number; height: number };
-    links: Array<{
-      top: number;
-      bottom: number;
-      left: number;
-      right: number;
-      width: number;
-      height: number;
-    }>;
-  }> {
-    return page.evaluate(() => {
-      const rect = (
-        element: Element | null,
-      ): {
-        top: number;
-        bottom: number;
-        left: number;
-        right: number;
-        width: number;
-        height: number;
-      } => {
-        const bounds = element?.getBoundingClientRect();
-        return {
-          top: bounds?.top ?? 0,
-          bottom: bounds?.bottom ?? 0,
-          left: bounds?.left ?? 0,
-          right: bounds?.right ?? 0,
-          width: bounds?.width ?? 0,
-          height: bounds?.height ?? 0,
-        };
-      };
-      return {
-        newConversation: rect(document.querySelector('button.new-conversation')),
-        productNav: rect(document.querySelector('.product-nav')),
-        links: Array.from(document.querySelectorAll<HTMLElement>('.product-nav a')).map((link) =>
-          rect(link),
-        ),
-      };
-    });
-  }
-
-  async function expectDestinationGroup(options: {
-    compact: boolean;
-    mobile: boolean;
-  }): Promise<void> {
-    await expect(destinationLinks).toHaveCount(DESTINATION_LABELS.length);
-    const geometry = await measureGeometry();
-    expect(geometry.productNav.top).toBeGreaterThanOrEqual(geometry.newConversation.bottom - 1);
-    expect(geometry.productNav.top - geometry.newConversation.bottom).toBeLessThanOrEqual(24);
-    expect(geometry.links.every((link) => link.width > 0 && link.height > 0)).toBe(true);
-    expect(
-      geometry.links.every((link, index) =>
-        geometry.links
-          .slice(index + 1)
-          .every(
-            (other) =>
-              link.right <= other.left + 1 ||
-              other.right <= link.left + 1 ||
-              link.bottom <= other.top + 1 ||
-              other.bottom <= link.top + 1,
-          ),
-      ),
-    ).toBe(true);
-
-    if (options.compact)
-      expect(geometry.links.every((link) => link.width >= 44 && link.height >= 44)).toBe(true);
-    else expect(geometry.links.every((link) => link.width > 200 && link.height >= 44)).toBe(true);
-  }
-
   await page.goto('/conversation');
 
-  await waitForViewport(720);
-    await mobileNavigationTrigger(page).click();
-  await expect(navigation).toBeVisible();
-  await expectDestinationGroup({ compact: false, mobile: true });
+  await waitForViewport(760);
+  await expect(mobileNavigationTrigger(page)).toBeVisible();
+  await expect(sidebar).toHaveAttribute('aria-hidden', 'true');
+  await mobileNavigationTrigger(page).click();
+  await waitForMobileDrawer(page, 'open');
+  await expect(mainNavigation(page)).toBeVisible();
+  await expectSidebarDestinations(page);
 
-  await waitForViewport(721);
-  await expect(navigation).toBeVisible();
-  await expectDestinationGroup({ compact: true, mobile: false });
-  await expect(navigation.getByRole('button', { name: 'Conversation library' })).toBeVisible();
+  // Leaving the phone layout closes the drawer; the sidebar becomes an ordinary column again.
+  await waitForViewport(761);
+  await expect(sidebar).not.toHaveClass(/is-open/);
+  await expect(mobileNavigationTrigger(page)).toBeHidden();
+  await expect(sidebar).not.toHaveAttribute('aria-hidden', 'true');
+  await expect(mainNavigation(page)).toBeVisible();
+  await expect(page.locator('#main-content')).not.toHaveAttribute('inert', '');
 
-  await waitForViewport(1279);
-  await expectDestinationGroup({ compact: true, mobile: false });
-  await expect(navigation.getByRole('button', { name: 'Conversation library' })).toBeVisible();
-
-  await waitForViewport(1280);
-  await expectDestinationGroup({ compact: false, mobile: false });
-  await expect(navigation.locator('.conversation-nav')).toBeVisible();
-
-  await waitForViewport(1440);
-  await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
-  await expect(navigation).toHaveClass(/is-collapsed/);
-  await expect.poll(() => productNav.isVisible()).toBe(true);
-  await expectDestinationGroup({ compact: true, mobile: false });
-  await expect(navigation.getByRole('button', { name: 'Conversation library' })).toBeVisible();
-});
-
-test('closes the tablet conversation library before entering the wide desktop layout', async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'desktop',
-    'Breakpoint overlay coverage runs once in the desktop project.',
-  );
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto('/conversation/welcome');
-  const navigation = page.locator('#primary-navigation');
-  await navigation.getByRole('button', { name: 'Conversation library' }).click();
-  await expect(page.getByRole('dialog', { name: /conversation library/i })).toBeVisible();
-
-  await page.setViewportSize({ width: 1280, height: 768 });
-  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1280);
-  await expect(page.getByRole('dialog', { name: /conversation library/i })).toBeHidden();
-  await expect(navigation.locator('.conversation-nav')).toBeVisible();
-  await expect(page.locator('.conversation-nav')).toHaveCount(1);
-  await expect(page.locator('[aria-controls="conversation-filters"]')).toHaveCount(1);
-  await expect(navigation.locator('.product-link[aria-current="page"]')).toBeFocused();
-});
-
-test('closes the collapsed desktop conversation library before expanding inline', async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'desktop',
-    'Collapsed-to-expanded overlay coverage runs once in the desktop project.',
-  );
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/conversation/welcome');
-  const navigation = page.locator('#primary-navigation');
-  await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
-  await expect(navigation).toHaveClass(/is-collapsed/);
-  await navigation.getByRole('button', { name: 'Conversation library' }).click();
-  await expect(page.getByRole('dialog', { name: /conversation library/i })).toBeVisible();
-
-  await navigation.getByRole('button', { name: 'Expand navigation' }).click();
-  await expect(navigation).not.toHaveClass(/is-collapsed/);
-  await expect(page.getByRole('dialog', { name: /conversation library/i })).toBeHidden();
-  await expect(navigation.locator('.conversation-nav')).toBeVisible();
-  await expect(page.locator('.conversation-nav')).toHaveCount(1);
-  await expect(page.locator('[aria-controls="conversation-filters"]')).toHaveCount(1);
-  await expect(navigation.locator('.product-link[aria-current="page"]')).toBeFocused();
-});
-
-test('keeps the expanded sidebar scroll bounded while resizing', async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'desktop',
-    'Dynamic sidebar scroll ownership runs once in the desktop project.',
-  );
-
-  const navigation = page.locator('#primary-navigation');
-  await page.goto('/conversation/welcome?fixture=long-sidebar');
-
-  for (const width of [1280, 1279, 721]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
-    if (width === 1280) await expect(navigation.locator('.conversation-nav')).toBeVisible();
-    else {
-      const libraryTrigger = navigation.getByRole('button', { name: 'Conversation library' });
-      await libraryTrigger.click();
-      await expect(page.getByRole('dialog', { name: /conversation library/i })).toBeVisible();
-    }
-
-    const metrics = await page.evaluate(() => {
-      const sidebar = document.querySelector<HTMLElement>('#primary-navigation');
-      const recent = document.querySelector<HTMLElement>('.conversation-nav');
-      const theme = document.querySelector<HTMLElement>('.sidebar-bottom');
-      const scrollOwners = sidebar
-        ? [sidebar, ...Array.from(sidebar.querySelectorAll<HTMLElement>('*'))]
-            .filter(
-              (element) =>
-                ['auto', 'scroll'].includes(getComputedStyle(element).overflowY) &&
-                element.scrollHeight > element.clientHeight,
-            )
-            .map((element) => element.className || element.tagName.toLowerCase())
-        : [];
-      const sidebarBounds = sidebar?.getBoundingClientRect();
-      const recentBounds = recent?.getBoundingClientRect();
-      const themeBounds = theme?.getBoundingClientRect();
-      const contextBounds = document
-        .querySelector<HTMLElement>('.conversation-library-context')
-        ?.getBoundingClientRect();
-      return {
-        scrollOwners,
-        recentOverflow: recent ? getComputedStyle(recent).overflowY : 'visible',
-        recentScrollable: (recent?.scrollHeight ?? 0) > (recent?.clientHeight ?? 0),
-        sidebarHeight: sidebarBounds?.height ?? 0,
-        viewportHeight: window.innerHeight,
-        themeBottom: themeBounds?.bottom ?? 0,
-        recentBottom: recentBounds?.bottom ?? 0,
-        contextBottom: contextBounds?.bottom ?? 0,
-      };
-    });
-
-    if (width === 1280) {
-      expect(metrics.scrollOwners).toContain('sidebar-scroll-region');
-      expect(metrics.scrollOwners).not.toContain('conversation-nav');
-      expect(metrics.recentOverflow).toBe('visible');
-    } else {
-      expect(['auto', 'scroll']).toContain(metrics.recentOverflow);
-      expect(metrics.recentScrollable).toBe(true);
-    }
-    expect(metrics.sidebarHeight).toBeLessThanOrEqual(metrics.viewportHeight + 1);
-    if (width === 1280) {
-      expect(metrics.themeBottom).toBeLessThanOrEqual(metrics.viewportHeight + 1);
-      expect(metrics.themeBottom).toBeGreaterThanOrEqual(metrics.recentBottom - 1);
-    } else {
-      expect(metrics.contextBottom).toBeGreaterThan(0);
-      expect(metrics.contextBottom).toBeLessThanOrEqual(metrics.viewportHeight + 1);
-    }
+  for (const width of [1279, 1280, 1440]) {
+    await waitForViewport(width);
+    await expect(mainNavigation(page)).toBeVisible();
+    await expectSidebarDestinations(page);
   }
 });
 
-test('keeps expanded preferences visible at a short desktop viewport', async ({ page }, testInfo) => {
+test('keeps the sidebar bounded to the viewport while resizing', async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'desktop',
+    'Sidebar scroll ownership runs once in the desktop project.',
+  );
+  await page.goto('/conversation/welcome?fixture=long-sidebar');
+
+  for (const width of [1280, 1024, 761]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+    // The fixture has 48 chats; the sidebar lists the five most recent plus "All chats".
+    await expect(recentChatLinks(page)).toHaveCount(5);
+    const metrics = await page.evaluate(() => {
+      const sidebar = document.querySelector<HTMLElement>('#primary-navigation');
+      const foot = document.querySelector<HTMLElement>('#primary-navigation .side-foot');
+      return {
+        viewportHeight: window.innerHeight,
+        sidebarTop: sidebar?.getBoundingClientRect().top ?? -1,
+        sidebarHeight: sidebar?.getBoundingClientRect().height ?? 0,
+        sidebarOverflowY: sidebar ? getComputedStyle(sidebar).overflowY : 'visible',
+        footBottom: foot?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY,
+      };
+    });
+    expect(metrics.sidebarTop).toBeGreaterThanOrEqual(-1);
+    expect(metrics.sidebarHeight).toBeLessThanOrEqual(metrics.viewportHeight + 1);
+    expect(['auto', 'scroll']).toContain(metrics.sidebarOverflowY);
+    expect(metrics.footBottom).toBeLessThanOrEqual(metrics.viewportHeight + 1);
+  }
+});
+
+test('keeps the account menu reachable at a short desktop viewport', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'Desktop sidebar height coverage runs once.');
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/conversation/welcome?fixture=long-sidebar');
-  const navigation = page.locator('#primary-navigation');
-  await navigation.getByRole('button', { name: 'Preferences' }).click();
-  await expect(navigation.getByRole('radio', { name: 'Dark' })).toBeVisible();
-  const geometry = await page.evaluate(() => {
-    const rect = (selector: string): DOMRect | null => document.querySelector<HTMLElement>(selector)?.getBoundingClientRect() ?? null;
-    const sidebar = rect('#primary-navigation');
-    const scrollRegion = rect('.sidebar-scroll-region');
-    const preferences = rect('.sidebar-bottom');
-    return { viewportHeight: window.innerHeight, sidebar, scrollRegion, preferences };
-  });
-  expect(geometry.sidebar?.bottom ?? 0).toBeLessThanOrEqual(geometry.viewportHeight + 1);
-  expect(geometry.preferences?.bottom ?? 0).toBeLessThanOrEqual(geometry.viewportHeight + 1);
-  expect(geometry.scrollRegion?.bottom ?? 0).toBeLessThanOrEqual((geometry.preferences?.top ?? 0) + 1);
+  const account = page.locator('#primary-navigation button.account');
+  await account.scrollIntoViewIfNeeded();
+  const bounds = await account.boundingBox();
+  expect(bounds?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect((bounds?.y ?? 0) + (bounds?.height ?? 0)).toBeLessThanOrEqual(720 + 1);
+  await account.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
 });
 
-test('keeps primary destinations structurally separate from recent conversations', async ({
+test('keeps primary destinations structurally separate from recent chats', async ({
   page,
 }, testInfo) => {
   test.skip(
     testInfo.project.name !== 'desktop',
-    'Collapsed destination accessibility runs once in the desktop project.',
+    'Sidebar structure and focus treatment run once in the desktop project.',
   );
-  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/conversation');
-  const navigation = page.locator('#primary-navigation');
-  const productNav = navigation.locator('.product-nav');
-  const recentNav = navigation.locator('.conversation-nav');
-
-  await expect(productNav).toBeVisible();
-  await expectConnectDestinationGroup(navigation);
-  await expect(productNav.getByRole('link')).toHaveCount(DESTINATION_LABELS.length);
-  await expect(productNav.getByRole('link', { name: /^Conversations$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Agents$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Personas$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Memory$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Documents$/i })).toBeVisible();
-  await expectExpandedDestinationTiles(productNav);
-  await expectDestinationPresentation(productNav);
-  const conversationsDestination = productNav.getByRole('link', { name: /^Conversations$/i });
-  await conversationsDestination.focus();
+  await expectSidebarDestinations(page);
+  const chats = destinationLink(page, 'Chats');
+  await expect(chats).toHaveAttribute('aria-current', 'page');
+  await chats.focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
-  const focusPresentation = await conversationsDestination.evaluate((link) => {
+  const focusPresentation = await chats.evaluate((link) => {
     const style = getComputedStyle(link);
     return {
       focusVisible: link.matches(':focus-visible'),
@@ -1429,21 +986,12 @@ test('keeps primary destinations structurally separate from recent conversations
   expect(focusPresentation.focusVisible).toBe(true);
   expect(focusPresentation.outlineStyle).not.toBe('none');
   expect(focusPresentation.outlineWidth).not.toBe('0px');
-  await expect(recentNav).toBeVisible();
-  await expect(recentNav.locator('.conversation-link').first()).toBeVisible();
-  await expect(productNav.locator('a.conversation-link')).toHaveCount(0);
-
-  await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
-  await expect(navigation).toHaveClass(/is-collapsed/);
-  await page.waitForTimeout(220);
-  await expect(productNav).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Conversations$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Agents$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Personas$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Memory$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Documents$/i })).toBeVisible();
-  await expect(productNav.getByRole('link')).toHaveCount(DESTINATION_LABELS.length);
-  await expectCompactDestinationControls(productNav);
+  // Recent chats are a nested, separately named list under Chats, never destinations.
+  const recentList = mainNavigation(page).getByRole('list', { name: 'Recent chats' });
+  await expect(recentList).toBeVisible();
+  await expect(recentChatLinks(page).first()).toBeVisible();
+  await expect(page.locator('#primary-navigation ul.nav-list > li > a.recent-link')).toHaveCount(0);
+  await expect(page.locator('#primary-navigation ul.recent a.nav-link')).toHaveCount(0);
 });
 
 test('keeps primary destinations available in the mobile drawer', async ({ page }, testInfo) => {
@@ -1453,34 +1001,14 @@ test('keeps primary destinations available in the mobile drawer', async ({ page 
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/conversation');
-  const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
   await mobileNavigationTrigger(page).click();
-  await expect(navigation).toHaveClass(/is-mobile-open/);
-  await page.waitForTimeout(220);
-
-  const productNav = navigation.locator('.product-nav');
-  const recentNav = navigation.locator('.conversation-nav');
-  await expect(productNav).toBeVisible();
-  await expectConnectDestinationGroup(navigation);
-  await expect(productNav.getByRole('link', { name: /^Conversations$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Agents$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Personas$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Memory$/i })).toBeVisible();
-  await expect(productNav.getByRole('link', { name: /^Documents$/i })).toBeVisible();
-  await expectExpandedDestinationTiles(productNav);
-  await expectDestinationPresentation(productNav);
-  await expect
-    .poll(async () =>
-      productNav
-        .locator('a .product-current-marker')
-        .evaluateAll(
-          (markers) =>
-            markers.filter((marker) => getComputedStyle(marker).display !== 'none').length,
-        ),
-    )
-    .toBe(1);
-  await expect(recentNav).toBeVisible();
-  await expect(recentNav.locator('.conversation-link').first()).toBeVisible();
+  await waitForMobileDrawer(page, 'open');
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+  await expect(mainNavigation(page)).toBeVisible();
+  await expectSidebarDestinations(page);
+  await expect(page.locator('#primary-navigation a.nav-link[aria-current="page"]')).toHaveCount(1);
+  await expect(newChatButton(page)).toBeVisible();
+  await expect(recentChatLinks(page).first()).toBeVisible();
 });
 
 test('keeps the sidebar viewport-stable while long conversation content scrolls', async ({
@@ -1491,113 +1019,45 @@ test('keeps the sidebar viewport-stable while long conversation content scrolls'
     'Viewport-stable sidebar coverage runs on desktop and tablet projects.',
   );
   await page.goto('/conversation/welcome?fixture=long-sidebar');
-  const navigation = page.locator('#primary-navigation');
-  if (testInfo.project.name === 'tablet') {
-    await expect(navigation.getByRole('button', { name: 'Conversation library' })).toHaveCount(1);
-    await navigation.getByRole('button', { name: 'Conversation library' }).click();
-    await expect(page.getByRole('dialog', { name: /conversation library/i })).toBeVisible();
-  }
-  const recentNav =
-    testInfo.project.name === 'tablet'
-      ? page.locator('.conversation-library-context .conversation-nav')
-      : navigation.locator('.conversation-nav');
-  const mainContent = page.locator('#main-content');
-  await expect(recentNav.locator('.conversation-link')).toHaveCount(48);
+  await expect(recentChatLinks(page)).toHaveCount(5);
   await expect(page.getByText('Long conversation fixture message 79.')).toBeVisible();
 
-  const recentSelector =
-    testInfo.project.name === 'tablet'
-      ? '.conversation-library-context .conversation-nav'
-      : '.conversation-nav';
-  const beforeScroll = await page.evaluate((selector) => {
-    const sidebar = document.querySelector<HTMLElement>('#primary-navigation');
-    const main = document.querySelector<HTMLElement>('#main-content');
-    const recent = document.querySelector<HTMLElement>(selector);
-    const rect = (selector: string): { top: number; bottom: number; height: number } => {
-      const element = document.querySelector<HTMLElement>(selector);
-      const bounds = element?.getBoundingClientRect();
-      return { top: bounds?.top ?? 0, bottom: bounds?.bottom ?? 0, height: bounds?.height ?? 0 };
-    };
-    const sidebarScrollableDescendants = sidebar
-      ? [sidebar, ...Array.from(sidebar.querySelectorAll<HTMLElement>('*'))]
-          .filter((element) => ['auto', 'scroll'].includes(getComputedStyle(element).overflowY))
-          .map((element) => element.className || element.tagName.toLowerCase())
-      : [];
-    return {
-      viewportHeight: window.innerHeight,
-      documentScrollHeight: document.documentElement.scrollHeight,
-      bodyScrollHeight: document.body.scrollHeight,
-      sidebar: rect('#primary-navigation'),
-      sidebarTop: rect('.sidebar-top'),
-      productNav: rect('.product-nav'),
-      sidebarBottom: rect('.sidebar-bottom'),
-      mainClientHeight: main?.clientHeight ?? 0,
-      mainScrollHeight: main?.scrollHeight ?? 0,
-      recentClientHeight: recent?.clientHeight ?? 0,
-      recentScrollHeight: recent?.scrollHeight ?? 0,
-      recentOverflowY: recent ? getComputedStyle(recent).overflowY : 'visible',
-      sidebarScrollableDescendants,
-    };
-  }, recentSelector);
+  const measure = () =>
+    page.evaluate(() => {
+      const rect = (selector: string): { top: number; bottom: number; height: number } => {
+        const bounds = document.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
+        return { top: bounds?.top ?? 0, bottom: bounds?.bottom ?? 0, height: bounds?.height ?? 0 };
+      };
+      return {
+        viewportHeight: window.innerHeight,
+        scrollY: window.scrollY,
+        documentScrollHeight: document.documentElement.scrollHeight,
+        sidebar: rect('#primary-navigation'),
+        brand: rect('#primary-navigation .brand-row'),
+        destinations: rect('#primary-navigation ul.nav-list'),
+        foot: rect('#primary-navigation .side-foot'),
+      };
+    });
 
+  const beforeScroll = await measure();
   expect(beforeScroll.sidebar.top).toBeGreaterThanOrEqual(-1);
   expect(beforeScroll.sidebar.bottom).toBeLessThanOrEqual(beforeScroll.viewportHeight + 1);
   expect(beforeScroll.sidebar.height).toBeLessThanOrEqual(beforeScroll.viewportHeight + 1);
-  expect(beforeScroll.documentScrollHeight).toBeLessThanOrEqual(beforeScroll.viewportHeight + 1);
-  expect(beforeScroll.bodyScrollHeight).toBeLessThanOrEqual(beforeScroll.viewportHeight + 1);
-  expect(beforeScroll.mainScrollHeight).toBeGreaterThan(beforeScroll.mainClientHeight);
-  expect(beforeScroll.recentScrollHeight).toBeGreaterThan(beforeScroll.recentClientHeight);
-  if (testInfo.project.name === 'desktop') {
-    expect(beforeScroll.recentOverflowY).toBe('visible');
-    expect(beforeScroll.sidebarScrollableDescendants).toEqual(['sidebar-scroll-region']);
-  } else {
-    expect(['auto', 'scroll']).toContain(beforeScroll.recentOverflowY);
-    expect(beforeScroll.sidebarScrollableDescendants).toContain('sidebar-scroll-region');
-  }
+  // The page (not the sidebar) owns the long conversation's scroll.
+  expect(beforeScroll.documentScrollHeight).toBeGreaterThan(beforeScroll.viewportHeight);
 
-  await mainContent.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  const recentScrollTarget = testInfo.project.name === 'desktop'
-    ? navigation.locator('.sidebar-scroll-region')
-    : recentNav;
-  await recentScrollTarget.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  const afterScroll = await page.evaluate((selector) => {
-    const main = document.querySelector<HTMLElement>('#main-content');
-    const recent = document.querySelector<HTMLElement>(selector);
-    const bounds = (selector: string): { top: number; bottom: number } => {
-      const rect = document.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
-      return { top: rect?.top ?? 0, bottom: rect?.bottom ?? 0 };
-    };
-    return {
-      mainScrollTop: main?.scrollTop ?? 0,
-      recentScrollTop: recent?.scrollTop ?? 0,
-      sidebarScrollTop: document.querySelector<HTMLElement>('.sidebar-scroll-region')?.scrollTop ?? 0,
-      sidebarTop: bounds('.sidebar-top'),
-      productNav: bounds('.product-nav'),
-      sidebarBottom: bounds('.sidebar-bottom'),
-    };
-  }, recentSelector);
-
-  expect(afterScroll.mainScrollTop).toBeGreaterThan(0);
-  expect(
-    testInfo.project.name === 'desktop'
-      ? afterScroll.sidebarScrollTop
-      : afterScroll.recentScrollTop,
-  ).toBeGreaterThan(0);
-  expect(afterScroll.sidebarTop.top).toBeCloseTo(beforeScroll.sidebarTop.top, 0);
-  expect(afterScroll.sidebarTop.bottom).toBeCloseTo(beforeScroll.sidebarTop.bottom, 0);
-  if (testInfo.project.name === 'tablet') {
-    expect(afterScroll.productNav.top).toBeCloseTo(beforeScroll.productNav.top, 0);
-    expect(afterScroll.productNav.bottom).toBeCloseTo(beforeScroll.productNav.bottom, 0);
-  }
-  expect(afterScroll.sidebarBottom.top).toBeCloseTo(beforeScroll.sidebarBottom.top, 0);
-  expect(afterScroll.sidebarBottom.bottom).toBeCloseTo(beforeScroll.sidebarBottom.bottom, 0);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const afterScroll = await measure();
+  expect(afterScroll.sidebar.top).toBeCloseTo(beforeScroll.sidebar.top, 0);
+  expect(afterScroll.brand.top).toBeCloseTo(beforeScroll.brand.top, 0);
+  expect(afterScroll.destinations.top).toBeCloseTo(beforeScroll.destinations.top, 0);
+  expect(afterScroll.destinations.bottom).toBeCloseTo(beforeScroll.destinations.bottom, 0);
+  expect(afterScroll.foot.top).toBeCloseTo(beforeScroll.foot.top, 0);
+  expect(afterScroll.foot.bottom).toBeCloseTo(beforeScroll.foot.bottom, 0);
 });
 
-test('scrolls the desktop main canvas when the pointer is over conversation content', async ({
+test('scrolls the desktop page when the pointer is over conversation content', async ({
   page,
 }, testInfo) => {
   test.skip(
@@ -1612,6 +1072,8 @@ test('scrolls the desktop main canvas when the pointer is over conversation cont
   await expect(conversation).toBeVisible();
   await expect(page.getByText('Long conversation fixture message 79.')).toBeVisible();
 
+  // The redesigned shell lets the document scroll; neither main, the conversation nor the
+  // transcript is a nested scroll container on desktop.
   const ownersBeforeWheel = await page.evaluate(() => {
     const candidates = [
       document.querySelector<HTMLElement>('#main-content'),
@@ -1627,42 +1089,31 @@ test('scrolls the desktop main canvas when the pointer is over conversation cont
       )
       .map((element) => element.id || element.className);
   });
-  expect(ownersBeforeWheel).toEqual(['main-content']);
-  await expect(mainContent).toHaveCSS('overflow-y', 'auto');
+  expect(ownersBeforeWheel).toEqual([]);
   await expect(transcript).not.toHaveCSS('overflow-y', 'auto');
   await expect(transcript).not.toHaveCSS('overflow-y', 'scroll');
   await expect(composer).toHaveCSS('position', 'sticky');
 
   await transcript.hover({ position: { x: 12, y: 120 } });
   await page.mouse.wheel(0, 900);
-  await expect
-    .poll(async () => mainContent.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await expect.poll(async () => transcript.evaluate((element) => element.scrollTop)).toBe(0);
 
-  await mainContent.evaluate((element) => {
-    element.scrollTop = 0;
-  });
+  await page.evaluate(() => window.scrollTo(0, 0));
   await mainContent.focus();
   await expect(mainContent).toBeFocused();
   await page.keyboard.press('PageDown');
-  await expect
-    .poll(async () => mainContent.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await expect.poll(async () => transcript.evaluate((element) => element.scrollTop)).toBe(0);
 
   const afterWheel = await page.evaluate(() => {
-    const main = document.querySelector<HTMLElement>('#main-content');
-    const composerElement = document.querySelector<HTMLElement>('form.composer-wrap');
-    const bounds = composerElement?.getBoundingClientRect();
+    const bounds = document.querySelector<HTMLElement>('form.composer-wrap')?.getBoundingClientRect();
     return {
-      mainScrollTop: main?.scrollTop ?? 0,
       composerTop: bounds?.top ?? 0,
       composerBottom: bounds?.bottom ?? 0,
       viewportHeight: window.innerHeight,
     };
   });
-  expect(afterWheel.mainScrollTop).toBeGreaterThan(0);
   expect(afterWheel.composerTop).toBeGreaterThanOrEqual(-1);
   expect(afterWheel.composerBottom).toBeLessThanOrEqual(afterWheel.viewportHeight + 1);
   await expect(page.getByRole('textbox', { name: 'Message Aura' })).toBeVisible();
@@ -1767,10 +1218,8 @@ test('selects a recent conversation in one click from agent and persona routes',
 }, testInfo) => {
   for (const route of ['/agents', '/personas']) {
     await page.goto(route);
-    await navigateToConversationContext(page, testInfo);
-    const recentConversation = page
-      .locator('.conversation-link:visible')
-      .filter({ hasText: 'A thoughtful beginning' });
+    await openRecentChats(page, testInfo);
+    const recentConversation = recentChatLinks(page).filter({ hasText: 'A thoughtful beginning' });
     await expect(recentConversation).toBeVisible();
     await recentConversation.click();
     await expect(page).toHaveURL(/\/conversation\/welcome$/);
@@ -1782,28 +1231,28 @@ test('keeps selection order stable and promotes only after an accepted message',
   page,
 }, testInfo) => {
   await page.goto('/conversation?fixture=ordering');
-  await openConversationLibrary(page, testInfo);
 
   async function recentTitles(): Promise<string[]> {
-    await openConversationLibrary(page, testInfo);
-    const persistedLinks = page.locator(
-      '.conversation-link:visible[href*="/conversation/first"], .conversation-link:visible[href*="/conversation/second"]',
+    await openRecentChats(page, testInfo);
+    const persistedLinks = recentChatLinks(page).and(
+      page.locator('[href*="/conversation/first"], [href*="/conversation/second"]'),
     );
     await expect(persistedLinks).toHaveCount(2);
-    return persistedLinks.locator('.label').allTextContents();
+    return persistedLinks.locator('.recent-title').allTextContents();
   }
 
   const initialOrder = await recentTitles();
   expect(initialOrder).toEqual(['Second topic', 'First topic']);
 
-  await page.locator('.conversation-link:visible').filter({ hasText: 'Second topic' }).click();
+  await recentChatLinks(page).filter({ hasText: 'Second topic' }).click();
   await expect(page).toHaveURL(/\/conversation\/second$/);
   await expect(page.getByRole('heading', { name: 'Second topic' })).toBeVisible();
   expect(await recentTitles()).toEqual(initialOrder);
 
-  await page.locator('.conversation-link:visible').filter({ hasText: 'First topic' }).click();
+  await recentChatLinks(page).filter({ hasText: 'First topic' }).click();
   await expect(page).toHaveURL(/\/conversation\/first$/);
   await expect(page.getByRole('heading', { name: 'First topic' })).toBeVisible();
+  if (testInfo.project.name === 'mobile') await waitForMobileDrawer(page, 'closed');
   const composer = page.getByRole('textbox', { name: 'Message Aura' });
   await composer.fill('Accepted activity advances this conversation.');
   await page.getByRole('button', { name: 'Send' }).click();
@@ -1818,18 +1267,14 @@ test('supports direct conversation links, reload, and browser history', async ({
   await expect(page.getByRole('heading', { name: 'A thoughtful beginning' })).toBeVisible();
   if (testInfo.project.name === 'mobile')
     await mobileNavigationTrigger(page).click();
-  await expect(
-    page.locator('.product-nav').getByRole('link', { name: /^Conversations$/i }),
-  ).toHaveAttribute('aria-current', 'page');
+  await expect(destinationLink(page, 'Chats')).toHaveAttribute('aria-current', 'page');
 
   await page.reload();
   await expect(page).toHaveURL(/\/conversation\/welcome$/);
   await expect(page.getByRole('heading', { name: 'A thoughtful beginning' })).toBeVisible();
-  if (testInfo.project.name === 'mobile')
-    await mobileNavigationTrigger(page).click();
 
   await page.goto('/agents');
-  await expect(page.getByRole('heading', { name: /agents/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assistants', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/conversation\/welcome$/);
   await page.goForward();
@@ -1841,7 +1286,7 @@ test('starts a new conversation from configuration routes', async ({ page }, tes
     await page.goto(route);
     if (testInfo.project.name === 'mobile')
     await mobileNavigationTrigger(page).click();
-    await page.getByRole('button', { name: /new conversation/i }).click();
+    await newChatButton(page).click();
     if (testInfo.project.name === 'mobile') await waitForMobileDrawer(page, 'closed');
     await expect(page).toHaveURL(/\/conversation$/);
     await expect(page.getByRole('textbox', { name: 'Message Aura' })).toBeVisible();
@@ -1854,7 +1299,7 @@ test('replaces a new conversation URL with its persisted identifier after accept
   await page.goto('/agents');
   if (testInfo.project.name === 'mobile')
     await mobileNavigationTrigger(page).click();
-  await page.getByRole('button', { name: /new conversation/i }).click();
+  await newChatButton(page).click();
   if (testInfo.project.name === 'mobile') await waitForMobileDrawer(page, 'closed');
   await waitForConversationReady(page);
   const composer = page.getByRole('textbox', { name: 'Message Aura' });
@@ -1866,7 +1311,7 @@ test('replaces a new conversation URL with its persisted identifier after accept
   );
 });
 
-test('keeps the conversation destination active on detail routes and usable in collapsed/mobile navigation', async ({
+test('keeps the Chats destination active on detail routes and usable in the mobile drawer', async ({
   page,
 }, testInfo) => {
   test.skip(
@@ -1874,31 +1319,22 @@ test('keeps the conversation destination active on detail routes and usable in c
     'Detail-route navigation coverage runs on desktop and mobile projects.',
   );
   await page.goto('/conversation/welcome');
-  const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
   if (testInfo.project.name === 'mobile')
     await mobileNavigationTrigger(page).click();
-  const conversationsLink = navigation
-    .locator('.product-nav')
-    .getByRole('link', { name: /^Conversations$/i });
-  await expect(conversationsLink).toHaveAttribute('aria-current', 'page');
+  const chatsLink = destinationLink(page, 'Chats');
+  await expect(chatsLink).toHaveAttribute('aria-current', 'page');
 
   if (testInfo.project.name === 'desktop') {
-    await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
-    await expect(conversationsLink).toBeVisible();
-    await expect(conversationsLink).toHaveAttribute('title', 'Conversations');
-    await conversationsLink.click();
+    await chatsLink.click();
     await expect(page).toHaveURL(/\/conversation$/);
     return;
   }
 
   await page.goto('/agents');
-    await mobileNavigationTrigger(page).click();
-  const mobileConversationsLink = page
-    .getByRole('navigation', { name: 'Primary navigation' })
-    .locator('.product-nav')
-    .getByRole('link', { name: /^Conversations$/i });
-  await expect(mobileConversationsLink).toBeVisible();
-  await mobileConversationsLink.click();
+  await mobileNavigationTrigger(page).click();
+  const mobileChatsLink = destinationLink(page, 'Chats');
+  await expect(mobileChatsLink).toBeVisible();
+  await mobileChatsLink.click();
   await expect(page).toHaveURL(/\/conversation$/);
 });
 
@@ -1955,10 +1391,8 @@ test('keeps the latest routed conversation selected while a prior draft acceptan
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page).toHaveURL(/\/conversation\/welcome\?fixture=deferred-create$/);
-  await openConversationLibrary(page, testInfo);
-  const welcomeLink = page
-    .locator('.conversation-link')
-    .filter({ hasText: 'A thoughtful beginning' });
+  await openRecentChats(page, testInfo);
+  const welcomeLink = recentChatLinks(page).filter({ hasText: 'A thoughtful beginning' });
   await page.evaluate(() => fetch('/api/v1/test/release?conversation=create'));
   await expect
     .poll(async () =>
@@ -1974,15 +1408,15 @@ test('keeps the latest routed conversation selected while a prior draft acceptan
   }
   await expect(welcomeLink).toHaveAttribute('title', 'A thoughtful beginning');
   await expect(page).toHaveURL(/\/conversation\/welcome\?fixture=deferred-create$/);
-  await expect(page.locator('.conversation-link[href="/conversation/created-1"]')).toBeVisible();
+  await expect(recentChatLinks(page).and(page.locator('[href="/conversation/created-1"]'))).toBeVisible();
 });
 
 test('keeps a new conversation out of the library until its first accepted message', async ({
   page,
 }, testInfo) => {
   await page.goto('/conversation');
-  await openConversationLibrary(page, testInfo);
-  await page.getByRole('button', { name: /new conversation/i }).click();
+  await openRecentChats(page, testInfo);
+  await newChatButton(page).click();
   if (testInfo.project.name === 'mobile') await waitForMobileDrawer(page, 'closed');
   const composer = page.getByRole('textbox', { name: 'Message Aura' });
   await composer.fill('Persist this routed draft.');
@@ -1991,17 +1425,15 @@ test('keeps a new conversation out of the library until its first accepted messa
   // it must preserve the text and must not create a second hidden library row.
   if (testInfo.project.name === 'mobile')
     await mobileNavigationTrigger(page).click();
-  await page.getByRole('button', { name: /new conversation/i }).click();
+  await newChatButton(page).click();
   if (testInfo.project.name === 'mobile') await waitForMobileDrawer(page, 'closed');
   await expect(composer).toHaveValue('Persist this routed draft.');
-  await expect(
-    page.locator('.conversation-link').filter({ hasText: 'New conversation' }),
-  ).toHaveCount(0);
+  await expect(recentChatLinks(page).filter({ hasText: 'New conversation' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page).toHaveURL(/\/conversation\/created-1$/);
-  await openConversationLibrary(page, testInfo);
-  const durableRows = page.locator('.conversation-link[href="/conversation/created-1"]');
+  await openRecentChats(page, testInfo);
+  const durableRows = recentChatLinks(page).and(page.locator('[href="/conversation/created-1"]'));
   await expect(durableRows).toHaveCount(1);
   await page.reload();
   await expect(page).toHaveURL(/\/conversation\/created-1$/);
@@ -2018,7 +1450,7 @@ test('keeps a rejected first send in the local draft and outside the library', a
   await page.goto('/conversation?fixture=rejected-create');
   if (testInfo.project.name === 'mobile')
     await mobileNavigationTrigger(page).click();
-  await page.getByRole('button', { name: /new conversation/i }).click();
+  await newChatButton(page).click();
   if (testInfo.project.name === 'mobile') await waitForMobileDrawer(page, 'closed');
   const composer = page.getByRole('textbox', { name: 'Message Aura' });
   await composer.fill('Keep this after the rejected first send.');
@@ -2033,10 +1465,8 @@ test('keeps a rejected first send in the local draft and outside the library', a
     /temporarily unavailable|could not complete|try again/i,
   );
   await expect(composer).toHaveValue('Keep this after the rejected first send.');
-  await expect(
-    page.locator('.conversation-link').filter({ hasText: 'New conversation' }),
-  ).toHaveCount(0);
-  await expect(page.locator('.conversation-link[href^="/conversation/draft-"]')).toHaveCount(0);
+  await expect(recentChatLinks(page).filter({ hasText: 'New conversation' })).toHaveCount(0);
+  await expect(page.locator('#primary-navigation a.recent-link[href^="/conversation/draft-"]')).toHaveCount(0);
 });
 
 test('preserves an unauthorized deep-link URL and surfaces the authentication state', async ({
@@ -2058,65 +1488,45 @@ test('preserves a failed deep-link URL and surfaces the service failure notice',
   await expect(page.getByText(/temporarily unavailable|could not load|try again/i)).toBeVisible();
 });
 
-test('marks only the exact routed destination and conversation link as current', async ({
+test('marks only the routed destination and conversation link as current', async ({
   page,
 }, testInfo) => {
-  const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
-  const product = (name: RegExp) => navigation.locator('.product-nav').getByRole('link', { name });
-  const recent = navigation.locator('.conversation-link');
+  const currentRecent = page.locator('#primary-navigation ul.recent a.recent-link[aria-current="page"]');
   const openMobileNavigation = async (): Promise<void> => {
     if (testInfo.project.name !== 'mobile') return;
     await mobileNavigationTrigger(page).click();
-    await expect(navigation).toHaveClass(/is-mobile-open/);
-    await page.waitForTimeout(220);
+    await waitForMobileDrawer(page, 'open');
+  };
+  const expectOnlyCurrent = async (label: SidebarDestination): Promise<void> => {
+    for (const destination of [...PRIMARY_DESTINATIONS, 'Settings'] as const) {
+      if (destination === label) await expect(destinationLink(page, destination)).toHaveAttribute('aria-current', 'page');
+      else await expect(destinationLink(page, destination)).not.toHaveAttribute('aria-current', 'page');
+    }
   };
 
-  await page.goto('/agents');
-  await openMobileNavigation();
-  await expect(product(/^Agents$/i)).toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Conversations$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Personas$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Memory$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(recent).toHaveCount(0);
-
-  await page.goto('/personas');
-  await openMobileNavigation();
-  await expect(product(/^Personas$/i)).toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Conversations$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Agents$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Memory$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(recent).toHaveCount(0);
-
-  await page.goto('/documents');
-  await openMobileNavigation();
-  await expect(product(/^Documents$/i)).toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Conversations$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Memory$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(recent).toHaveCount(0);
+  // Agents, Personalities and Memory are tabs of the Assistants hub; Files is a tab of Library.
+  for (const [route, destination] of [
+    ['/agents', 'Assistants'],
+    ['/personas', 'Assistants'],
+    ['/documents', 'Library'],
+    ['/memory', 'Assistants'],
+  ] as const) {
+    await page.goto(route);
+    await openMobileNavigation();
+    await expectOnlyCurrent(destination);
+    await expect(currentRecent).toHaveCount(0);
+  }
 
   await page.goto('/conversation');
   await openMobileNavigation();
-  await openConversationLibrary(page, testInfo);
-  await expect(product(/^Conversations$/i)).toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Agents$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Personas$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Memory$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.conversation-link[aria-current="page"]:visible')).toHaveCount(0);
-
-  await page.goto('/memory');
-  await openMobileNavigation();
-  await expect(product(/^Memory$/i)).toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Conversations$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Agents$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Personas$/i)).not.toHaveAttribute('aria-current', 'page');
-  await expect(recent).toHaveCount(0);
+  await expectOnlyCurrent('Chats');
+  await expect(currentRecent).toHaveCount(0);
 
   await page.goto('/conversation/welcome');
   await openMobileNavigation();
-  await expect(product(/^Conversations$/i)).toHaveAttribute('aria-current', 'page');
-  await expect(product(/^Memory$/i)).not.toHaveAttribute('aria-current', 'page');
-  await openConversationLibrary(page, testInfo);
-  await expect(page.locator('.conversation-link[aria-current="page"]:visible')).toHaveCount(1);
+  await expectOnlyCurrent('Chats');
+  await expect(currentRecent).toHaveCount(1);
+  await expect(currentRecent).toHaveAttribute('href', '/conversation/welcome');
 });
 
 test('recovers an invalid conversation route without discarding an unrelated draft', async ({
@@ -2125,7 +1535,7 @@ test('recovers an invalid conversation route without discarding an unrelated dra
   await page.goto('/agents');
   if (testInfo.project.name === 'mobile')
     await mobileNavigationTrigger(page).click();
-  await page.getByRole('button', { name: /new conversation/i }).click();
+  await newChatButton(page).click();
   if (testInfo.project.name === 'mobile') await waitForMobileDrawer(page, 'closed');
   const composer = page.getByRole('textbox', { name: 'Message Aura' });
   await composer.fill('Keep this unrelated draft.');
@@ -2605,36 +2015,10 @@ test('mobile navigation returns focus to its trigger', async ({ page }, testInfo
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/conversation');
   const trigger = mobileNavigationTrigger(page);
+  await expect(trigger).toHaveAccessibleName('Open menu');
   await trigger.click();
-  await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();
-  await page
-    .getByRole('navigation', { name: 'Primary navigation' })
-    .getByRole('button', { name: 'Close navigation' })
-    .click();
-  await expect(trigger).toBeFocused();
-});
-
-test('desktop collapse cannot create a collapsed mobile drawer', async ({ page }, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'desktop',
-    'Desktop-to-mobile collapse coverage runs once in the desktop project.',
-  );
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/conversation');
-  const navigation = page.locator('#primary-navigation');
-  await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
-  await expect(navigation).toHaveClass(/is-collapsed/);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  const trigger = mobileNavigationTrigger(page);
-  await trigger.click();
-  await expect(navigation).toHaveClass(/is-mobile-open/);
-  await expect(navigation).not.toHaveClass(/is-collapsed/);
-  await expect(navigation).toHaveCSS('flex-basis', '280px');
-  await expect(navigation.getByRole('button', { name: 'Close navigation' })).toBeVisible();
-  await expect(navigation.getByRole('button', { name: 'Expand navigation' })).toHaveCount(0);
-  await navigation.getByRole('button', { name: 'Close navigation' }).click();
-  await expect(navigation).not.toHaveClass(/is-mobile-open/);
+  await expect(mainNavigation(page)).toBeVisible();
+  await drawerCloseButton(page).click();
   await expect(trigger).toBeFocused();
 });
 
@@ -2644,20 +2028,21 @@ test('sidebar motion respects reduced-motion preferences', async ({ page }, test
     'Motion preference coverage runs once in the desktop project.',
   );
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // The drawer slide only exists in the phone layout.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/conversation');
-  const transitionDurations = await page.locator('#primary-navigation').evaluate((element) =>
+  const navigation = page.locator('#primary-navigation');
+  const transitionDurations = await navigation.evaluate((element) =>
     getComputedStyle(element)
       .transitionDuration.split(',')
       .map((duration) => Number.parseFloat(duration)),
   );
   expect(transitionDurations.every((duration) => duration <= 0.001)).toBe(true);
-  const navigation = page.locator('#primary-navigation');
-  await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
-  await expect(navigation.locator('.conversation-nav')).toHaveCount(0);
-  await navigation.getByRole('button', { name: 'Expand navigation' }).click();
-  await expect(navigation.locator('.conversation-nav')).toBeVisible();
-  await navigation.getByRole('button', { name: 'Preferences' }).click();
-  await expect(navigation.locator('aura-theme-select')).toBeVisible();
+  await mobileNavigationTrigger(page).click();
+  await waitForMobileDrawer(page, 'open');
+  await expect(mainNavigation(page)).toBeVisible();
+  await navigation.locator('button.account').click();
+  await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toBeVisible();
 });
 
 test('mobile navigation closes on Escape and restores focus', async ({ page }, testInfo) => {
@@ -2667,9 +2052,9 @@ test('mobile navigation closes on Escape and restores focus', async ({ page }, t
   const trigger = mobileNavigationTrigger(page);
   const navigation = page.locator('#primary-navigation');
   await trigger.click();
-  await expect(navigation).toHaveClass(/is-mobile-open/);
+  await expect(navigation).toHaveClass(/is-open/);
   await page.keyboard.press('Escape');
-  await expect(navigation).not.toHaveClass(/is-mobile-open/);
+  await expect(navigation).not.toHaveClass(/is-open/);
   await expect(trigger).toBeFocused();
 });
 
@@ -2688,12 +2073,14 @@ test('closed mobile navigation is hidden from assistive technology and open navi
   await expect(navigation).toHaveAttribute('inert', '');
   await expect(main).not.toHaveAttribute('inert', '');
   await trigger.click();
-  await expect(navigation).toHaveClass(/is-mobile-open/);
+  await expect(navigation).toHaveClass(/is-open/);
   await expect(navigation).not.toHaveAttribute('aria-hidden', 'true');
+  await expect(navigation).toHaveAttribute('role', 'dialog');
+  await expect(navigation).toHaveAttribute('aria-modal', 'true');
   await expect(main).toHaveAttribute('inert', '');
 
   await page.keyboard.press('Escape');
-  await expect(navigation).not.toHaveClass(/is-mobile-open/);
+  await expect(navigation).not.toHaveClass(/is-open/);
   await expect(navigation).toHaveAttribute('aria-hidden', 'true');
   await expect(main).not.toHaveAttribute('inert', '');
   await expect(trigger).toBeFocused();
@@ -2707,7 +2094,7 @@ test('open mobile navigation isolates header and main controls while the scrim r
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/conversation');
   const trigger = mobileNavigationTrigger(page);
-  const header = page.locator('.mobile-header');
+  const header = page.locator('header.mobile-bar');
   const navigation = page.locator('#primary-navigation');
   const main = page.locator('#main-content');
   const scrim = page.locator('.scrim');
@@ -2716,14 +2103,12 @@ test('open mobile navigation isolates header and main controls while the scrim r
   await waitForMobileDrawer(page, 'open');
   await expect(scrim).toBeVisible();
   await expect(header).toHaveAttribute('inert', '');
-  await expect(header).toHaveAttribute('aria-hidden', 'true');
   await expect(main).toHaveAttribute('inert', '');
   await expect(navigation).not.toHaveAttribute('aria-hidden', 'true');
 
-  await scrim.click();
+  await scrim.click({ position: { x: 370, y: 400 } });
   await waitForMobileDrawer(page, 'closed');
   await expect(header).not.toHaveAttribute('inert', '');
-  await expect(header).not.toHaveAttribute('aria-hidden', 'true');
   await expect(main).not.toHaveAttribute('inert', '');
   await expect(trigger).toBeFocused();
 });
@@ -2737,9 +2122,9 @@ test('closed mobile navigation is hidden and unreachable by Tab', async ({ page 
   await page.goto('/conversation');
   const trigger = mobileNavigationTrigger(page);
   const navigation = page.locator('#primary-navigation');
-  await expect(navigation).not.toHaveClass(/is-mobile-open/);
+  await expect(navigation).not.toHaveClass(/is-open/);
   await expect(navigation).toHaveCSS('visibility', 'hidden');
-  await expect(navigation).toHaveCSS('pointer-events', 'none');
+  await expect(navigation).toHaveAttribute('inert', '');
   await trigger.focus();
   const focusableCount = await page
     .locator(
@@ -2754,7 +2139,7 @@ test('closed mobile navigation is hidden and unreachable by Tab', async ({ page 
   }
 });
 
-test('mobile conversation selection closes navigation and restores focus', async ({
+test('mobile conversation selection closes navigation and moves focus to the page', async ({
   page,
 }, testInfo) => {
   test.skip(
@@ -2766,27 +2151,26 @@ test('mobile conversation selection closes navigation and restores focus', async
   const trigger = mobileNavigationTrigger(page);
   const navigation = page.locator('#primary-navigation');
   await trigger.click();
-  await navigation
-    .locator('.conversation-link')
-    .filter({ hasText: 'A thoughtful beginning' })
-    .click();
-  await expect(navigation).not.toHaveClass(/is-mobile-open/);
-  await expect(trigger).toBeFocused();
+  await recentChatLinks(page).filter({ hasText: 'A thoughtful beginning' }).click();
+  await expect(page).toHaveURL(/\/conversation\/welcome$/);
+  await expect(navigation).not.toHaveClass(/is-open/);
+  // After a navigation the shell hands focus to the page, not back to the menu button.
+  await expect(page.locator('#main-content')).toBeFocused();
 });
 
-test('mobile new conversation closes navigation and restores focus', async ({ page }, testInfo) => {
+test('mobile new chat closes navigation and moves focus to the page', async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== 'mobile',
-    'Mobile new-conversation coverage uses the mobile project.',
+    'Mobile new-chat coverage uses the mobile project.',
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/conversation');
   const trigger = mobileNavigationTrigger(page);
   const navigation = page.locator('#primary-navigation');
   await trigger.click();
-  await navigation.locator('button.new-conversation').click();
-  await expect(navigation).not.toHaveClass(/is-mobile-open/);
-  await expect(trigger).toBeFocused();
+  await newChatButton(page).click();
+  await expect(navigation).not.toHaveClass(/is-open/);
+  await expect(page.locator('#main-content')).toBeFocused();
 });
 
 test('leaving mobile clears the modal drawer without a reload', async ({ page }, testInfo) => {
@@ -2799,11 +2183,13 @@ test('leaving mobile clears the modal drawer without a reload', async ({ page },
   const trigger = mobileNavigationTrigger(page);
   const navigation = page.locator('#primary-navigation');
   await trigger.click();
-  await expect(navigation).toHaveClass(/is-mobile-open/);
+  await expect(navigation).toHaveClass(/is-open/);
 
   await page.setViewportSize({ width: 1024, height: 768 });
-  await expect(navigation).not.toHaveClass(/is-mobile-open/);
-  await expect(page.getByRole('button', { name: 'Close navigation' })).toHaveCount(0);
+  await expect(navigation).not.toHaveClass(/is-open/);
+  await expect(page.getByRole('button', { name: 'Close menu' })).toHaveCount(0);
+  await expect(navigation).not.toHaveAttribute('role', 'dialog');
+  await expect(page.locator('#main-content')).not.toHaveAttribute('inert', '');
   await page.locator('#main-content').focus();
   await expect(page.locator('#main-content')).toBeFocused();
 });

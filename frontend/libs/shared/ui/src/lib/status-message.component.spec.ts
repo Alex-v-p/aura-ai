@@ -1,9 +1,17 @@
+import { Component } from '@angular/core';
 import { getTestBed, TestBed } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { StatusMessageComponent } from './status-message.component';
 
 getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
+
+@Component({
+  standalone: true,
+  imports: [StatusMessageComponent],
+  template: `<aura-status-message tone="success" title="Saved">Your changes are saved.</aura-status-message>`,
+})
+class StaticTitleHostComponent {}
 
 function render(inputs: Record<string, unknown>) {
   const fixture = TestBed.createComponent(StatusMessageComponent);
@@ -30,6 +38,14 @@ describe('StatusMessageComponent', () => {
     expect(fixture.componentInstance.resolvedIcon).toBe('triangle-alert');
     expect(el.querySelector('aura-icon svg')).not.toBeNull();
     expect(el.querySelector('strong')?.textContent).toContain('Calendar needs to reconnect');
+  });
+
+  it('does not turn a static title into a host tooltip', () => {
+    const fixture = TestBed.createComponent(StaticTitleHostComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('aura-status-message')?.hasAttribute('title')).toBe(false);
+    expect(el.querySelector('strong')?.textContent).toContain('Saved');
   });
 
   it('dismisses itself and emits', () => {

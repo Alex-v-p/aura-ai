@@ -23,18 +23,19 @@ def _migration() -> ModuleType:
     return module
 
 
-def test_migration_follows_workflow_repair_as_single_forward_head() -> None:
+def test_migration_follows_briefing_occurrences_as_single_forward_head() -> None:
     module = _migration()
     assert module.revision == "0035_conversation_pinned_at"
     assert len(module.revision) <= 32
-    assert module.down_revision == "0034_workflow_revision_updated"
+    # Numbering is not the chain: 0035 sits on top of 0036 (merged first).
+    assert module.down_revision == "0036_briefing_manual_occurrences"
     assert module.branch_labels is None
     assert module.depends_on is None
     siblings = [
         path.name
         for path in MIGRATION.parent.glob("*.py")
         if path != MIGRATION
-        and 'down_revision = "0034_workflow_revision_updated"' in path.read_text(encoding="utf-8")
+        and 'down_revision = "0036_briefing_manual_occurrences"' in path.read_text(encoding="utf-8")
     ]
     assert siblings == []
 

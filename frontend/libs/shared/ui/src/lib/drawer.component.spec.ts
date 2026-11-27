@@ -38,6 +38,7 @@ describe('DrawerComponent', () => {
     expect(aside.getAttribute('aria-labelledby')).toBe('d1');
     expect(aside.getAttribute('aria-describedby')).toBe('d1-description');
     expect(aside.style.width).toBe('420px');
+    expect(root.querySelector('aura-drawer')?.hasAttribute('title')).toBe(false);
     expect(root.querySelector('.drawer-footer button')?.textContent).toBe('Save');
     aside.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges();

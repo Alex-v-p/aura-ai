@@ -39,6 +39,9 @@ export function sanitizeReference(value: string | null | undefined): string {
   return text.length > 240 ? `${text.slice(0, 239)}…` : text;
 }
 
+/** Deterministic per-instance ids (stable across SSR and hydration, unlike Math.random). */
+let nextStatePanelId = 0;
+
 /**
  * Product-neutral empty, error, permission and recovery presentation.
  * `inline` is the banner look (tone surface, 20px icon); `centered` is the empty-state card
@@ -50,6 +53,8 @@ export function sanitizeReference(value: string | null | undefined): string {
   standalone: true,
   imports: [IconComponent, ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `title` is an input; keep a static title="…" from becoming a host tooltip.
+  host: { '[attr.title]': 'null' },
   template: `
     <section
       [class]="'state-panel tone-' + tone + ' layout-' + layout + ' border-' + border + (compact ? ' is-compact' : '')"
@@ -146,7 +151,7 @@ export class StatePanelComponent {
   @Input() headingLevel: 2 | 3 = 2;
   /** Sanitized support reference shown under a "Details" disclosure. Never a stack trace. */
   @Input() details = '';
-  @Input() headingId = `state-panel-${Math.random().toString(36).slice(2, 9)}`;
+  @Input() headingId = `state-panel-${nextStatePanelId++}`;
 
   readonly copyStatus = signal('');
 

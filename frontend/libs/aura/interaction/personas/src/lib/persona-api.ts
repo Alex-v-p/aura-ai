@@ -39,9 +39,11 @@ export class AuraPersonaApi implements PersonaApi {
 
   async listModels(): Promise<ReadonlyArray<PersonaModelOption>> {
     const result = await this.client.execute('listModels', emptyInput());
-    return result.models
+    const options = result.models
       .filter((model) => model.selectable && model.availability === 'available')
-      .map((model) => ({ id: model.id, displayName: model.displayName }));
+      .map((model) => ({ id: model.id, displayName: model.displayName, isDefault: model.id === result.defaultModelId }));
+    // The catalogue's default model comes first, so previews start on the model assistants use.
+    return [...options.filter((model) => model.isDefault), ...options.filter((model) => !model.isDefault)];
   }
 
   async listPersonas(): Promise<ReadonlyArray<PersonaProfile>> {

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4, uuid5
 
@@ -40,14 +40,11 @@ from aura_core.domains.artifacts.generated.public import (
 from aura_core.domains.artifacts.generated.public import (
     GeneratedArtifactStoredRevision as GeneratedArtifactRevision,
 )
+from aura_core.platform.clock import utc_now as _now
 from aura_core.platform.outbox.repository import SqlOutboxRepository
 from aura_core.platform.outbox.service import OutboxCommand
 
 CLEANUP_LEASE_SECONDS = 180
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _fingerprint(value: str | None) -> str:

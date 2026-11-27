@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import type {
   EvaluationArtifactPage,
   EvaluationCalibrationPage,
@@ -30,6 +30,8 @@ import type {
   RevokeEvaluationQualificationRequest,
 } from '@aura/observatory-api-client';
 import { blankInput, OBSERVATORY_GATEWAY, ObservatorySessionRequiredError, type ObservatoryGatewayPort } from '../../observatory-gateway';
+import { ObservatoryStore } from '../../observatory-store';
+import { ObsRefreshService } from '../../ui/obs-refresh';
 import {
   parseEvaluationArtifactPage, parseEvaluationCalibrationPage, parseEvaluationCasePage,
   parseEvaluationDataset, parseEvaluationDatasetPage, parseEvaluationDeletionAction,
@@ -107,6 +109,9 @@ export class EvaluationWorkspaceStore {
   });
   readonly hasData = computed(() => Object.values(this.data()).some((value) => value !== null));
   private generation = 0;
+  private casesController = new AbortController();
+  private casesGeneration = 0;
+  private clearEpoch = 0;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private requestController = new AbortController();
   private readonly actionKeys = new Map<string, string>();
@@ -203,18 +208,30 @@ export class EvaluationWorkspaceStore {
     }
   }
 
-  async loadCases(dataset: EvaluationDataset): Promise<void> {
-    const { generation, signal } = this.beginRequest();
+  /** Loads the case membership of one dataset version and selects it. Resolves true when the cases loaded. */
+  async loadCases(dataset: EvaluationDataset): Promise<boolean> {
+    // Own controller: loading a set's cases must not cancel a running load() (and vice versa);
+    // only a newer loadCases() or clear() supersedes it.
+    this.casesController.abort();
+    this.casesController = new AbortController();
+    const signal = this.casesController.signal;
+    const generation = ++this.casesGeneration;
+    const clearEpoch = this.clearEpoch;
+    const current = (): boolean => generation === this.casesGeneration && clearEpoch === this.clearEpoch && !signal.aborted;
     try {
       const response = await this.gateway.execute('listEvaluationCases', { ...blankInput('listEvaluationCases'), path: { dataset_id: dataset.datasetId, resource_version: dataset.datasetVersion }, query: { page_size: 100 } }, signal);
       const cases = this.requirePage(response, parseEvaluationCasePage, 'Evaluation case');
-      if (!this.current(generation, signal)) return;
+      if (!current()) return false;
       this.selectedDataset.set(dataset);
       this.data.update((value) => ({ ...value, cases }));
-    } catch { if (this.current(generation, signal)) this.notice.set('Dataset cases are unavailable. The dataset metadata is still shown.'); }
+      return true;
+    } catch {
+      if (current()) this.notice.set('Dataset cases are unavailable. The dataset metadata is still shown.');
+      return false;
+    }
   }
 
-  async inspectDataset(dataset: EvaluationDataset): Promise<void> { await this.loadCases(dataset); }
+  async inspectDataset(dataset: EvaluationDataset): Promise<boolean> { return this.loadCases(dataset); }
   selectSuite(suite: EvaluationSuite): void { this.selectedSuite.set(suite); }
   selectEvaluator(evaluator: EvaluationEvaluator): void { this.selectedEvaluator.set(evaluator); }
   setJobAdmissionBindings(bindings: JobAdmissionBindings | null): void { this.jobBindings.set(bindings); }
@@ -237,8 +254,9 @@ export class EvaluationWorkspaceStore {
     } catch { if (this.current(generation, signal)) this.notice.set('Result details are temporarily unavailable.'); }
   }
 
-  async createDataset(request: CreateEvaluationDatasetRequest): Promise<void> {
-    if (this.busyAction() === 'create-dataset') return;
+  /** Resolves true when the dataset was created. */
+  async createDataset(request: CreateEvaluationDatasetRequest): Promise<boolean> {
+    if (this.busyAction() === 'create-dataset') return false;
     this.busyAction.set('create-dataset');
     const key = this.actionKeys.get(`dataset:${request.datasetId}`) ?? uuid();
     this.actionKeys.set(`dataset:${request.datasetId}`, key);
@@ -246,13 +264,18 @@ export class EvaluationWorkspaceStore {
     try {
       const response = await this.gateway.execute('createEvaluationDataset', { ...blankInput('createEvaluationDataset'), headers: { 'X-Observatory-CSRF': '', 'Idempotency-Key': key }, body: request }, signal);
       const dataset = this.requirePage(response, parseEvaluationDataset, 'Evaluation dataset');
-      if (!this.current(generation, signal)) return;
+      if (!this.current(generation, signal)) return true;
       this.notice.set(`Dataset ${dataset.datasetId} ${dataset.datasetVersion} was created.`); this.busyAction.set(null); void this.load();
-    } catch (cause) { if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set('Dataset creation failed. Retry when the service is available.'); this.busyAction.set(null); } }
+      return true;
+    } catch (cause) {
+      if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set('Dataset creation failed. Retry when the service is available.'); this.busyAction.set(null); }
+      return false;
+    } finally { this.releaseBusy('create-dataset'); }
   }
 
-  async createSuite(request: CreateEvaluationSuiteRequest): Promise<void> {
-    if (this.busyAction() === 'create-suite') return;
+  /** Resolves true when the suite was created (it is then selected). */
+  async createSuite(request: CreateEvaluationSuiteRequest): Promise<boolean> {
+    if (this.busyAction() === 'create-suite') return false;
     this.busyAction.set('create-suite');
     const key = this.actionKeys.get(`suite:${request.suiteId}:${request.suiteVersion}`) ?? uuid();
     this.actionKeys.set(`suite:${request.suiteId}:${request.suiteVersion}`, key);
@@ -260,14 +283,19 @@ export class EvaluationWorkspaceStore {
     try {
       const response = await this.gateway.execute('createEvaluationSuite', { ...blankInput('createEvaluationSuite'), headers: { 'X-Observatory-CSRF': '', 'Idempotency-Key': key }, body: request }, signal);
       const suite = this.requirePage(response, parseEvaluationSuite, 'Evaluation suite');
-      if (!this.current(generation, signal)) return;
       this.selectedSuite.set(suite);
+      if (!this.current(generation, signal)) return true;
       this.notice.set(`Suite ${suite.suiteId} ${suite.suiteVersion} was created.`); this.busyAction.set(null); void this.load();
-    } catch (cause) { if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set('Suite creation failed. Retry when the service is available.'); this.busyAction.set(null); } }
+      return true;
+    } catch (cause) {
+      if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set('Suite creation failed. Retry when the service is available.'); this.busyAction.set(null); }
+      return false;
+    } finally { this.releaseBusy('create-suite'); }
   }
 
-  async submitReview(request: CreateEvaluationReviewRequest): Promise<void> {
-    if (this.busyAction() === 'review') return;
+  /** Resolves true when the review was recorded. */
+  async submitReview(request: CreateEvaluationReviewRequest): Promise<boolean> {
+    if (this.busyAction() === 'review') return false;
     this.busyAction.set('review');
     const key = this.actionKeys.get(`review:${request.reviewId}`) ?? uuid();
     this.actionKeys.set(`review:${request.reviewId}`, key);
@@ -275,9 +303,13 @@ export class EvaluationWorkspaceStore {
     try {
       const response = await this.gateway.execute('createEvaluationReview', { ...blankInput('createEvaluationReview'), headers: { 'X-Observatory-CSRF': '', 'Idempotency-Key': key }, body: request }, signal);
       const review = this.requirePage(response, parseEvaluationReview, 'Evaluation review');
-      if (!this.current(generation, signal)) return;
+      if (!this.current(generation, signal)) return true;
       this.notice.set(`Review ${review.reviewId} was recorded.`); this.busyAction.set(null); void this.load();
-    } catch (cause) { if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set('Review submission failed. Retry when the service is available.'); this.busyAction.set(null); } }
+      return true;
+    } catch (cause) {
+      if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set('Review submission failed. Retry when the service is available.'); this.busyAction.set(null); }
+      return false;
+    } finally { this.releaseBusy('review'); }
   }
 
   async qualifyJudge(request: QualifyEvaluationJudgeRequest): Promise<void> {
@@ -295,7 +327,7 @@ export class EvaluationWorkspaceStore {
       const message = 'Qualification failed. Retry when the service is available.';
       if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set(message); this.busyAction.set(null); }
       throw new Error(message);
-    }
+    } finally { this.releaseBusy('qualify'); }
   }
 
   async revokeQualification(qualificationId: string, request: RevokeEvaluationQualificationRequest): Promise<void> {
@@ -313,7 +345,7 @@ export class EvaluationWorkspaceStore {
       const message = 'Qualification revocation failed. Retry when the service is available.';
       if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set(message); this.busyAction.set(null); }
       throw new Error(message);
-    }
+    } finally { this.releaseBusy(`revoke:${qualificationId}`); }
   }
 
   async refreshResource(resourceType: EvaluationLiveEvent['resourceType']): Promise<void> {
@@ -483,12 +515,13 @@ export class EvaluationWorkspaceStore {
     finally { if (this.current(generation, signal)) this.busyAction.set(null); }
   }
 
-  async submitJob(): Promise<void> {
-    if (this.busyAction() === 'submit') return;
+  /** Resolves true when the job was queued. */
+  async submitJob(): Promise<boolean> {
+    if (this.busyAction() === 'submit') return false;
     const dataset = this.selectedDataset(); const suite = this.selectedSuite(); const evaluator = this.selectedEvaluator(); const bindings = this.jobBindings();
     const admissionReason = this.jobAdmissionReason();
-    if (admissionReason) { this.notice.set(admissionReason); return; }
-    if (!dataset || !suite || !evaluator || !bindings || !suite.components || !suite.limits) return;
+    if (admissionReason) { this.notice.set(admissionReason); return false; }
+    if (!dataset || !suite || !evaluator || !bindings || !suite.components || !suite.limits) return false;
     const caseIds = this.data().cases?.items.map((item) => item.caseId) ?? [];
     const { generation, signal } = this.beginRequest();
     const requestId = uuid(); const now = new Date(); const deadline = new Date(now.getTime() + 15 * 60_000).toISOString();
@@ -502,11 +535,40 @@ export class EvaluationWorkspaceStore {
         body: { requestId, requestVersion: '1.0', dataset: definition, suite: { id: suite.suiteId, version: suite.suiteVersion }, evaluator: { id: evaluator.evaluatorId, version: evaluator.evaluatorVersion }, captureClassification: 'metadata_only', deadlineAt: deadline, maxAttempts: bindings.limits.maxAttempts, createdAt: now.toISOString(), requestData: { executionKind: 'synthetic_end_to_end', requestVersion: '1.0', targetComponent: component, captureAuthorization: { captureClassification: 'metadata_only', authorizationPurpose: 'synthetic_benchmark', authorizationContext: 'controlled_evaluation', retentionMode: 'manual_only' }, provenance: { dataset: definition, suite: { id: suite.suiteId, version: suite.suiteVersion }, evaluators: [{ evaluatorId: evaluator.evaluatorId, evaluatorVersion: evaluator.evaluatorVersion, kind: evaluator.kind }], components: suite.components, model: bindings.model, deploymentRevision: bindings.deploymentRevision, reproducibility: bindings.reproducibility }, limits: { execution: bindings.limits, maxQueueTimeMs: 30_000, maxModelCalls: 0, maxArtifactOperations: 0 }, deadlineAt: deadline, caseIds, inputArtifactReferences: [] } },
       }, signal);
       const parsedJob = this.requirePage(job, parseEvaluationJob, 'Evaluation job');
-      if (!this.current(generation, signal)) return;
+      if (!this.current(generation, signal)) return true;
       this.activeJobId.set(parsedJob.jobId);
       this.upsertJob(parsedJob);
       this.notice.set(`Evaluation job ${parsedJob.jobId} was queued.`); this.busyAction.set(null); void this.load(); this.pollJob(parsedJob.jobId);
-    } catch (cause) { if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set('The evaluation job could not be submitted. Retry when the service is available.'); this.busyAction.set(null); } }
+      return true;
+    } catch {
+      // An action error, not a page-wide one: the loaded lists stay valid (state is left alone).
+      if (this.current(generation, signal)) { this.notice.set('The evaluation job could not be submitted. Retry when the service is available.'); this.busyAction.set(null); }
+      return false;
+    } finally { this.releaseBusy('submit'); }
+  }
+
+  /**
+   * "Run again" for a finished job: selects its suite, its dataset (loading the cases) and its
+   * evaluator, and binds the job's runner metadata, so the Run checks form opens prefilled.
+   * Resolves null when ready, or a plain reason when a definition is no longer in the loaded lists.
+   */
+  async prepareRerun(job: EvaluationJob): Promise<string | null> {
+    const data = this.data();
+    const suite = data.suites?.items.find((item) => item.suiteId === job.suite.resourceId && item.suiteVersion === job.suite.resourceVersion);
+    if (!suite) return 'The check suite this job used is no longer listed.';
+    const dataset = data.datasets?.items.find((item) => item.datasetId === suite.dataset.resourceId && item.datasetVersion === suite.dataset.resourceVersion);
+    if (!dataset) return 'The test question set this job used is no longer listed.';
+    const evaluatorRef = job.provenance.evaluators[0];
+    const evaluator = evaluatorRef
+      ? data.evaluators?.items.find((item) => item.evaluatorId === evaluatorRef.evaluatorId && item.evaluatorVersion === evaluatorRef.evaluatorVersion)
+      : undefined;
+    if (!evaluator) return 'The judge this job used is no longer listed.';
+    if (!(await this.inspectDataset(dataset))) return 'The questions of this set could not be loaded. Try again in a moment.';
+    this.selectSuite(suite);
+    this.selectEvaluator(evaluator);
+    const { model, deploymentRevision, reproducibility } = job.provenance;
+    this.setJobAdmissionBindings(suite.limits ? { model, deploymentRevision, reproducibility, limits: suite.limits } : null);
+    return null;
   }
 
   async cancelJob(job: EvaluationJob): Promise<void> {
@@ -524,7 +586,7 @@ export class EvaluationWorkspaceStore {
       const message = 'Cancellation failed. Retry when the service is available.';
       if (this.current(generation, signal)) { this.state.set(this.runtimeState(cause)); this.notice.set(message); this.busyAction.set(null); }
       throw new Error(message);
-    }
+    } finally { this.releaseBusy(`cancel:${job.jobId}`); }
   }
 
   async delete(scope: 'job' | 'dataset' | 'suite' | 'cutoff' | 'purge_all', resourceId?: string, cutoff?: string): Promise<void> {
@@ -566,7 +628,9 @@ export class EvaluationWorkspaceStore {
     else if (this.state() === 'disconnected') this.state.set(this.hasData() ? 'stale' : 'loading');
   }
 
-  clear(): void { this.requestController.abort(); this.generation += 1; this.liveRefreshEpoch += 1; this.deferredLiveRefreshes.clear(); this.queuedLiveRefreshes.clear(); if (this.liveRefreshTimer) clearTimeout(this.liveRefreshTimer); this.liveRefreshTimer = null; if (this.pollTimer) clearTimeout(this.pollTimer); this.pollTimer = null; this.data.set(emptyData()); this.selectedDataset.set(null); this.selectedSuite.set(null); this.selectedEvaluator.set(null); this.selectedResult.set(null); this.jobBindings.set(null); this.actionKeys.clear(); this.unavailableScopes.set([]); this.rejectedScopes.set([]); this.state.set('loading'); this.error.set(null); this.notice.set(null); this.busyAction.set(null); this.activeJobId.set(null); this.lastUpdatedAt.set(null); }
+  clear(): void { this.requestController.abort(); this.generation += 1; this.casesController.abort(); this.clearEpoch += 1; this.liveRefreshEpoch += 1; this.deferredLiveRefreshes.clear(); this.queuedLiveRefreshes.clear(); if (this.liveRefreshTimer) clearTimeout(this.liveRefreshTimer); this.liveRefreshTimer = null; if (this.pollTimer) clearTimeout(this.pollTimer); this.pollTimer = null; this.data.set(emptyData()); this.selectedDataset.set(null); this.selectedSuite.set(null); this.selectedEvaluator.set(null); this.selectedResult.set(null); this.jobBindings.set(null); this.actionKeys.clear(); this.unavailableScopes.set([]); this.rejectedScopes.set([]); this.state.set('loading'); this.error.set(null); this.notice.set(null); this.busyAction.set(null); this.activeJobId.set(null); this.lastUpdatedAt.set(null); }
+  /** An action superseded by a newer request (load, refresh) must not leave its busy marker behind. */
+  private releaseBusy(action: string): void { if (this.busyAction() === action) this.busyAction.set(null); }
   private hasRows(data: EvaluationWorkspaceData): boolean { return [data.datasets, data.suites, data.evaluators, data.jobs, data.results, data.artifacts, data.reviews, data.calibrations, data.qualifications, data.history].some((page) => Boolean(page && page.items.length > 0)); }
   private upsertJob(job: EvaluationJob): void {
     this.data.update((value) => {
@@ -613,3 +677,58 @@ export class EvaluationWorkspaceStore {
     }, 1200);
   }
 }
+
+/**
+ * Connects the shared EvaluationWorkspaceStore (provided once by the app) to the page that calls
+ * it. Run it in an injection context, e.g. a page constructor. It loads on entry, reloads on the
+ * header Refresh (ObsRefreshService, then settled()) and on live evaluation changes, mirrors the
+ * live-connection state, and clears the memory-only evaluation state when the owner session ends.
+ * After that clear the store stays in state 'unauthorized' (with its error) so pages can show
+ * "Your session ended"; signing in again reloads.
+ */
+export function connectEvaluationWorkspace(): EvaluationWorkspaceStore {
+  const store = inject(EvaluationWorkspaceStore);
+  const session = inject(ObservatoryStore);
+  const refresh = inject(ObsRefreshService);
+  let hadAuthenticatedSession = false;
+  let clearedForSessionLoss = false;
+  let lastAuthState = untracked(() => session.authState());
+  let lastEvaluationRevision = untracked(() => session.evaluationRevision());
+  let lastRefreshRevision = untracked(() => refresh.revision());
+  const reload = (): void => { void store.load().finally(() => refresh.settled()); };
+  reload();
+  effect(() => {
+    const refreshRevision = refresh.revision();
+    const authState = session.authState();
+    const unauthorized = store.state() === 'unauthorized';
+    const liveDisconnected = session.evaluationLiveDisconnected();
+    const revision = session.evaluationRevision();
+    untracked(() => {
+      if (refreshRevision !== lastRefreshRevision) { lastRefreshRevision = refreshRevision; reload(); }
+      const regained = authState === 'authenticated' && lastAuthState !== 'authenticated' && clearedForSessionLoss;
+      lastAuthState = authState;
+      if (authState === 'authenticated') hadAuthenticatedSession = true;
+      const sessionLost = unauthorized || (hadAuthenticatedSession && authState !== 'authenticated');
+      if (regained) {
+        clearedForSessionLoss = false;
+        reload();
+      } else if (sessionLost && !clearedForSessionLoss) {
+        // Clear once (memory-only data), then keep the unauthorized state visible.
+        clearedForSessionLoss = true;
+        const error = store.error();
+        store.clear();
+        store.state.set('unauthorized');
+        store.error.set(error ?? 'Your owner session ended.');
+      } else if (!sessionLost) clearedForSessionLoss = false;
+      if (authState === 'authenticated' && !sessionLost) store.setEvaluationLiveDisconnected(liveDisconnected);
+      if (revision > lastEvaluationRevision && authState === 'authenticated') {
+        lastEvaluationRevision = revision;
+        const change = session.evaluationChange();
+        if (change) void store.refreshResource(change.resourceType);
+        else void store.load();
+      } else if (revision > lastEvaluationRevision) lastEvaluationRevision = revision;
+    });
+  });
+  return store;
+}
+

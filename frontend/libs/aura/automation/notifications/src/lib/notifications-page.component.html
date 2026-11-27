@@ -1,8 +1,228 @@
-<section class="notifications-page" aria-labelledby="notifications-heading">
-  <header class="page-header"><div><p class="eyebrow">Activity · delivery updates</p><h1 id="notifications-heading" tabindex="-1">Notifications</h1><p class="lede">A lightweight inbox for updates that need your attention. Acknowledging a notification never changes its source.</p></div><span class="connection" [class.is-live]="store.connectionState() === 'live'" role="status"><span class="connection-dot" aria-hidden="true"></span>{{ store.connectionState() === 'live' ? 'Live' : store.connectionState() === 'connecting' ? 'Connecting…' : store.connectionState() === 'reconnecting' ? 'Reconnecting…' : store.connectionState() === 'unavailable' ? 'Live updates unavailable' : 'Live updates paused' }}</span></header>
-  @if (store.notice(); as notice) { <div class="notice" [class.is-error]="store.errorStatus() !== null" role="alert"><span>{{ notice }}</span>@if (store.connectionState() === 'unavailable') { <button class="quiet-button" type="button" (click)="store.retryConnection()">Retry live updates</button> } @else if (store.errorStatus() !== null && store.errorStatus() !== 401 && store.errorStatus() !== 403) { <button class="quiet-button" type="button" (click)="store.refresh()">Retry</button> }<button class="quiet-button" type="button" (click)="store.clearNotice()">Dismiss</button></div> }
-  @if (store.connectionState() === 'unavailable' && !store.notice()) { <div class="notice" role="status"><span>New delivery updates are paused. Existing notifications remain available.</span><button class="quiet-button" type="button" (click)="store.retryConnection()">Retry</button></div> }
-  <nav class="view-tabs" aria-label="Notification views"><button type="button" [class.is-active]="store.view() === 'unread'" [attr.aria-current]="store.view() === 'unread' ? 'page' : null" (click)="store.setView('unread')">Unread <span>{{ store.unreadCount() }}</span></button><button type="button" [class.is-active]="store.view() === 'history'" [attr.aria-current]="store.view() === 'history' ? 'page' : null" (click)="store.setView('history')">History <span>All delivery history</span></button></nav>
-  @if (store.loading() && store.collection().items.length === 0) { <p class="state" role="status">Loading notifications…</p> } @else if (store.loadedView() !== store.view()) { <div class="empty state" role="alert"><h2>{{ store.view() === 'unread' ? 'Unread notifications are unavailable' : 'Notification history is unavailable' }}</h2><p>We could not refresh this view. Your previous view is not being shown as a substitute.</p><button class="secondary-button" type="button" (click)="store.refresh()">Retry</button></div> } @else if (store.collection().items.length === 0) { <div class="empty state"><span class="empty-icon" aria-hidden="true">✓</span><h2>{{ store.view() === 'unread' ? 'All caught up' : 'No notification history' }}</h2><p>{{ store.view() === 'unread' ? 'When something needs your attention, its notification will appear here.' : 'Acknowledged delivery updates remain available here for reference.' }}</p></div> } @else { <ul class="notification-list" aria-label="Your notifications">@for (notification of store.collection().items; track notification.id) { <li class="notification-card" [class.is-unread]="!isAcknowledged(notification)"><button class="notification-main" [id]="'notification-' + notification.id" type="button" (click)="inspect(notification, $event)" [attr.aria-label]="'Open notification: ' + content(notification)"><span class="notification-marker" aria-hidden="true"></span><span class="notification-copy"><strong>{{ content(notification) }}</strong><small>Delivered {{ formatDate(notification.deliveredAt) }}</small></span><span class="notification-status">{{ isAcknowledged(notification) ? 'Acknowledged' : 'Unread' }}</span></button>@if (!isAcknowledged(notification)) { <button class="secondary-button" type="button" [disabled]="store.saving()" (click)="acknowledge(notification)">Acknowledge</button> }</li> }</ul>@if (store.collection().nextCursor) { <button class="load-more" type="button" [disabled]="store.loading()" (click)="store.loadMore()">{{ store.loading() ? 'Loading…' : 'Load older notifications' }}</button> } }
-  @if (selectedId()) { <div class="detail-backdrop" role="presentation" (click)="closeDetail()"><section class="detail-panel" role="dialog" aria-modal="true" cdkTrapFocus cdkTrapFocusAutoCapture aria-labelledby="notification-detail-heading" (click)="$event.stopPropagation()"><button class="close-button" type="button" aria-label="Close notification details" (click)="closeDetail()">×</button>@if (store.detailLoading()) { <div class="detail-state" role="status"><h2 id="notification-detail-heading">Loading notification…</h2><p>Aura is retrieving the authorized delivery detail.</p></div> } @else if (store.detailError(); as detailError) { <div class="detail-state" role="alert"><h2 id="notification-detail-heading">Notification details are unavailable</h2><p>{{ detailError }}</p><button class="secondary-button" type="button" (click)="retryDetail()">Retry details</button></div> } @else if (store.selected(); as notification) { @if (isWorkflow(notification)) { <p class="eyebrow">Workflow notification</p><h2 id="notification-detail-heading">{{ content(notification) }}</h2><p class="detail-time">Delivered {{ formatDate(notification.deliveredAt) }}</p><p class="detail-status" role="status">{{ isAcknowledged(notification) ? 'Acknowledged' : 'Unread' }}</p><section class="source-card workflow-source" aria-labelledby="source-heading"><h3 id="source-heading">Workflow step update</h3><p>This compact notification contains no workflow input, output, instruction, approval, or result content.</p><p class="detail-time">This update is recorded privately. Workflow details aren’t available in this version.</p></section><div class="detail-actions">@if (!isAcknowledged(notification)) { <button class="primary-button" type="button" [disabled]="store.saving()" (click)="acknowledge(notification)">{{ store.saving() ? 'Saving…' : 'Acknowledge' }}</button> }<a class="secondary-button deferred-action" [routerLink]="workflowRoute(notification)" aria-label="View workflow run">View workflow run</a></div> } @else if (briefingResult(notification); as briefing) { <p class="eyebrow">Briefing notification</p><h2 id="notification-detail-heading">{{ content(notification) }}</h2><p class="detail-time">Delivered {{ formatDate(notification.deliveredAt) }}</p><p class="detail-status" role="status">{{ isAcknowledged(notification) ? 'Acknowledged' : 'Unread' }}</p><section class="source-card" aria-labelledby="source-heading" [attr.data-destination]="briefing.destination"><h3 id="source-heading">Dedicated briefing result</h3><p>This notification points to a private briefing result. Open the dedicated result route to inspect the private briefing result.</p><p class="detail-time">Result reference is kept outside the notification content.</p></section><div class="detail-actions">@if (!isAcknowledged(notification)) { <button class="primary-button" type="button" [disabled]="store.saving()" (click)="acknowledge(notification)">{{ store.saving() ? 'Saving…' : 'Acknowledge' }}</button> }<a class="secondary-button deferred-action" [routerLink]="briefingRoute(notification)" aria-label="Open dedicated briefing result">Open briefing result</a></div> } @else { <p class="eyebrow">Reminder notification</p><h2 id="notification-detail-heading">{{ content(notification) }}</h2><p class="detail-time">Delivered {{ formatDate(notification.deliveredAt) }}</p><p class="detail-status" role="status">{{ isAcknowledged(notification) ? 'Acknowledged' : 'Unread' }}</p><section class="source-card" aria-labelledby="source-heading"><h3 id="source-heading">Source reminder</h3>@if (reminders.detailLoading()) { <p role="status">Loading the source reminder…</p> } @else if (reminders.detailError(); as sourceError) { <p class="source-error" role="alert">{{ sourceError }}</p><button class="secondary-button" type="button" (click)="retryDetail()">Retry source reminder</button> } @else if (reminders.selected(); as reminder) { <p>{{ reminder.content }}</p><p class="detail-time">Due {{ formatDate(reminder.dueAt) }} · {{ reminder.status }}</p> } @else { <p>The source reminder is not available in this authorized view.</p> } @if (!reminders.detailError() && reminders.notice(); as sourceNotice) { <p class="source-error" role="alert">{{ sourceNotice }}</p> }</section><div class="detail-actions">@if (!isAcknowledged(notification)) { <button class="primary-button" type="button" [disabled]="store.saving()" (click)="acknowledge(notification)">{{ store.saving() ? 'Saving…' : 'Acknowledge' }}</button> } @if (reminders.selected(); as reminder) { @if (reminder.status === 'scheduled' || reminder.status === 'fired') { <button class="secondary-button" type="button" [disabled]="reminders.saving()" (click)="completeReminder(notification)">{{ reminders.saving() ? 'Saving…' : 'Mark reminder complete' }}</button> } }<button class="secondary-button" type="button" (click)="openReminder(notification)">Open reminder</button></div> } } </section></div> }
-</section>
+<aura-page class="notifications-page">
+  <aura-page-header [title]="INBOX_TITLE" [description]="INBOX_DESCRIPTION" [tabs]="hub.tabs()" [tabsLabel]="INBOX_TABS_LABEL" headingId="notifications-heading">
+    <div class="mark-all">
+      <!-- aria-disabled (not disabled) so the button keeps focus when it turns off after a run. -->
+      <button auraButton variant="secondary" type="button" class="mark-all-button" [busy]="store.markAllRunning()" [attr.aria-disabled]="markAllDisabled() ? 'true' : null" (click)="markAllRead()">{{ markAllLabel() }}@if (!store.markAllRunning()) { <aura-badge kind="new" /> }</button>
+      <p class="sr-only" role="status" aria-live="polite">{{ markAllStatusText() }}</p>
+      @if (showMarkAllBar()) {
+        <div class="mark-all-bar" role="progressbar" aria-label="Marking updates as read" aria-valuemin="0" [attr.aria-valuemax]="store.markAllProgress()?.total" [attr.aria-valuenow]="store.markAllProgress()?.done"><span [style.width.%]="markAllPercent()"></span></div>
+      }
+    </div>
+  </aura-page-header>
+
+  @if (!detailOpen() && store.notice() && !forbidden() && (viewLoaded() || store.errorStatus() === 401 || store.connectionState() === 'unavailable')) {
+    <aura-status-message [tone]="store.errorStatus() !== null ? 'danger' : 'warning'" live="assertive">
+      <span>{{ store.notice() }}</span>
+      <span class="notice-actions">
+        @if (store.connectionState() === 'unavailable') { <button auraButton size="sm" type="button" (click)="store.retryConnection()">Retry live updates</button> }
+        @else if (store.errorStatus() !== null && store.errorStatus() !== 401 && store.errorStatus() !== 403) { <button auraButton size="sm" type="button" (click)="store.refresh()">Try again</button> }
+        <button auraButton size="sm" variant="ghost" type="button" (click)="store.clearNotice()">Dismiss</button>
+      </span>
+    </aura-status-message>
+  } @else if (!detailOpen() && store.connectionState() === 'unavailable' && !store.notice()) {
+    <aura-status-message tone="warning" live="polite">
+      <span>New updates are paused. The updates you already have are still here.</span>
+      <span class="notice-actions"><button auraButton size="sm" type="button" (click)="store.retryConnection()">Retry live updates</button></span>
+    </aura-status-message>
+  }
+
+  @if (!detailOpen() && markAllPartial()) {
+    <ng-container [ngTemplateOutlet]="markAllPartialBanner"></ng-container>
+  }
+  <ng-template #markAllPartialBanner>
+    <aura-status-message tone="danger" title="Some updates couldn't be marked as read" live="assertive" class="mark-all-partial">
+      <span>{{ markAllPartialText() }}</span>
+      <span class="notice-actions"><button auraButton size="sm" type="button" [attr.aria-disabled]="store.markAllRunning() ? 'true' : null" (click)="markAllRead()">Try again</button><button auraButton size="sm" variant="ghost" type="button" (click)="store.clearMarkAllResult()">Dismiss</button></span>
+    </aura-status-message>
+  </ng-template>
+
+  @if (!forbidden()) {
+    <div class="toolbar">
+      <div class="chips" role="group" aria-label="Show updates">
+        <button auraChip [selected]="store.view() === 'unread'" (click)="showUnread()">Unread @if (unreadCount(); as count) { <span class="num">{{ count }}</span> } @else if (unreadCount() === null) { <span class="num" aria-hidden="true">–</span> }</button>
+        <button auraChip [selected]="store.view() === 'history'" (click)="showAll()">All</button>
+      </div>
+      <span class="hint">{{ store.view() === 'unread' ? 'Opening an update marks it as read; it leaves Unread when you close it' : 'Newest first' }}</span>
+    </div>
+  }
+
+  <section class="updates" aria-label="Updates">
+    @if (forbidden()) {
+      <aura-no-permission action="see these updates" message="Your account doesn't have access to them." />
+    } @else if (store.loading() && (!viewLoaded() || visibleItems().length === 0)) {
+      <aura-loading-state skeleton="row" [count]="4" label="Loading updates…" />
+    } @else if (!viewLoaded()) {
+      <aura-status-message tone="danger" live="assertive" [title]="store.view() === 'unread' ? 'Unread updates are unavailable' : 'Updates are unavailable'">
+        <span>{{ store.view() === 'unread' ? "We couldn't load them just now. Older results aren't shown in their place." : "We couldn't load your updates just now." }}</span>
+        <span class="notice-actions"><button auraButton size="sm" type="button" (click)="store.refresh()">Try again</button></span>
+      </aura-status-message>
+    } @else if (visibleItems().length === 0) {
+      @if (store.view() === 'unread') {
+        <aura-empty-state icon="circle-check" title="You're all caught up" message="Reminders, briefings and workflow news show up here when they arrive.">
+          <button auraButton variant="ghost" size="sm" type="button" (click)="showAll()">See all updates</button>
+        </aura-empty-state>
+      } @else {
+        <aura-empty-state icon="inbox" title="No updates yet" message="When a reminder is due, a briefing is ready or a workflow finishes a step, you'll see it here." />
+      }
+    } @else {
+      @for (group of groups(); track group.label) {
+        <h2 class="day">{{ group.label }}</h2>
+        <ul class="list" [attr.aria-label]="(store.view() === 'unread' ? 'Unread ' : 'Updates ') + group.label.toLowerCase()">
+          @for (notification of group.items; track notification.id) {
+            <li class="row" [class.is-read]="isAcknowledged(notification)" [class.is-selected]="selectedId() === notification.id">
+              <div class="row-main">
+                @if (isAcknowledged(notification)) { <span class="dot-gap" aria-hidden="true"></span> } @else { <span class="dot" aria-hidden="true"></span> }
+                <span class="type-icon" [attr.data-kind]="kind(notification)" aria-hidden="true"><aura-icon [name]="kindIcon(notification)" [size]="18" /></span>
+                <a class="row-link" [id]="rowId(notification)" [routerLink]="['/notifications', notification.id]" [state]="rowState(notification)">
+                  <span class="sr-only">{{ isAcknowledged(notification) ? 'Read. ' : 'Unread. ' }}</span>
+                  <span class="row-title">{{ content(notification) }}</span>
+                  <span class="row-sub">{{ subtitle(notification) }}</span>
+                  <span class="row-phone-status" aria-hidden="true"><aura-pill [tone]="isAcknowledged(notification) ? 'neutral' : 'accent'" [dot]="!isAcknowledged(notification)">{{ isAcknowledged(notification) ? 'Read' : 'Unread' }}</aura-pill></span>
+                </a>
+                @if (isAcknowledged(notification)) {
+                  <aura-pill class="row-status" tone="neutral" [dot]="false" aria-hidden="true">Read</aura-pill>
+                } @else {
+                  <button auraButton variant="ghost" size="sm" type="button" class="row-mark" [busy]="rowBusyId() === notification.id" [disabled]="store.markAllRunning() || (store.saving() && rowBusyId() === notification.id)" (click)="acknowledge(notification)">Mark as read</button>
+                }
+                <button auraIconButton icon="ellipsis" size="sm" type="button" class="row-more" [attr.aria-label]="'More actions for ' + content(notification)" [auraMenuTriggerFor]="rowMenu" [auraMenuTriggerData]="{ $implicit: notification }"></button>
+              </div>
+              @if (rowErrorId() === notification.id) {
+                <p class="row-error" role="alert">Couldn't mark this as read. <button class="link-button" type="button" (click)="acknowledge(notification)">Try again</button></p>
+              }
+            </li>
+          }
+        </ul>
+      }
+      @if (store.collection().nextCursor) {
+        <button auraButton variant="ghost" size="sm" type="button" class="load-older" [busy]="store.loading()" [attr.aria-disabled]="store.loading() ? 'true' : null" (click)="store.loading() || store.loadMore()">{{ store.loading() ? 'Loading older…' : 'Load older' }}</button>
+      }
+    }
+  </section>
+
+  <ng-template #rowMenu let-notification>
+    <aura-menu [attr.aria-label]="'Actions for ' + content(notification)">
+      <button auraMenuItem icon="panel-left" (triggered)="openUpdate(notification)">Open</button>
+      @if (!isAcknowledged(notification)) { <button auraMenuItem icon="check" [disabled]="store.markAllRunning()" (triggered)="acknowledge(notification)">Mark as read</button> }
+      <aura-menu-separator />
+      @switch (kind(notification)) {
+        @case ('briefing') { <a auraMenuItem icon="book-open" [routerLink]="briefingRoute(notification)">Open briefing</a> }
+        @case ('workflow') { <a auraMenuItem icon="workflow" [routerLink]="workflowRoute(notification)">View run</a> }
+        @default {
+          @if (!reminderFor(notification) || canCompleteReminder(reminderFor(notification))) { <button auraMenuItem icon="circle-check" (triggered)="completeReminder(notification)">Mark reminder done</button> }
+          @else { <button auraMenuItem icon="bell" (triggered)="openReminder(notification)">Open reminder</button> }
+        }
+      }
+    </aura-menu>
+  </ng-template>
+
+  <aura-drawer [open]="detailOpen()" [title]="store.selected() && !store.detailLoading() ? content(store.selected()!) : 'Update'" headingId="notification-detail-heading" width="440px" (closed)="closeDetail()">
+    <div class="detail">
+      @if (markAllPartial()) { <ng-container [ngTemplateOutlet]="markAllPartialBanner"></ng-container> }
+      @if (store.detailLoading()) {
+        <p class="sr-only" role="status">Loading update…</p>
+        <aura-skeleton variant="line" width="80%" height="18px" />
+        <aura-skeleton variant="line" width="40%" />
+        <aura-skeleton variant="block" height="90px" />
+        <p class="meta" aria-hidden="true">Loading update…</p>
+      } @else if (detailNotFound()) {
+        <aura-empty-state icon="search" title="We can't find this update" message="It may have been deleted, or the link is wrong." [headingLevel]="3">
+          <button auraButton size="sm" type="button" (click)="closeDetail()">Back to Updates</button>
+        </aura-empty-state>
+      } @else if (detailForbidden()) {
+        <aura-no-permission action="see this update" message="Your account doesn't have access to it." [headingLevel]="3" />
+      } @else if (store.detailError()) {
+        <aura-status-message tone="danger" title="Update details are unavailable" live="assertive">
+          <span>We couldn't load this update.</span>
+          <span class="notice-actions"><button auraButton size="sm" type="button" (click)="retryDetail()">Try again</button></span>
+        </aura-status-message>
+      } @else if (store.selected(); as notification) {
+        <div class="detail-head">
+          <p class="kind-label">{{ kindLabel(notification) }}</p>
+          <p class="read-row">
+            @if (isAcknowledged(notification)) {
+              <aura-pill tone="neutral" [dot]="false">Read</aura-pill>
+              <span class="meta">{{ autoMarkedId() === notification.id ? 'Marked as read when you opened it' : 'Read ' + longTime(notification.acknowledgedAt) }}</span>
+            } @else { <aura-pill tone="accent">Unread</aura-pill> }
+          </p>
+          <p class="meta">Delivered {{ longTime(notification.deliveredAt) }}</p>
+        </div>
+        @if (store.notice() && store.errorStatus() !== null) {
+          <aura-status-message tone="danger" live="assertive"><span>{{ store.notice() }}</span></aura-status-message>
+        }
+
+        @switch (kind(notification)) {
+          @case ('workflow') {
+            <section class="what" aria-labelledby="what-heading">
+              <h3 id="what-heading" class="section-label">Workflow step</h3>
+              <p class="quote">{{ workflowSource(notification) ? 'Step ' + workflowSource(notification)!.workflowStepOrdinal + ' finished' : 'A workflow step finished' }}</p>
+            </section>
+            <p class="privacy"><aura-icon name="lock" [size]="18" /><span>To keep things private, this update doesn't show what the workflow read or wrote. Open the run to see each step.</span></p>
+            <div class="detail-actions">
+              <a auraButton variant="primary" [routerLink]="workflowRoute(notification)">View run</a>
+              @if (!isAcknowledged(notification)) { <button auraButton type="button" [busy]="store.saving()" [disabled]="store.saving() || store.markAllRunning()" (click)="acknowledge(notification)">{{ store.saving() ? 'Marking…' : 'Mark as read' }}</button> }
+            </div>
+          }
+          @case ('briefing') {
+            <section class="what" aria-labelledby="what-heading">
+              <h3 id="what-heading" class="section-label">Morning briefing</h3>
+              <p class="quote">{{ briefingDate(notification) }}</p>
+              <p>Aura put together your day from your calendar and files. It's saved under Past briefings, so you can read it any time.</p>
+            </section>
+            <div class="detail-actions">
+              <a auraButton variant="primary" [routerLink]="briefingRoute(notification)">Open briefing</a>
+              @if (!isAcknowledged(notification)) { <button auraButton type="button" [busy]="store.saving()" [disabled]="store.saving() || store.markAllRunning()" (click)="acknowledge(notification)">{{ store.saving() ? 'Marking…' : 'Mark as read' }}</button> }
+            </div>
+          }
+          @default {
+            @if (reminders.detailError() && reminders.errorStatus() === 404) {
+              <p class="privacy"><aura-icon name="circle-help" [size]="18" /><span>We can't find this reminder. It may have been deleted, or the link is wrong.</span></p>
+            } @else {
+              <section class="what" aria-labelledby="what-heading">
+                <h3 id="what-heading" class="section-label">The reminder</h3>
+                @if (reminders.detailLoading()) {
+                  <aura-skeleton variant="line" width="70%" />
+                  <aura-skeleton variant="line" width="40%" />
+                  <p class="meta" role="status">Loading reminder…</p>
+                } @else if (reminders.detailError()) {
+                  <p class="source-error" role="alert">We couldn't load the reminder.</p>
+                  <div><button auraButton size="sm" type="button" (click)="retryReminder(notification)">Try again</button></div>
+                } @else if (reminders.selected(); as reminder) {
+                  <p class="quote">{{ reminder.content }}</p>
+                  <p class="when"><aura-icon name="clock" [size]="16" />{{ dueText(reminder) }}</p>
+                  <p class="status-row">
+                    @switch (reminder.status) {
+                      @case ('completed') { <aura-pill tone="success">Done</aura-pill><span class="meta">You marked it done {{ longTime(reminder.completedAt) }}</span> }
+                      @case ('canceled') { <aura-pill tone="neutral">Canceled</aura-pill> }
+                      @case ('fired') { <aura-pill tone="warning">Due now</aura-pill><span class="meta">Not done yet</span> }
+                      @default { <aura-pill tone="info">Scheduled</aura-pill><span class="meta">Not done yet</span> }
+                    }
+                  </p>
+                } @else {
+                  <p class="meta">This reminder isn't available right now.</p>
+                }
+                @if (!reminders.detailError() && reminders.notice(); as sourceNotice) { <p class="source-error" role="alert">{{ sourceNotice }}</p> }
+              </section>
+              <div class="detail-actions">
+                @if (canCompleteReminder(reminders.selected())) { <button auraButton variant="primary" type="button" [busy]="reminders.saving()" [disabled]="reminders.saving()" (click)="completeReminder(notification)">{{ reminders.saving() ? 'Saving…' : 'Mark reminder done' }}</button> }
+                <button auraButton type="button" (click)="openReminder(notification)">Open reminder</button>
+                @if (!isAcknowledged(notification)) { <button auraButton type="button" [busy]="store.saving()" [disabled]="store.saving() || store.markAllRunning()" (click)="acknowledge(notification)">{{ store.saving() ? 'Marking…' : 'Mark as read' }}</button> }
+              </div>
+            }
+          }
+        }
+
+        @if (preferences.showTechnicalDetails()) {
+          <details class="advanced">
+            <summary>Advanced</summary>
+            <dl>
+              @for (row of advancedRows(notification); track row.label) {
+                <dt>{{ row.label }}</dt>
+                <dd><span class="mono">{{ row.value }}</span>@if (row.copy) { <button auraIconButton icon="copy" size="sm" type="button" [attr.aria-label]="'Copy ' + row.label.toLowerCase()" (click)="copy(row.value, row.label)"></button> }</dd>
+              }
+            </dl>
+          </details>
+        }
+      }
+    </div>
+  </aura-drawer>
+</aura-page>

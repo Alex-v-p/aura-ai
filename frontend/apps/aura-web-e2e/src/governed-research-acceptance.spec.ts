@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 const NOW = '2026-10-30T10:00:00.000Z';
@@ -5,13 +6,18 @@ const RESEARCH_ID = '11111111-1111-4111-8111-111111111111';
 const TASK_ID = '22222222-2222-4222-8222-222222222222';
 const ARTIFACT_ID = '33333333-3333-4333-8333-333333333333';
 const CONVERSATION_ID = '88888888-8888-4888-8888-888888888888';
+// Made by Aura checks downloads against the saved SHA-256, so the fixture hash is the body's real hash.
+const ARTIFACT_BODY = 'x'.repeat(128);
+const ARTIFACT_SHA256 = createHash('sha256').update(ARTIFACT_BODY).digest('hex');
 const RUN_ID = '99999999-9999-4999-8999-999999999999';
 const BUILT_IN_AURA_AGENT_ID = '7e1d98ee-65b2-5bc7-9ca9-edd7ad85b540';
+// Mode → how the rebuilt start box names it: Quick / Standard / Deep are the "How thorough?"
+// depths; agent_led is the "Let Aura decide how far to go" checkbox under Advanced.
 const MODES = [
   ['quick', 'Quick'],
-  ['auto', 'Auto'],
+  ['auto', 'Standard'],
   ['deep', 'Deep'],
-  ['agent_led', 'Agent-led'],
+  ['agent_led', 'Let Aura decide'],
 ] as const;
 type ResearchMode = (typeof MODES)[number][0];
 type CleanupState = 'deletion_pending' | 'deletion_failed' | 'cleanup_unknown';
@@ -48,6 +54,26 @@ const budgets = {
 };
 
 type RequestLog = { method: string; pathname: string; body: string | null };
+
+/** Fills the question and picks the depth the way a user does in the rebuilt start box. */
+async function startResearch(page: Page, mode: ResearchMode, question: string): Promise<void> {
+  await page.getByLabel('What do you want to know?').fill(question);
+  if (mode === 'agent_led') {
+    await page.locator('#start-research summary', { hasText: 'Advanced' }).click();
+    await page.getByRole('checkbox', { name: /let aura decide how far to go/i }).check();
+  } else {
+    const label = MODES.find(([candidate]) => candidate === mode)?.[1] ?? '';
+    // Accessible name is "Quick" + the depth line; Angular drops the whitespace between them.
+    await page.getByRole('radio', { name: new RegExp(`^${label}(?![a-z])`) }).check();
+  }
+  await page.getByRole('button', { name: /^start research$/i }).click();
+}
+
+/** "About 2 min · 6 sources": the depth line comes from the server's saved defaults. */
+function depthLine(mode: Exclude<ResearchMode, 'agent_led'>): RegExp {
+  const minutes = Math.max(1, Math.round(budgets[mode].wallTimeSeconds / 60));
+  return new RegExp(`About ${minutes} min · ${budgets[mode].fetchedSources} sources`);
+}
 
 function detail(mode: ResearchMode = 'quick'): Record<string, unknown> {
   return {
@@ -138,7 +164,7 @@ function artifact(): Record<string, unknown> {
     revision: {
       revision: 2,
       mediaType: 'text/markdown; charset=utf-8',
-      sha256: 'a'.repeat(64),
+      sha256: ARTIFACT_SHA256,
       byteCount: 128,
       creatorComponent: 'aura.research.coordinator@1',
       previousRevision: 1,
@@ -448,7 +474,7 @@ async function installFixture(
           previousRevision: null,
           createdAt: NOW,
         },
-        artifact().revision,
+        artifact()['revision'],
       ]);
     if (url.pathname === `/api/v1/artifacts/${ARTIFACT_ID}/preview`)
       return json({
@@ -467,7 +493,7 @@ async function installFixture(
           'content-length': '128',
           'content-disposition': 'attachment; filename="research-report.md"',
         },
-        body: 'x'.repeat(128),
+        body: ARTIFACT_BODY,
       });
     if (url.pathname === `/api/v1/artifacts/${ARTIFACT_ID}/deletions`) {
       const current = artifact();
@@ -485,8 +511,8 @@ async function installFixture(
             canReconcileCleanup: cleanupState === 'cleanup_unknown',
           },
           integrity: {
-            revision: current.currentRevision,
-            sha256: 'a'.repeat(64),
+            revision: current['currentRevision'],
+            sha256: ARTIFACT_SHA256,
             byteCount: 128,
             createdAt: NOW,
           },
@@ -502,18 +528,41 @@ async function installFixture(
 
 async function assertTaskCenterRecoveryAndCitation(page: Page): Promise<void> {
   await page.goto('/tasks');
-  const taskCard = page.locator('.task-card').first();
-  await expect(taskCard).toBeVisible();
-  await taskCard.click();
+  const taskRow = page.locator('.task-row .row-link').first();
+  await expect(taskRow).toBeVisible();
+  await taskRow.click();
   await expect(page).toHaveURL(new RegExp(`/tasks/${TASK_ID}$`));
-  await expect(page.getByText(/completed/i).first()).toBeVisible();
-  await expect(page.getByRole('link', { name: /open (?:research )?source/i })).toBeVisible();
-  await page.getByRole('link', { name: /open (?:research )?source/i }).click();
+  const taskDetail = page.locator('aura-task-detail');
+  await expect(taskDetail.getByText('Done', { exact: true }).first()).toBeVisible();
+  await expect(taskDetail.getByRole('link', { name: 'Open research', exact: true })).toBeVisible();
+  await taskDetail.getByRole('link', { name: 'Open research', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
-  await expect(page.getByText('Cited evidence', { exact: true })).toBeVisible();
-  await expect(page.getByText('Synthetic source', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: /open report artifact/i })).toBeVisible();
+  const report = page.getByRole('dialog', { name: 'Report' });
+  await expect(report.getByRole('heading', { name: 'Sources (1)' })).toBeVisible();
+  await expect(report.getByRole('link', { name: 'Synthetic source' })).toBeVisible();
+  // The linked report is shown as the "Saved to Made by Aura" card, linked by its title.
+  await expect(report.getByText('Saved to Made by Aura', { exact: true }).first()).toBeVisible();
+  await expect(report.getByRole('link', { name: 'Research report.md' })).toHaveAttribute(
+    'href',
+    `/artifacts/${ARTIFACT_ID}`,
+  );
 }
+
+/** The open Made by Aura item: the drawer is a dialog named after the item title. */
+function itemDrawer(page: Page) {
+  return page.getByRole('dialog', { name: 'Research report.md' });
+}
+
+/** Delete from the drawer and confirm in the "Delete ...?" alert dialog. */
+async function deleteOpenItem(page: Page): Promise<void> {
+  await itemDrawer(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByRole('button', { name: 'Keep it' })).toBeVisible();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+}
+
+const DELETION_STATE_TEXT = /Deleting this item|Deleting didn't finish|Aura can't confirm the delete finished/;
 
 async function assertNotificationAndArtifactLifecycle(page: Page): Promise<void> {
   await page.goto('/notifications');
@@ -521,43 +570,39 @@ async function assertNotificationAndArtifactLifecycle(page: Page): Promise<void>
   await expect(page.locator('.notification-card').first()).toContainText(/unread/i);
 
   await page.goto('/artifacts');
-  await page.locator('.artifact-card').first().click();
-  await expect(page.getByText('Synthetic cited report', { exact: true })).toBeVisible();
-  await expect(page.getByText('Revision 1', { exact: true })).toBeVisible();
-  await expect(page.getByText('Revision 2', { exact: true })).toBeVisible();
+  await page.getByRole('region', { name: 'Things Aura made' }).getByRole('link').first().click();
+  const drawer = itemDrawer(page);
+  await expect(drawer.getByText('Synthetic cited report', { exact: true })).toBeVisible();
+  // Versions live under Advanced > Version history.
+  await drawer.getByText('Advanced', { exact: true }).click();
+  const versions = drawer.locator('ul.versions li');
+  await expect(versions).toHaveCount(2);
+  await expect(versions.filter({ hasText: 'Version 2' })).toContainText('current');
+  await expect(versions.filter({ hasText: 'Version 1' })).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: /download/i }).click();
-  await expect((await download).suggestedFilename()).toMatch(/research-report/i);
-  await page.getByRole('button', { name: /delete artifact/i }).click();
-  await page
-    .getByRole('alertdialog')
-    .getByRole('button', { name: /^delete$/i })
-    .click();
-  await expect(
-    page.getByText(/cleanup status|deletion pending|no longer readable/i).first(),
-  ).toBeVisible();
-  await expect(page.locator('.preview')).toHaveCount(0);
-  await expect(page.locator('.revisions li')).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect((await download).suggestedFilename()).toBe('Research report.md');
+  await expect(drawer.getByText('Matches', { exact: true })).toBeVisible();
+  await deleteOpenItem(page);
+  const deleted = page.getByRole('dialog', { name: 'Deleted item' });
+  await expect(deleted.getByText(DELETION_STATE_TEXT).first()).toBeVisible();
+  // The deleted item keeps no readable content: no preview, no versions, no download.
+  await expect(page.getByText('Synthetic cited report', { exact: true })).toHaveCount(0);
+  await expect(deleted.locator('.preview')).toHaveCount(0);
+  await expect(deleted.locator('ul.versions li')).toHaveCount(0);
+  await expect(deleted.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
 }
 
 test.describe('Aura governed research synthetic acceptance', () => {
   test('admits every bounded mode with server-owned budgets from /research', async ({ page }) => {
     const requests = await installFixture(page);
-    for (const [mode, label] of MODES) {
+    await page.goto('/research');
+    // Each depth shows the server's saved defaults, never fixed example numbers.
+    for (const [mode] of MODES)
+      if (mode !== 'agent_led') await expect(page.getByText(depthLine(mode))).toBeVisible();
+    for (const [mode] of MODES) {
       await page.goto('/research');
-      await page.getByLabel(/research question/i).fill(`Synthetic ${mode} research`);
-      await page.getByRole('radio', { name: new RegExp(label, 'i') }).check();
-      await expect(
-        page
-          .getByText(
-            new RegExp(
-              `${budgets[mode].wallTimeSeconds.toLocaleString()} seconds|${budgets[mode].fetchedSources} sources`,
-              'i',
-            ),
-          )
-          .first(),
-      ).toBeVisible();
-      await page.getByRole('button', { name: /start research/i }).click();
+      await startResearch(page, mode, `Synthetic ${mode} research`);
       await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
     }
     const admissions = requests.filter(
@@ -575,16 +620,18 @@ test.describe('Aura governed research synthetic acceptance', () => {
     await page.goto(`/conversation/${CONVERSATION_ID}`);
     await expect(page.getByText('Research activity admitted.', { exact: true })).toBeVisible();
     await page.goto('/tasks');
-    await expect(page.locator('.task-card').first()).toBeVisible();
-    await page.locator('.task-card').first().click();
+    await expect(page.locator('.task-row').first()).toBeVisible();
+    await page.locator('.task-row .row-link').first().click();
     await expect(page).toHaveURL(new RegExp(`/tasks/${TASK_ID}$`));
-    await expect(page.getByText(/completed/i).first()).toBeVisible();
+    await expect(page.locator('aura-task-detail').getByText('Done', { exact: true }).first()).toBeVisible();
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
-    await expect(page.getByText('Synthetic cited report', { exact: true })).toBeVisible();
-    await expect(page.getByText(/revision 2/i).first()).toBeVisible();
+    const drawer = itemDrawer(page);
+    await expect(drawer.getByText('Synthetic cited report', { exact: true })).toBeVisible();
+    await drawer.getByText('Advanced', { exact: true }).click();
+    await expect(drawer.locator('ul.versions li').filter({ hasText: 'Version 2' })).toContainText('current');
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: /download/i }).click();
-    await expect((await download).suggestedFilename()).toMatch(/research-report/i);
+    await drawer.getByRole('button', { name: 'Download', exact: true }).click();
+    await expect((await download).suggestedFilename()).toBe('Research report.md');
   });
 
   test('executes all four chat-origin journeys through cited completion and delivery', async ({
@@ -645,15 +692,13 @@ test.describe('Aura governed research synthetic acceptance', () => {
         sessionStorage.clear();
       });
       await journeyPage.goto('/research');
-      await journeyPage.getByLabel(/research question/i).fill(`Synthetic ${mode} research`);
-      await journeyPage.getByRole('radio', { name: new RegExp(label, 'i') }).check();
-      await journeyPage.getByRole('button', { name: /start research/i }).click();
+      await startResearch(journeyPage, mode, `Synthetic ${mode} research`);
       await expect(journeyPage).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
-      await expect(
-        journeyPage.getByText(new RegExp(`${label} research`, 'i')).first(),
-      ).toBeVisible();
-      await expect(journeyPage.getByText('Cited evidence', { exact: true })).toBeVisible();
-      await expect(journeyPage.getByText('Synthetic source', { exact: true })).toBeVisible();
+      const report = journeyPage.getByRole('dialog', { name: 'Report' });
+      // The report meta line starts with the depth: "Quick · 2 sources · finished today 10:00".
+      await expect(report.getByText(new RegExp(`^${label} · `)).first()).toBeVisible();
+      await expect(report.getByRole('heading', { name: 'Sources (1)' })).toBeVisible();
+      await expect(report.getByRole('link', { name: 'Synthetic source' })).toBeVisible();
       await assertTaskCenterRecoveryAndCitation(journeyPage);
       await assertNotificationAndArtifactLifecycle(journeyPage);
       await journeyPage.close();
@@ -667,23 +712,20 @@ test.describe('Aura governed research synthetic acceptance', () => {
       const recoveryPage = await page.context().newPage();
       await installFixture(recoveryPage, 'quick', cleanupState);
       await recoveryPage.goto(`/artifacts/${ARTIFACT_ID}`);
-      await expect(recoveryPage.getByText('Synthetic cited report', { exact: true })).toBeVisible();
-      await recoveryPage.getByRole('button', { name: /delete artifact/i }).click();
-      await recoveryPage
-        .getByRole('alertdialog')
-        .getByRole('button', { name: /^delete$/i })
-        .click();
-      await expect(
-        recoveryPage.getByText(/cleanup status|deletion pending|no longer readable/i).first(),
-      ).toBeVisible();
-      await expect(recoveryPage.locator('.preview')).toHaveCount(0);
-      await expect(recoveryPage.locator('.revisions li')).toHaveCount(0);
+      const drawer = itemDrawer(recoveryPage);
+      await expect(drawer.getByText('Synthetic cited report', { exact: true })).toBeVisible();
+      await deleteOpenItem(recoveryPage);
+      // The drawer now shows the deleted placeholder (titled "Deleted item") with its recovery state.
+      const deleted = recoveryPage.getByRole('dialog', { name: 'Deleted item' });
+      await expect(deleted.getByText(DELETION_STATE_TEXT).first()).toBeVisible();
+      await expect(recoveryPage.getByText('Synthetic cited report', { exact: true })).toHaveCount(0);
+      await expect(deleted.locator('.preview')).toHaveCount(0);
+      await expect(deleted.locator('ul.versions li')).toHaveCount(0);
+      await expect(deleted.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
+      // deletion_failed -> "Finish deleting" (retry cleanup); cleanup_unknown -> "Check again" (reconcile).
       if (cleanupState === 'deletion_failed')
-        await expect(recoveryPage.getByRole('button', { name: /retry cleanup/i })).toBeVisible();
-      else
-        await expect(
-          recoveryPage.getByRole('button', { name: /reconcile cleanup/i }),
-        ).toBeVisible();
+        await expect(deleted.getByRole('button', { name: 'Finish deleting' })).toBeVisible();
+      else await expect(deleted.getByRole('button', { name: 'Check again' })).toBeVisible();
       await recoveryPage.close();
     }
   });
@@ -693,18 +735,16 @@ test.describe('Aura governed research synthetic acceptance', () => {
   }) => {
     const requests = await installFixture(page);
     await page.goto(`/research/${RESEARCH_ID}`);
-    await expect(page.getByText(/completed/i).first()).toBeVisible();
-    await page.goto('/artifacts');
-    await page.locator('.artifact-card').first().click();
-    await page.getByRole('button', { name: /delete artifact/i }).click();
-    await expect(page.getByRole('alertdialog')).toBeVisible();
-    await page.getByRole('button', { name: /^delete$/i }).click();
     await expect(
-      page.getByText(/deletion pending|cleanup|no longer readable/i).first(),
+      page.getByRole('dialog', { name: 'Report' }).getByText('Finished', { exact: true }).first(),
     ).toBeVisible();
+    await page.goto('/artifacts');
+    await page.getByRole('region', { name: 'Things Aura made' }).getByRole('link').first().click();
+    await deleteOpenItem(page);
+    await expect(page.getByText(DELETION_STATE_TEXT).first()).toBeVisible();
     await page.goto('/tasks');
-    await page.locator('.task-card').first().click();
-    await expect(page.getByText(/completed/i).first()).toBeVisible();
+    await page.locator('.task-row .row-link').first().click();
+    await expect(page.locator('aura-task-detail').getByText('Done', { exact: true }).first()).toBeVisible();
     expect(requests.some((item) => item.pathname === '/api/v1/notifications')).toBe(true);
   });
 });
