@@ -13,7 +13,7 @@ import { AgentStore } from './agent-store';
 import { assistantSignInUrl } from './assistant-sign-in';
 import { AssistantFrameComponent } from './assistant-frame.component';
 import { ToolPolicyStore } from './tool-policy-store';
-import { grantKeys, keysToGrants, limitsInWords, onlyReads, plainTool, sameKeys, savedMessage } from './tool-policy-plain';
+import { grantKeys, keysToGrants, limitsInWords, onlyReads, plainTool, sameKeys, savedMessage, technicalToolText } from './tool-policy-plain';
 import { ToolPolicyVersionsComponent } from './tool-policy-versions.component';
 
 interface ToolPolicyView {
@@ -91,7 +91,7 @@ interface ToolPolicyView {
                         <div class="txt">
                           <span class="tool-name" [id]="'tool-name-' + $index">{{ tool.name }}</span>
                           <aura-truncate class="desc" [text]="tool.description" [lines]="2" />
-                          @if (prefs.showTechnicalDetails()) { <span class="tech">{{ tool.key }} · {{ tool.scope }}</span> }
+                          @if (prefs.showTechnicalDetails()) { <span class="tech">{{ tool.technical }}</span> }
                         </div>
                         @if (readOnly()) { <span class="state" aria-hidden="true">{{ selected().has(tool.key) ? 'On' : 'Off' }}</span> }
                         <aura-switch [checked]="selected().has(tool.key)" [disabled]="readOnly() || store.saving()" [labelledBy]="'tool-name-' + $index"
@@ -223,7 +223,7 @@ export class AgentToolPolicyPageComponent {
   /** Save/Cancel stay visible (disabled) while loading or after a load error; hidden when read-only or nothing is registered. */
   readonly showFooter = computed(() => !this.readOnly() && !(this.view() !== null && this.tools().length === 0 && !this.store.loadError()));
 
-  readonly tools = computed(() => (this.view()?.catalog ?? []).map((tool) => ({ ...plainTool(tool), scope: tool.permissionScope })));
+  readonly tools = computed(() => (this.view()?.catalog ?? []).map((tool) => ({ ...plainTool(tool), technical: technicalToolText(tool) })));
   private readonly attached = computed(() => {
     const view = this.view();
     return view?.policies.find((policy) => policy.id === view.attachedId) ?? null;
