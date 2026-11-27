@@ -216,3 +216,4 @@
 - 09:10 — weekly 72%, 5-hour 14% (watchdog; normal)
 - 09:25 — weekly 73%, 5-hour 18% (watchdog; normal). Merged-integration aura-web dev build passes (versions + citations + memory manager together).
 - 09:40 — weekly 74%, 5-hour 21% (watchdog; normal; weekly resets 12:00)
+- 09:55 — weekly 75%, 5-hour 26% (watchdog; normal). At my ~75% soft line: no new feature launches until the 12:00 weekly reset; the two running slices continue.
