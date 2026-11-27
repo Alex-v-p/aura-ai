@@ -1,0 +1,143 @@
+<aura-drawer [open]="id() !== null" [title]="drawerTitle()" headingId="reminder-drawer-title" width="440px" (closed)="onDrawerClosed()">
+  @if (notFound()) {
+    <aura-state-panel class="not-found" icon="circle-help" tone="neutral" layout="centered" [headingLevel]="3"
+      title="We can't find this reminder" message="It may have been deleted, or the link is wrong.">
+      <button auraButton type="button" variant="secondary" icon="arrow-left" (click)="closed.emit()">Back to Reminders</button>
+    </aura-state-panel>
+  } @else if (mode() === 'edit' && editBase(); as base) {
+    <form class="edit-form" id="reminder-edit-form" novalidate (ngSubmit)="saveEdit()">
+      @if (discardAsk()) {
+        <aura-status-message tone="warning" title="Discard your changes?" live="polite">
+          <p class="banner-copy">The reminder stays as it was.</p>
+          <div class="banner-actions">
+            <button auraButton type="button" size="sm" variant="secondary" (click)="keepEditing()">Keep editing</button>
+            <button auraButton type="button" size="sm" variant="danger" (click)="leaveEdit()">Discard changes</button>
+          </div>
+        </aura-status-message>
+      }
+      @switch (editProblem()) {
+        @case ('conflict') {
+          <aura-status-message tone="warning" title="This reminder changed somewhere else" live="assertive">
+            <p class="banner-copy">Refresh to see the latest version. Your edits stay in the form.</p>
+            <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" [busy]="refreshing()" (click)="refreshEdit()">Refresh</button></div>
+          </aura-status-message>
+        }
+        @case ('unknown') {
+          <aura-status-message tone="warning" title="We're not sure your change saved" live="assertive">
+            <p class="banner-copy">Check before trying again, so nothing is done twice.</p>
+            <div class="banner-actions"><button auraButton type="button" size="sm" [busy]="editSaving()" (click)="saveEdit()">Check again</button></div>
+          </aura-status-message>
+        }
+        @case ('failed') {
+          <aura-status-message tone="danger" title="This reminder could not be changed" live="assertive">
+            <p class="banner-copy">Nothing changed. Try again in a moment.</p>
+          </aura-status-message>
+        }
+      }
+      <aura-field label="Message" for="reminder-edit-content" [error]="contentError()">
+        <textarea auraInput id="reminder-edit-content" name="content" rows="4" [attr.maxlength]="maxLength"
+          aria-describedby="reminder-edit-count" [disabled]="editSaving()"
+          [ngModel]="editContent()" (ngModelChange)="onContentChange($event)"></textarea>
+      </aura-field>
+      <p class="counter num" id="reminder-edit-count" [class.near-limit]="contentLength() > maxLength - 100">{{ contentLength().toLocaleString('en') }} / {{ maxLength.toLocaleString('en') }}</p>
+      @if (seriesHead(); as series) {
+        <p class="hint" id="reminder-edit-series-hint">The time follows the repeating reminder ({{ repeatsText() }}). To change it, <a [routerLink]="['/reminders/series', series.id]" [queryParams]="{ action: 'edit' }">edit the repeat</a>.</p>
+      } @else {
+        <div class="when-row">
+          <aura-field label="Date" for="reminder-edit-date" [error]="whenError()">
+            <input auraInput id="reminder-edit-date" name="date" type="date" [disabled]="editSaving()" [ngModel]="editDate()" (ngModelChange)="onDateChange($event)" />
+          </aura-field>
+          <aura-field label="Time" for="reminder-edit-time">
+            <input auraInput id="reminder-edit-time" name="time" type="time" [disabled]="editSaving()" [ngModel]="editTime()" (ngModelChange)="onTimeChange($event)" />
+          </aura-field>
+        </div>
+        @if (editPreview(); as preview) { <p class="preview" role="status">{{ preview }}</p> }
+      }
+      <details class="advanced">
+        <summary>Advanced</summary>
+        <dl class="facts">
+          <div><dt>Timezone</dt><dd>{{ timeZone }} (this device)</dd></div>
+        </dl>
+        @if (!seriesHead()) { <p class="hint">To make it repeat, delete it and create a repeating reminder.</p> }
+      </details>
+    </form>
+  } @else if (reminder(); as r) {
+    <article class="detail" aria-labelledby="reminder-detail-message">
+      <h3 class="message" id="reminder-detail-message">{{ r.content }}</h3>
+      <p class="status-line"><aura-pill [tone]="statusTone(r)">{{ statusLabel(r) }}</aura-pill><span>{{ statusDetail(r) }}</span></p>
+      <dl class="facts">
+        <div><dt>{{ terminal() ? 'Was due' : 'When' }}</dt><dd>{{ dayTime(r.dueAt) }}</dd></div>
+        <div><dt>Repeats</dt><dd>{{ repeatsText() }}</dd></div>
+        @if (!terminal()) { <div><dt>Added</dt><dd>{{ dayTime(r.createdAt) }}</dd></div> }
+      </dl>
+      @if (actionError(); as error) {
+        <aura-status-message tone="danger" live="assertive" [dismissible]="true" (dismissed)="actionError.set(null)">{{ error }}</aura-status-message>
+      }
+      @if (seriesHead(); as series) {
+        <p class="series-note">This is the next reminder of a repeating reminder. Its time follows the repeat.
+          <a auraButton variant="secondary" size="sm" icon="chevron-right" [routerLink]="['/reminders/series', series.id]">Open repeating reminder</a></p>
+      }
+      @if (terminal()) {
+        <p class="history-note">This reminder is in History and can't be changed. Need it again? <a routerLink="/reminders" [queryParams]="{ new: '1' }">Create a new reminder</a>.</p>
+      } @else {
+        <div class="actions">
+          <button auraButton type="button" variant="primary" icon="check" [disabled]="doneBusy()" (click)="markDone(r)">Mark done</button>
+          <button auraButton type="button" icon="pencil" [disabled]="doneBusy()" (click)="beginEdit(r)">{{ seriesHead() ? 'Edit text' : 'Edit' }}</button>
+          @if (!seriesHead()) { <aura-reminder-snooze-button [reminder]="r" [disabled]="doneBusy()" /> }
+          <button auraButton type="button" variant="ghost" class="delete" icon="trash" [disabled]="doneBusy()" (click)="openDelete()">Delete reminder</button>
+        </div>
+      }
+      <details class="advanced">
+        <summary>Advanced</summary>
+        <dl class="facts">
+          <div><dt>Timezone</dt><dd>{{ timeZone }} (this device)</dd></div>
+          <div><dt>Version</dt><dd class="num">{{ r.version }}</dd></div>
+          <div><dt>Reminder ID</dt><dd class="mono">{{ r.id }}</dd></div>
+        </dl>
+        <p class="hint">One-off reminders use this device's timezone. "Check if it saved" shows up in Edit only when Aura isn't sure a change went through.</p>
+      </details>
+    </article>
+  } @else if (store.detailError(); as error) {
+    <aura-error-state [headingLevel]="3" [compact]="true" title="Reminder details are unavailable"
+      message="Aura couldn't load this reminder right now. It still fires on time." (retry)="retry()" />
+  } @else {
+    <aura-loading-state label="Loading reminder…" skeleton="text" [count]="3" />
+  }
+
+  @if (mode() === 'edit' && !notFound() && editBase()) {
+    <div drawerFooter>
+      <button auraButton type="button" variant="ghost" [disabled]="editSaving()" (click)="requestDiscard()">Discard changes</button>
+      <button auraButton type="submit" form="reminder-edit-form" variant="primary" [busy]="editSaving()">{{ editSaving() ? 'Saving…' : 'Save' }}</button>
+    </div>
+  }
+</aura-drawer>
+
+@if (deleteTarget(); as r) {
+  <aura-dialog [open]="deleteOpen()" title="Delete this reminder?" role="alertdialog" size="sm"
+    [dismissible]="deleteState() !== 'working' && deleteState() !== 'checking'" (closed)="closeDelete()">
+    <p class="quote aura-clamp-2">"{{ r.content }}"</p>
+    @switch (deleteState()) {
+      @case ('failed') {
+        <aura-status-message tone="danger" title="This reminder could not be deleted" live="assertive">Nothing changed. Try again in a moment.</aura-status-message>
+      }
+      @case ('conflict') {
+        <aura-status-message tone="warning" title="This reminder changed somewhere else" live="assertive">Close this, check the latest version, then try again.</aura-status-message>
+      }
+      @case ('unknown') {
+        <aura-status-message tone="warning" title="We're not sure it was deleted" live="assertive">Check again before trying, so nothing is done twice.</aura-status-message>
+      }
+      @default {
+        <p class="dialog-copy">{{ seriesHead() ? "Aura won't remind you about this one. The repeating reminder carries on with the next one. This one moves to History, where you can still read it. You can't undo this." : "Aura won't remind you about it. It moves to History, where you can still read it. You can't undo this." }}</p>
+      }
+    }
+    <div dialogActions>
+      @if (deleteState() === 'unknown' || deleteState() === 'checking') {
+        <button auraButton type="button" variant="secondary" [disabled]="deleteState() === 'checking'" (click)="closeDelete()">Close</button>
+        <button auraButton type="button" variant="primary" [busy]="deleteState() === 'checking'" (click)="checkDelete()">{{ deleteState() === 'checking' ? 'Checking…' : 'Check again' }}</button>
+      } @else {
+        <button auraButton type="button" variant="secondary" [disabled]="deleteState() === 'working'" (click)="closeDelete()">Keep it</button>
+        <button auraButton type="button" variant="danger" [busy]="deleteState() === 'working'" (click)="confirmDelete(r)">{{ deleteState() === 'working' ? 'Working…' : 'Delete reminder' }}</button>
+      }
+    </div>
+  </aura-dialog>
+}

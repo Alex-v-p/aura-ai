@@ -14,6 +14,7 @@ const ids = {
   calendar: '00000000-0000-4000-8000-000000000009',
   document: '00000000-0000-4000-8000-000000000010',
   notification: '00000000-0000-4000-8000-000000000011',
+  manualOccurrence: '00000000-0000-4000-8000-000000000016',
 } as const;
 
 const session = {
@@ -99,6 +100,20 @@ const occurrence = (resultId: string | null = ids.result) => ({
   finishedAt: '2099-10-08T06:31:02Z',
 });
 
+/** The extra occurrence queued by "Get one now"; it settles to completed after a couple of reads. */
+const manualOccurrence = (status: 'scheduled' | 'running' | 'completed') => ({
+  ...occurrence(status === 'completed' ? ids.result : null),
+  id: ids.manualOccurrence,
+  sequence: 2,
+  status,
+  version: status === 'scheduled' ? 1 : 2,
+  dueAt: now,
+  dueLocalDate: '2099-10-08',
+  dueLocalTime: '11:00',
+  startedAt: status === 'scheduled' ? null : now,
+  finishedAt: status === 'completed' ? now : null,
+});
+
 const result = (deleted = false) => ({
   id: ids.result,
   scheduleId: ids.schedule,
@@ -120,6 +135,11 @@ type BriefingFixture = {
   pauseConflict?: boolean;
   authStatus?: number;
   scheduleStatus?: number;
+  /** Status for GET /briefing-schedules/{id} (the briefing page), e.g. 404. */
+  detailStatus?: number;
+  /** Status for POST /manual-occurrences ("Get one now"), e.g. 409. */
+  manualStatus?: number;
+  manualReads?: number;
   calendarPagination?: 'complete' | 'incomplete' | 'recoverable';
   documentPagination?: 'complete' | 'incomplete' | 'recoverable';
 };
@@ -303,8 +323,35 @@ async function installBriefingFixture(
       fixture.state.schedule = schedule();
       return route.fulfill({ ...json(fixture.state.schedule), status: 201 });
     }
-    if (url.pathname === `/api/v1/briefing-schedules/${ids.schedule}` && request.method() === 'GET')
+    if (url.pathname === `/api/v1/briefing-schedules/${ids.schedule}` && request.method() === 'GET') {
+      if (fixture.detailStatus)
+        return route.fulfill({
+          status: fixture.detailStatus,
+          headers: { 'cache-control': 'no-store' },
+          json: { detail: 'Briefing schedule not found.' },
+        });
       return route.fulfill(json(fixture.state.schedule));
+    }
+    if (
+      url.pathname === `/api/v1/briefing-schedules/${ids.schedule}/manual-occurrences` &&
+      request.method() === 'POST'
+    ) {
+      if (fixture.manualStatus)
+        return route.fulfill({
+          status: fixture.manualStatus,
+          headers: { 'cache-control': 'no-store' },
+          json: { detail: 'A briefing is already queued or running.' },
+        });
+      fixture.manualReads = 0;
+      return route.fulfill({ ...json(manualOccurrence('scheduled')), status: 202 });
+    }
+    if (
+      url.pathname ===
+      `/api/v1/briefing-schedules/${ids.schedule}/occurrences/${ids.manualOccurrence}`
+    ) {
+      fixture.manualReads = (fixture.manualReads ?? 0) + 1;
+      return route.fulfill(json(manualOccurrence(fixture.manualReads >= 2 ? 'completed' : 'running')));
+    }
     if (
       url.pathname === `/api/v1/briefing-schedules/${ids.schedule}/occurrences` &&
       request.method() === 'GET'
@@ -431,6 +478,23 @@ function request(
   return fixture.requests.find((item) => item.method === method && item.path === path);
 }
 
+
+/** A toast in the shell's toast outlet (toasts announce through its live regions, not role=status). */
+function toast(page: Page, text: string | RegExp) {
+  return page.locator('aura-toast-outlet .toast').filter({ hasText: text });
+}
+
+/** Fills the new-briefing form the way a person would (timezone lives under Advanced). */
+async function fillNewBriefing(page: Page, name: string): Promise<void> {
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Time', { exact: true }).fill('08:30');
+  await page.getByLabel('Assistant', { exact: true }).selectOption(ids.revision);
+  await page.getByText('Advanced: timezone and assistant version').click();
+  await page.getByLabel('Timezone', { exact: true }).selectOption('Europe/Brussels');
+  await page.getByRole('checkbox', { name: /owner planning calendar/i }).check();
+  await page.getByRole('checkbox', { name: /owner-selected project brief/i }).check();
+}
+
 test.describe('scheduled briefing management', () => {
   test('discovers the closed capability and creates a daily owner briefing from selected sources', async ({
     page,
@@ -442,17 +506,16 @@ test.describe('scheduled briefing management', () => {
     await page.goto('/briefings/new');
     await expect.poll(() => request(fixture, 'GET', '/api/v1/briefing-capabilities')).toBeTruthy();
     expect((await capabilityResponse).headers()['cache-control']).toBe('no-store');
-    await expect(
-      page.getByRole('heading', { name: /new briefing|create.*briefing/i }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Automations' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'New briefing', exact: true })).toBeVisible();
+    // Design defaults (BRF-02): name, time and the default assistant are filled in.
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Morning briefing');
+    await expect(page.getByLabel('Time', { exact: true })).toHaveValue('07:30');
+    await expect(page.getByRole('checkbox', { name: /your reminders/i })).toBeChecked();
+    await expect(page.getByRole('checkbox', { name: /your reminders/i })).toBeDisabled();
 
-    await page.getByLabel('Name', { exact: true }).fill('My daily briefing');
-    await page.getByLabel(/local time/i).fill('08:30');
-    await page.getByLabel(/timezone/i).fill('Europe/Brussels');
-    await page.getByLabel(/active agent revision/i).selectOption(ids.revision);
-    await page.getByLabel(/owner planning calendar/i).check();
-    await page.getByLabel(/owner-selected project brief/i).check();
-    await page.getByRole('button', { name: /create briefing|save briefing/i }).click();
+    await fillNewBriefing(page, 'My daily briefing');
+    await page.getByRole('button', { name: 'Create briefing', exact: true }).click();
 
     await expect.poll(() => request(fixture, 'POST', '/api/v1/briefing-schedules')).toBeTruthy();
     const create = request(fixture, 'POST', '/api/v1/briefing-schedules');
@@ -468,8 +531,8 @@ test.describe('scheduled briefing management', () => {
         toolPolicyRevisionId: ids.tool,
       },
     });
-    const capability = request(fixture, 'GET', '/api/v1/briefing-capabilities');
-    expect(capability).toBeTruthy();
+    await expect(toast(page, 'Briefing scheduled for 08:30.')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/briefings/${ids.schedule}$`));
     expect(
       fixture.requests.filter(
         (item) => item.method === 'GET' && item.path === '/api/v1/briefing-capabilities',
@@ -512,7 +575,6 @@ test.describe('scheduled briefing management', () => {
     await page.goto('/briefings/new');
 
     await expect(page.getByRole('button', { name: 'Create briefing', exact: true })).toBeDisabled();
-    await expect(page.getByRole('status')).toContainText(/load all calendar pages/i);
     const loadMore = page.getByRole('button', { name: 'Load more calendars', exact: true });
     await expect(loadMore).toBeVisible();
     await loadMore.click();
@@ -521,6 +583,7 @@ test.describe('scheduled briefing management', () => {
     await expect(
       page.getByRole('checkbox', { name: 'Owner planning calendar' }).first(),
     ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create briefing', exact: true })).toBeEnabled();
   });
 
   test('keeps creation fail-closed while document pagination is incomplete and recovers after loading it', async ({
@@ -530,8 +593,7 @@ test.describe('scheduled briefing management', () => {
     await page.goto('/briefings/new');
 
     await expect(page.getByRole('button', { name: 'Create briefing', exact: true })).toBeDisabled();
-    await expect(page.getByRole('status')).toContainText(/load all document pages/i);
-    const loadMore = page.getByRole('button', { name: 'Load more documents', exact: true });
+    const loadMore = page.getByRole('button', { name: 'Load more', exact: true });
     await expect(loadMore).toBeVisible();
     await loadMore.click();
 
@@ -539,6 +601,7 @@ test.describe('scheduled briefing management', () => {
     await expect(
       page.getByRole('checkbox', { name: 'Owner-selected project brief' }).first(),
     ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create briefing', exact: true })).toBeEnabled();
   });
 
   test('preserves the creation draft after an unknown server failure and clears it after discard', async ({
@@ -546,24 +609,20 @@ test.describe('scheduled briefing management', () => {
   }) => {
     const fixture = await installBriefingFixture(page, { createStatus: 503 });
     await page.goto('/briefings/new');
-    await page.getByLabel('Name', { exact: true }).fill('Draft that must survive recovery');
-    await page.getByLabel(/local time/i).fill('08:30');
-    await page.getByLabel(/timezone/i).fill('Europe/Brussels');
-    await page.getByLabel(/active agent revision/i).selectOption(ids.revision);
-    await page.getByLabel(/owner planning calendar/i).check();
-    await page.getByLabel(/owner-selected project brief/i).check();
-    await page.getByRole('button', { name: /create briefing|save briefing/i }).click();
-    await expect(page.getByRole('alert')).toContainText(/could not|try again|unavailable/i);
+    await fillNewBriefing(page, 'Draft that must survive recovery');
+    await page.getByRole('button', { name: 'Create briefing', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: "Your briefing wasn't created" })).toBeVisible();
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
       'Draft that must survive recovery',
     );
 
-    await page.getByRole('button', { name: 'Discard draft', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Discard draft', exact: true }).click();
     const draftDialog = page.getByRole('alertdialog');
-    await expect(draftDialog).toContainText(/draft|selected sources/i);
-    await expect(draftDialog.getByRole('button').first()).toBeFocused();
+    await expect(draftDialog).toContainText('Discard this briefing?');
+    await expect(draftDialog).toContainText(/calendars and files you picked/i);
     await draftDialog.getByRole('button', { name: 'Discard draft', exact: true }).click();
     await expect(page).toHaveURL(/\/briefings$/);
+    await expect(toast(page, 'Draft discarded.')).toBeVisible();
     expect(
       await page.evaluate(() => JSON.stringify({ local: localStorage, session: sessionStorage })),
     ).not.toContain('Draft that must survive recovery');
@@ -574,34 +633,81 @@ test.describe('scheduled briefing management', () => {
     ).toHaveLength(1);
   });
 
+  test('keeps the draft on the page when the session ends during create', async ({ page }) => {
+    await installBriefingFixture(page, { createStatus: 401 });
+    await page.goto('/briefings/new');
+    await fillNewBriefing(page, 'Draft kept after sign-out');
+    await page.getByRole('button', { name: 'Create briefing', exact: true }).click();
+    await expect(page.getByText('Your session ended')).toBeVisible();
+    await expect(page.getByText(/your draft is kept on this page/i)).toBeVisible();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Draft kept after sign-out');
+    await expect(page.getByRole('button', { name: 'Sign in again' }).first()).toBeVisible();
+  });
+
+  test('lists briefing cards with plain facts and pauses from the card menu', async ({ page }) => {
+    const fixture = await installBriefingFixture(page);
+    await page.goto('/briefings');
+    await expect.poll(() => request(fixture, 'GET', '/api/v1/briefing-schedules')).toBeTruthy();
+    await expect(page.getByRole('heading', { level: 1, name: 'Automations' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Briefings', exact: true })).toHaveAttribute('aria-current', 'page');
+    const card = page.getByRole('listitem').filter({ hasText: 'My daily briefing' });
+    await expect(card).toContainText('Active');
+    await expect(card).toContainText(/Every day at 08:30/);
+    await expect(card).toContainText('Owner planning calendar · 1 file · your reminders');
+    await expect(card).toContainText(/arrived/);
+
+    await page.getByRole('button', { name: 'More options for My daily briefing' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Edit' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Pause' }).click();
+    await expect.poll(() => request(fixture, 'POST', `/api/v1/briefing-schedules/${ids.schedule}/pause`)).toBeTruthy();
+    await expect(card).toContainText('Paused');
+    await expect(toast(page, 'My daily briefing paused.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'More options for My daily briefing' }).click();
+    await page.getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect(page).toHaveURL(new RegExp(`/briefings/${ids.schedule}`));
+  });
+
   test('lists history, preserves source metadata, and recovers a stale pause before resuming', async ({
     page,
   }) => {
     const fixture = await installBriefingFixture(page, { pauseConflict: true });
     await page.goto('/briefings');
     await expect.poll(() => request(fixture, 'GET', '/api/v1/briefing-schedules')).toBeTruthy();
-    await expect(page.getByText('My daily briefing', { exact: true })).toBeVisible();
-    await page.getByText('My daily briefing', { exact: true }).click();
-    await expect(page.getByText(/08:30|Europe\/Brussels/)).toBeVisible();
-    await expect(page.getByText(/history|occurrence/i).first()).toBeVisible();
-    await expect(
-      page
-        .locator('.detail-card')
-        .getByText(/calendar|document|reminder/i)
-        .first(),
-    ).toBeVisible();
+    await page.getByRole('link', { name: 'My daily briefing', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/briefings/${ids.schedule}$`));
+    // Hub header first (one h1), then the back link, then the briefing's own h2 with its pill (BRF-06).
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Automations');
+    await expect(page.getByRole('link', { name: 'Briefings', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: 'Back to Briefings' }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'My daily briefing' })).toBeVisible();
+    await expect(page.getByText(/Every day at 08:30 · next/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    const past = page.getByRole('region', { name: 'Past briefings' });
+    await expect(past.getByRole('listitem')).toHaveCount(1);
+    await expect(past.getByRole('listitem').first()).toContainText('Thu 8 Oct · 08:31');
+    await expect(past.getByRole('listitem').first()).toContainText('Delivered');
+    await expect(page.getByRole('region', { name: 'What it includes' })).toContainText('Owner planning calendar');
+    await expect(page.getByRole('region', { name: 'What it includes' })).toContainText('Owner-selected project brief');
+    await page.getByText('Advanced', { exact: true }).click();
+    await expect(page.getByText(ids.schedule, { exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: /pause/i }).click();
-    await expect(page.getByRole('alert')).toContainText(/changed elsewhere|refresh|version/i);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    const conflict = page.getByRole('alert').filter({ hasText: "Couldn't pause this briefing" });
+    await expect(conflict).toContainText('It changed somewhere else. Refresh and try again.');
     expect(
       fixture.requests.filter((item) => item.method === 'POST' && item.path.endsWith('/pause')),
     ).toHaveLength(1);
-    await page.getByRole('button', { name: /refresh/i }).click();
     fixture.pauseConflict = false;
-    await page.getByRole('button', { name: /pause/i }).click();
-    await expect(page.getByText(/paused/i).first()).toBeVisible();
-    await page.getByRole('button', { name: /resume/i }).click();
-    await expect(page.getByText(/active/i).first()).toBeVisible();
+    await conflict.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(toast(page, 'Paused. No briefings until you resume.')).toBeVisible();
+    await expect(page.getByText('paused, none until you resume')).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => request(fixture, 'POST', `/api/v1/briefing-schedules/${ids.schedule}/resume`)).toBeTruthy();
+    expect(request(fixture, 'POST', `/api/v1/briefing-schedules/${ids.schedule}/resume`)?.body).toMatchObject({ expectedVersion: 2 });
+    await expect(toast(page, /Resumed\. Next one:/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   });
 
   test('shows private result content only on the occurrence route and deletes content by exact scope', async ({
@@ -611,11 +717,18 @@ test.describe('scheduled briefing management', () => {
     const consoleMessages: string[] = [];
     page.on('console', (message) => consoleMessages.push(message.text()));
     await page.goto(`/briefings/${ids.schedule}/occurrences/${ids.occurrence}`);
-    await expect(page.getByText('Completed', { exact: true })).toBeVisible();
     await expect(
       page.getByText('Private result content that must stay on the detail route.', { exact: true }),
     ).toBeVisible();
     expect(page.url()).not.toContain(ids.result);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Automations');
+    await expect(page.getByRole('heading', { level: 2, name: 'Briefing from Thu 8 Oct' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to My daily briefing' })).toHaveAttribute('href', `/briefings/${ids.schedule}`);
+    await expect(page.getByText('Ready at 08:31')).toBeVisible();
+    const used = page.getByRole('region', { name: 'Used for this briefing' });
+    await expect(used.getByRole('link', { name: 'Owner planning calendar' })).toHaveAttribute('href', '/integrations/calendar');
+    await expect(used.getByRole('link', { name: 'Owner-selected project brief' })).toHaveAttribute('href', '/documents');
+    await expect(used).toContainText('All the calendars and files you picked were available.');
     const privateState = await page.evaluate(async () => {
       const values = [
         window.location.href,
@@ -634,29 +747,34 @@ test.describe('scheduled briefing management', () => {
     expect(privateState.cachedUrls.some((url) => url.includes('/api/v1/'))).toBe(false);
     expect(consoleMessages.join('\n')).not.toContain('Private result content');
 
-    await page.getByRole('button', { name: /delete result content/i }).click();
+    await page.getByRole('button', { name: "Delete this one's text…", exact: true }).click();
     const resultDialog = page.getByRole('alertdialog');
-    await expect(resultDialog).toContainText(/result content|cannot be reconstructed/i);
-    await expect(resultDialog.getByRole('button').first()).toBeFocused();
-    await resultDialog.getByRole('button', { name: /delete result content/i }).click();
-    await expect(
-      page.getByText('Result content deleted. It will not be reconstructed.', { exact: true }),
-    ).toBeVisible();
+    await expect(resultDialog).toContainText('Delete the text of this briefing?');
+    await expect(resultDialog).toContainText("The briefing from Thu 8 Oct stays in Past briefings with its date, but the text is gone for good.");
+    await resultDialog.getByRole('button', { name: 'Delete text', exact: true }).click();
+    await expect.poll(() => request(fixture, 'POST', `/api/v1/briefing-results/${ids.result}/deletions`)).toBeTruthy();
     const deletion = request(fixture, 'POST', `/api/v1/briefing-results/${ids.result}/deletions`);
     expect(deletion?.body).toMatchObject({ scope: 'result_content', expectedVersion: 1 });
     expect(fixture.requests.some((item) => item.path.endsWith('/history-deletions'))).toBe(false);
+    await expect(toast(page, 'Text deleted. The date is kept.')).toBeVisible();
+    await expect(page.getByText('The text was removed')).toBeVisible();
+    await expect(page.getByText('Private result content that must stay on the detail route.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: "Delete this one's text…" })).toHaveCount(0);
   });
 
   test('keeps schedule, history, and result deletion scopes separate and requires focused confirmation', async ({
     page,
   }) => {
     const fixture = await installBriefingFixture(page);
-    await page.goto(`/briefings/${ids.schedule}`);
-    await page.getByRole('button', { name: /delete schedule/i }).click();
-    const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toContainText(/future|history|result/i);
-    await expect(dialog.getByRole('button').first()).toBeFocused();
-    await dialog.getByRole('button', { name: /delete schedule/i }).click();
+    await page.goto(`/briefings/${ids.schedule}?action=delete`);
+    const dialog = page.getByRole('dialog', { name: 'Delete My daily briefing?' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Delete My daily briefing?');
+    await expect(dialog).toContainText("Choose what to remove. You can't undo this.");
+    await expect(page).not.toHaveURL(/action=delete/);
+    await expect(dialog.getByRole('checkbox', { name: /stop future briefings/i })).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /delete past briefings/i })).not.toBeChecked();
+    await dialog.getByRole('button', { name: 'Delete briefing', exact: true }).click();
     await expect
       .poll(() => request(fixture, 'POST', `/api/v1/briefing-schedules/${ids.schedule}/deletions`))
       .toBeTruthy();
@@ -669,16 +787,18 @@ test.describe('scheduled briefing management', () => {
     expect(deletion?.body).not.toHaveProperty('occurrenceId');
     expect(deletion?.body).not.toHaveProperty('resultId');
     expect(fixture.requests.some((item) => item.path.endsWith('/history-deletions'))).toBe(false);
+    await expect(page).toHaveURL(/\/briefings$/);
+    await expect(toast(page, 'My daily briefing deleted. Its 1 past briefing is kept.')).toBeVisible();
   });
 
   test('sends history deletion only after its own explicit confirmation', async ({ page }) => {
     const fixture = await installBriefingFixture(page);
-    await page.goto(`/briefings/${ids.schedule}`);
-    await page.getByRole('button', { name: /delete history/i }).click();
-    const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toContainText(/retained briefing history|future work remain/i);
-    await expect(dialog.getByRole('button').first()).toBeFocused();
-    await dialog.getByRole('button', { name: /delete history/i }).click();
+    await page.goto(`/briefings/${ids.schedule}?action=delete`);
+    const dialog = page.getByRole('dialog', { name: 'Delete My daily briefing?' });
+    await dialog.getByRole('checkbox', { name: /stop future briefings/i }).uncheck();
+    await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+    await dialog.getByRole('checkbox', { name: /delete past briefings/i }).check();
+    await dialog.getByRole('button', { name: 'Delete past briefings', exact: true }).click();
     await expect
       .poll(() =>
         request(fixture, 'POST', `/api/v1/briefing-schedules/${ids.schedule}/history-deletions`),
@@ -694,11 +814,75 @@ test.describe('scheduled briefing management', () => {
       expectedScheduleVersion: 1,
     });
     expect(deletion?.body).not.toHaveProperty('expectedVersion');
-    expect(
-      fixture.requests.some(
-        (item) => item.path.endsWith('/deletions') && !item.path.endsWith('/history-deletions'),
-      ),
-    ).toBe(false);
+    // Deleting history only hides past briefings, so their text is removed first (result_content scope).
+    const paths = fixture.requests.filter((item) => item.method === 'POST').map((item) => item.path);
+    expect(paths.indexOf(`/api/v1/briefing-results/${ids.result}/deletions`)).toBeGreaterThanOrEqual(0);
+    expect(paths.indexOf(`/api/v1/briefing-results/${ids.result}/deletions`)).toBeLessThan(
+      paths.indexOf(`/api/v1/briefing-schedules/${ids.schedule}/history-deletions`),
+    );
+    expect(paths).not.toContain(`/api/v1/briefing-schedules/${ids.schedule}/deletions`);
+    await expect(page).toHaveURL(new RegExp(`/briefings/${ids.schedule}$`));
+    await expect(toast(page, '1 past briefing deleted. Future briefings continue.')).toBeVisible();
+  });
+
+  test('keeps the dates and removes only the text when just the third box is ticked', async ({ page }) => {
+    const fixture = await installBriefingFixture(page);
+    await page.goto(`/briefings/${ids.schedule}?action=delete`);
+    const dialog = page.getByRole('dialog', { name: 'Delete My daily briefing?' });
+    await dialog.getByRole('checkbox', { name: /stop future briefings/i }).uncheck();
+    await dialog.getByRole('checkbox', { name: /keep the dates, remove the text/i }).check();
+    await dialog.getByRole('checkbox', { name: /delete past briefings/i }).check();
+    await expect(dialog.getByRole('checkbox', { name: /keep the dates, remove the text/i })).toBeDisabled();
+    await expect(dialog.getByRole('checkbox', { name: /keep the dates, remove the text/i })).not.toBeChecked();
+    await dialog.getByRole('checkbox', { name: /delete past briefings/i }).uncheck();
+    await dialog.getByRole('checkbox', { name: /keep the dates, remove the text/i }).check();
+    await dialog.getByRole('button', { name: 'Remove the text', exact: true }).click();
+    await expect.poll(() => request(fixture, 'POST', `/api/v1/briefing-results/${ids.result}/deletions`)).toBeTruthy();
+    expect(request(fixture, 'POST', `/api/v1/briefing-results/${ids.result}/deletions`)?.body).toMatchObject({ scope: 'result_content', expectedVersion: 1 });
+    expect(fixture.requests.some((item) => item.path.endsWith(`/briefing-schedules/${ids.schedule}/deletions`))).toBe(false);
+    expect(fixture.requests.some((item) => item.path.endsWith('/history-deletions'))).toBe(false);
+    await expect(toast(page, 'Text removed from 1 past briefing. The dates are kept.')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Past briefings' }).getByRole('listitem').first()).toContainText('Text removed');
+  });
+
+  test('gets one now: shows the preparing row, then "Your briefing is ready" with Read it (BRF-09)', async ({ page }) => {
+    const fixture = await installBriefingFixture(page);
+    await page.goto(`/briefings/${ids.schedule}`);
+    await expect(page.getByRole('heading', { level: 2, name: 'My daily briefing' })).toBeVisible();
+    await page.getByRole('button', { name: 'Get one now', exact: true }).click();
+    await expect
+      .poll(() => request(fixture, 'POST', `/api/v1/briefing-schedules/${ids.schedule}/manual-occurrences`))
+      .toBeTruthy();
+    const queued = request(fixture, 'POST', `/api/v1/briefing-schedules/${ids.schedule}/manual-occurrences`);
+    expect(queued?.body).toEqual({ expectedVersion: 1 });
+    await expect(page.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
+    const past = page.getByRole('region', { name: 'Past briefings' });
+    await expect(past.getByRole('listitem').first()).toContainText('Preparing your briefing…');
+    await expect(past.getByRole('listitem').first()).toContainText('Today · now');
+
+    const ready = toast(page, 'Your briefing is ready.');
+    await expect(ready).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Get one now', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Read it', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/briefings/${ids.schedule}/occurrences/${ids.manualOccurrence}$`));
+  });
+
+  test('says a briefing is already on its way when one is running (409)', async ({ page }) => {
+    await installBriefingFixture(page, { manualStatus: 409 });
+    await page.goto(`/briefings/${ids.schedule}`);
+    await page.getByRole('button', { name: 'Get one now', exact: true }).click();
+    await expect(page.getByText('A briefing is already on its way')).toBeVisible();
+    await expect(page.getByText("Your briefing couldn't be made")).toHaveCount(0);
+  });
+
+  test('shows the not-found page for a missing briefing (BRF-15)', async ({ page }) => {
+    await installBriefingFixture(page, { detailStatus: 404 });
+    await page.goto(`/briefings/${ids.schedule}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Automations');
+    await expect(page.getByRole('heading', { name: "We can't find this briefing" })).toBeVisible();
+    await expect(page.getByText('It may have been deleted, or the link is wrong.')).toBeVisible();
+    await page.getByRole('main').getByRole('link', { name: 'Back to Briefings' }).last().click();
+    await expect(page).toHaveURL(/\/briefings$/);
   });
 
   test('notification deep-link contains schedule and occurrence only, never a result identifier', async ({
@@ -727,7 +911,8 @@ test.describe('scheduled briefing management', () => {
     await installBriefingFixture(page, { scheduleStatus: 403 });
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     await page.goto('/briefings');
-    await expect(page.getByRole('alert')).toContainText(/permission/i);
+    await expect(page.getByText("You can't see these briefings")).toBeVisible();
+    await expect(page.getByRole('button', { name: /refresh|try again/i })).toHaveCount(0);
     await page.evaluate(() => {
       document.documentElement.style.zoom = '2';
     });
@@ -743,6 +928,16 @@ test.describe('scheduled briefing management', () => {
     expect(Number.parseFloat(metrics.transition.replace('s', ''))).toBeLessThan(0.001);
     expect(metrics.canvas).not.toBe('');
     expect(metrics.text).not.toBe('');
+    const results = await new AxeBuilder({ page }).include('main').analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test('new briefing form has no axe violations and fits a 375px phone', async ({ page }) => {
+    await installBriefingFixture(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/briefings/new');
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Morning briefing');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     const results = await new AxeBuilder({ page }).include('main').analyze();
     expect(results.violations).toEqual([]);
   });

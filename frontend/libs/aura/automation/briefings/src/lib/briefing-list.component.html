@@ -1,0 +1,72 @@
+<p class="intro aura-muted">A short summary of your day from your calendar, reminders and chosen files, ready at a time you pick.</p>
+
+@if (sessionEnded()) {
+  <aura-status-message tone="warning" title="Your session ended" live="assertive">
+    Sign in again to see your briefings. Nothing was changed.
+    <div class="banner-actions"><button auraButton type="button" size="sm" (click)="signIn()">Sign in again</button></div>
+  </aura-status-message>
+} @else if (forbidden()) {
+  <aura-no-permission action="see these briefings" message="Only the owner can see and change briefings." />
+} @else {
+  @if (loadFailed()) {
+    <aura-status-message tone="danger" title="Briefings are temporarily unavailable" live="assertive">
+      Your briefings still arrive on time. Refresh to try again.
+      <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" [busy]="store.loading()" (click)="refresh()">Refresh</button></div>
+    </aura-status-message>
+  }
+  @if (actionError(); as failure) {
+    <aura-status-message [tone]="failure.unknown ? 'warning' : 'danger'" [title]="failure.title" live="assertive" dismissible (dismissed)="actionError.set(null)">
+      {{ failure.message }}
+      <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" [busy]="store.loading()" (click)="refresh()">Refresh</button></div>
+    </aura-status-message>
+  }
+
+  @if (showSkeleton()) {
+    <aura-loading-state label="Loading your briefings" skeleton="card" [count]="3" />
+  } @else if (!schedules().length) {
+    @if (!loadFailed()) {
+      <aura-empty-state icon="sun" title="Get a morning summary" message="Aura combines your calendar, reminders and chosen files into one short read each day.">
+        <a auraButton variant="primary" icon="plus" routerLink="/briefings/new">New briefing</a>
+      </aura-empty-state>
+    }
+  } @else {
+    <section class="your-briefings" aria-labelledby="briefings-list-heading">
+      <div class="section-head">
+        <h2 id="briefings-list-heading">Your briefings</h2>
+        <span class="aura-meta">{{ countLabel() }}</span>
+      </div>
+      <ul class="cards" role="list">
+        @for (schedule of schedules(); track schedule.id) {
+          <li class="card">
+            <div class="card-head">
+              <div class="card-title">
+                <h3 class="aura-clamp-2" [attr.title]="schedule.displayName"><a [routerLink]="['/briefings', schedule.id]">{{ schedule.displayName }}</a></h3>
+                <aura-pill [tone]="schedule.status === 'active' ? 'success' : 'warning'">{{ statusLabel(schedule) }}</aura-pill>
+              </div>
+              <button auraIconButton type="button" icon="ellipsis" size="sm" [attr.aria-label]="'More options for ' + schedule.displayName" [auraMenuTriggerFor]="cardMenu" [disabled]="store.saving()"></button>
+              <ng-template #cardMenu>
+                <aura-menu aria-label="Briefing options">
+                  @if (schedule.status === 'active') {
+                    <button auraMenuItem icon="pause" (triggered)="togglePause(schedule)">Pause</button>
+                  } @else {
+                    <button auraMenuItem icon="play" (triggered)="togglePause(schedule)">Resume</button>
+                  }
+                  <button auraMenuItem icon="external-link" (triggered)="open(schedule)">Open</button>
+                  <aura-menu-separator />
+                  <button auraMenuItem icon="trash" tone="danger" (triggered)="requestDelete(schedule)">Delete…</button>
+                </aura-menu>
+              </ng-template>
+            </div>
+            <ul class="facts" role="list">
+              <li><aura-icon name="clock" [size]="16" /><span>{{ timeFact(schedule) }}</span></li>
+              <li><aura-icon name="calendar" [size]="16" /><span>{{ sourcesFact(schedule) }}</span></li>
+              @if (resultFact(schedule); as result) {
+                <li><aura-icon [name]="schedule.status === 'paused' ? 'pause' : 'file-text'" [size]="16" /><span>{{ result }}</span></li>
+              }
+            </ul>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+}

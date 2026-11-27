@@ -5,6 +5,7 @@ import {
   type Reminder,
   type ReminderPage,
   type ReminderTransitionRequest,
+  type ReminderUpdateRequest,
 } from '@aura/aura-api-client';
 import { ApiError, AuraHttpTransport, problemMessage, readProblemBody } from '@aura/aura-http';
 import type {
@@ -14,6 +15,7 @@ import type {
   ReminderSeriesPage,
   ReminderOccurrencePage,
   ReminderSeriesUpdateInput,
+  ReminderUpdateInput,
   ReminderView,
   RemindersApi,
 } from './reminder-models';
@@ -109,6 +111,34 @@ export class AuraRemindersApi implements RemindersApi {
       headers: this.mutationHeaders(),
       body,
     });
+  }
+
+  async update(
+    id: string,
+    input: ReminderUpdateInput,
+    requestId = idempotencyKey(),
+  ): Promise<Reminder> {
+    await this.ensureSession();
+    const body: ReminderUpdateRequest = {
+      expectedVersion: input.expectedVersion,
+      ...(input.content === undefined ? {} : { content: input.content }),
+      ...(input.dueAt === undefined ? {} : { dueAt: input.dueAt }),
+    };
+    return this.client.execute('updateReminder', {
+      ...emptyInput(),
+      path: { reminder_id: id },
+      headers: this.mutationHeaders(requestId),
+      body,
+    });
+  }
+
+  /**
+   * Snooze without a loaded store (Today card): GET the reminder for its version, then update
+   * `dueAt` with a fresh idempotency key. A change in between surfaces as a 409 ReminderApiError.
+   */
+  async snooze(reminderId: string, until: string): Promise<Reminder> {
+    const current = await this.get(reminderId);
+    return this.update(reminderId, { expectedVersion: current.version, dueAt: until }, idempotencyKey());
   }
 
   async listSeries(cursor?: string): Promise<ReminderSeriesPage> {

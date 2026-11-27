@@ -6,9 +6,14 @@ const api = readFileSync('libs/aura/automation/reminders/src/lib/reminders-api.t
 const store = readFileSync('libs/aura/automation/reminders/src/lib/reminder-store.ts', 'utf8');
 const page = readFileSync('libs/aura/automation/reminders/src/lib/reminders-page.component.html', 'utf8');
 const pageComponent = readFileSync('libs/aura/automation/reminders/src/lib/reminders-page.component.ts', 'utf8');
+const lib = (file: string): string => readFileSync(`libs/aura/automation/reminders/src/lib/${file}`, 'utf8');
+const agenda = lib('reminder-agenda.ts');
+const agendaViews = lib('reminder-upcoming.component.ts') + lib('reminder-series-row.component.ts') + lib('reminder-row.component.ts');
+const composer = lib('reminder-composer.component.ts') + lib('reminder-composer.component.html') + lib('reminder-repeat-options.component.ts') + lib('reminder-recurrence.ts');
+const seriesView = lib('reminder-series-view.component.ts') + lib('reminder-series-view.component.html');
 const routes = readFileSync('apps/aura-web/src/app/app.routes.ts', 'utf8');
 const generated = readFileSync('libs/platform/aura-api-client/src/lib/generated/aura-api.ts', 'utf8');
-const stories = readFileSync('apps/storybook/src/reminders.stories.ts', 'utf8');
+const stories = readFileSync('apps/storybook/src/automations.stories.ts', 'utf8');
 
 describe('recurring reminder product contracts', () => {
   it('models every public series and occurrence state without widening ReminderStatus', () => {
@@ -56,35 +61,43 @@ describe('recurring reminder product contracts', () => {
 
   it('keeps the unified agenda authoritative and deduplicates generated occurrences', () => {
     expect(models).toContain('nextReminderId');
-    expect(pageComponent).toContain('nextReminderId');
-    expect(page).toContain('repeat');
-    expect(page).not.toContain('calculateNextOccurrence');
+    expect(agenda).toContain('nextReminderId');
+    expect(agendaViews).toContain('repeat');
+    // Next occurrences come from the API; the client never computes recurrence dates.
+    for (const source of [page, agenda, agendaViews]) {
+      expect(source).not.toContain('calculateNextOccurrence');
+      expect(source).not.toMatch(/setMonth\(|setDate\(/);
+    }
     expect(page).not.toContain('new Date(');
   });
 
   it('provides the series detail route and accessible recovery affordances', () => {
     expect(routes).toMatch(/reminders\/series\/:seriesId/);
-    expect(page).toContain('cdkTrapFocus');
-    expect(page).toContain('aria-modal="true"');
-    expect(pageComponent).toContain('keydown.escape');
-    for (const label of ['Pause', 'Resume', 'Skip next', 'Cancel series']) {
-      expect(page).toContain(label);
+    // The routed host renders the series page; modal focus trapping comes from the shared
+    // aura-dialog / aura-drawer (native dialog, cdkTrapFocus, Escape closes).
+    expect(page).toContain('<aura-reminder-series-view');
+    expect(page).toContain('<aura-drawer');
+    expect(seriesView).toContain('aura-dialog');
+    expect(pageComponent).toContain('ReminderSeriesViewComponent');
+    for (const label of ['Pause', 'Resume', 'Skip next', 'Stop repeating']) {
+      expect(seriesView).toContain(label);
     }
-    expect(pageComponent).toContain('recurrenceError');
+    expect(composer).toContain('repeatProblem');
     expect(store).toContain('status === 409');
     expect(store).toContain('status === 503');
     expect(store).toContain('status === 403');
     expect(store).toContain('statusOf(error) === null');
-    expect(page).toContain('Ends');
-    expect(pageComponent).toContain('endCount');
-    expect(pageComponent).toContain('endDate');
+    expect(composer).toContain('Ends');
+    expect(composer).toContain('endCount');
+    expect(composer).toContain('endDate');
   });
 
-  it('keeps recurring Storybook IDs explicit and synchronized with named exports', () => {
-    for (const exportName of ['RecurringComposer', 'SeriesDetail', 'SeriesHistory', 'Paused', 'Completed', 'Canceled', 'Dark', 'ErrorRecovery', 'Conflict', 'Offline', 'UnknownOutcome']) {
+  it('keeps the reminder Storybook stories explicit and synchronized with named exports', () => {
+    // The Automations hub stories (apps/storybook/src/automations.stories.ts) replaced reminders.stories.ts.
+    for (const exportName of ['RemindersUpcoming', 'RemindersEmpty', 'RemindersLoading', 'RemindersError', 'RemindersHistory', 'RemindersComposer', 'ReminderDetail', 'ReminderSeriesView', 'ReminderSeriesPaused']) {
       expect(stories).toMatch(new RegExp(`export const ${exportName}\\s*:`));
     }
-    expect(stories).toContain("title: 'Aura/Reminders recurring experience'");
+    expect(stories).toContain("title: 'Aura/Automations'");
   });
 
   it('clears recurring private state across principal changes and never persists it durably', () => {
