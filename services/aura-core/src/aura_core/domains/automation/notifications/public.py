@@ -15,6 +15,9 @@ from uuid import UUID
 
 NOTIFICATION_COMPONENT = "aura.automation.notification_delivery"
 NOTIFICATION_TOPIC = "aura.automation.notifications.v1"
+# One bulk acknowledgement transaction locks at most this many rows; callers
+# repeat while unacknowledged_count stays positive.
+NOTIFICATION_BULK_ACKNOWLEDGE_LIMIT = 500
 
 
 class NotificationStatus(StrEnum):
@@ -280,6 +283,23 @@ class NotificationPage:
 
 
 @dataclass(frozen=True, slots=True)
+class NotificationBulkAcknowledgement:
+    """Counts-only result of one bounded "mark all as read" command."""
+
+    acknowledged_count: int
+    unacknowledged_count: int
+    # True when notifications at or before the cutoff remain past the batch limit.
+    has_more: bool = False
+
+    def payload(self) -> dict[str, object]:
+        return {
+            "acknowledgedCount": self.acknowledged_count,
+            "unacknowledgedCount": self.unacknowledged_count,
+            "hasMore": self.has_more,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class DueDeliveryResult:
     notifications: tuple[Notification, ...]
     fired_count: int
@@ -329,6 +349,16 @@ class NotificationRepository(Protocol):
         expected_version: int,
         idempotency_key: str,
     ) -> Notification: ...
+
+    async def acknowledge_all(
+        self,
+        issuer: str,
+        subject: str,
+        *,
+        delivered_up_to: datetime | None,
+        idempotency_key: str,
+        limit: int,
+    ) -> NotificationBulkAcknowledgement: ...
 
     async def create_briefing_notification(
         self, command: CreateBriefingNotification
@@ -404,6 +434,39 @@ class NotificationApplicationService:
             notification_id,
             expected_version=expected_version,
             idempotency_key=idempotency_key,
+        )
+
+    async def acknowledge_all(
+        self,
+        issuer: str,
+        subject: str,
+        *,
+        delivered_up_to: datetime | None = None,
+        idempotency_key: str,
+        limit: int = NOTIFICATION_BULK_ACKNOWLEDGE_LIMIT,
+    ) -> NotificationBulkAcknowledgement:
+        """Acknowledge the owner's delivered notifications as one bounded command.
+
+        Only notifications delivered at or before ``delivered_up_to`` change, so
+        updates arriving after the user looked stay unread.  Each one emits the
+        same persisted event, audit entry and outbox wakeup as a single
+        acknowledgement.
+        """
+
+        if not 1 <= limit <= NOTIFICATION_BULK_ACKNOWLEDGE_LIMIT:
+            raise ValueError("bulk acknowledgement batch must contain 1 to 500 notifications")
+        if not idempotency_key or len(idempotency_key) > 255:
+            raise ValueError("notification idempotency key is required")
+        if delivered_up_to is not None:
+            if delivered_up_to.tzinfo is None:
+                raise ValueError("deliveredUpTo must include a time zone")
+            delivered_up_to = delivered_up_to.astimezone(UTC)
+        return await self.repository.acknowledge_all(
+            issuer,
+            subject,
+            delivered_up_to=delivered_up_to,
+            idempotency_key=idempotency_key,
+            limit=limit,
         )
 
     async def create_briefing_notification(
@@ -541,6 +604,7 @@ __all__ = [
     "DeliverBriefingNotification",
     "Notification",
     "NotificationApplicationService",
+    "NotificationBulkAcknowledgement",
     "NotificationError",
     "NotificationIdempotencyConflict",
     "NotificationNotFound",
@@ -555,6 +619,7 @@ __all__ = [
     "ReminderNotificationSource",
     "WorkflowNotificationSource",
     "ResearchNotificationSource",
+    "NOTIFICATION_BULK_ACKNOWLEDGE_LIMIT",
     "NOTIFICATION_COMPONENT",
     "NOTIFICATION_TOPIC",
     "as_payload",

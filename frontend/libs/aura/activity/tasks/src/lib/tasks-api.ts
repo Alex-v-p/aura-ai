@@ -30,6 +30,12 @@ type RequestParts = {
 };
 
 const MAX_STREAM_ATTEMPTS = 6;
+
+/** Sign-in URL that brings the owner back to `returnTo` (a same-site path) afterwards. */
+export function tasksLoginHref(returnTo = '/tasks'): string {
+  const path = returnTo.startsWith('/') && !returnTo.startsWith('//') && returnTo.length <= 2048 ? returnTo : '/tasks';
+  return `${AURA_API_OPERATIONS.startLogin.pathTemplate}?${new URLSearchParams({ return_to: path }).toString()}`;
+}
 const SESSION_DENIED = 'Your session no longer has access to Task Center.';
 
 @Injectable({ providedIn: 'root' })

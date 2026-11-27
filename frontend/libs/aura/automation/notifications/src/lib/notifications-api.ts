@@ -13,8 +13,14 @@ import {
   readSseStream,
 } from '@aura/aura-http';
 import {
+  acknowledgeUnreadInBatches,
+  acknowledgeUnreadOneByOne,
   isValidNotificationEvent,
   NotificationApiError,
+  type AcknowledgeAllOptions,
+  type AcknowledgeAllResult,
+  type NotificationBulkAnswer,
+  type NotificationBulkRequest,
   type NotificationEvent,
   type NotificationPage,
   type NotificationRecord,
@@ -80,6 +86,24 @@ export class AuraNotificationsApi implements NotificationsApi {
       path: { notification_id: id },
       headers: this.mutationHeaders(),
       body: { expectedVersion },
+    });
+  }
+
+  /**
+   * Core's bulk `POST /notifications/acknowledge-all` (up to 500 per call, repeated while
+   * `hasMore`, each call with a new Idempotency-Key). Falls back to the per-item loop only when
+   * the endpoint is missing (404/405 from an older Core).
+   */
+  acknowledgeAllUnread(options: AcknowledgeAllOptions = {}): Promise<AcknowledgeAllResult> {
+    return acknowledgeUnreadInBatches((body) => this.acknowledgeBatch(body), () => acknowledgeUnreadOneByOne(this, options), options);
+  }
+
+  private async acknowledgeBatch(body: NotificationBulkRequest): Promise<NotificationBulkAnswer> {
+    await this.ensureSession();
+    return this.client.execute('acknowledgeAllNotifications', {
+      ...emptyInput(),
+      headers: this.mutationHeaders(),
+      body,
     });
   }
 

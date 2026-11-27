@@ -138,8 +138,132 @@ export interface NotificationsApi {
   list(cursor?: string, status?: NotificationStatus): Promise<NotificationPage>;
   get(id: string): Promise<NotificationRecord>;
   acknowledge(id: string, expectedVersion: number): Promise<NotificationRecord>;
+  /**
+   * Marks every unread notification as read. Optional so existing fakes keep compiling; callers
+   * fall back to `acknowledgeUnreadOneByOne(api)` when an implementation does not provide it.
+   */
+  acknowledgeAllUnread?(options?: AcknowledgeAllOptions): Promise<AcknowledgeAllResult>;
   stream(lastEventId: string | undefined, onEvent: (event: NotificationEvent) => void, onError: (error: NotificationApiError) => void): NotificationStream;
   clearSession?(): void;
+}
+
+export interface AcknowledgeAllOptions {
+  /** Called after each item settles: `done` counts marked, already-read and failed items. */
+  readonly onProgress?: (done: number, total: number) => void;
+  /** Called for every notification this call marked as read. */
+  readonly onAcknowledged?: (updated: NotificationRecord) => void;
+  /** Aborting stops new requests; requests already sent still settle. */
+  readonly signal?: AbortSignal;
+  /** Parallel acknowledge requests for the per-item loop (default 4). */
+  readonly concurrency?: number;
+  /** Only updates delivered at or before this ISO time are marked (newer arrivals stay unread). */
+  readonly deliveredUpTo?: string;
+}
+
+export interface AcknowledgeAllResult {
+  /** Unread notifications found when the call started. */
+  readonly total: number;
+  /** Notifications this call marked as read. */
+  readonly acknowledged: number;
+  /** Already read or removed elsewhere (409 / 404): nothing left to do for them. */
+  readonly skipped: number;
+  /** Still unread because their request failed. */
+  readonly failed: number;
+  /** True when the signal stopped the loop before every item was tried. */
+  readonly aborted: boolean;
+  /** Status of the first failure (401/403 mean the session ended). */
+  readonly firstErrorStatus: number | null;
+  /** A request failed without an answer, so some updates may have been marked after all. */
+  readonly outcomeUnknown?: boolean;
+}
+
+const MAX_UNREAD_PAGES = 40;
+const MAX_BULK_BATCHES = 200;
+function errorStatus(error: unknown): number | null { const status = (error as { readonly status?: unknown })?.status; return typeof status === 'number' ? status : null; }
+
+/** Body and answer of Core's bulk "mark all as read" call (`acknowledgeAllNotifications`). */
+export interface NotificationBulkRequest { readonly deliveredUpTo?: string | null }
+export interface NotificationBulkAnswer { readonly acknowledgedCount: number; readonly unacknowledgedCount: number; readonly hasMore: boolean }
+
+/**
+ * Maps Core's bulk call (at most 500 per call) onto `AcknowledgeAllResult`: repeats while
+ * `hasMore` (the caller sends each call with a new Idempotency-Key), checks the abort signal
+ * before every call and reports progress from the counts. If the very first call answers 404 or
+ * 405 (an older Core without the endpoint), it runs `fallback` (the per-item loop) instead.
+ */
+export async function acknowledgeUnreadInBatches(bulk: (body: NotificationBulkRequest) => Promise<NotificationBulkAnswer>, fallback: () => Promise<AcknowledgeAllResult>, options: AcknowledgeAllOptions = {}): Promise<AcknowledgeAllResult> {
+  const { signal, onProgress } = options;
+  const body: NotificationBulkRequest = options.deliveredUpTo ? { deliveredUpTo: options.deliveredUpTo } : {};
+  let acknowledged = 0;
+  let remaining: number | null = null;
+  const settle = (failed: number, extra: Partial<AcknowledgeAllResult> = {}): AcknowledgeAllResult => ({ total: acknowledged + failed, acknowledged, skipped: 0, failed, aborted: false, firstErrorStatus: null, ...extra });
+  for (let batch = 0; batch < MAX_BULK_BATCHES; batch += 1) {
+    if (signal?.aborted) return settle(remaining ?? 0, { aborted: true });
+    let answer: NotificationBulkAnswer;
+    try {
+      answer = await bulk(body);
+    } catch (error: unknown) {
+      const status = errorStatus(error);
+      if (batch === 0 && (status === 404 || status === 405)) return fallback();
+      if (batch === 0) throw error;
+      return settle(remaining ?? 1, { firstErrorStatus: status, outcomeUnknown: status === null });
+    }
+    acknowledged += Math.max(0, answer.acknowledgedCount);
+    remaining = answer.hasMore ? Math.max(0, answer.unacknowledgedCount) : 0;
+    onProgress?.(acknowledged, acknowledged + remaining);
+    // Stop when Core is done, or when a call made no progress (nothing more it can mark).
+    if (!answer.hasMore || answer.acknowledgedCount <= 0) return settle(remaining);
+  }
+  return settle(remaining ?? 0);
+}
+
+/**
+ * Per-item "mark all as read": pages through every unread notification, then acknowledges each
+ * one with a small worker pool. Kept on its own so a bulk endpoint can replace it with one call.
+ */
+export async function acknowledgeUnreadOneByOne(api: Pick<NotificationsApi, 'list' | 'acknowledge'>, options: AcknowledgeAllOptions = {}): Promise<AcknowledgeAllResult> {
+  const { signal, onProgress, onAcknowledged } = options;
+  const concurrency = Math.max(1, Math.min(8, Math.floor(options.concurrency ?? 4)));
+  const cutoff = options.deliveredUpTo ? Date.parse(options.deliveredUpTo) : Number.NaN;
+  const inScope = (item: NotificationRecord): boolean => { if (!Number.isFinite(cutoff)) return true; const delivered = Date.parse(item.deliveredAt ?? item.createdAt); return !Number.isFinite(delivered) || delivered <= cutoff; };
+  const unread = new Map<string, NotificationRecord>();
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_UNREAD_PAGES; page += 1) {
+    if (signal?.aborted) return { total: unread.size, acknowledged: 0, skipped: 0, failed: 0, aborted: true, firstErrorStatus: null };
+    const next = await api.list(cursor, 'delivered');
+    for (const item of next.items) if (item.status === 'delivered' && inScope(item)) unread.set(item.id, item);
+    if (!next.nextCursor || next.nextCursor === cursor) break;
+    cursor = next.nextCursor;
+  }
+  const queue = [...unread.values()];
+  const total = queue.length;
+  let acknowledged = 0; let skipped = 0; let failed = 0; let done = 0; let firstErrorStatus: number | null = null; let outcomeUnknown = false;
+  onProgress?.(0, total);
+  const worker = async (): Promise<void> => {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      if (signal?.aborted) return;
+      try {
+        const updated = await api.acknowledge(item.id, item.version);
+        acknowledged += 1;
+        onAcknowledged?.(updated);
+      } catch (error: unknown) {
+        const status = errorStatus(error);
+        if (status === 409 || status === 404) skipped += 1;
+        else {
+          failed += 1;
+          if (status === null) outcomeUnknown = true;
+          else if (firstErrorStatus === null) firstErrorStatus = status;
+          // A lost session will fail every remaining request: stop early.
+          if (status === 401 || status === 403) queue.length = 0;
+        }
+      }
+      done += 1;
+      onProgress?.(done, total);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, total)) }, () => worker()));
+  const untried = total - done;
+  return { total, acknowledged, skipped, failed: failed + untried, aborted: Boolean(signal?.aborted) && untried > 0, firstErrorStatus, outcomeUnknown };
 }
 
 export interface NotificationStream {

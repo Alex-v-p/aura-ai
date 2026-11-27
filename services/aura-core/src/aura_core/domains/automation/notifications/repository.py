@@ -20,7 +20,7 @@ from time import monotonic
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aura_core.domains.automation.notifications.persistence import (
@@ -29,6 +29,7 @@ from aura_core.domains.automation.notifications.persistence import (
     NotificationRow,
 )
 from aura_core.domains.automation.notifications.public import (
+    NOTIFICATION_BULK_ACKNOWLEDGE_LIMIT,
     NOTIFICATION_TOPIC,
     BriefingNotificationSource,
     CreateBriefingNotification,
@@ -36,6 +37,7 @@ from aura_core.domains.automation.notifications.public import (
     CreateWorkflowNotification,
     DueDeliveryResult,
     Notification,
+    NotificationBulkAcknowledgement,
     NotificationIdempotencyConflict,
     NotificationNotFound,
     NotificationPage,
@@ -50,6 +52,11 @@ from aura_core.domains.automation.notifications.public import (
     decode_cursor,
     encode_cursor,
 )
+from aura_core.domains.automation.notifications.rows import (
+    lifecycle_event_row,
+    notification_from_row,
+    replay_from_row,
+)
 from aura_core.domains.automation.reminders.public import (
     REMINDER_TOPIC,
     ReminderDeliveryPort,
@@ -62,6 +69,10 @@ from aura_core.platform.outbox import SqlOutboxRepository, make_aggregate_comman
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
 
 SCHEDULER_COMPONENT = "aura.automation.reminder_scheduler"
+# A bulk command targets no single notification; its idempotency row uses the nil UUID.
+_BULK_COMMAND_TARGET = UUID(int=0)
+_notification = notification_from_row
+_replay = replay_from_row
 
 
 def _now() -> datetime:
@@ -106,110 +117,6 @@ def _delivery_has_work(
             skipped_count,
             missed_count,
         )
-    )
-
-
-def _notification(row: NotificationRow | dict[str, object]) -> Notification:
-    def value(name: str) -> object:
-        return row[name] if isinstance(row, dict) else getattr(row, name)
-
-    def stamp(name: str) -> datetime:
-        item = value(name)
-        return item.astimezone(UTC) if isinstance(item, datetime) else _now()
-
-    acknowledged = value("acknowledged_at")
-    source_kind = str(value("source_kind"))
-    if source_kind == "reminder":
-        reminder_id = value("reminder_id")
-        if reminder_id is None:
-            raise ValueError("reminder notification is missing its reminder source")
-        source = ReminderNotificationSource("reminder", UUID(str(reminder_id)))
-    elif source_kind == "briefing":
-        schedule_id = value("briefing_schedule_id")
-        occurrence_id = value("briefing_occurrence_id")
-        result_id = value("briefing_result_id")
-        if schedule_id is None or occurrence_id is None or result_id is None:
-            raise ValueError("briefing notification is missing its result source")
-        source = BriefingNotificationSource(
-            "briefing", UUID(str(schedule_id)), UUID(str(occurrence_id)), UUID(str(result_id))
-        )
-    elif source_kind == "workflow":
-        values = [
-            value(name)
-            for name in (
-                "workflow_id", "workflow_revision_id", "workflow_instance_id",
-                "workflow_step_ordinal", "workflow_step_execution_id", "workflow_result_id",
-            )
-        ]
-        if any(item is None for item in values):
-            raise ValueError("workflow notification is missing its lineage")
-        source = WorkflowNotificationSource(
-            "workflow", UUID(str(values[0])), UUID(str(values[1])), UUID(str(values[2])),
-            int(str(values[3])), UUID(str(values[4])), UUID(str(values[5])),
-        )
-    elif source_kind == "research":
-        source = ResearchNotificationSource("research", UUID(str(value("research_id"))))
-    else:
-        raise ValueError("unknown notification source")
-    return Notification(
-        UUID(str(value("id"))),
-        str(value("principal_issuer")),
-        str(value("principal_subject")),
-        source,
-        NotificationStatus(str(value("status"))),
-        int(str(value("version"))),
-        stamp("created_at"),
-        stamp("updated_at"),
-        stamp("delivered_at"),
-        acknowledged.astimezone(UTC) if isinstance(acknowledged, datetime) else None,
-    )
-
-
-def _replay(row: NotificationEventRow | dict[str, object]) -> NotificationReplayEvent:
-    def value(name: str) -> object:
-        return row[name] if isinstance(row, dict) else getattr(row, name)
-
-    occurred = value("occurred_at")
-    source_kind = str(value("source_kind"))
-    if source_kind == "reminder":
-        reminder_id = value("reminder_id")
-        if reminder_id is None:
-            raise ValueError("reminder notification event is missing its source")
-        source = ReminderNotificationSource("reminder", UUID(str(reminder_id)))
-    elif source_kind == "briefing":
-        schedule_id = value("briefing_schedule_id")
-        occurrence_id = value("briefing_occurrence_id")
-        result_id = value("briefing_result_id")
-        if schedule_id is None or occurrence_id is None or result_id is None:
-            raise ValueError("briefing notification event is missing its source")
-        source = BriefingNotificationSource(
-            "briefing", UUID(str(schedule_id)), UUID(str(occurrence_id)), UUID(str(result_id))
-        )
-    elif source_kind == "workflow":
-        values = [
-            value(name)
-            for name in (
-                "workflow_id", "workflow_revision_id", "workflow_instance_id",
-                "workflow_step_ordinal", "workflow_step_execution_id", "workflow_result_id",
-            )
-        ]
-        if any(item is None for item in values):
-            raise ValueError("workflow notification event is missing its lineage")
-        source = WorkflowNotificationSource(
-            "workflow", UUID(str(values[0])), UUID(str(values[1])), UUID(str(values[2])),
-            int(str(values[3])), UUID(str(values[4])), UUID(str(values[5])),
-        )
-    elif source_kind == "research":
-        source = ResearchNotificationSource("research", UUID(str(value("research_id"))))
-    else:
-        raise ValueError("unknown notification event source")
-    return NotificationReplayEvent(
-        UUID(str(value("id"))),
-        UUID(str(value("notification_id"))),
-        source,
-        NotificationStatus(str(value("status"))),
-        int(str(value("version"))),
-        occurred.astimezone(UTC) if isinstance(occurred, datetime) else _now(),
     )
 
 
@@ -297,6 +204,20 @@ def _fingerprint(operation: str, notification_id: UUID, expected_version: int) -
     ).hexdigest()
 
 
+def _bulk_fingerprint(delivered_up_to: datetime | None, limit: int) -> str:
+    cutoff = delivered_up_to.astimezone(UTC).isoformat() if delivered_up_to else None
+    body = {"operation": "acknowledge_all", "deliveredUpTo": cutoff, "limit": limit}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _bulk_from_response(response: dict[str, object]) -> NotificationBulkAcknowledgement:
+    return NotificationBulkAcknowledgement(
+        int(str(response["acknowledgedCount"])),
+        int(str(response["unacknowledgedCount"])),
+        bool(response["hasMore"]),
+    )
+
+
 def _briefing_fingerprint(
     briefing_schedule_id: UUID,
     briefing_occurrence_id: UUID,
@@ -332,6 +253,9 @@ class MemoryNotificationRepository:
         self._items: dict[UUID, Notification] = {}
         self._events: list[NotificationReplayEvent] = []
         self._idempotency: dict[tuple[str, str, str], tuple[str, Notification]] = {}
+        self._bulk_idempotency: dict[
+            tuple[str, str, str], tuple[str, NotificationBulkAcknowledgement]
+        ] = {}
         self._lock = asyncio.Lock()
         self._wake = asyncio.Event()
         self._last_wakeup_id: UUID | None = None
@@ -415,6 +339,8 @@ class MemoryNotificationRepository:
             item = await self.get(issuer, subject, notification_id)
             fingerprint = _fingerprint("acknowledge", notification_id, expected_version)
             existing = self._idempotency.get((issuer, subject, idempotency_key))
+            if (issuer, subject, idempotency_key) in self._bulk_idempotency:
+                raise NotificationIdempotencyConflict("idempotency key was already used")
             if existing:
                 if existing[0] != fingerprint:
                     raise NotificationIdempotencyConflict("idempotency key was already used")
@@ -423,28 +349,63 @@ class MemoryNotificationRepository:
                 raise NotificationVersionConflict("notification version does not match")
             if item.status is NotificationStatus.ACKNOWLEDGED:
                 raise NotificationVersionConflict("notification is already acknowledged")
-            now = self._time()
-            updated = Notification(
-                item.id,
-                item.issuer,
-                item.subject,
-                item.source,
-                NotificationStatus.ACKNOWLEDGED,
-                item.version + 1,
-                item.created_at,
-                now,
-                item.delivered_at,
-                now,
-            )
-            self._items[item.id] = updated
-            event = NotificationReplayEvent(
-                uuid4(), updated.id, updated.source, updated.status, updated.version, now
-            )
-            self._events.append(event)
+            updated = self._acknowledged(item, self._time())
             self._idempotency[(issuer, subject, idempotency_key)] = (fingerprint, updated)
             self._wake.set()
             self._wake = asyncio.Event()
             return updated
+
+    def _acknowledged(self, item: Notification, now: datetime) -> Notification:
+        updated = Notification(
+            item.id, item.issuer, item.subject, item.source,
+            NotificationStatus.ACKNOWLEDGED, item.version + 1,
+            item.created_at, now, item.delivered_at, now,
+        )
+        self._items[item.id] = updated
+        self._events.append(
+            NotificationReplayEvent(uuid4(), updated.id, updated.source, updated.status, updated.version, now)
+        )
+        return updated
+
+    async def acknowledge_all(
+        self,
+        issuer: str,
+        subject: str,
+        *,
+        delivered_up_to: datetime | None,
+        idempotency_key: str,
+        limit: int = NOTIFICATION_BULK_ACKNOWLEDGE_LIMIT,
+    ) -> NotificationBulkAcknowledgement:
+        issuer, subject = _owner(issuer, subject)
+        key = (issuer, subject, idempotency_key)
+        fingerprint = _bulk_fingerprint(delivered_up_to, limit)
+        async with self._lock:
+            existing = self._bulk_idempotency.get(key)
+            if key in self._idempotency or (existing and existing[0] != fingerprint):
+                raise NotificationIdempotencyConflict("idempotency key was already used")
+            if existing:
+                return existing[1]
+            unread = [
+                item for item in self._items.values()
+                if (item.issuer, item.subject) == (issuer, subject)
+                and item.status is NotificationStatus.DELIVERED
+            ]
+            eligible = sorted(
+                (item for item in unread if delivered_up_to is None or item.delivered_at <= delivered_up_to),
+                key=lambda item: (item.delivered_at, item.id),
+            )
+            now = self._time()
+            for item in eligible[:limit]:
+                self._acknowledged(item, now)
+            acknowledged = min(len(eligible), limit)
+            result = NotificationBulkAcknowledgement(
+                acknowledged, len(unread) - acknowledged, len(eligible) > limit
+            )
+            self._bulk_idempotency[key] = (fingerprint, result)
+            if acknowledged:
+                self._wake.set()
+                self._wake = asyncio.Event()
+            return result
 
     async def create_briefing_notification(
         self, command: CreateBriefingNotification
@@ -895,47 +856,8 @@ class SqlNotificationRepository:
             if row.version != expected_version or row.status != NotificationStatus.DELIVERED.value:
                 raise NotificationVersionConflict("notification version does not match")
             now = self._time()
-            row.status = NotificationStatus.ACKNOWLEDGED.value
-            row.version += 1
-            row.updated_at = now
-            row.acknowledged_at = now
-            item = _notification(row)
-            event_id = uuid4()
-            event = NotificationEventRow(
-                id=event_id,
-                principal_issuer=issuer,
-                principal_subject=subject,
-                notification_id=item.id,
-                source_kind=item.source.kind,
-                reminder_id=item.reminder_id,
-                briefing_schedule_id=(
-                    item.source.briefing_schedule_id
-                    if isinstance(item.source, BriefingNotificationSource)
-                    else None
-                ),
-                briefing_occurrence_id=(
-                    item.source.briefing_occurrence_id
-                    if isinstance(item.source, BriefingNotificationSource)
-                    else None
-                ),
-                briefing_result_id=item.briefing_result_id,
-                status=item.status.value,
-                version=item.version,
-                occurred_at=now,
-            )
-            session.add(event)
             principal = await self._identities.resolve(session, issuer, subject)
-            self._audit.stage(
-                session,
-                principal.id,
-                "notification.acknowledge",
-                str(item.id),
-                {"status": item.status.value, "version": item.version},
-            )
-            await self._outbox.stage_command(
-                session,
-                command=self._outbox_command(event_id, item),
-            )
+            item = await self._stage_acknowledgement(session, row, principal.id, now)
             session.add(
                 NotificationIdempotencyRow(
                     principal_issuer=issuer,
@@ -950,6 +872,81 @@ class SqlNotificationRepository:
             self._wake.set()
             self._wake = asyncio.Event()
             return item
+
+    async def _stage_acknowledgement(
+        self, session: AsyncSession, row: NotificationRow, principal_id: UUID, now: datetime
+    ) -> Notification:
+        """Apply one acknowledgement with its replay event, audit entry and outbox wakeup."""
+
+        row.status = NotificationStatus.ACKNOWLEDGED.value
+        row.version += 1
+        row.updated_at = now
+        row.acknowledged_at = now
+        item = _notification(row)
+        event_id = uuid4()
+        session.add(lifecycle_event_row(item, event_id, now))
+        self._audit.stage(
+            session, principal_id, "notification.acknowledge", str(item.id),
+            {"status": item.status.value, "version": item.version},
+        )
+        await self._outbox.stage_command(session, command=self._outbox_command(event_id, item))
+        return item
+
+    async def acknowledge_all(
+        self,
+        issuer: str,
+        subject: str,
+        *,
+        delivered_up_to: datetime | None,
+        idempotency_key: str,
+        limit: int = NOTIFICATION_BULK_ACKNOWLEDGE_LIMIT,
+    ) -> NotificationBulkAcknowledgement:
+        issuer, subject = _owner(issuer, subject)
+        fingerprint = _bulk_fingerprint(delivered_up_to, limit)
+        async with self.sessions() as session, session.begin():
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+                {"lock_key": _idempotency_lock_key(issuer, subject, idempotency_key)},
+            )
+            existing = await session.get(
+                NotificationIdempotencyRow, (issuer, subject, idempotency_key)
+            )
+            if existing is not None:
+                if existing.fingerprint != fingerprint:
+                    raise NotificationIdempotencyConflict("idempotency key was already used")
+                return _bulk_from_response(existing.response)
+            unread = (
+                NotificationRow.principal_issuer == issuer,
+                NotificationRow.principal_subject == subject,
+                NotificationRow.status == NotificationStatus.DELIVERED.value,
+            )
+            query = select(NotificationRow).where(*unread)
+            if delivered_up_to is not None:
+                query = query.where(NotificationRow.delivered_at <= delivered_up_to)
+            # Rows acknowledged concurrently are re-checked after the lock wait
+            # and drop out, so each notification is acknowledged exactly once.
+            query = query.order_by(NotificationRow.delivered_at, NotificationRow.id)
+            rows = list((await session.execute(query.limit(limit + 1).with_for_update())).scalars().all())
+            batch = rows[:limit]
+            now = self._time()
+            if batch:
+                principal = await self._identities.resolve(session, issuer, subject)
+                for row in batch:
+                    await self._stage_acknowledgement(session, row, principal.id, now)
+                await session.flush()
+            remaining = await session.scalar(select(func.count()).select_from(NotificationRow).where(*unread))
+            result = NotificationBulkAcknowledgement(len(batch), int(remaining or 0), len(rows) > limit)
+            session.add(
+                NotificationIdempotencyRow(
+                    principal_issuer=issuer, principal_subject=subject,
+                    idempotency_key=idempotency_key, fingerprint=fingerprint,
+                    notification_id=_BULK_COMMAND_TARGET, response=result.payload(), created_at=now,
+                )
+            )
+            if batch:
+                self._wake.set()
+                self._wake = asyncio.Event()
+            return result
 
     async def create_briefing_notification(
         self, command: CreateBriefingNotification
