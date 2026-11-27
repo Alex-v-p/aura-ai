@@ -68,6 +68,23 @@ export interface ConversationListFilters {
   readonly archiveState?: ConversationArchiveState;
   readonly activityFrom?: string;
   readonly activityTo?: string;
+  /** Only pinned (true) or only unpinned (false) chats. */
+  readonly pinned?: boolean;
+}
+
+/** Fields a metadata PATCH may change. `pinned` is audited as conversation.pin/unpin. */
+export interface ConversationMetadataUpdate {
+  readonly title?: string;
+  readonly archived?: boolean;
+  readonly pinned?: boolean;
+  readonly version: number;
+}
+
+/** The Library artifact created from a saved assistant answer. */
+export interface SavedAnswerArtifact {
+  readonly artifactId: string;
+  readonly title: string;
+  readonly createdAt: string;
 }
 
 /**
@@ -86,7 +103,7 @@ export interface ConversationApi {
   getConversation(conversationId: string): Promise<ConversationDetail>;
   updateConversationMetadata?(
     conversationId: string,
-    metadata: { readonly title?: string; readonly archived?: boolean; readonly version: number },
+    metadata: ConversationMetadataUpdate,
     idempotencyKey: string,
   ): Promise<ConversationSummary>;
   createConversation(
@@ -148,6 +165,12 @@ export interface ConversationApi {
     idempotencyKey: string,
     clientTimeZone?: string,
   ): Promise<ConversationBranchRunAccepted>;
+  /** Copies a stored assistant answer into a Library generated_text artifact. */
+  saveMessageToLibrary?(
+    conversationId: string,
+    messageId: string,
+    idempotencyKey: string,
+  ): Promise<SavedAnswerArtifact>;
   getRunMemoryActivity?(runId: string): Promise<RunMemoryActivitySnapshot>;
   /** Owner-authorized popup detail reads; content remains in session memory. */
   getMemoryDetail?(memoryId: string, scope?: MemoryScope): Promise<MemoryDetail>;
@@ -230,7 +253,7 @@ export class AuraConversationApi implements ConversationApi {
 
   updateConversationMetadata(
     conversationId: string,
-    metadata: { readonly title?: string; readonly archived?: boolean; readonly version: number },
+    metadata: ConversationMetadataUpdate,
     idempotencyKey = randomKey(),
   ): Promise<ConversationSummary> {
     return this.client.execute('updateConversationMetadata', {
@@ -397,6 +420,19 @@ export class AuraConversationApi implements ConversationApi {
     });
   }
 
+  saveMessageToLibrary(
+    conversationId: string,
+    messageId: string,
+    idempotencyKey = randomKey(),
+  ): Promise<SavedAnswerArtifact> {
+    // A hand-built descriptor keeps this working before and after the generated
+    // client gains the operation; the transport still owns credentials and errors.
+    return this.transport.json<SavedAnswerArtifact>(SAVE_MESSAGE_TO_LIBRARY, {
+      path: { conversation_id: conversationId, message_id: messageId },
+      headers: { 'X-CSRF-Token': this.csrfToken(), 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
   getRunMemoryActivity(runId: string): Promise<RunMemoryActivitySnapshot> {
     return this.client.execute('getRunMemoryActivity', {
       ...emptyInput(),
@@ -472,6 +508,11 @@ function toApiError(error: unknown): ConversationApiError {
   if (error instanceof ConversationRequestError) return error;
   return { message: 'We could not connect to Aura. Your draft is still here.', retryable: true };
 }
+
+const SAVE_MESSAGE_TO_LIBRARY = {
+  method: 'POST',
+  pathTemplate: '/api/v1/conversations/{conversation_id}/messages/{message_id}/save-to-library',
+} as const;
 
 const RUN_EVENTS = { method: 'GET', pathTemplate: '/api/v1/runs/{run_id}/events' } as const;
 

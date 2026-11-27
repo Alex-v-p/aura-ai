@@ -234,6 +234,7 @@ class ConversationListFilters:
     archive_state: ConversationArchiveState = ConversationArchiveState.ACTIVE
     activity_from: datetime | None = None
     activity_to: datetime | None = None
+    pinned: bool | None = None
 
     def normalized(self) -> ConversationListFilters:
         return ConversationListFilters(
@@ -244,6 +245,7 @@ class ConversationListFilters:
             archive_state=self.archive_state,
             activity_from=_utc(self.activity_from),
             activity_to=_utc(self.activity_to),
+            pinned=self.pinned,
         )
 
 
@@ -333,6 +335,7 @@ class Conversation:
     updated_at: datetime = field(default_factory=now)
     title_state: TitleState = TitleState.PENDING
     archived_at: datetime | None = None
+    pinned_at: datetime | None = None
     messages: list[Message] = field(default_factory=list[Message])
     runs: list[Run] = field(default_factory=list[Run])
     assignments: list[AgentAssignment] = field(default_factory=list[AgentAssignment])
