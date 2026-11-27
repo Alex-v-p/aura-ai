@@ -6,24 +6,45 @@ import {
   provideRouter,
   withDisabledInitialNavigation,
 } from '@angular/router';
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { of } from 'rxjs';
 import type {
   ActiveGeneratedArtifactDetail,
   ActiveResearchDetail,
   DeletedGeneratedArtifactTombstone,
   DurableTaskDetail,
+  GeneratedArtifactDetail,
   GeneratedArtifactPage,
   GeneratedArtifactPreview,
   GeneratedArtifactRevision,
   ResearchBudget,
+  ResearchDetail,
+  ResearchEvidencePage,
   ResearchMode,
   ResearchPage,
   ResearchSummary,
   ResearchSettings,
 } from '@aura/aura-api-client';
-import { ResearchPageComponent, ResearchStore } from '@aura/aura/knowledge/research';
-import { ArtifactsPageComponent, ArtifactsStore } from '@aura/aura/knowledge/artifacts';
+import {
+  ResearchPageComponent,
+  ResearchStore,
+  type ResearchErrorContext,
+  type ResearchPendingAction,
+  type ResearchReportView,
+  type ResearchStreamState,
+} from '@aura/aura/knowledge/research';
+import {
+  ArtifactsPageComponent,
+  ArtifactsStore,
+  type ArtifactCleanupOutcome,
+  type ArtifactDeleteOutcome,
+  type ArtifactDownloadError,
+  type ArtifactDownloadResult,
+  type ArtifactIntegrity,
+  type ArtifactReaderState,
+  type ArtifactTimeFilter,
+  type ArtifactTypeFilter,
+} from '@aura/aura/knowledge/artifacts';
 import { TasksPageComponent, TasksStore } from '@aura/aura/activity/tasks';
 
 const now = '2026-10-30T10:00:00.000Z';
@@ -178,40 +199,64 @@ function researchStore(
         finishedAt: value.finishedAt,
       }
     : null;
-  const page: ResearchPage = { items: summary ? [summary] : [], nextCursor: null };
-  return {
-    page: signal(page),
-    activeItems: signal(page.items),
-    selected: signal(value),
-    evidence: signal({ items: [], nextCursor: null }),
-    settings: signal(settingsValue),
+  const pageSignal = signal<ResearchPage>({ items: summary ? [summary] : [], nextCursor: null });
+  const errors = signal<Partial<Record<ResearchErrorContext, string>>>({});
+  const fake = {
+    page: pageSignal,
+    activeItems: computed(() => pageSignal().items),
+    hasMore: computed(() => pageSignal().nextCursor !== null),
+    selected: signal<ResearchDetail | null>(value),
+    evidencePage: signal<ResearchEvidencePage | null>(value ? { items: [], nextCursor: null } : null),
+    settings: signal<ResearchSettings | null>(settingsValue),
     loading: signal(false),
+    listLoaded: signal(true),
+    loadingMore: signal(false),
+    settingsLoading: signal(false),
     saving: signal(false),
-    error: signal(null),
-    signedOut: signal(false),
-    selectedId: signal(value?.id ?? null),
+    error: signal<string | null>(null),
+    errors,
+    detailErrorStatus: signal<number | null>(null),
+    lastAuthStatus: signal<401 | 403 | null>(null),
+    selectedId: signal<string | null>(value?.id ?? null),
     resetEpoch: signal(0),
+    disconnected: signal(false),
+    unauthorized: signal(false),
+    signedOut: signal(false),
+    streamState: signal<ResearchStreamState | null>(value ? 'connected' : null),
+    admissionHandoff: signal<string | null>(null),
+    rowDetails: signal<Readonly<Record<string, ActiveResearchDetail>>>(
+      value ? { [value.id]: value } : {},
+    ),
+    report: signal<ResearchReportView | null>(null),
+    reportLoading: signal(false),
+    newSourceIds: signal<ReadonlySet<string>>(new Set()),
+    dismissedBanners: signal<ReadonlySet<string>>(new Set()),
+    pendingAction: signal<ResearchPendingAction | null>(null),
+    errorFor: (context: ResearchErrorContext) => errors()[context] ?? null,
+    clearError: () => undefined,
     load: async () => undefined,
-    loadSettings: async () => settingsValue,
+    loadMore: async () => undefined,
+    loadSettings: async () => undefined,
+    saveSettings: async () => true,
     loadDetail: async () => undefined,
-    create: async () => ({
-      researchId,
-      taskRef: { taskId },
-      mode: 'quick',
-      admissionState: 'admitted',
-      admittedBudget: budget(90, 6),
-      version: 1,
-      createdAt: now,
-    }),
-    saveSettings: async () => settings,
-    cancel: async () => undefined,
-    extend: async () => undefined,
-    delete: async () => undefined,
-    retryCleanup: async () => undefined,
-    reconcileCleanup: async () => undefined,
+    refreshSelected: () => undefined,
+    create: async () => researchId,
+    cancel: async () => true,
+    cancelResearch: async () => true,
+    extend: async () => true,
+    delete: async () => true,
+    retryCleanup: async () => true,
+    reconcileCleanup: async () => true,
+    detailFor: async () => value,
+    dismissBanner: () => undefined,
+    consumePendingAction: () => false,
+    consumeAdmissionHandoff: () => false,
     clearAdmissionHandoff: () => undefined,
     clearSelection: () => undefined,
-  } as unknown as ResearchStore;
+    clearRouteState: () => undefined,
+    resetSessionState: () => undefined,
+  };
+  return fake as unknown as ResearchStore;
 }
 
 function tasksStore(value: DurableTaskDetail = task): TasksStore {
@@ -258,7 +303,8 @@ function artifactStore(
     artifactId,
     revision: 2,
     mediaType: 'text/markdown; charset=utf-8',
-    text: 'A bounded report preview. <script>must remain text</script>',
+    // The preview renders sanitized Markdown: the raw tag is stripped, the code span shows it as inert text.
+    text: 'A bounded report preview. <script>must never run</script>\n\nShown as text: `<script>must remain text</script>`',
     truncated: false,
   };
   const revisions: ReadonlyArray<GeneratedArtifactRevision> = [
@@ -271,25 +317,72 @@ function artifactStore(
     },
     currentRevision,
   ];
-  return {
-    page: signal({ items: [value], nextCursor: null } as GeneratedArtifactPage),
-    selected: signal(value),
-    revisions: signal(revisions),
-    preview: signal(value.contentState === 'active' ? preview : null),
+  const pageSignal = signal<GeneratedArtifactPage>({ items: [value], nextCursor: null });
+  const items = computed(() => pageSignal().items);
+  const typeFilter = signal<ArtifactTypeFilter>('all');
+  const timeFilter = signal<ArtifactTimeFilter>('all');
+  const fake = {
+    // List
+    page: pageSignal,
+    items,
     loading: signal(false),
+    loadingMore: signal(false),
+    error: signal<string | null>(null),
+    listLoaded: signal(true),
+    typeFilter,
+    timeFilter,
+    filtersActive: computed(() => typeFilter() !== 'all' || timeFilter() !== 'all'),
+    filteredItems: computed(() =>
+      items().filter((item) => typeFilter() === 'all' || item.kind === typeFilter()),
+    ),
+    lastOpenedId: signal<string | null>(value.id),
+    // Open item (the page shows it in the drawer for the route's :id)
+    selected: signal<GeneratedArtifactDetail | null>(value),
+    revisions: signal(revisions),
+    preview: signal<GeneratedArtifactPreview | null>(
+      value.contentState === 'active' ? preview : null,
+    ),
+    detailLoading: signal(false),
+    detailError: signal<string | null>(null),
+    notFound: signal(false),
+    noAccess: signal(false),
+    previewLoading: signal(false),
+    previewError: signal(false),
     saving: signal(false),
-    error: signal(null),
+    cleanupRunning: signal<'retry' | 'reconcile' | null>(null),
+    cleanupError: signal(false),
+    downloading: signal(false),
+    downloadError: signal<ArtifactDownloadError | null>(null),
+    integrity: signal<ArtifactIntegrity>({ status: 'unchecked' }),
+    reader: signal<ArtifactReaderState | null>(null),
     signedOut: signal(false),
     resetEpoch: signal(0),
-    items: signal([value]),
+    // Commands: no-ops with the real return shapes.
     load: async () => undefined,
+    loadMore: async () => undefined,
+    ensureList: async () => undefined,
+    setTypeFilter: (next: ArtifactTypeFilter) => typeFilter.set(next),
+    setTimeFilter: (next: ArtifactTimeFilter) => timeFilter.set(next),
+    clearFilters: () => {
+      typeFilter.set('all');
+      timeFilter.set('all');
+    },
     loadDetail: async () => undefined,
-    delete: async () => undefined,
-    retryCleanup: async () => undefined,
-    reconcileCleanup: async () => undefined,
-    download: async () => undefined,
+    retryPreview: async () => undefined,
+    openReader: async () => undefined,
+    closeReader: () => undefined,
+    download: async (): Promise<ArtifactDownloadResult> => ({
+      ok: true,
+      filename: 'Research report.md',
+    }),
+    delete: async (): Promise<ArtifactDeleteOutcome> => 'pending',
+    retryCleanup: async (): Promise<ArtifactCleanupOutcome> => 'ok',
+    reconcileCleanup: async (): Promise<ArtifactCleanupOutcome> => 'ok',
     clearSelection: () => undefined,
-  } as unknown as ArtifactsStore;
+    clearRouteState: () => undefined,
+    resetSessionState: () => undefined,
+  };
+  return fake as unknown as ArtifactsStore;
 }
 
 function providers(store: unknown, route?: ActivatedRoute): ReturnType<typeof applicationConfig> {
@@ -306,7 +399,7 @@ const meta: Meta<ResearchPageComponent> = {
   title: 'Aura/Knowledge and Activity/Research Tasks Artifacts',
   component: ResearchPageComponent,
   parameters: { layout: 'fullscreen' },
-  decorators: [providers({ provide: ResearchStore, useValue: researchStore() })],
+  decorators: [providers({ provide: ResearchStore, useValue: researchStore() }, routeFor())],
 };
 export default meta;
 
@@ -319,31 +412,31 @@ export const Quick: ResearchStory = {
   name: 'Quick interactive research',
   render: renderResearch,
   decorators: [
-    providers({ provide: ResearchStore, useValue: researchStore(null, storySettings('quick')) }),
+    providers({ provide: ResearchStore, useValue: researchStore(null, storySettings('quick')) }, routeFor()),
   ],
 };
 export const AutoDetached: ResearchStory = {
   name: 'Auto detached after conversational cutoff',
   render: renderResearch,
   decorators: [
-    providers({ provide: ResearchStore, useValue: researchStore(null, storySettings('auto')) }),
+    providers({ provide: ResearchStore, useValue: researchStore(null, storySettings('auto')) }, routeFor()),
   ],
 };
 export const Deep: ResearchStory = {
   name: 'Deep background research',
   render: renderResearch,
   decorators: [
-    providers({ provide: ResearchStore, useValue: researchStore(null, storySettings('deep')) }),
+    providers({ provide: ResearchStore, useValue: researchStore(null, storySettings('deep')) }, routeFor()),
   ],
 };
 export const AgentLed: ResearchStory = {
   name: 'Agent-led bounded research',
   render: renderResearch,
   decorators: [
-    providers({
-      provide: ResearchStore,
-      useValue: researchStore(null, storySettings('agent_led')),
-    }),
+    providers(
+      { provide: ResearchStore, useValue: researchStore(null, storySettings('agent_led')) },
+      routeFor(),
+    ),
   ],
 };
 export const TaskRecovery: StoryObj<TasksPageComponent> = {
@@ -442,5 +535,5 @@ export const DeletionFailed: StoryObj<ArtifactsPageComponent> = {
 };
 export const MemoryDraft: ResearchStory = {
   name: 'Memory-only research draft',
-  decorators: [providers({ provide: ResearchStore, useValue: researchStore(null) })],
+  decorators: [providers({ provide: ResearchStore, useValue: researchStore(null) }, routeFor())],
 };
