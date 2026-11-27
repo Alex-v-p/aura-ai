@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -51,12 +52,15 @@ from aura_core.domains.execution.runs.public import (
 from aura_core.domains.execution.tasks.transport import TaskSourceInvalidationStage
 from aura_core.domains.governance.approvals.public import WorkflowApprovalOrigin
 from aura_core.domains.interaction.agents.public import AgentCatalog, AgentConfigurationService
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.outbox import (
     WORKFLOW_WAKE_TOPIC,
     SqlOutboxRepository,
     make_aggregate_command,
 )
 from aura_core.platform.telemetry import MetadataMetrics
+
+LOGGER = logging.getLogger(__name__)
 
 
 def workflow_repository(
@@ -253,7 +257,9 @@ class CurrentWorkflowAuthority(WorkflowAuthorityPort):
                 tools = await self._agent_service.get_tool_policy(
                     authority.issuer, authority.subject, current_revision.tool_policy_revision_id
                 )
-            except Exception:
+            except Exception as exc:
+                # Fail closed: an unresolvable agent authority revokes the run.
+                log_swallowed(LOGGER, "workflows.authority.revalidate", exc)
                 return False
             if (
                 current_revision.id != agent_revision_id

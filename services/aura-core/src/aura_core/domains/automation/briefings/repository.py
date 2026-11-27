@@ -65,13 +65,10 @@ from aura_core.domains.automation.briefings.public import (
     owner_key,
 )
 from aura_core.domains.automation.briefings.triggers import admissible, admits, scheduled_on
+from aura_core.platform.clock import utc_now
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
 
 _CURSOR_SECRET = b"aura-briefing-cursor-v1"
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _record_span(
@@ -201,7 +198,7 @@ def _receipt_from_payload(payload: dict[str, object]) -> BriefingDeletionReceipt
 
 
 def _normalise_now(value: datetime | None) -> datetime:
-    current = value or _now()
+    current = value or utc_now()
     if current.tzinfo is None:
         return current.replace(tzinfo=UTC)
     return current.astimezone(UTC)
@@ -428,7 +425,7 @@ class MemoryBriefingRepository(BriefingRepository):
             return cast(BriefingSchedule, existing[1])
         if schedule.version != expected_version:
             raise BriefingVersionConflict("briefing schedule version is stale")
-        current = _now()
+        current = utc_now()
         if operation == "schedule.pause":
             if schedule.status is not BriefingScheduleStatus.ACTIVE:
                 raise BriefingTransitionError("only an active schedule can be paused")
@@ -612,7 +609,7 @@ class MemoryBriefingRepository(BriefingRepository):
             return cast(BriefingDeletionReceipt, existing[1])
         if schedule.version != expected_version:
             raise BriefingVersionConflict("briefing schedule version is stale")
-        current = _now()
+        current = utc_now()
         if cancel_run is not None:
             for item in self.occurrences.values():
                 if (
@@ -819,7 +816,7 @@ class MemoryBriefingRepository(BriefingRepository):
                 BriefingOccurrenceStatus.UNKNOWN,
             }
         )
-        current = _now()
+        current = utc_now()
         receipt = BriefingDeletionReceipt(
             uuid4(), BriefingDeletionScope.OCCURRENCE_HISTORY, schedule_id, None, None, current
         )
@@ -861,7 +858,7 @@ class MemoryBriefingRepository(BriefingRepository):
             return cast(BriefingDeletionReceipt, existing[1])
         if result.version != expected_version:
             raise BriefingVersionConflict("briefing result version is stale")
-        current = _now()
+        current = utc_now()
         updated = replace(
             result,
             status=BriefingResultStatus.DELETED,
@@ -1021,7 +1018,7 @@ class MemoryBriefingRepository(BriefingRepository):
             BriefingOccurrenceStatus.ADMITTED,
         }:
             raise BriefingTransitionError("briefing occurrence is not schedulable")
-        current = _now()
+        current = utc_now()
         updated = replace(
             item,
             status=BriefingOccurrenceStatus.ADMITTED,
@@ -1437,7 +1434,7 @@ class SqlBriefingRepository(BriefingRepository):
         idempotency_key: str,
         target: BriefingScheduleStatus,
     ) -> BriefingSchedule:
-        current = _now()
+        current = utc_now()
         operation = (
             "schedule.pause"
             if target is BriefingScheduleStatus.PAUSED
@@ -1574,7 +1571,7 @@ class SqlBriefingRepository(BriefingRepository):
         idempotency_key: str,
         cancel_run: BriefingCancellationPort | None = None,
     ) -> BriefingDeletionReceipt:
-        current = _now()
+        current = utc_now()
         payload = {
             "scheduleId": str(schedule_id),
             "expectedVersion": expected_version,
@@ -1870,7 +1867,7 @@ class SqlBriefingRepository(BriefingRepository):
         expected_schedule_version: int,
         idempotency_key: str,
     ) -> BriefingDeletionReceipt:
-        current = _now()
+        current = utc_now()
         payload = {
             "scheduleId": str(schedule_id),
             "expectedScheduleVersion": expected_schedule_version,
@@ -1968,7 +1965,7 @@ class SqlBriefingRepository(BriefingRepository):
         expected_version: int,
         idempotency_key: str,
     ) -> BriefingDeletionReceipt:
-        current = _now()
+        current = utc_now()
         payload = {
             "resultId": str(result_id),
             "expectedVersion": expected_version,
@@ -2055,7 +2052,7 @@ class SqlBriefingRepository(BriefingRepository):
         expected_version: int | None = None,
     ) -> BriefingOccurrence:
         """Bind a scheduled occurrence to a run in one guarded transaction."""
-        current = _now()
+        current = utc_now()
         async with self.sessions() as session:
             async with session.begin():
                 row = await session.scalar(

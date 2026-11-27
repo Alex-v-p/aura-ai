@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,8 +22,11 @@ from aura_core.domains.automation.briefings.public import (
     BRIEFING_ID_NAMESPACE,
     BriefingOccurrence,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.outbox import BRIEFING_WAKE_SUBJECT, OutboxCommand, make_aggregate_command
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
+
+LOGGER = logging.getLogger(__name__)
 
 BRIEFING_SCHEDULER_COMPONENT = "aura.automation.briefing_scheduler"
 BRIEFING_SCAN_OPERATION = "briefing.schedule.scan"
@@ -264,10 +268,10 @@ class BriefingScheduler:
                 await run_once(self.application, metrics=self.metrics)
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except Exception as exc:
                 # A failed transaction leaves the occurrence claim recoverable;
                 # the next bounded poll retries it.
-                pass
+                log_swallowed(LOGGER, "briefings.scheduler.poll", exc)
             await self._sleep(max(0.0, self.interval_seconds - (monotonic() - started)))
 
 

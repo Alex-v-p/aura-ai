@@ -6,6 +6,7 @@ import asyncio
 
 from aura_core.bootstrap.evaluation_runner import build_evaluation_runner
 from aura_core.platform.auth import Settings
+from aura_core.platform.logging import configure_logging
 
 
 async def run() -> None:
@@ -35,6 +36,7 @@ async def run() -> None:
 
 
 def main() -> None:
+    configure_logging()
     asyncio.run(run())
 
 

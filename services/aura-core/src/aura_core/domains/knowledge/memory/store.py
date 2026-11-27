@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -61,7 +62,10 @@ from aura_core.domains.knowledge.memory.contracts import (
     validate_revision,
 )
 from aura_core.domains.knowledge.memory.repository_ports import MemoryRepository
+from aura_core.platform.clock import ensure_aware
+from aura_core.platform.logging import best_effort
 
+LOGGER = logging.getLogger(__name__)
 _command_values = command_values
 _content_free_candidate = content_free_candidate
 _fingerprint = fingerprint
@@ -152,8 +156,7 @@ class _MemoryStoreBase(MemoryRepository):
         self.maintenance_state[(issuer, subject)] = ran_at
 
     def _now(self) -> datetime:
-        value = self._clock()
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
+        return ensure_aware(self._clock())
 
     def _replay(
         self, issuer: str, subject: str, key: str | None, fingerprint: str
@@ -493,10 +496,8 @@ class _MemoryStoreBase(MemoryRepository):
                 if prior.state is CandidateState.ACCEPTED and prior.memory_id is not None:
                     record = self.memories.get(prior.memory_id)
                     if record is not None:
-                        try:
+                        with best_effort(LOGGER, "memory.store.replay_embedding_repair"):
                             await self._ensure_active_embedding_job(issuer, subject, record)
-                        except Exception:
-                            pass
                 return prior
             pending_command = True
         if candidate.version != expected_version:
@@ -715,12 +716,9 @@ class _MemoryStoreBase(MemoryRepository):
         )
         self.candidates[candidate_id] = decided
         self._record_replay(issuer, subject, command_key, fingerprint, decided)
-        try:
+        # Approval is already durable; queue repair is retried by an idempotent replay.
+        with best_effort(LOGGER, "memory.store.approval_embedding_repair"):
             await self._ensure_active_embedding_job(issuer, subject, result)
-        except Exception:
-            # Approval is already durably accepted.  Queue repair is retried
-            # by an idempotent approval replay and never invokes inference.
-            pass
         return decided
 
     async def approve_candidate(

@@ -1,0 +1,88 @@
+<input #picker class="sr-only" type="file" multiple [accept]="accept" tabindex="-1" aria-hidden="true" aria-label="Choose files to upload" (change)="onPicked(picker)" />
+
+<section class="drop" [class.over]="dragging()" aria-labelledby="documents-drop-heading"
+  (dragenter)="onDragEnter($event)" (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)" (drop)="onDrop($event)">
+  <div class="ico" aria-hidden="true"><aura-icon name="upload" [size]="22" /></div>
+  <div class="grow">
+    @if (dragging()) {
+      <h2 id="documents-drop-heading">{{ dropTitle() }}</h2>
+      <p class="small">Let go anywhere in this box. PDF, Word (DOCX), Markdown or plain text · up to 100 MB each</p>
+    } @else {
+      <h2 id="documents-drop-heading">Drop files here, or <button class="linkbtn" type="button" (click)="openPicker()">choose from your device</button></h2>
+      <p class="small muted">PDF, Word (DOCX), Markdown or plain text · up to 100 MB each</p>
+    }
+  </div>
+</section>
+
+@if (rejected().length) {
+  <section class="queue" [attr.aria-label]="rejectedTitle()">
+    <header>
+      <h2>{{ rejectedTitle() }}</h2>
+      <span class="tiny muted">Nothing was uploaded for these.</span>
+    </header>
+    @for (row of rejected(); track row.item.key) {
+      <div class="qr" data-testid="rejected-row">
+        <span [class]="'ftype tone-' + row.badge.tone" aria-hidden="true">{{ row.badge.label }}</span>
+        <div class="body">
+          <aura-truncate class="nm" [text]="row.item.filename" />
+          <p class="sub">{{ row.message }}</p>
+        </div>
+        <div class="acts">
+          <aura-pill tone="danger">{{ row.pill }}</aura-pill>
+          <button auraButton variant="ghost" size="sm" type="button" [attr.aria-label]="'Remove ' + row.item.filename" (click)="remove(row.item)">Remove</button>
+        </div>
+      </div>
+    }
+  </section>
+}
+
+@if (rows().length) {
+  <section class="queue" aria-labelledby="documents-uploads-heading">
+    <header>
+      <h2 id="documents-uploads-heading">Uploads @if (count(); as count) { <span class="muted small num" data-testid="uploads-count">{{ count }}</span> }</h2>
+      <span class="tiny muted">You can keep working while files upload.</span>
+    </header>
+    @for (row of visibleRows(); track row.item.key) {
+      <div class="qr" data-testid="upload-row" [attr.data-kind]="row.kind">
+        <span [class]="'ftype tone-' + row.badge.tone" aria-hidden="true">{{ row.badge.label }}</span>
+        <div class="body">
+          <aura-truncate class="nm" [text]="row.item.filename" />
+          <p class="sub">{{ row.sub }}</p>
+          @if (row.bar === 'determinate') {
+            <div class="bar" role="progressbar" [attr.aria-label]="row.item.filename + ' upload progress'" [attr.aria-valuenow]="row.kind === 'starting' ? 0 : row.item.progress" aria-valuemin="0" aria-valuemax="100">
+              <i [style.width.%]="row.kind === 'starting' ? 0 : row.item.progress"></i>
+            </div>
+          } @else if (row.bar === 'indeterminate') {
+            <div class="bar ind" role="progressbar" [attr.aria-label]="'Reading ' + row.item.filename"><i></i></div>
+          }
+        </div>
+        <div class="acts">
+          <aura-pill [tone]="row.tone">{{ row.pill }}</aura-pill>
+          @switch (row.kind) {
+            @case ('starting') { <button auraButton variant="ghost" size="sm" type="button" [attr.aria-label]="'Cancel upload of ' + row.item.filename" (click)="cancel(row)">Cancel upload</button> }
+            @case ('uploading') { <button auraButton variant="ghost" size="sm" type="button" [attr.aria-label]="'Cancel upload of ' + row.item.filename" (click)="cancel(row)">Cancel upload</button> }
+            @case ('ready') { @if (row.item.documentId) { <a auraButton variant="ghost" size="sm" [routerLink]="['/documents', row.item.documentId]" [attr.aria-label]="'Open ' + row.item.filename">Open</a> } }
+            @case ('duplicate') { @if (row.item.documentId) { <a auraButton variant="ghost" size="sm" [routerLink]="['/documents', row.item.documentId]" [attr.aria-label]="'Open it: ' + row.item.filename">Open it</a> } }
+            @case ('canceled') { <button auraButton variant="ghost" size="sm" type="button" [attr.aria-label]="'Remove ' + row.item.filename" (click)="remove(row.item)">Remove</button> }
+            @case ('interrupted') {
+              <button auraButton variant="secondary" size="sm" icon="refresh" type="button" [attr.aria-label]="'Retry upload of ' + row.item.filename" (click)="retry(row)">Retry upload</button>
+              <button auraButton variant="ghost" size="sm" type="button" [attr.aria-label]="'Remove ' + row.item.filename" (click)="remove(row.item)">Remove</button>
+            }
+            @case ('unreadable') {
+              @if (row.item.retryable) { <button auraButton variant="secondary" size="sm" icon="refresh" type="button" [attr.aria-label]="'Try reading again: ' + row.item.filename" (click)="retry(row)">Try reading again</button> }
+              @if (row.item.documentId) { <button auraButton variant="ghost" size="sm" type="button" [attr.aria-label]="'Delete ' + row.item.filename" (click)="requestDelete(row)">Delete</button> }
+            }
+            @case ('refused') { <button auraButton variant="ghost" size="sm" type="button" [attr.aria-label]="'Remove ' + row.item.filename" (click)="remove(row.item)">Remove</button> }
+          }
+        </div>
+      </div>
+    }
+    @if (hiddenCount()) {
+      <div class="more">
+        <button auraButton variant="ghost" size="sm" type="button" [attr.aria-expanded]="showAll()" (click)="toggleShowAll()">{{ showAll() ? 'Show fewer uploads' : moreLabel() }}</button>
+      </div>
+    }
+  </section>
+}
+
+<p class="sr-only" role="status" aria-live="polite" data-testid="upload-announcer">{{ announcement() }}</p>

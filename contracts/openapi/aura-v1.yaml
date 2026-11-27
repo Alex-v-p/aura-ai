@@ -1208,6 +1208,23 @@
         }
       }
     },
+    "/api/v1/notifications/acknowledge-all": {
+      "post": {
+        "operationId": "acknowledgeAllNotifications",
+        "tags": ["Notifications"],
+        "description": "Acknowledges the caller's delivered notifications delivered at or before deliveredUpTo (all delivered when omitted or null), oldest first, at most 500 per call. Each one changes exactly as acknowledgeNotification would and emits the same notification.acknowledged event. Repeat with a new Idempotency-Key while hasMore is true. Replaying the same Idempotency-Key with the same body returns the originally recorded result without acknowledging anything new; reusing it with a different body returns 409.",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationAcknowledgeAllRequest" } } } },
+        "responses": {
+          "200": { "description": "Bounded owner-scoped bulk acknowledgement result without changing referenced reminders", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationBulkAcknowledgement" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+        }
+      }
+    },
     "/api/v1/notifications/stream": {
       "get": {
         "operationId": "streamNotificationEvents",
@@ -3785,6 +3802,19 @@
         "type": "object", "additionalProperties": false,
         "required": ["expectedVersion"],
         "properties": { "expectedVersion": { "type": "integer", "minimum": 1 } }
+      },
+      "NotificationAcknowledgeAllRequest": {
+        "type": "object", "additionalProperties": false,
+        "properties": { "deliveredUpTo": { "type": ["string", "null"], "format": "date-time", "description": "Only notifications delivered at or before this instant are acknowledged, so later arrivals stay unread. Omitted or null acknowledges every delivered notification." } }
+      },
+      "NotificationBulkAcknowledgement": {
+        "type": "object", "additionalProperties": false,
+        "required": ["acknowledgedCount", "unacknowledgedCount", "hasMore"],
+        "properties": {
+          "acknowledgedCount": { "type": "integer", "minimum": 0, "maximum": 500 },
+          "unacknowledgedCount": { "type": "integer", "minimum": 0, "description": "The caller's delivered notifications still unread after this call, including ones delivered after deliveredUpTo." },
+          "hasMore": { "type": "boolean", "description": "True when notifications at or before deliveredUpTo remain past the 500-per-call limit." }
+        }
       },
       "NotificationStreamEvent": {
         "description": "Metadata-only notification stream envelope. Reminder content, briefing output and source content, workflow content, research questions, answers, citations, evidence, URLs, artifacts, notification content, owner identity, prompts, responses, credentials, provider material, and hidden reasoning are prohibited.",

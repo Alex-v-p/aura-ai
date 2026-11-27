@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
@@ -19,7 +20,10 @@ from aura_core.domains.knowledge.memory.contracts import (
 )
 from aura_core.domains.knowledge.memory.ports import MemoryTelemetry
 from aura_core.domains.knowledge.memory.repository_ports import MemoryReindexRepository
+from aura_core.platform.logging import log_swallowed
 from aura_core.runtime.models.ports import EmbeddingPort, ProviderTraceContext
+
+LOGGER = logging.getLogger(__name__)
 
 
 class MemoryReindexService:
@@ -72,8 +76,8 @@ class MemoryReindexService:
                 backlog=backlog,
                 progress=progress,
             )
-        except Exception:
-            return
+        except Exception as exc:  # Telemetry is advisory; reindex state is unaffected.
+            log_swallowed(LOGGER, "memory.reindex.telemetry", exc)
 
     async def resume(self, issuer: str, subject: str, generation_id: UUID) -> int:
         trace_id = uuid5(MEMORY_ID_NAMESPACE, f"reindex:{issuer}:{subject}:{generation_id}").hex

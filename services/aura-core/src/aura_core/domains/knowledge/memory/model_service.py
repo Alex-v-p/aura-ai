@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
@@ -23,7 +24,10 @@ from aura_core.domains.knowledge.memory.contracts import (
     fingerprint as _fingerprint,
 )
 from aura_core.domains.knowledge.memory.repository_ports import MemoryRepository
+from aura_core.platform.logging import log_swallowed
 from aura_core.runtime.models.ports import ModelSelectionPort, ProviderTraceContext
+
+LOGGER = logging.getLogger(__name__)
 
 
 class MemoryModelApplicationService:
@@ -100,7 +104,8 @@ class MemoryModelApplicationService:
     ) -> MemoryModelDescriptor | None:
         try:
             verified = await self.provider.verify_model(model.id, capability, context=trace)
-        except Exception:
+        except Exception as exc:  # An unverifiable model is treated as not selectable.
+            log_swallowed(LOGGER, "memory.model.verify", exc)
             return None
         if verified is None:
             return None
