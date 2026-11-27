@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
@@ -18,7 +17,6 @@ from aura_core.domains.interaction.conversations.public import (
     PersonaAssignmentSource,
 )
 from aura_core.domains.knowledge.memory.recall import MemoryRecallTelemetryEvent
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 from aura_core.platform.telemetry import MetadataMetrics
 
 PRIVATE_TEXT = "private provider diagnostic user@example.com"
@@ -27,13 +25,6 @@ PRIVATE_TEXT = "private provider diagnostic user@example.com"
 class _PrivateFailure(RuntimeError):
     def __str__(self) -> str:
         return PRIVATE_TEXT
-
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 def _warnings(caplog: pytest.LogCaptureFixture, logger: str) -> list[logging.LogRecord]:
