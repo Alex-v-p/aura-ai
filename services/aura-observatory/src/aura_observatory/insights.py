@@ -23,6 +23,24 @@ from typing import Any, cast
 
 from aura_observatory.contract import MetadataObservation
 from aura_observatory.contract import MetadataObservationV2 as MetadataObservationV2
+from aura_observatory.conversation_replay import (
+    CONVERSATIONS_DEFAULT_LIMIT,
+    CONVERSATIONS_DEFAULT_WINDOW,
+    CONVERSATIONS_MAX_LIMIT,
+    CONVERSATIONS_MAX_WINDOW,
+    REPLAY_DEFAULT_LIMIT,
+    REPLAY_MAX_LIMIT,
+    REPLAY_MAX_ROLLUP_ROWS,
+    REPLAY_MAX_RUNS,
+    REPLAY_MAX_STEPS,
+    build_conversation_list,
+    build_conversation_replay,
+    conversation_index_from_observations,
+    conversation_index_from_rows,
+    decode_replay_cursor,
+    recent_conversation_rows_from_observations,
+    run_rollup_rows_from_observations,
+)
 from aura_observatory.insights_pricing import (
     ModelPrice,
     ModelPriceTable,
@@ -328,6 +346,98 @@ class ObservatoryInsightsService:
             limit=limit,
             header_observations=header_rows,
             partial=page_partial or header_partial,
+        )
+
+    def _conversation_source(self) -> InsightsSourcePort | None:
+        source = self.source
+        return (
+            source if source is not None and hasattr(source, "insight_conversation_runs") else None
+        )
+
+    @_insight_resource("conversations")
+    async def recent_conversations(
+        self,
+        from_time: datetime | None = None,
+        to_time: datetime | None = None,
+        *,
+        limit: int = CONVERSATIONS_DEFAULT_LIMIT,
+    ) -> dict[str, object]:
+        if isinstance(limit, bool) or not 1 <= limit <= CONVERSATIONS_MAX_LIMIT:
+            raise ValueError("limit is out of range")
+        lower, upper = bounded_window(
+            from_time,
+            to_time,
+            default=CONVERSATIONS_DEFAULT_WINDOW,
+            maximum=CONVERSATIONS_MAX_WINDOW,
+        )
+        source = self._conversation_source()
+        partial = False
+        if source is not None:
+            rows, partial = await source.insight_recent_conversations(lower, upper, limit=limit)
+        else:
+            rows = recent_conversation_rows_from_observations(await self._reference(), lower, upper)
+        return build_conversation_list(rows, lower=lower, upper=upper, limit=limit, partial=partial)
+
+    @_insight_resource("conversation_replay")
+    async def conversation_replay(
+        self,
+        conversation_id: str,
+        *,
+        cursor: str | None = None,
+        limit: int = REPLAY_DEFAULT_LIMIT,
+    ) -> dict[str, object] | None:
+        if _RUN_ID_RE.fullmatch(conversation_id) is None:
+            raise ValueError("conversation identifier is invalid")
+        if isinstance(limit, bool) or not 1 <= limit <= REPLAY_MAX_LIMIT:
+            raise ValueError("limit is out of range")
+        offset = decode_replay_cursor(cursor, conversation_id)
+        source = self._conversation_source()
+        if source is not None:
+            found, index_partial = await source.insight_conversation_runs(
+                conversation_id, limit=REPLAY_MAX_RUNS + 1
+            )
+            index = conversation_index_from_rows(
+                conversation_id, found.get("summary"), found.get("runs") or []
+            )
+            if index is None:
+                return None
+            all_ids = [ref.run_id for ref in index.runs]
+            page_ids = all_ids[offset : offset + limit]
+            rollups, rollup_partial = await source.insight_conversation_run_rollups(
+                all_ids, limit=REPLAY_MAX_ROLLUP_ROWS + 1
+            )
+            rows, rows_partial = await source.insight_conversation_run_observations(
+                page_ids, per_run_limit=REPLAY_MAX_STEPS + 1
+            )
+            partial = (
+                index_partial
+                or rollup_partial
+                or rows_partial
+                or len(rollups) > REPLAY_MAX_ROLLUP_ROWS
+            )
+            rollups = rollups[:REPLAY_MAX_ROLLUP_ROWS]
+        else:
+            reference = await self._reference()
+            index = conversation_index_from_observations(reference, conversation_id)
+            if index is None:
+                return None
+            page_ids = [ref.run_id for ref in index.runs[offset : offset + limit]]
+            wanted = set(page_ids)
+            rows = [
+                item for item in reference if item.correlation and item.correlation.run_id in wanted
+            ]
+            rollups = run_rollup_rows_from_observations(
+                reference, (ref.run_id for ref in index.runs)
+            )
+            partial = False
+        return build_conversation_replay(
+            index,
+            offset=offset,
+            limit=limit,
+            rollup_rows=rollups,
+            observations=rows,
+            prices=self.prices,
+            partial=partial,
         )
 
     @_insight_resource("health_summary")
