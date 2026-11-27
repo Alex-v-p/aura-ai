@@ -859,6 +859,21 @@ describe('ArtifactsStore versions', () => {
     expect(store.selected()?.contentState).toBe('active');
   });
 
+  it('reloads the item when the version is gone (404)', async () => {
+    const { store, api } = setup({ restore: vi.fn(async () => { throw failure(404); }) });
+    await store.loadDetail('a');
+    expect(await store.restore(1)).toEqual({ status: 'conflict' });
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reuse the loaded preview for a newer current version', async () => {
+    const { store, api } = setup();
+    await store.loadDetail('a');
+    store.selected.set(active('a', { currentRevision: 3, version: 5, revision: revision(3) }));
+    expect((await store.revisionPreview(3))?.revision).toBe(3);
+    expect(api.preview).toHaveBeenLastCalledWith('a', 3, expect.any(AbortSignal));
+  });
+
   it('says failed when the server refuses, and signs out on 401', async () => {
     const refused = setup({ restore: vi.fn(async () => { throw failure(422); }) });
     await refused.store.loadDetail('a');

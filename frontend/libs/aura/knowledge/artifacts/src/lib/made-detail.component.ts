@@ -297,6 +297,8 @@ export type MadeDetailTab = 'details' | 'versions';
       .detail, .panel { gap: var(--space-4); }
       .actions { display: contents; }
       .head { order: 1; }
+      .tabs { order: 2; }
+      .panel { order: 3; }
       .preview-section { order: 2; }
       .download { order: 3; width: 100%; }
       .download-error { order: 4; margin-top: 0; }
