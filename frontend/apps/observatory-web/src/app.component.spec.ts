@@ -10,13 +10,14 @@ vi.mock('@aura/observatory', async (importOriginal) => {
   const { signal: createSignal } = await import('@angular/core');
   const actual = await importOriginal<Record<string, unknown>>();
   const access = actual;
-  const refresh = {};
+  const refresh: Record<string, unknown> = {};
   class ObservatoryStore {
     readonly authState = createSignal<string>('checking');
     readonly snapshot = createSignal({ state: 'ready', lastUpdatedAt: '2026-11-26T10:12:00Z' as string | null });
     readonly liveDisconnected = createSignal(false);
     readonly start = vi.fn(async () => undefined);
     readonly load = vi.fn(async () => undefined);
+    readonly refresh = vi.fn(async () => undefined);
     readonly logout = vi.fn(async () => undefined);
     readonly retryAuthentication = vi.fn();
     readonly reconnectLive = vi.fn();
@@ -133,6 +134,8 @@ describe('observatory web shell', () => {
     expect(refresh.revision()).toBe(revision + 1);
     expect(refresh.busy()).toBe(true);
     expect(store.load).not.toHaveBeenCalled();
+    // Only the shared snapshot (header badge, technical details) reloads from the shell.
+    expect((store as unknown as { refresh: ReturnType<typeof vi.fn> }).refresh).toHaveBeenCalledTimes(1);
   });
 
   it('reconnects live updates from the Disconnected badge', () => {

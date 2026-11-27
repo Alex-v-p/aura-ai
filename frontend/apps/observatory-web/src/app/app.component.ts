@@ -155,6 +155,7 @@ export class AppComponent {
   private lastFocusedAuthState = 'checking';
   private focusAuthenticatedLandmark = false;
   private focusAfterNavigation = false;
+  private fromInPageTabs = false;
   private lastPath: string | null = null;
   private previousConnection: ObsConnectionKind | null = null;
 
@@ -206,6 +207,9 @@ export class AppComponent {
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
       if (event instanceof NavigationStart) {
         this.focusAfterNavigation = event.navigationTrigger === 'imperative';
+        // A route tab inside a page (Problems, run page, alerts hub) keeps keyboard users in
+        // the tab strip: no heading focus, no scroll jump.
+        this.fromInPageTabs = typeof document !== 'undefined' && !!document.activeElement?.closest('aura-tabs');
         return;
       }
       if (!(event instanceof NavigationEnd)) return;
@@ -213,8 +217,10 @@ export class AppComponent {
       const changed = this.lastPath !== null && path !== this.lastPath;
       this.lastPath = path;
       const focus = this.focusAfterNavigation;
+      const fromTabs = this.fromInPageTabs;
       this.focusAfterNavigation = false;
-      if (!changed) return;
+      this.fromInPageTabs = false;
+      if (!changed || fromTabs) return;
       if (typeof window !== 'undefined') window.scrollTo({ top: 0, left: 0 });
       if (focus && this.signedIn()) this.focusPageHeading();
     });
@@ -225,6 +231,9 @@ export class AppComponent {
   /** Pages (and the Health summary behind the Problems count) reload on revision() and settle. */
   refreshNow(): void {
     if (this.refresh.busy()) return;
+    // The shared snapshot (header badge, technical details) reloads here; pages reload their
+    // own data on revision().
+    void this.store.refresh();
     this.refresh.request();
   }
 

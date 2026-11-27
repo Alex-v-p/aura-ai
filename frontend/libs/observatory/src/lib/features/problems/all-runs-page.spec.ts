@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { getTestBed, TestBed } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import type { RunPage, RunSummary } from '@aura/observatory-api-client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OBSERVATORY_GATEWAY } from '../../observatory-gateway';
@@ -129,7 +129,7 @@ describe('All runs page', () => {
     expect(third.root.querySelectorAll('tbody tr').length).toBe(1);
   });
 
-  it('applies the Failed link query once on enter', () => {
+  it('restores filters from the URL on enter (Back from a run, or the Failed link)', () => {
     const store = fakeStore(page([]), 'empty');
     render(store, { execute: vi.fn() }, { status: 'failed', from: '2026-11-01T00:00:00Z' });
     expect(store.setFilters).toHaveBeenCalledWith({ status: 'failed', from: '2026-11-01T00:00:00.000Z' });
@@ -138,6 +138,7 @@ describe('All runs page', () => {
   it('applies filters from the panel and reloads', async () => {
     const store = fakeStore(page([run('r1')]), 'ready');
     const { root, fixture } = render(store);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     buttonNamed(root, 'Filters').click();
     fixture.detectChanges();
     expect(root.textContent).toContain('Filter runs');
@@ -149,6 +150,7 @@ describe('All runs page', () => {
     fixture.detectChanges();
     expect(store.filters()).toEqual({ status: 'failed' });
     expect(store.load).toHaveBeenCalled();
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: expect.objectContaining({ status: 'failed', model: null }), replaceUrl: true }));
     expect(root.textContent).not.toContain('Filter runs');
     fixture.destroy();
     expect(store.setFilters).toHaveBeenCalledWith({});

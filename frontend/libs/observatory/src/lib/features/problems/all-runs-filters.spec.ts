@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_DRAFT, activeFilterCount, componentOptionGroups, deploymentCellLabel, draftFromFilters, filterSummary, filtersFromDraft, filtersFromQuery,
+  EMPTY_DRAFT, activeFilterCount, componentOptionGroups, deploymentCellLabel, draftFromFilters, filterSummary, filtersFromDraft, filtersFromQuery, filtersToQuery,
 } from './all-runs-filters';
 
 const deployment = { deploymentId: 'dep-24', gitCommit: 'abc', environment: 'local', hostId: 'Home server', serviceRoles: ['api' as const], firstSeenAt: '2026-11-24T10:00:00Z', lastSeenAt: '2026-11-26T10:00:00Z' };
@@ -29,9 +29,13 @@ describe('All runs filters', () => {
     expect(activeFilterCount({ status: 'failed', model: 'm', from: 'x' })).toBe(3);
   });
 
-  it('reads the Failed link query and ignores bad values', () => {
+  it('keeps filters in the URL and ignores bad values', () => {
     expect(filtersFromQuery({ status: 'failed', from: '2026-11-01T00:00:00Z', to: null })).toEqual({ status: 'failed', from: '2026-11-01T00:00:00.000Z' });
-    expect(filtersFromQuery({ status: 'exploded', from: 'soon' })).toBeNull();
+    expect(filtersFromQuery({ status: 'exploded', from: 'soon', model: ' ' })).toEqual({});
+    const filters = { status: 'failed' as const, component: 'aura.research.search', model: 'qwen3:8b', deployment: 'dep-24', from: '2026-11-01T00:00:00.000Z' };
+    const query = filtersToQuery(filters);
+    expect(query).toEqual({ ...filters, to: null });
+    expect(filtersFromQuery(query)).toEqual(filters);
   });
 
   it('groups known components by part and filters them by search', () => {
