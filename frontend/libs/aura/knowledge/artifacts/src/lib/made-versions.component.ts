@@ -142,8 +142,8 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
             @for (column of [0, 1]; track column) {
               <div class="colx skeletons"><aura-skeleton width="40%" height="14px" /><aura-skeleton width="90%" /><aura-skeleton width="75%" /></div>
             }
-            <span class="sr-only" role="status">Loading both versions</span>
           </div>
+          <span class="sr-only" role="status">Loading both versions</span>
         }
         @case ('error') {
           <aura-status-message tone="danger" title="This version couldn't be loaded">
