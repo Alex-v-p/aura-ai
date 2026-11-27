@@ -245,7 +245,7 @@ const messageBox = (page: Page) => page.getByRole('textbox', { name: 'Message Au
 const chatRow = (page: Page, title: string) => page.locator('li.row').filter({ has: page.getByRole('link', { name: new RegExp(title) }) });
 
 async function openRowMenu(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: `Chat menu: ${title}` }).click();
+  await page.getByRole('button', { name: `Actions for ${title}` }).click();
 }
 
 async function openAllChats(page: Page): Promise<void> {
@@ -344,7 +344,7 @@ test.describe('Chats (redesign)', () => {
     await dialog.getByRole('button', { name: 'Save' }).click();
 
     await expect(dialog).toBeHidden();
-    await expect(toasts(page)).toContainText('Chat renamed.');
+    await expect(toasts(page)).toContainText('Renamed to “Budget for the new flat”.');
     await expect(page.getByRole('link', { name: /Budget for the new flat/ })).toBeVisible();
 
     await toasts(page).getByRole('button', { name: 'Undo' }).click();
@@ -408,7 +408,7 @@ test.describe('Chats (redesign)', () => {
     await installChatsFixture(page);
     await page.setViewportSize({ width: 375, height: 812 });
     await openAllChats(page);
-    await expect(page.getByRole('button', { name: 'Chat menu: Picnic checklist' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Actions for Picnic checklist' })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });

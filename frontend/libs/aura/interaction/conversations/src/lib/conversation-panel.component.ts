@@ -147,7 +147,7 @@ export function resetChatPanelTabState(): void { ownerSessionSeen = false; handl
         <section class="chat" [attr.aria-labelledby]="showWelcome() ? null : 'chat-title'">
           @if (!isDraft()) {
             <header class="chat-header">
-              <button auraIconButton type="button" class="back" icon="arrow-left" aria-label="Back" title="Back" (click)="goBack()"></button>
+              <button auraIconButton type="button" class="back" icon="arrow-left" aria-label="Back to Chats" title="Back to Chats" (click)="goBack()"></button>
               @if (renaming()) {
                 <form class="rename" (submit)="saveRename($event)" (keydown.escape)="cancelRename(); $event.stopPropagation()">
                   <aura-field label="Chat name" for="chat-rename" [hideLabel]="true" [error]="renameError()" help="Enter saves · Esc cancels">
@@ -235,7 +235,7 @@ export function resetChatPanelTabState(): void { ownerSessionSeen = false; handl
           @if (showWelcome()) {
             <div class="welcome-scroll">
               <aura-new-chat-welcome>
-                <aura-chat-composer [autofocus]="true" [sendBlockedReason]="sendBlockedReason()" />
+                <aura-chat-composer [autofocus]="true" [showOptions]="false" [sendBlockedReason]="sendBlockedReason()" />
               </aura-new-chat-welcome>
             </div>
           } @else {

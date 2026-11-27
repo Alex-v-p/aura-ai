@@ -21,11 +21,24 @@ export function currentAgentReference(profile: AgentProfile): AgentReference | n
   return { profileId: revision.profileId, revisionId: revision.revisionId, revision: revision.revision, displayName: revision.displayName, status: profile.status };
 }
 
-/** Default assistant first, then the others in the order Core returns them. */
+/**
+ * Default assistant first, then the others in the order Core returns them.
+ *
+ * Each assistant shows once: repeated entries for one profile id collapse to the one that is on
+ * (or the last one seen), and a turned-off entry is hidden when an active assistant with the same
+ * id or the same name is already listed, so a replaced demo assistant doesn't appear twice.
+ * Turned-off assistants with no active twin stay in the list, greyed.
+ */
 export function assistantOptions(profiles: ReadonlyArray<AgentProfile>): ReadonlyArray<AssistantOption> {
-  const builtIn = profiles.filter((profile) => isBuiltInAuraAgent(profile));
-  const others = profiles.filter((profile) => !isBuiltInAuraAgent(profile));
-  return [...builtIn, ...others].map((profile) => {
+  const byId = new Map<string, AgentProfile>();
+  for (const profile of profiles) {
+    const seen = byId.get(profile.id);
+    if (!seen || seen.status !== 'active' || profile.status === 'active') byId.set(profile.id, profile);
+  }
+  const unique = [...byId.values()];
+  const builtIn = unique.filter((profile) => isBuiltInAuraAgent(profile));
+  const others = unique.filter((profile) => !isBuiltInAuraAgent(profile));
+  const options = [...builtIn, ...others].map((profile): AssistantOption => {
     const ref = currentAgentReference(profile);
     const revision = profile.revisions.find((item) => item.revisionId === ref?.revisionId);
     const isBuiltIn = isBuiltInAuraAgent(profile);
@@ -38,7 +51,11 @@ export function assistantOptions(profiles: ReadonlyArray<AgentProfile>): Readonl
       ref,
     };
   });
+  const activeNames = new Set(options.filter((option) => !option.turnedOff).map((option) => nameKey(option.name)));
+  return options.filter((option) => !option.turnedOff || !activeNames.has(nameKey(option.name)));
 }
+
+function nameKey(name: string): string { return name.trim().toLocaleLowerCase(); }
 
 /**
  * Assistant picker (CHAT-02): a chip that opens "Who should answer?" with the default assistant

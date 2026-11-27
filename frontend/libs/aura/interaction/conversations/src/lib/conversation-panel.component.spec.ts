@@ -29,6 +29,7 @@ class ComposerStub {
   @Input() autofocus = false;
   @Input() sendBlockedReason: string | null = null;
   @Input() placeholder = '';
+  @Input() showOptions = true;
 }
 
 @Component({ selector: 'aura-new-chat-welcome', standalone: true, template: '<h1>What can I help with?</h1><ng-content />' })
@@ -178,7 +179,8 @@ describe('ConversationPanelComponent', () => {
     expect(el.querySelector('aura-new-chat-welcome')).toBeNull();
     expect(button(fixture, 'Chat details')).toBeDefined();
     expect(button(fixture, 'Chat menu')?.getAttribute('aria-haspopup')).toBe('menu');
-    expect(button(fixture, 'Back')?.tagName).toBe('BUTTON');
+    expect(button(fixture, 'Back to Chats')?.tagName).toBe('BUTTON');
+    expect(button(fixture, 'Back to Chats')?.getAttribute('title')).toBe('Back to Chats');
   });
 
   it('phone Back goes to All chats when the chat was opened directly', async () => {
@@ -188,7 +190,7 @@ describe('ConversationPanelComponent', () => {
     vi.spyOn(router, 'lastSuccessfulNavigation', 'get').mockReturnValue(signal<Navigation | null>(null));
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     const back = vi.spyOn(location, 'back');
-    button(fixture, 'Back')?.click();
+    button(fixture, 'Back to Chats')?.click();
     expect(navigate).toHaveBeenCalledWith(['/conversation'], { queryParams: { view: 'all' } });
     expect(back).not.toHaveBeenCalled();
   });
@@ -201,7 +203,7 @@ describe('ConversationPanelComponent', () => {
       .mockReturnValue(signal({ previousNavigation: {} } as unknown as Navigation));
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     const back = vi.spyOn(location, 'back').mockImplementation(() => undefined);
-    button(fixture, 'Back')?.click();
+    button(fixture, 'Back to Chats')?.click();
     expect(back).toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -224,6 +226,9 @@ describe('ConversationPanelComponent', () => {
     const fixture = await render();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('aura-new-chat-welcome aura-chat-composer')).not.toBeNull();
+    // The welcome's own picker row is the only assistant chip; the composer's options chip is hidden.
+    const composer = fixture.debugElement.query((node) => node.nativeElement?.tagName === 'AURA-CHAT-COMPOSER');
+    expect((composer.componentInstance as ComposerStub).showOptions).toBe(false);
     expect(el.querySelector('aura-chat-thread')).toBeNull();
     expect(el.querySelector('.chat-header')).toBeNull();
     expect(el.querySelector('section.chat')?.hasAttribute('aria-labelledby')).toBe(false);
