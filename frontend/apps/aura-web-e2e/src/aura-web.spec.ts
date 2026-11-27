@@ -1829,7 +1829,7 @@ test('supports direct conversation links, reload, and browser history', async ({
     await mobileNavigationTrigger(page).click();
 
   await page.goto('/agents');
-  await expect(page.getByRole('heading', { name: /agents/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assistants', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/conversation\/welcome$/);
   await page.goForward();
