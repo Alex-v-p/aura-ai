@@ -135,7 +135,10 @@
             </details>
           }
           @default {
+            <!-- Uploading, waiting or reading: the file can still be deleted (everything but 'deleting'). -->
             <ng-container [ngTemplateOutlet]="facts" />
+            <div class="row"><button auraButton type="button" variant="ghost" icon="trash" [disabled]="store.actionLoading()" (click)="openDelete()">Delete</button></div>
+            <p class="tiny">Deleting removes the file and its text from Aura for good. We'll ask you to confirm.</p>
           }
         }
 

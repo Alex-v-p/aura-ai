@@ -86,6 +86,29 @@ describe('DocumentsListComponent', () => {
     expect(store.load).toHaveBeenCalled();
   });
 
+  it('keeps loaded rows and says so when a reload fails', () => {
+    const store = mockStore([ready], { error: signal('The document service is temporarily unavailable. Try again shortly.') });
+    const fixture = render(store);
+    const banner = (fixture.nativeElement as HTMLElement).querySelector('[data-testid=refresh-error]');
+    expect(banner?.textContent).toContain("We couldn't load your files");
+    expect(text(fixture)).toContain('Rental contract.pdf');
+    button(fixture, 'Try again')?.click();
+    expect(store.load).toHaveBeenCalled();
+  });
+
+  it('names the search box "Search your files" only (Clear search sits outside the label)', () => {
+    const store = mockStore([ready]);
+    const fixture = render(store);
+    const input = (fixture.nativeElement as HTMLElement).querySelector('input[type=search]') as HTMLInputElement;
+    input.value = 'deposit';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const labels = Array.from(input.labels ?? []);
+    expect(labels.map((label) => label.textContent?.trim())).toEqual(['Search your files']);
+    expect(labels.some((label) => label.querySelector('button'))).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).querySelector('button[aria-label="Clear search"]')).not.toBeNull();
+  });
+
   it('renders rows with type, size and short date, and the loaded count when everything is loaded', () => {
     const fixture = render(mockStore([ready, notes]));
     const heading = (fixture.nativeElement as HTMLElement).querySelector('h2#files-heading');

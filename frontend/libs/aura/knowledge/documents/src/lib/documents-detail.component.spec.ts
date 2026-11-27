@@ -124,6 +124,22 @@ describe('DocumentsDetailComponent', () => {
     expect(text()).toContain('parse_failed');
   });
 
+  it.each(['uploading', 'queued', 'processing'] as const)('still offers Delete while the file is %s', async (status) => {
+    store.selected.set(detail({ status }));
+    await render();
+    const remove = button('Delete');
+    expect(remove).toBeDefined();
+    remove!.click();
+    fixture.detectChanges();
+    expect(button('Delete permanently')).toBeDefined();
+  });
+
+  it('never offers Delete while the file is already being deleted', async () => {
+    store.selected.set(detail({ status: 'deleting' }));
+    await render();
+    expect(button('Delete')).toBeUndefined();
+  });
+
   it('confirms deletion and shows the dialog error copy', async () => {
     store.selected.set(detail());
     await render();

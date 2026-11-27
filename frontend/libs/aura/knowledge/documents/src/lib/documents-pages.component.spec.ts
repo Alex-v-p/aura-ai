@@ -125,6 +125,51 @@ describe('DocumentsPageComponent (Library › Files shell)', () => {
     expect(navigate).toHaveBeenCalledWith(['/documents']);
   });
 
+  it('consumes "File deleted." once, so a rebuilt page (drawer open/close) does not toast it again', async () => {
+    const { store, toast, fixture } = setup({ id: 'doc-1' });
+    store.lastDeleted.set({ id: 'doc-1', filename: 'doc-1.txt', seq: 1 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(toast.show).toHaveBeenCalledTimes(1);
+    expect(store.lastDeleted()).toBeNull();
+    const rebuilt = TestBed.createComponent(DocumentsPageComponent);
+    rebuilt.detectChanges();
+    await rebuilt.whenStable();
+    expect(toast.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('enters through ensureLoaded so a rebuilt page keeps the loaded rows', () => {
+    const ensureLoaded = vi.spyOn(DocumentsStoreState.prototype, 'ensureLoaded');
+    setup();
+    expect(ensureLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus back to the closed file row link after the drawer closes', async () => {
+    const { fixture, el, params } = setup({ id: 'doc-1' });
+    const row = document.createElement('a');
+    row.setAttribute('href', '/documents/doc-1');
+    row.textContent = 'doc-1.txt';
+    el.appendChild(row);
+    fixture.componentInstance.closeDetail();
+    params.next(convertToParamMap({}));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    TestBed.tick();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('falls back to the files section when the closed row is gone', async () => {
+    const { fixture, el, params } = setup({ id: 'gone' });
+    fixture.componentInstance.closeDetail();
+    params.next(convertToParamMap({}));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    TestBed.tick();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(el.querySelector('.files-section'));
+  });
+
   it('toasts but stays put when a different file was deleted', async () => {
     const { store, toast, navigate, fixture } = setup({ id: 'doc-2' });
     store.lastDeleted.set({ id: 'doc-1', filename: 'doc-1.txt', seq: 1 });

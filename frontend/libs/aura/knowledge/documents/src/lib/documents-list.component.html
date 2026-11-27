@@ -4,15 +4,15 @@
   </div>
 
   <div class="tools">
-    <label class="sbox">
+    <div class="sbox">
       <aura-icon name="search" [size]="16" />
-      <span class="sr-only">Search your files</span>
-      <input #searchInput type="search" [attr.maxlength]="searchMaxLength" placeholder="Search names and contents" autocomplete="off"
+      <label class="sr-only" for="documents-search">Search your files</label>
+      <input #searchInput id="documents-search" type="search" [attr.maxlength]="searchMaxLength" placeholder="Search names and contents" autocomplete="off"
         [value]="draft()" (input)="onInput(searchInput.value)" (keydown.enter)="searchNow($event)" />
       @if (draft()) {
         <button auraIconButton type="button" size="sm" icon="x" aria-label="Clear search" (click)="clearSearch()"></button>
       }
-    </label>
+    </div>
     @if (!searching()) {
       <div class="chips" role="group" aria-label="File type">
         @for (option of typeFilters; track option.value) {
@@ -84,6 +84,13 @@
         <p class="tiny muted empty-note">PDF, Word (DOCX), Markdown or plain text · up to 100 MB</p>
       </aura-empty-state>
     } @else {
+      @if (refreshError()) {
+        <!-- A reload failed while rows were already showing: keep the rows, say so, offer Try again. -->
+        <aura-status-message tone="danger" live="assertive" title="We couldn't load your files" data-testid="refresh-error">
+          <p class="banner-text">Aura can't reach its file service right now. Your files are safe.</p>
+          <button auraButton type="button" variant="secondary" size="sm" icon="refresh" (click)="store.load()">Try again</button>
+        </aura-status-message>
+      }
       <p class="small muted hint"><aura-icon name="info" [size]="16" />Aura can search and use a file in chat once it shows "Ready".</p>
 
       @if (filterName(); as name) {
