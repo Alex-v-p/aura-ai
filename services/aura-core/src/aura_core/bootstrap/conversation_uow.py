@@ -72,6 +72,7 @@ from aura_core.domains.interaction.conversations.public import (
     IdempotencyConflict,
     InvalidConversationCursor,
     InvalidConversationMetadata,
+    LibraryAnswer,
     Message,
     MessageRole,
     MessageState,
@@ -87,9 +88,11 @@ from aura_core.domains.interaction.conversations.public import (
     SqlConversationRepository,
     TitleState,
     VersionConflict,
+    answer_for_library,
     decode_cursor,
     encode_cursor,
     filters_fingerprint,
+    metadata_fingerprint,
     needs_legacy_time_clarification,
     now,
     pending_title_for,
@@ -775,6 +778,8 @@ class SqlConversationStore:
             created_at=row.created_at or now(),
             updated_at=row.updated_at or now(),
             archived_at=row.archived_at,
+            # Tolerates record doubles that predate the additive pin column.
+            pinned_at=getattr(row, "pinned_at", None),
         )
         conversation.messages = messages
         conversation.runs = runs
@@ -1095,10 +1100,11 @@ class SqlConversationStore:
         trace_id: str | None = None,
         parent_span_id: str | None = None,
         metrics: PromptMetricsPort | None = None,
+        pinned: bool | None = None,
     ) -> Conversation:
         if issuer is None:
             raise ValueError("issuer is required")
-        if title is None and archived is None:
+        if title is None and archived is None and pinned is None:
             raise InvalidConversationMetadata("at least one metadata field is required")
         if title is not None:
             try:
@@ -1107,7 +1113,9 @@ class SqlConversationStore:
                 raise InvalidConversationMetadata(str(exc)) from exc
         else:
             normalized_title = None
-        fingerprint = _fingerprint("metadata", conversation_id, normalized_title, archived, version)
+        fingerprint = metadata_fingerprint(
+            conversation_id, normalized_title, archived, version, pinned
+        )
         effective_metrics = metrics or self.prompt_metrics
         persistence_started = perf_counter()
         try:
@@ -1116,6 +1124,7 @@ class SqlConversationStore:
                 subject,
                 normalized_title=normalized_title,
                 archived=archived,
+                pinned=pinned,
                 version=version,
                 idempotency_key=idempotency_key,
                 issuer=issuer,
@@ -1154,6 +1163,7 @@ class SqlConversationStore:
         idempotency_key: str,
         issuer: str,
         fingerprint: str,
+        pinned: bool | None = None,
     ) -> Conversation:
         async with self.sessions() as session, session.begin():
             await self._lock_command(session, issuer, subject, idempotency_key)
@@ -1166,9 +1176,12 @@ class SqlConversationStore:
                 )
             row = await self._row(session, conversation_id, subject, issuer, lock=True)
             was_archived = row.archived_at is not None
+            was_pinned = row.pinned_at is not None
             if row.version != version:
                 raise VersionConflict
             if was_archived and (archived is not False or normalized_title is not None):
+                raise ArchivedConversationConflict
+            if pinned is True and archived is True:
                 raise ArchivedConversationConflict
             if archived is True and await self.runs.active(session, row.id, lock=True) is not None:
                 raise ActiveRunConflict
@@ -1179,6 +1192,10 @@ class SqlConversationStore:
                 row.archived_at = now()
             elif archived is False:
                 row.archived_at = None
+            if pinned is True and not was_pinned:
+                row.pinned_at = now()
+            elif pinned is False:
+                row.pinned_at = None
             row.version += 1
             row.updated_at = now()
             await self.conversations.update(session, row)
@@ -1214,6 +1231,14 @@ class SqlConversationStore:
                     "conversation.restore",
                     str(row.id),
                     audit_metadata,
+                )
+            if pinned is True and not was_pinned:
+                self._audit(
+                    session, row.principal_id, "conversation.pin", str(row.id), audit_metadata
+                )
+            if pinned is False and was_pinned:
+                self._audit(
+                    session, row.principal_id, "conversation.unpin", str(row.id), audit_metadata
                 )
             await session.flush()
             return await self._load(session, row)
@@ -1263,6 +1288,16 @@ class SqlConversationStore:
             row = await self._row(session, conversation_id, subject, issuer, lock=True)
             conversation = await self._load(session, row)
             return await self.resolve_attachment_availability(conversation)
+
+    async def library_answer(
+        self, conversation_id: UUID, message_id: UUID, subject: str, issuer: str
+    ) -> LibraryAnswer:
+        """Read one owner-scoped stored assistant answer on any branch."""
+
+        async with self.sessions() as session:
+            row = await self._row(session, conversation_id, subject, issuer)
+            conversation = await self._load(session, row)
+            return answer_for_library(conversation, message_id)
 
     async def list(
         self,

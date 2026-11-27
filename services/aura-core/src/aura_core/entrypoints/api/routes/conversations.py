@@ -12,12 +12,20 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, s
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from aura_core.domains.artifacts.attachments.public import AttachmentAdmissionError
+from aura_core.domains.artifacts.generated.public import (
+    GeneratedArtifactConflict,
+    GeneratedArtifactNotFound,
+    GeneratedArtifactStorageError,
+    GeneratedArtifactValidationError,
+)
 from aura_core.domains.execution.runs.public import Run, RunStatus, message_payload, run_payload
 from aura_core.domains.interaction.agents.public import AgentCatalog
 from aura_core.domains.interaction.conversations.public import (
     ActiveRunConflict,
     AgentSwitchConfirmationRequired,
     AgentUnavailable,
+    AnswerNotFound,
+    AnswerStillStreaming,
     ArchivedConversationConflict,
     Conversation,
     ConversationArchiveState,
@@ -124,6 +132,7 @@ class UpdateConversationMetadataRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(default=None, min_length=1, max_length=255)
     archived: bool | None = None
+    pinned: bool | None = None
     version: int = Field(ge=1)
 
     @field_validator("title", mode="before")
@@ -142,8 +151,8 @@ class UpdateConversationMetadataRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_mutation(self) -> UpdateConversationMetadataRequest:
-        if self.title is None and self.archived is None:
-            raise ValueError("title or archived is required")
+        if self.title is None and self.archived is None and self.pinned is None:
+            raise ValueError("title, archived or pinned is required")
         return self
 
 
@@ -304,6 +313,10 @@ def conversation_payload(
         "archivedAt": conversation.archived_at.isoformat()
         if conversation.archived_at is not None
         else None,
+        "pinnedAt": conversation.pinned_at.isoformat()
+        if conversation.pinned_at is not None
+        else None,
+        "pinned": conversation.pinned_at is not None,
         "currentRun": run_payload(current) if current else None,
         "agentAssignments": [
             {
@@ -483,6 +496,7 @@ async def list_conversations(
     ),
     activity_from: datetime | None = Query(default=None, alias="activityFrom"),
     activity_to: datetime | None = Query(default=None, alias="activityTo"),
+    pinned: bool | None = Query(default=None),
 ) -> dict[str, object]:
     trace_id = uuid4().hex
     root_span_id = new_span_id()
@@ -495,6 +509,7 @@ async def list_conversations(
         archive_state=archive_state,
         activity_from=activity_from,
         activity_to=activity_to,
+        pinned=pinned,
     ).normalized()
     try:
         if filters == ConversationListFilters():
@@ -952,6 +967,8 @@ async def update_conversation_metadata(
             trace_id=trace_id,
             parent_span_id=root_span_id,
             metrics=state(request).metrics,
+            # Only forwarded when set so older store doubles stay compatible.
+            **({"pinned": body.pinned} if body.pinned is not None else {}),
         )
     except ConversationNotFound as exc:
         _record_metadata_mutation(
@@ -1031,6 +1048,42 @@ async def update_conversation_metadata(
         result_count=1,
     )
     return conversation_payload(conversation, state(request).agents, state(request).personas)
+
+
+@router.post(
+    "/{conversation_id}/messages/{message_id}/save-to-library",
+    status_code=status.HTTP_201_CREATED,
+)
+async def save_message_to_library(
+    request: Request,
+    conversation_id: UUID,
+    message_id: UUID,
+    session: Session = Depends(require_csrf),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=255),
+) -> dict[str, object]:
+    try:
+        saved = await state(request).conversation_library.save_answer(
+            session.principal.issuer,
+            session.principal.subject,
+            conversation_id,
+            message_id,
+            idempotency_key,
+        )
+    except (ConversationNotFound, AnswerNotFound, GeneratedArtifactNotFound) as exc:
+        raise HTTPException(status_code=404, detail="assistant answer not found") from exc
+    except AnswerStillStreaming as exc:
+        raise HTTPException(status_code=409, detail="answer is still streaming") from exc
+    except GeneratedArtifactConflict as exc:
+        raise HTTPException(status_code=409, detail="idempotency key payload conflict") from exc
+    except GeneratedArtifactValidationError as exc:
+        raise HTTPException(status_code=422, detail="answer cannot be saved") from exc
+    except GeneratedArtifactStorageError as exc:
+        raise HTTPException(status_code=503, detail="library storage unavailable") from exc
+    return {
+        "artifactId": str(saved.artifact_id),
+        "title": saved.title,
+        "createdAt": saved.created_at.isoformat(),
+    }
 
 
 def _record_metadata_mutation(

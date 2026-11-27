@@ -12,6 +12,7 @@ from aura_core.bootstrap.approval_uow import approval_repository, approval_servi
 from aura_core.bootstrap.artifact_uow import artifact_service
 from aura_core.bootstrap.attachment_uow import attachment_service
 from aura_core.bootstrap.briefing_uow import briefing_repository, briefing_service
+from aura_core.bootstrap.conversation_library import ConversationLibraryService
 from aura_core.bootstrap.conversation_uow import SqlConversationStore
 from aura_core.bootstrap.document_uow import SqlDocumentCommandSink, document_service
 from aura_core.bootstrap.health import ReadinessService
@@ -301,6 +302,7 @@ class AppState:
         self.memory_worker: object | None = None
         self.document_service: DocumentService
         self.artifact_service: Any
+        self.conversation_library: ConversationLibraryService
         self.task_projection_service: Any
         self.research_service: ResearchApplicationService
         self.research_coordinator: Any = None
@@ -616,6 +618,13 @@ class AppState:
             settings=self.settings,
             metrics=self.metrics,
             testing=self.testing,
+        )
+        # Resolved per call so a store or artifact service swapped after
+        # composition (tests, readiness fallbacks) is always the live one.
+        self.conversation_library = ConversationLibraryService(
+            lambda: cast(Any, self.store),
+            lambda: self.artifact_service,
+            metrics=self.metrics,
         )
         research_provider_settings = load_research_provider_settings()
         self.research_service = research_service(

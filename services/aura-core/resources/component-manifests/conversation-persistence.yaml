@@ -32,11 +32,13 @@ metrics:
   - conversation_branch_load_outcome
   - conversation_regeneration_outcome
   - conversation_attachment_admission_outcome
+  - conversation_library_save_outcome
   - errors
 metric_semantics:
   checkpoint_persisted: Partial assistant output committed before a stream event is published.
   conversation_list_duration_ms: Owner-scoped metadata listing duration; transcript content and search terms are excluded.
-  conversation_metadata_mutation_duration_ms: Owner-scoped rename/archive/restore persistence duration; failed requests use unknown archive state.
+  conversation_metadata_mutation_duration_ms: Owner-scoped rename/archive/restore/pin/unpin persistence duration; failed requests use unknown archive state.
+  conversation_library_save_outcome: Owner-scoped save-to-Library outcome for one stored assistant answer; only conversation and message identifiers are recorded, never answer content or titles.
   conversation_filter_outcome: Count of metadata-filtered listing outcomes by bounded outcome and archive state.
   conversation_archive_outcome: Count of archive/restore outcomes by bounded outcome and resulting archive state; failed mutations use unknown.
   conversation_branch_creation_outcome: Owner-scoped immutable branch creation outcome; branch and message content are excluded.
@@ -48,7 +50,7 @@ metric_semantics:
 capture_policy: metadata_only
 cardinality:
   metric_attributes: [provider, error_class, dependency, outcome, archive_state]
-  trace_only: [trace_id, span_id, parent_span_id, run_id, conversation_id, branch_id, regenerated_from_run_id, model_id, agent_revision_id, model_policy_revision_id, title_input_size, title_output_size, result_count]
+  trace_only: [trace_id, span_id, parent_span_id, run_id, conversation_id, assistant_message_id, branch_id, regenerated_from_run_id, model_id, agent_revision_id, model_policy_revision_id, title_input_size, title_output_size, result_count]
   prohibited: [bytes, filename, prompt, response, payload, content, endpoint, token, credential]
 retention:
   process_buffer: bounded
