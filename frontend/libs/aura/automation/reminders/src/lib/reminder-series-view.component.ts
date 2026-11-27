@@ -8,8 +8,8 @@ import {
 } from '@aura/shared/ui';
 import type { RecurrenceInput, ReminderOccurrence, ReminderSeries } from './reminder-models';
 import { deviceTimeZone, isIanaTimeZone, timeZoneCity } from './reminder-format';
-import { AUTOMATIONS_DESCRIPTION, AUTOMATIONS_HUB_TABS, AUTOMATIONS_TITLE, signInAgain } from './reminder-hub';
-import { WEEKDAYS } from './reminder-recurrence';
+import { AUTOMATIONS_DESCRIPTION, AUTOMATIONS_HUB_TABS, AUTOMATIONS_TITLE, isNotFoundStatus, signInAgain } from './reminder-hub';
+import { WEEKDAYS, describeRecurrence } from './reminder-recurrence';
 import { ReminderStore } from './reminder-store';
 
 const MAX_LENGTH = 2000;
@@ -37,22 +37,6 @@ const shortDayText = (value: Date, timeZone?: string): string => fmt(value, { we
 const fullDayText = (value: Date): string => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(value);
 /** A calendar date (YYYY-MM-DD) as a local Date, without a UTC shift. */
 function calendarDate(value: string): Date | null { const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value); return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null; }
-function ordinal(value: number): string { const rest = value % 100; const suffix = rest >= 11 && rest <= 13 ? 'th' : value % 10 === 1 ? 'st' : value % 10 === 2 ? 'nd' : value % 10 === 3 ? 'rd' : 'th'; return `${value}${suffix}`; }
-function joinWords(items: ReadonlyArray<string>): string { return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`; }
-
-/** How often, in words: "Every Thursday", "Every 2 weeks on Monday and Friday", "Every month on the 15th". */
-export function describeRecurrence(rule: RecurrenceInput): string {
-  const n = rule.interval;
-  if (rule.frequency === 'daily') return n === 1 ? 'Every day' : `Every ${n} days`;
-  if (rule.frequency === 'monthly') return `${n === 1 ? 'Every month' : `Every ${n} months`} on the ${ordinal(rule.monthDay ?? 1)}`;
-  const days = [...rule.weekdays].sort((a, b) => a - b);
-  if (n === 1 && days.join(',') === '1,2,3,4,5') return 'Weekdays';
-  if (n === 1 && days.length === 7) return 'Every day';
-  const names = days.map((day) => WEEKDAYS[day - 1]?.name ?? '').filter(Boolean);
-  if (n === 1) return `Every ${joinWords(names)}`;
-  return `Every ${n} weeks on ${joinWords(names)}`;
-}
-
 /**
  * The repeating reminder page, `/reminders/series/:seriesId` (REM-12…REM-17, REM-19, REM-20).
  * Render it inside the host's `aura-page`. Layout per the boards: the hub `aura-page-header`
@@ -126,6 +110,8 @@ export class ReminderSeriesViewComponent implements OnChanges {
     return text.length > TITLE_LIMIT ? `${text.slice(0, TITLE_LIMIT - 1).trimEnd()}…` : text;
   });
   readonly titleTruncated = computed(() => { const series = this.series(); return !!series && series.content.replace(/\s+/g, ' ').trim().length > TITLE_LIMIT; });
+  /** Past reminders only: the upcoming one (not fired yet) is the "Next" line under Repeats, not history. */
+  readonly pastOccurrences = computed(() => this.store.occurrences().items.filter((item) => item.outcome !== 'scheduled'));
   readonly live = computed(() => { const status = this.series()?.status; return status === 'active' || status === 'paused'; });
   readonly unconfirmed = computed(() => this.store.seriesMutationOutcome() === 'unconfirmed');
   readonly busy = computed(() => this.pending() !== null || this.checking() || this.unconfirmed());
@@ -315,7 +301,7 @@ export class ReminderSeriesViewComponent implements OnChanges {
   private afterLoadFailure(): void {
     const status = this.store.errorStatus();
     this.loadStatus.set(status);
-    if (status === 404) { this.notFound.set(true); this.dialog.set(null); }
+    if (isNotFoundStatus(status)) { this.notFound.set(true); this.dialog.set(null); }
     if (status !== 401 && status !== 403) this.store.clearNotice();
   }
 
