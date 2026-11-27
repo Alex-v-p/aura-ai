@@ -184,3 +184,4 @@ Not built (no backend endpoint): Edit briefing (BRF-08), workflow versions (WF-2
 - **Tools installed for the run:** `uv` (PyPI, `--user`, in `%APPDATA%\Python\Python314\Scripts`, not on PATH) and `gitleaks` (winget).
 - **Stack `.env` changes (gitignored):** `AURA_DEFAULT_MODEL=llama3.1:latest`, `AURA_LOCAL_OLLAMA_RELAY_TARGET=[::1]:11434`, `AURA_TELEMETRY_OTLP_ENABLED=true`.
 - **Fixed after hand-off (Phase 3 continuation):** the demo seed now reruns cleanly, and the evaluation runner no longer reports a quick NATS reconnect as a failure. The running stack still uses the old runner image until it's rebuilt.
+- **NEW (Phase 3, M): versions in Made by Aura.** A Versions tab lists every version; compare any two with a word diff; restore an old version as a new latest version (history is kept). Additive endpoint `POST /api/v1/artifacts/{artifact_id}/revisions/{revision}/restorations`. Not verified: in a browser, against Postgres.
