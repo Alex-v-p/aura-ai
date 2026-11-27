@@ -91,14 +91,23 @@ export function taskKindTone(kind: TaskSourceKind): 'info' | 'accent' | 'neutral
 
 /**
  * The task's name. The list summary has no displayLabel (backend-assumptions › Tasks), so rows
- * fall back to a plain name per kind until the task has been opened once.
+ * fall back to a plain name per kind until the task has been opened once. A file task without its
+ * file name says when the file was added ("File added today 09:12"), so several file rows can be
+ * told apart, or "Removing a file" while the file is being deleted.
  */
-export function taskTitle(task: Pick<TaskLike, 'sourceKind'> & { readonly displayLabel?: string | null }): string {
+export function taskTitle(
+  task: Pick<TaskLike, 'sourceKind'> & { readonly displayLabel?: string | null; readonly stage?: string | null; readonly createdAt?: string | null },
+  now: Date = new Date(),
+): string {
   const label = task.displayLabel?.trim();
   if (label) return label;
   switch (task.sourceKind) {
     case 'research': return 'Web research';
-    case 'document_processing': return 'Reading a file';
+    case 'document_processing': {
+      if (task.stage === 'deleting') return 'Removing a file';
+      const added = task.createdAt ? formatTaskWhen(task.createdAt, now) : '';
+      return added ? `File added ${added}` : 'Reading a file';
+    }
     case 'workflow_instance': return 'Workflow run';
     case 'briefing_occurrence': return 'Briefing';
     default: return 'Refresh memory search';

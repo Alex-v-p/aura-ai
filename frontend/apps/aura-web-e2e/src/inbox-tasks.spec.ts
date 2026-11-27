@@ -99,9 +99,9 @@ test.describe('Inbox › Tasks', () => {
     await expect(page.getByText('Reading sources · step 3 of 5')).toBeVisible();
     await expect(page.getByText(/Couldn't finish: it took too long/)).toBeVisible();
     await expect(page.getByText(RESEARCH_ID)).toHaveCount(0);
-    // Summaries carry no names, so rows use a plain name per kind until a task is opened.
+    // Summaries carry no names, so rows use a plain name per kind (a file says when it was added) until a task is opened.
     await expect(page.getByRole('link', { name: 'Web research' })).toHaveCount(2);
-    await expect(page.getByRole('link', { name: 'Reading a file' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^File added / })).toBeVisible();
 
     await page.getByRole('group', { name: 'Show tasks' }).getByRole('button', { name: /^Done/ }).click();
     await expect(page).toHaveURL(/status=done/);
@@ -150,9 +150,9 @@ test.describe('Inbox › Tasks', () => {
   test('tries a failed task again without asking', async ({ page }) => {
     const fixture = await installTasksFixture(page);
     await page.goto('/tasks');
-    await page.getByRole('button', { name: 'Try again: Reading a file' }).click();
+    await page.getByRole('button', { name: /^Try again: File added / }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    await expect(page.getByRole('status').filter({ hasText: 'Trying again: Reading a file.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /Trying again: File added [^.]+\./ })).toBeVisible();
     expect(fixture.requests.filter((request) => request.pathname === `/api/v1/tasks/${FAILED_ID}/retry`)).toHaveLength(1);
     await expect(page.getByRole('heading', { name: /Running · 2/ })).toBeVisible();
   });
