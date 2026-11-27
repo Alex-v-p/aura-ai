@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, OnDestroy, Output, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import type { Run } from '@aura/aura-api-client';
+import type { MemoryActivity, Run } from '@aura/aura-api-client';
 import { ApprovalStore, type ApprovalSummary } from '@aura/aura/governance/approvals';
 import {
   AuraToastService,
@@ -17,9 +17,12 @@ import {
 import { focusBranchAction } from '../../branch-action-focus';
 import { focusBranchEditTarget } from '../../branch-edit-focus';
 import { branchNavigationAvailable } from '../../branch-navigation';
+import { CitationsPanelComponent } from '../../citations/citations-panel.component';
 import { ConversationAttachmentStore, type AttachmentSummary } from '../../conversation-attachments';
 import { ConversationStore, type ConversationTurn } from '../../conversation-store';
+import { stripCitationMarkers } from '../../safe-markdown';
 import { SafeMarkdownComponent } from '../../safe-markdown.component';
+import { chatCitationSources, citationKeyForMarker, citationNumbers, type MemoryPassage } from './chat-citations';
 import { ChatConfirmationCardComponent, type ConfirmationOutcome } from './chat-confirmation-card.component';
 import { ChatMemoryLineComponent } from './chat-memory-line.component';
 import { ChatMessageEditComponent } from './chat-message-edit.component';
@@ -49,7 +52,7 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
     RouterLink, SafeMarkdownComponent, BadgeComponent, ButtonComponent, DialogComponent, IconButtonComponent, IconComponent,
     LoadingStateComponent, PillComponent, SkeletonComponent, StatusMessageComponent, ChatConfirmationCardComponent,
     ChatMemoryLineComponent, ChatMessageEditComponent, ChatRecoveredEditComponent, ChatResearchCardComponent,
-    ChatSourcesComponent, ChatWorkStepsComponent,
+    ChatSourcesComponent, ChatWorkStepsComponent, CitationsPanelComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'aura-chat-thread', '(scroll)': 'onScroll()' },
@@ -119,7 +122,7 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
                 }
                 @if (turn.text) {
                   <div class="answer-text" [class.has-caret]="turn.id === streamingTurnId()">
-                    <aura-safe-markdown [content]="turn.text" />
+                    <aura-safe-markdown [content]="turn.text" [citeNumbers]="citeNumbers(turn)" [activeCite]="activeCite(turn)" (cite)="openCitationMarker(turn, $event)" />
                   </div>
                 }
                 @if (outcome(turn); as result) {
@@ -138,7 +141,7 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
                 @if (turn.researchActivity) {
                   <aura-chat-research-card [activity]="turn.researchActivity" />
                 }
-                <aura-chat-sources [turn]="turn" />
+                <aura-chat-sources [turn]="turn" [activeKey]="activeCitationKeyFor(turn)" (openSource)="openCitations(turn, $event)" />
                 @if (turn.id !== streamingTurnId()) {
                   @if (answeredOnRetry(turn)) {
                     <p class="meta">Answered on the second try.</p>
@@ -235,6 +238,9 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
       </div>
     }
 
+    <aura-citations-panel [open]="citationTurn() !== null" [sources]="citationSources()" [activeKey]="citationPanel()?.key ?? null" heading="Sources"
+      (activeKeyChange)="setActiveCitation($event)" (retryInline)="retryCitationMemory()" (closed)="citationPanel.set(null)" />
+
     <aura-dialog [open]="preview() !== null" [title]="preview()?.displayFilename ?? 'Image'" size="lg" (closed)="closePreview()">
       <!-- Only while a preview is open: a closed dialog must not hold a "Loading the image" live status. -->
       @if (preview() !== null) {
@@ -319,6 +325,10 @@ export class ChatThreadComponent implements OnDestroy {
   readonly previewUrl = signal<string | null>(null);
   readonly previewFailed = signal(false);
   private previewOpener: HTMLElement | null = null;
+  /** The answer whose sources panel is open, and the source it shows. */
+  readonly citationPanel = signal<{ readonly turnId: string; readonly key: string | null } | null>(null);
+  /** Marker numbers per answer, kept per turn object so the Markdown input keeps its identity between checks. */
+  private readonly citeNumberCache = new WeakMap<ConversationTurn, ReadonlyMap<string, number>>();
   private previewSequence = 0;
   private lastConversationId: string | null = null;
 
@@ -393,6 +403,23 @@ export class ChatThreadComponent implements OnDestroy {
 
   readonly showJump = computed(() => !this.atBottom() && this.turns().length > 0);
 
+  /** The answer the sources panel is open for; null when closed or the answer is no longer shown. */
+  readonly citationTurn = computed(() => {
+    const panel = this.citationPanel();
+    return panel ? this.turns().find((turn) => turn.id === panel.turnId && turn.role === 'assistant') ?? null : null;
+  });
+  readonly citationSources = computed(() => {
+    const turn = this.citationTurn();
+    return turn ? chatCitationSources(turn, (activityId) => this.memoryPassage(turn, activityId)) : [];
+  });
+  /** The source the panel shows: the requested one, else the first numbered one (as the panel picks it). */
+  readonly activeCitationKey = computed(() => {
+    const sources = this.citationSources();
+    const requested = this.citationPanel()?.key ?? null;
+    if (requested && sources.some((source) => source.key === requested)) return requested;
+    return (sources.find((source) => source.number !== null) ?? sources[0])?.key ?? null;
+  });
+
   private readonly approvalItems = computed<ReadonlyArray<DecidedApproval | { readonly approval: ApprovalSummary; readonly outcome: null }>>(() => {
     const conversationId = this.store.selectedId();
     const pending = this.approvalStore.forConversation(conversationId);
@@ -413,6 +440,8 @@ export class ChatThreadComponent implements OnDestroy {
       void tail?.text.length; void this.store.runState();
       untracked(() => {
         const switched = conversationId !== this.lastConversationId;
+        // A new chat or version replaces the answer the sources panel belongs to.
+        if (this.citationPanel() && !this.citationTurn()) this.citationPanel.set(null);
         this.lastConversationId = conversationId;
         if (switched || this.atBottom()) { this.newBelow.set(false); this.scrollToBottom(false); }
         else if (turns.length) this.newBelow.set(true);
@@ -460,10 +489,66 @@ export class ChatThreadComponent implements OnDestroy {
 
   dismissProblem(runId: string): void { this.dismissedProblems.update((set) => new Set([...set, runId])); }
 
+  /** Marker number per source id for this answer's text; the same map object while the turn is unchanged. */
+  citeNumbers(turn: ConversationTurn): ReadonlyMap<string, number> | null {
+    if (!turn.webCitations?.length) return null;
+    let numbers = this.citeNumberCache.get(turn);
+    if (!numbers) { numbers = citationNumbers(turn); this.citeNumberCache.set(turn, numbers); }
+    return numbers;
+  }
+
+  /** Opens the sources panel for an answer, at one source (or at the top with `key` null). */
+  openCitations(turn: ConversationTurn, key: string | null): void {
+    this.citationPanel.set({ turnId: turn.id, key });
+    const recalled = (turn.memoryActivities ?? []).filter((activity) => activity.action === 'recalled');
+    if (recalled.some((activity) => !this.store.memoryPopupRecord(activity.id) && !this.store.memoryPopupIsLoading(activity.id))) {
+      void this.store.loadMemoryPopup(turn.id);
+    }
+  }
+
+  /** A "[source:<id>]" marker in the answer text was clicked. */
+  openCitationMarker(turn: ConversationTurn, sourceId: string): void {
+    const key = citationKeyForMarker(turn, sourceId);
+    if (key) this.openCitations(turn, key);
+  }
+
+  /** The key of the source the panel shows for this answer, or null when it isn't open for it. */
+  activeCitationKeyFor(turn: ConversationTurn): string | null {
+    return this.citationTurn()?.id === turn.id ? this.activeCitationKey() : null;
+  }
+
+  /** The (lowercased) web source id whose marker should look "on" in this answer's text. */
+  activeCite(turn: ConversationTurn): string | null {
+    const key = this.activeCitationKeyFor(turn);
+    return key?.startsWith('web:') ? key.slice(4).toLowerCase() : null;
+  }
+
+  /** The panel's "Try again" for a memory that couldn't load. */
+  retryCitationMemory(): void {
+    const turn = this.citationTurn();
+    if (turn) void this.store.loadMemoryPopup(turn.id);
+  }
+
+  setActiveCitation(key: string): void {
+    this.citationPanel.update((panel) => panel ? { ...panel, key } : panel);
+  }
+
+  /** What Aura remembered, from the records the memory line loads; no text while loading, still saving or failed. */
+  private memoryPassage(turn: ConversationTurn, activityId: string): MemoryPassage {
+    const record = this.store.memoryPopupRecord(activityId);
+    if (record?.kind === 'memory') return { text: record.detail.currentRevision.content };
+    if (record?.kind === 'candidate' && record.detail.content) return { text: record.detail.content };
+    const activity: MemoryActivity | undefined = turn.memoryActivities?.find((item) => item.id === activityId);
+    if (activity?.reconciliationStatus === 'pending') return { text: null, state: 'pending' };
+    if (this.store.memoryPopupError(activityId) && !this.store.memoryPopupIsLoading(activityId)) return { text: null, state: 'error' };
+    return { text: null };
+  }
+
   async copy(turn: ConversationTurn): Promise<void> {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
-      await navigator.clipboard.writeText(turn.text);
+      // Copy the words only: inline source markers mean nothing outside Aura.
+      await navigator.clipboard.writeText(stripCitationMarkers(turn.text));
       this.toasts.show({ message: 'Copied', tone: 'success' });
     } catch {
       this.toasts.show({ message: "Couldn't copy. Select the text and copy it yourself.", tone: 'danger' });

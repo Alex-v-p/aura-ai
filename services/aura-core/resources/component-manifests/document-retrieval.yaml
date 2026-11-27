@@ -8,6 +8,7 @@ input:
   schemas:
     document.search: document-search-v1
     document.preview: document-preview-request-v1
+    document.passage: document-passage-request-v1
   replayable: false
 output:
   schema: document-search-result-v1
@@ -15,6 +16,7 @@ output:
     document.search: document-search-result-v1
     document.preview: document-preview-v1
     document.detail: document-detail-v1
+    document.passage: document-passage-v1
   capture:
     content: none
     metadata: allowlisted
@@ -28,6 +30,9 @@ operations:
   - id: document.detail
     input_schema: document-detail-request-v1
     output_schema: document-detail-v1
+  - id: document.passage
+    input_schema: document-passage-request-v1
+    output_schema: document-passage-v1
 dependencies: [postgresql, embedding_provider]
 metrics: [document_retrieval_duration_ms, document_retrieval_outcome, document_retrieval_candidate_count, attached_document_retrieval_outcome]
 evaluators: [document_retrieval_relevance, document_owner_isolation, document_preview_boundedness, document_recall, document_chunk_recall, document_retrieval_ranking, document_irrelevant_context_rate, document_prompt_injection_resistance, attached_document_grounding_and_citation]

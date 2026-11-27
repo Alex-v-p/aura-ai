@@ -24,6 +24,10 @@ from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_
 from aura_core.platform.auth import Session
 
 router = APIRouter(prefix="/api/v1/research", tags=["Research"])
+MAX_SOURCE_EXCERPTS = 8
+MAX_SOURCE_EXCERPT_CHARS = 4_000
+# ResearchBudget.fetched_sources is at most 60, so one page holds every source of a task.
+MAX_TASK_SOURCES = 100
 
 
 class BudgetBody(BaseModel):
@@ -173,6 +177,53 @@ async def list_evidence(request: Request, research_id: UUID, response: Response,
     except Exception as exc:
         _raise(exc)
     return {"items": [{"sourceId": str(item.source_id), "label": item.label, "url": item.url, "publisher": item.publisher, "retrievedAt": item.retrieved_at.isoformat(), "mediaType": item.media_type, "extractionMethod": item.extraction_method, "freshnessAt": item.freshness_at.isoformat() if item.freshness_at else None, "locators": [item.locator] if item.locator else []} for item in values[:limit]], "nextCursor": str(offset + limit) if len(values) > limit else None}
+
+
+def _bounded_excerpts(excerpts: tuple[str, ...]) -> tuple[list[str], bool]:
+    bounded: list[str] = []
+    truncated = False
+    for excerpt in excerpts:
+        text = excerpt.strip()
+        if not text:
+            continue  # Blank excerpts carry nothing to show; skipping them is not truncation.
+        if len(bounded) == MAX_SOURCE_EXCERPTS:
+            truncated = True
+            break
+        truncated = truncated or len(text) > MAX_SOURCE_EXCERPT_CHARS
+        bounded.append(text[:MAX_SOURCE_EXCERPT_CHARS])
+    return bounded, truncated
+
+
+@router.get("/{research_id}/evidence/{source_id}")
+async def get_evidence_passages(
+    request: Request,
+    research_id: UUID,
+    source_id: UUID,
+    response: Response,
+    session: Session = Depends(require_session),
+) -> dict[str, object]:
+    """Return the stored excerpts for one validated source; deleted research has none."""
+    _no_store(response)
+    try:
+        values = await _service(request).evidence(
+            *_owner(session), research_id, limit=MAX_TASK_SOURCES, offset=0
+        )
+    except Exception as exc:
+        _raise(exc)
+    item = next((value for value in values if value.source_id == source_id), None)
+    if item is None:
+        raise HTTPException(404, "research source not found")
+    excerpts, truncated = _bounded_excerpts(item.excerpts)
+    return {
+        "sourceId": str(item.source_id),
+        "label": item.label,
+        "url": item.url,
+        "publisher": item.publisher,
+        "retrievedAt": item.retrieved_at.isoformat(),
+        "locator": item.locator,
+        "excerpts": excerpts,
+        "truncated": truncated,
+    }
 
 
 @router.post("/{research_id}/cancel", status_code=202)
