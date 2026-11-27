@@ -63,6 +63,7 @@
 - 05:23 — weekly 65%, 5-hour 68% (watchdog; normal)
 - 05:38 — weekly 66%, 5-hour 72% (watchdog; normal). Orchestrator context 84% → HANDOFF/summary writing will be delegated to agents.
 - 05:53 — weekly 66%, 5-hour 73% (watchdog; normal). HANDOFF + PR description drafted (b8c2d3c).
+- 06:08 — weekly 66%, 5-hour 74% (watchdog; normal)
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
