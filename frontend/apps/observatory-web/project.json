@@ -11,7 +11,7 @@
       "configurations": { "production": { "budgets": [{ "type": "initial", "maximumWarning": "2mb", "maximumError": "5mb" }], "outputHashing": "all" }, "development": { "optimization": false, "extractLicenses": false, "sourceMap": true } },
       "defaultConfiguration": "production"
     },
-    "serve": { "executor": "@angular-devkit/build-angular:dev-server", "options": { "buildTarget": "observatory-web:build" }, "configurations": { "production": { "buildTarget": "observatory-web:build:production" }, "development": { "buildTarget": "observatory-web:build:development" } }, "defaultConfiguration": "development" },
+    "serve": { "executor": "@angular-devkit/build-angular:dev-server", "options": { "buildTarget": "observatory-web:build", "port": 4310 }, "configurations": { "production": { "buildTarget": "observatory-web:build:production" }, "development": { "buildTarget": "observatory-web:build:development" } }, "defaultConfiguration": "development" },
     "test": { "executor": "nx:run-commands", "options": { "command": "vitest run --config vitest.workspace.ts apps/observatory-web/src" } },
     "lint": { "executor": "nx:run-commands", "options": { "command": "eslint apps/observatory-web" } }
   }

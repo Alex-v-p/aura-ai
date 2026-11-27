@@ -1,6 +1,9 @@
 /* Observatory-only presentation contract. Keep these tokens product-neutral
- * within Observatory and do not move them into the shared Aura UI library. */
+ * within Observatory and do not move them into the shared Aura UI library.
+ * Light is the default. Dark applies when the device prefers dark and the owner has not chosen
+ * Light, or when the owner chose Dark (AuraThemeService sets data-theme on <html>). */
 :root {
+  color-scheme: light;
   --obs-canvas: #fcf9fa;
   --obs-canvas-deep: #f2eaed;
   --obs-surface: #ffffff;
@@ -57,10 +60,46 @@
   --obs-control-max: 66rem;
   --obs-prose-max: 48rem;
   --obs-content-max: 100rem;
+
+  /* UI7 additions (A1): shared-UI roles the Observatory had no token for. Same values as
+   * frontend/apps/aura-web/src/styles.css; styles.css maps the shared names onto these. */
+  --obs-disabled: #ddd3d7;
+  --obs-on-danger: #ffffff;
+  --obs-scrim: rgb(20 14 17 / .48);
+  --obs-text-page-title: 700 1.75rem/1.2 var(--obs-font-sans);
+  --obs-text-section: 650 1.25rem/1.2 var(--obs-font-sans);
+  --obs-text-card-title: 650 1rem/1.3 var(--obs-font-sans);
+  --obs-text-body: 400 .9375rem/1.5 var(--obs-font-sans);
+  --obs-text-label: 600 .875rem/1.4 var(--obs-font-sans);
+  --obs-text-meta: 400 .8125rem/1.45 var(--obs-font-sans);
+  --obs-text-nav-section: 600 .75rem/1.3 var(--obs-font-sans);
+  /* The shared 4px spacing scale (4, 8, 12, 16, 24, 32, 48, 64), numbered as in aura-web. */
+  --obs-scale-1: 4px;
+  --obs-scale-2: 8px;
+  --obs-scale-3: 12px;
+  --obs-scale-4: 16px;
+  --obs-scale-6: 24px;
+  --obs-scale-8: 32px;
+  --obs-scale-12: 48px;
+  --obs-scale-16: 64px;
+  --obs-page-max: 1120px;
+  --obs-page-max-wide: 1280px;
+  --obs-gutter: 40px;
+  --obs-control-height: 40px;
+  --obs-control-height-sm: 32px;
+}
+
+@media (max-width: 760px) {
+  :root { --obs-gutter: 16px; }
+}
+
+@media (pointer: coarse) {
+  :root { --obs-control-height: 44px; --obs-control-height-sm: 44px; }
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --obs-canvas: #121012;
     --obs-canvas-deep: #0e0c0e;
     --obs-surface: #191619;
@@ -93,11 +132,54 @@
     --obs-accent-text: #f0b6c8;
     --obs-shadow-sm: 0 1px 2px rgb(0 0 0 / .4);
     --obs-shadow-md: 0 10px 28px rgb(0 0 0 / .45);
+    --obs-disabled: #4d4148;
+    --obs-on-danger: #2a111b;
+    --obs-scrim: rgb(0 0 0 / .6);
   }
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --obs-canvas: #121012;
+  --obs-canvas-deep: #0e0c0e;
+  --obs-surface: #191619;
+  --obs-surface-raised: #292428;
+  --obs-surface-subtle: #211d20;
+  --obs-surface-tint: #432735;
+  --obs-ink: #f7f0f3;
+  --obs-ink-soft: #b9abb1;
+  --obs-ink-faint: #b9abb1;
+  --obs-line: #3a3237;
+  --obs-line-strong: #7b6f76;
+  --obs-accent: #e4a3b9;
+  --obs-accent-strong: #f0b6c8;
+  --obs-accent-soft: #432735;
+  --obs-on-accent: #2a111b;
+  --obs-focus: #8fc4f2;
+  --obs-success: #78d6a2;
+  --obs-success-surface: #1d3428;
+  --obs-success-text: #b6ebc9;
+  --obs-warning: #e4be68;
+  --obs-warning-surface: #3c301c;
+  --obs-warning-text: #f3d58f;
+  --obs-danger: #f29aa5;
+  --obs-danger-surface: #3d2026;
+  --obs-danger-text: #ffc4ca;
+  --obs-info: #8fc4f2;
+  --obs-info-surface: #1e3041;
+  --obs-info-text: #b7ddfb;
+  --obs-surface-sunken: #0e0c0e;
+  --obs-accent-text: #f0b6c8;
+  --obs-shadow-sm: 0 1px 2px rgb(0 0 0 / .4);
+  --obs-shadow-md: 0 10px 28px rgb(0 0 0 / .45);
+  --obs-disabled: #4d4148;
+  --obs-on-danger: #2a111b;
+  --obs-scrim: rgb(0 0 0 / .6);
+}
+
 @media (forced-colors: active) {
-  :root {
+  :root,
+  :root[data-theme] {
     --obs-canvas: Canvas;
     --obs-canvas-deep: Canvas;
     --obs-surface: Canvas;
@@ -124,5 +206,6 @@
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
     animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }
