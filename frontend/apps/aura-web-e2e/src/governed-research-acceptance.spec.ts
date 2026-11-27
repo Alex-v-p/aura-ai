@@ -573,12 +573,14 @@ async function assertNotificationAndArtifactLifecycle(page: Page): Promise<void>
   await page.getByRole('region', { name: 'Things Aura made' }).getByRole('link').first().click();
   const drawer = itemDrawer(page);
   await expect(drawer.getByText('Synthetic cited report', { exact: true })).toBeVisible();
-  // Versions live under Advanced > Version history.
-  await drawer.getByText('Advanced', { exact: true }).click();
-  const versions = drawer.locator('ul.versions li');
+  // Versions live in the drawer's Versions tab; Download and the integrity check stay under Details.
+  await drawer.getByRole('tab', { name: /Versions/ }).click();
+  const versions = drawer.locator('#made-detail-versions ol.list > li');
   await expect(versions).toHaveCount(2);
-  await expect(versions.filter({ hasText: 'Version 2' })).toContainText('current');
+  await expect(versions.filter({ hasText: 'Version 2' })).toContainText('Current');
   await expect(versions.filter({ hasText: 'Version 1' })).toBeVisible();
+  await drawer.getByRole('tab', { name: 'Details' }).click();
+  await drawer.getByText('Advanced', { exact: true }).click();
   const download = page.waitForEvent('download');
   await drawer.getByRole('button', { name: 'Download', exact: true }).click();
   await expect((await download).suggestedFilename()).toBe('Research report.md');
@@ -589,7 +591,8 @@ async function assertNotificationAndArtifactLifecycle(page: Page): Promise<void>
   // The deleted item keeps no readable content: no preview, no versions, no download.
   await expect(page.getByText('Synthetic cited report', { exact: true })).toHaveCount(0);
   await expect(deleted.locator('.preview')).toHaveCount(0);
-  await expect(deleted.locator('ul.versions li')).toHaveCount(0);
+  await expect(deleted.getByRole('tab', { name: /Versions/ })).toHaveCount(0);
+  await expect(deleted.locator('ol.list > li')).toHaveCount(0);
   await expect(deleted.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
 }
 
@@ -627,8 +630,9 @@ test.describe('Aura governed research synthetic acceptance', () => {
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
     const drawer = itemDrawer(page);
     await expect(drawer.getByText('Synthetic cited report', { exact: true })).toBeVisible();
-    await drawer.getByText('Advanced', { exact: true }).click();
-    await expect(drawer.locator('ul.versions li').filter({ hasText: 'Version 2' })).toContainText('current');
+    await drawer.getByRole('tab', { name: /Versions/ }).click();
+    await expect(drawer.locator('#made-detail-versions ol.list > li').filter({ hasText: 'Version 2' })).toContainText('Current');
+    await drawer.getByRole('tab', { name: 'Details' }).click();
     const download = page.waitForEvent('download');
     await drawer.getByRole('button', { name: 'Download', exact: true }).click();
     await expect((await download).suggestedFilename()).toBe('Research report.md');
@@ -720,7 +724,8 @@ test.describe('Aura governed research synthetic acceptance', () => {
       await expect(deleted.getByText(DELETION_STATE_TEXT).first()).toBeVisible();
       await expect(recoveryPage.getByText('Synthetic cited report', { exact: true })).toHaveCount(0);
       await expect(deleted.locator('.preview')).toHaveCount(0);
-      await expect(deleted.locator('ul.versions li')).toHaveCount(0);
+      await expect(deleted.getByRole('tab', { name: /Versions/ })).toHaveCount(0);
+      await expect(deleted.locator('ol.list > li')).toHaveCount(0);
       await expect(deleted.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
       // deletion_failed -> "Finish deleting" (retry cleanup); cleanup_unknown -> "Check again" (reconcile).
       if (cleanupState === 'deletion_failed')

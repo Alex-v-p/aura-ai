@@ -109,14 +109,16 @@ test.describe('Library › Made by Aura › Versions', () => {
     await drawer.getByRole('tab', { name: /Versions/ }).click();
     await expect(drawer.getByRole('tab', { name: /Versions/ })).toHaveAttribute('aria-selected', 'true');
     const panel = drawer.getByRole('tabpanel');
-    const rows = panel.getByRole('listitem');
+    await expect(panel).toHaveAttribute('id', 'made-detail-versions');
+    const rows = panel.locator('ol.list > li');
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText('Version 2');
     await expect(rows.nth(0)).toContainText('Current');
     await expect(rows.nth(0)).toContainText('Made by research');
     await expect(rows.nth(1)).toContainText('Version 1');
     await expect(rows.nth(0).getByRole('button', { name: /Restore/ })).toHaveCount(0);
-    await expect(rows.nth(1).getByRole('button', { name: /Restore/ })).toBeVisible();
+    await expect(rows.nth(1).getByRole('button', { name: 'Restore this version (version 1)' })).toBeVisible();
+    await expect(rows.nth(1).getByRole('button', { name: 'View version 1' })).toBeVisible();
 
     // Compare: previous vs current by default, with added and removed marks.
     await panel.getByRole('button', { name: 'Compare versions' }).click();
@@ -130,13 +132,13 @@ test.describe('Library › Made by Aura › Versions', () => {
     await expect(compare).toBeHidden();
 
     // Restore version 1: confirm, then a new latest version 3 with that content.
-    await rows.nth(1).getByRole('button', { name: /Restore/ }).click();
-    const confirm = page
-      .getByRole('alertdialog', { name: 'Restore version 1?' })
-      .or(page.getByRole('dialog', { name: 'Restore version 1?' }));
+    await rows.nth(1).getByRole('button', { name: 'Restore this version (version 1)' }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Restore version 1?' });
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText('Nothing is lost');
-    await confirm.getByRole('button', { name: 'Restore version 1' }).click();
+    await expect(confirm).toContainText('Aura saves a copy of version 1 as a new version 3. Nothing is lost');
+    await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await confirm.getByRole('button', { name: 'Restore version 1', exact: true }).click();
+    await expect(confirm).toBeHidden();
 
     await expect(page.getByText("Restored version 1. It's now version 3.").first()).toBeVisible();
     expect(fixture.restores).toHaveLength(1);
