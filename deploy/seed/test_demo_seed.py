@@ -191,6 +191,50 @@ class DeterminismTests(unittest.TestCase):
             text.index("delete from briefing_results"), text.index("delete from briefing_schedules")
         )
 
+    def test_purge_clears_runtime_briefing_dependents_before_occurrences(self) -> None:
+        # The briefing worker adds its own occurrences, lineage rows, tasks and
+        # notifications to the seeded schedules; a rerun must delete those first
+        # (briefing_run_lineage has a non-cascading FK to briefing_occurrences).
+        purge = sql_history.purge_statements(OWNER, [demo_uuid("document", 1)])
+        text = "\n".join(purge)
+        schedules = in_list(
+            demo_uuid("briefing-schedule", i) for i in range(len(sql_history.BRIEFINGS))
+        )
+        occurrences = text.index("delete from briefing_occurrences")
+        lineage = text.index(f"delete from briefing_run_lineage where schedule_id in {schedules};")
+        self.assertLess(lineage, occurrences)
+        self.assertLess(text.index("delete from briefing_results"), occurrences)
+        self.assertEqual(
+            f"select id from briefing_schedules where id in {schedules} for update;", purge[0]
+        )
+        for table in (
+            "task_projection_events",
+            "task_projection_reconciliation_queue",
+            "task_projection_command_receipts",
+            "task_projection",
+        ):
+            statement = next(
+                s
+                for s in purge
+                if s.startswith(f"delete from {table} ")
+                and "from briefing_occurrences where schedule_id" in s
+            )
+            self.assertIn(schedules, statement)
+            self.assertIn("source_kind = 'briefing_occurrence'", statement)
+            self.assertLess(text.index(statement), occurrences)
+        notifications = next(
+            s for s in purge if s.startswith("delete from notifications where briefing_schedule_id")
+        )
+        self.assertIn(schedules, notifications)
+        events = next(
+            s
+            for s in purge
+            if s.startswith("delete from notification_events")
+            and "briefing_schedule_id" in s
+        )
+        self.assertLess(text.index(events), text.index(notifications))
+        self.assertLess(text.index(notifications), occurrences)
+
     def test_owner_scope_matches_the_tasks_api_namespace(self) -> None:
         self.assertEqual(
             "8edc7ad7-8f83-4f13-b34b-1fa37d4c6bf4", str(sql_history.OWNER_SCOPE_NAMESPACE)

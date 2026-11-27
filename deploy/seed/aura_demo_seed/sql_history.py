@@ -812,14 +812,36 @@ def purge_statements(owner: Owner, document_ids: list[str]) -> list[str]:
     task_sources = in_list(
         [demo_uuid("research", 0), demo_uuid("briefing-occurrence", 0, 2), *document_ids]
     )
+    # Once seeded, the briefing worker adds its own occurrences, results, run
+    # lineage, tasks and notifications under the demo schedules. Purge those by
+    # demo schedule id, children first: briefing_run_lineage references
+    # briefing_occurrences without ON DELETE CASCADE. Locking the schedule rows
+    # first keeps the worker from adding rows under them mid-purge.
+    occurrence_sources = (
+        "source_kind = 'briefing_occurrence' and source_id in "
+        f"(select id from briefing_occurrences where schedule_id in {schedules})"
+    )
+    schedule_notifications = (
+        f"(select id from notifications where briefing_schedule_id in {schedules})"
+    )
     return [
+        f"select id from briefing_schedules where id in {schedules} for update;",
         f"delete from notification_events where notification_id in {notifications};",
         f"delete from notifications where id in {notifications};",
+        f"delete from notification_events where briefing_schedule_id in {schedules};",
+        "delete from notification_command_idempotency "
+        f"where notification_id in {schedule_notifications};",
+        f"delete from notifications where briefing_schedule_id in {schedules};",
         f"delete from task_projection_events where source_id in {task_sources};",
         f"delete from task_projection where source_id in {task_sources};",
+        f"delete from task_projection_events where {occurrence_sources};",
+        f"delete from task_projection_reconciliation_queue where {occurrence_sources};",
+        f"delete from task_projection_command_receipts where {occurrence_sources};",
+        f"delete from task_projection where {occurrence_sources};",
         f"delete from approval_events where approval_id in {approvals};",
         f"delete from approvals where id in {approvals};",
         f"delete from reminder_proposals where id in {proposals};",
+        f"delete from briefing_run_lineage where schedule_id in {schedules};",
         f"delete from briefing_results where schedule_id in {schedules};",
         f"delete from briefing_occurrences where schedule_id in {schedules};",
         f"delete from briefing_schedules where id in {schedules};",
