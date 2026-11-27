@@ -32,7 +32,8 @@ export const DOCUMENT_MEDIA_TYPES: Readonly<Record<string, DocumentMediaType>> =
 export interface DocumentApi {
   clearSession?(): void;
   startLogin?(): void;
-  list(cursor?: string): Promise<DocumentPage>;
+  /** `collectionId` limits the page to one collection's files (404 when that collection is gone). */
+  list(cursor?: string, collectionId?: string): Promise<DocumentPage>;
   search(query: string, cursor?: string): Promise<DocumentSearchResultPage>;
   get(id: string): Promise<DocumentDetail>;
   preview(id: string): Promise<DocumentPreview>;

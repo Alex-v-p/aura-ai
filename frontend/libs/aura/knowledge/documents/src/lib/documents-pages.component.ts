@@ -9,7 +9,7 @@ import {
   StatePanelComponent,
 } from '@aura/shared/ui';
 import { DocumentsDetailComponent } from './documents-detail.component';
-import { DocumentsListComponent } from './documents-list.component';
+import { COLLECTION_QUERY_PARAM, DocumentsListComponent } from './documents-list.component';
 import { LIBRARY_DESCRIPTION, LIBRARY_TABS } from './documents-models';
 import { DocumentsStore } from './documents-store';
 import { DocumentsUploadComponent } from './documents-upload.component';
@@ -98,13 +98,17 @@ export class DocumentsPageComponent implements OnDestroy {
 
   constructor() {
     // Rebuilt on every drawer open/close: keep the loaded rows, paging and search; load only when needed.
-    void this.store.ensureLoaded();
+    // A link to /documents?collection=… sets the filter first, so the first load is already the filtered one.
+    const collection = this.route.snapshot.queryParamMap.get(COLLECTION_QUERY_PARAM) || null;
+    if (collection !== this.store.collectionFilter()) void this.store.setCollectionFilter(collection);
+    else void this.store.ensureLoaded();
   }
 
   openUpload(): void { this.upload?.openPicker(); }
   showFiles(): void { this.filesSection?.nativeElement.scrollIntoView({ block: 'start' }); this.filesSection?.nativeElement.focus({ preventScroll: true }); }
-  requestDelete(id: string): void { this.deleteIntent.set(id); if (this.selectedId() !== id) void this.router.navigate(['/documents', id]); }
-  closeDetail(): void { this.deleteIntent.set(null); void this.router.navigate(['/documents']); }
+  // Opening and closing the drawer keeps `?collection=` so the list stays on the same collection.
+  requestDelete(id: string): void { this.deleteIntent.set(id); if (this.selectedId() !== id) void this.router.navigate(['/documents', id], { queryParamsHandling: 'preserve' }); }
+  closeDetail(): void { this.deleteIntent.set(null); void this.router.navigate(['/documents'], { queryParamsHandling: 'preserve' }); }
   /**
    * WCAG 2.4.3: closing the drawer rebuilds this page, so the drawer can't return focus to its
    * opener. Put it on the closed file's table row link, else on the "Your files" section. Leaves
