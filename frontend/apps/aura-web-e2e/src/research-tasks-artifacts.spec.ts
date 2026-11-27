@@ -1112,9 +1112,10 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
     // The script tag in the preview text never becomes an element.
     await expect(page.locator('[role="dialog"] script')).toHaveCount(0);
     await expect(page.locator('.preview script')).toHaveCount(0);
+    await drawer.getByRole('tab', { name: /Versions/ }).click();
+    await expect(drawer.getByRole('tabpanel').getByText('Version 2', { exact: true })).toBeVisible();
+    await drawer.getByRole('tab', { name: 'Details' }).click();
     await openItemAdvanced(page);
-    await expect(drawer.getByRole('heading', { name: 'Version history' })).toBeVisible();
-    await expect(drawer.getByText('Version 2', { exact: true })).toBeVisible();
     await expect(drawer.getByRole('heading', { name: 'Integrity check' })).toBeVisible();
     await expect(drawer.getByText(/^SHA-256 /).first()).toBeVisible();
     await expect(drawer.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
@@ -1885,8 +1886,8 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
     await expect(deleted.getByText('Preview and download are off.', { exact: false })).toBeVisible();
     await expect(page.locator('.preview')).toHaveCount(0);
     await expect(deleted.getByRole('heading', { name: 'Preview' })).toHaveCount(0);
-    await expect(deleted.getByRole('heading', { name: 'Version history' })).toHaveCount(0);
-    await expect(page.locator('.versions li')).toHaveCount(0);
+    await expect(deleted.getByRole('tab', { name: /Versions/ })).toHaveCount(0);
+    await expect(page.locator('aura-made-versions')).toHaveCount(0);
     await expect(page.getByText(/safe report text/i)).toHaveCount(0);
     await expect(page.locator('[role="dialog"] script')).toHaveCount(0);
   });

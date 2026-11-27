@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 4ad4eb2f338a814afa4a53d2b18efffa1eed59214fd6f20e5ce8e58ac16d0f2e
+// Contract SHA-256: ab394bb48b43add5fb98bd932ea6eacfecef8687aa3f178a09fbbbf96974caf7
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
@@ -979,6 +979,7 @@ export interface AuraApiOperations {
   readonly listGeneratedArtifacts: { readonly response: GeneratedArtifactPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "mediaType"?: GeneratedArtifactMediaType; readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getGeneratedArtifact: { readonly response: GeneratedArtifactDetail; readonly body: never; readonly path: { readonly "artifact_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly listGeneratedArtifactRevisions: { readonly response: ReadonlyArray<GeneratedArtifactRevision>; readonly body: never; readonly path: { readonly "artifact_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly restoreGeneratedArtifactRevision: { readonly response: GeneratedArtifactDetail; readonly body: VersionedCommand; readonly path: { readonly "artifact_id": string; readonly "revision": number; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly previewGeneratedArtifact: { readonly response: GeneratedArtifactPreview; readonly body: never; readonly path: { readonly "artifact_id": string; }; readonly query: { readonly "revision"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly downloadGeneratedArtifact: { readonly response: AuraBinaryResponse; readonly body: never; readonly path: { readonly "artifact_id": string; }; readonly query: { readonly "revision"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly deleteGeneratedArtifact: { readonly response: GeneratedArtifactDetail; readonly body: VersionedCommand; readonly path: { readonly "artifact_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -1166,6 +1167,7 @@ export const AURA_API_OPERATIONS = {
   listGeneratedArtifacts: { method: 'GET', pathTemplate: '/api/v1/artifacts', requestMode: 'none', responseMode: 'json' },
   getGeneratedArtifact: { method: 'GET', pathTemplate: '/api/v1/artifacts/{artifact_id}', requestMode: 'none', responseMode: 'json' },
   listGeneratedArtifactRevisions: { method: 'GET', pathTemplate: '/api/v1/artifacts/{artifact_id}/revisions', requestMode: 'none', responseMode: 'json' },
+  restoreGeneratedArtifactRevision: { method: 'POST', pathTemplate: '/api/v1/artifacts/{artifact_id}/revisions/{revision}/restorations', requestMode: 'json', responseMode: 'json' },
   previewGeneratedArtifact: { method: 'GET', pathTemplate: '/api/v1/artifacts/{artifact_id}/preview', requestMode: 'none', responseMode: 'json' },
   downloadGeneratedArtifact: { method: 'GET', pathTemplate: '/api/v1/artifacts/{artifact_id}/content', requestMode: 'none', responseMode: 'binary' },
   deleteGeneratedArtifact: { method: 'POST', pathTemplate: '/api/v1/artifacts/{artifact_id}/deletions', requestMode: 'json', responseMode: 'json' },

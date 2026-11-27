@@ -23,7 +23,7 @@ const ITEM: ActiveGeneratedArtifactDetail = {
 
 const fakeApi = (): ArtifactsApi => ({
   clearSession: vi.fn(), list: vi.fn(async () => ({ items: [], nextCursor: null })), get: vi.fn(), revisions: vi.fn(async () => []),
-  preview: vi.fn(), download: vi.fn(), delete: vi.fn(), retryCleanup: vi.fn(), reconcileCleanup: vi.fn(),
+  preview: vi.fn(), download: vi.fn(), delete: vi.fn(), retryCleanup: vi.fn(), reconcileCleanup: vi.fn(), restore: vi.fn(),
 });
 
 const page = (rev: number, text: string, truncated = false): GeneratedArtifactPreview =>
