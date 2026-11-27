@@ -14,7 +14,7 @@ from aura_core.bootstrap.attachment_uow import attachment_service
 from aura_core.bootstrap.briefing_uow import briefing_repository, briefing_service
 from aura_core.bootstrap.conversation_library import ConversationLibraryService
 from aura_core.bootstrap.conversation_uow import SqlConversationStore
-from aura_core.bootstrap.document_uow import SqlDocumentCommandSink, document_service
+from aura_core.bootstrap.document_uow import SqlDocumentCommandSink, document_services
 from aura_core.bootstrap.health import ReadinessService
 from aura_core.bootstrap.notification_uow import notification_repository, notification_service
 from aura_core.bootstrap.outbox_subjects import CORE_STREAM_SUBJECTS
@@ -280,7 +280,7 @@ class AppState:
             self.memory_worker = memory_uow.memory_processing_service(
                 None, settings=self.settings, metrics=self.metrics
             )
-            self.document_service = document_service(
+            self.document_service, self.document_collections = document_services(
                 None, settings=self.settings, testing=True, metrics=self.metrics
             )
             self.attachment_service = attachment_service(
@@ -402,7 +402,7 @@ class AppState:
                 metrics=self.metrics,
                 agent_policy_loader=agent_policy_loader,
             )
-            self.document_service = document_service(
+            self.document_service, self.document_collections = document_services(
                 self.sessions_factory,
                 settings=self.settings,
                 metrics=self.metrics,

@@ -6,7 +6,7 @@ import { AURA_MANAGEMENT_SESSION, ConversationStore, type ManagementSessionPort 
 import { AGENT_API, AgentStore, AuraAgentApi, ToolPolicyStore } from '@aura/aura/interaction/agents';
 import { PERSONA_API, AuraPersonaApi, PersonaStore } from '@aura/aura/interaction/personas';
 import { MemoryStore } from '@aura/aura/knowledge/memory';
-import { DocumentsStore } from '@aura/aura/knowledge/documents';
+import { DocumentCollectionsStore, DocumentsStore } from '@aura/aura/knowledge/documents';
 import { ReminderStore } from '@aura/aura/automation/reminders';
 import { BriefingStore } from '@aura/aura/automation/briefings';
 import { NotificationStore } from '@aura/aura/automation/notifications';
@@ -72,7 +72,7 @@ bootstrapApplication(AppComponent, {
         type SessionResettable = { resetSessionState: () => void };
         let workflowStore: SessionResettable | null = null;
         const lazyResetHandlers = new Set<() => void>();
-        const stores = [inject(AgentStore), inject(PersonaStore), inject(ToolPolicyStore), inject(MemoryStore), inject(DocumentsStore), inject(ReminderStore), briefingStore, notificationStore, approvalStore, calendarStore];
+        const stores = [inject(AgentStore), inject(PersonaStore), inject(ToolPolicyStore), inject(MemoryStore), inject(DocumentsStore), inject(DocumentCollectionsStore), inject(ReminderStore), briefingStore, notificationStore, approvalStore, calendarStore];
         const resetWorkflowStore = (): void => {
           if (workflowStore) { workflowStore.resetSessionState(); return; }
           // Workflow Studio is lazy-loaded. Resolve its root store only when a

@@ -331,6 +331,112 @@ describe('DocumentsStoreState library behaviour', () => {
   });
 });
 
+describe('DocumentsStoreState collection filter', () => {
+  it('reloads the first page for the chosen collection and back to all files', async () => {
+    const list = vi.fn().mockResolvedValueOnce({ items: [detail('doc-1', 'ready')], nextCursor: 'all-next' }).mockResolvedValueOnce(page(detail('doc-2', 'ready'))).mockResolvedValueOnce(page(detail('doc-1', 'ready')));
+    const state = new DocumentsStoreState(fakeApi({ list }));
+    await state.load();
+    state.loadMoreError.set(true);
+    await state.setCollectionFilter('col-1');
+    expect(list).toHaveBeenLastCalledWith(undefined, 'col-1');
+    expect(state.collectionFilter()).toBe('col-1');
+    expect(state.documents()).toEqual(page(detail('doc-2', 'ready')));
+    expect(state.loadMoreError()).toBe(false);
+    await state.setCollectionFilter(null);
+    expect(list.mock.calls.at(-1)).toEqual([]);
+    expect(state.documents().items[0]?.id).toBe('doc-1');
+  });
+
+  it('pages within the collection', async () => {
+    const list = vi.fn().mockResolvedValueOnce({ items: [detail('doc-1', 'ready')], nextCursor: 'next' }).mockResolvedValueOnce(page(detail('doc-2', 'ready')));
+    const state = new DocumentsStoreState(fakeApi({ list }));
+    await state.setCollectionFilter('col-1');
+    await state.loadMore();
+    expect(list).toHaveBeenLastCalledWith('next', 'col-1');
+    expect(state.documents().items.map((item) => item.id)).toEqual(['doc-1', 'doc-2']);
+  });
+
+  it('ignores a response for the previous collection', async () => {
+    const old = deferred<DocumentPage>(); const current = deferred<DocumentPage>();
+    const state = new DocumentsStoreState(fakeApi({ list: vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise) }));
+    const first = state.setCollectionFilter('col-old'); const second = state.setCollectionFilter('col-new');
+    current.resolve(page(detail('new-doc', 'ready'))); await second;
+    old.resolve(page(detail('old-doc', 'ready'))); await first;
+    expect(state.documents().items.map((item) => item.id)).toEqual(['new-doc']);
+    expect(state.loading()).toBe(false);
+  });
+
+  it('flags a missing collection on 404 without a generic error, and clears it on the next filter', async () => {
+    const list = vi.fn().mockRejectedValueOnce({ status: 404, message: 'collection not found' }).mockResolvedValueOnce(page(detail('doc-1', 'ready')));
+    const state = new DocumentsStoreState(fakeApi({ list }));
+    await state.setCollectionFilter('gone');
+    expect(state.collectionMissing()).toBe(true);
+    expect(state.error()).toBeNull();
+    expect(state.documents().items).toEqual([]);
+    await state.setCollectionFilter(null);
+    expect(state.collectionMissing()).toBe(false);
+    expect(state.documents().items).toHaveLength(1);
+  });
+
+  it('flags a missing collection when load more answers 404', async () => {
+    const list = vi.fn().mockResolvedValueOnce({ items: [detail('doc-1', 'ready')], nextCursor: 'next' }).mockRejectedValueOnce({ status: 404, message: 'collection not found' });
+    const state = new DocumentsStoreState(fakeApi({ list }));
+    await state.setCollectionFilter('col-1');
+    await state.loadMore();
+    expect(state.collectionMissing()).toBe(true);
+    expect(state.loadMoreError()).toBe(false);
+  });
+
+  it('keeps a 404 without a filter as the generic error', async () => {
+    const state = new DocumentsStoreState(fakeApi({ list: vi.fn().mockRejectedValue({ status: 404, message: 'x' }) }));
+    await state.load();
+    expect(state.collectionMissing()).toBe(false);
+    expect(state.error()).not.toBeNull();
+  });
+
+  it('does not add new uploads to a collection view', async () => {
+    const state = new DocumentsStoreState(fakeApi({ list: vi.fn().mockResolvedValue(page(detail('member', 'ready'))) }));
+    await state.setCollectionFilter('col-1');
+    expect(await state.upload(new File(['hello'], 'notes.txt', { type: 'text/plain' }), 'upload-operation')).toBe(true);
+    expect(state.documents().items.map((item) => item.id)).toEqual(['member']);
+    state.stopPolling();
+  });
+
+  it('forgetLoaded drops collection rows and their cursor, so load more never sends a collection cursor unfiltered', async () => {
+    const list = vi.fn().mockResolvedValueOnce({ items: [detail('member', 'ready')], nextCursor: 'collection-cursor' }).mockResolvedValue(page(detail('doc-1', 'ready')));
+    const state = new DocumentsStoreState(fakeApi({ list }));
+    await state.setCollectionFilter('col-1');
+    state.forgetLoaded();
+    expect(state.documents()).toEqual({ items: [], nextCursor: null });
+    await state.loadMore();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgetLoaded keeps unfiltered rows as before', async () => {
+    const state = new DocumentsStoreState(fakeApi({ list: vi.fn().mockResolvedValue({ items: [detail('doc-1', 'ready')], nextCursor: 'next' }) }));
+    await state.load();
+    state.forgetLoaded();
+    expect(state.documents().nextCursor).toBe('next');
+  });
+
+  it('ensureLoaded reloads when the filter changed since the last load; forgetLoaded and reset clear the filter', async () => {
+    const list = vi.fn().mockResolvedValue(page(detail('doc-1', 'ready')));
+    const state = new DocumentsStoreState(fakeApi({ list }));
+    await state.setCollectionFilter('col-1');
+    await state.ensureLoaded();
+    expect(list).toHaveBeenCalledTimes(1);
+    state.collectionFilter.set('col-2');
+    await state.ensureLoaded();
+    expect(list).toHaveBeenCalledTimes(2);
+    state.forgetLoaded();
+    expect(state.collectionFilter()).toBeNull();
+    state.collectionFilter.set('col-3'); state.collectionMissing.set(true);
+    state.resetSessionState();
+    expect(state.collectionFilter()).toBeNull();
+    expect(state.collectionMissing()).toBe(false);
+  });
+});
+
 describe('DocumentsStoreState page rebuilds and polling', () => {
   it('ensureLoaded reuses rows already loaded for the same query and resumes polling', async () => {
     vi.useFakeTimers();

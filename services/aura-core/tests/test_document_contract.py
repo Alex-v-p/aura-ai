@@ -334,6 +334,16 @@ def test_document_component_manifests_allow_only_metadata_observation() -> None:
                     "input_schema": "document-passage-request-v1",
                     "output_schema": "document-passage-v1",
                 },
+                "document.collection.read": {
+                    "id": "document.collection.read",
+                    "input_schema": "document-collection-read-v1",
+                    "output_schema": "document-collection-v1",
+                },
+                "document.collection.write": {
+                    "id": "document.collection.write",
+                    "input_schema": "document-collection-write-v1",
+                    "output_schema": "document-collection-v1",
+                },
             }
     assert required_metrics <= found_metrics
 
