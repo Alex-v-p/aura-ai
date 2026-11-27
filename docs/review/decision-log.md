@@ -45,6 +45,7 @@
 - 00:23 — weekly 37%, 5-hour 66% (watchdog; normal; 5-hour cap expected ~01:00)
 - 00:38 — weekly 40%, 5-hour 76% (watchdog; normal; 5-hour cap expected ~01:00–01:15, resets 03:10)
 - 00:53 — weekly 43%, 5-hour 88% (watchdog; normal; 5-hour cap imminent, resets 03:10; resume via check-in cron)
+- 01:09 — 5-hour usage limit reached (weekly ~45%). Run pauses until the 03:10 reset; the check-in cron resumes from the 00:38 snapshot. UI2–UI7 + core-logging still in flight on their branches. Before merging UI4: confirm the 'Delete past briefings' wording/behaviour fix (text stays stored) and that all its tests were actually run.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
