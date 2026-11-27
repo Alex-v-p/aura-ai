@@ -15,10 +15,14 @@ h2 { font: var(--text-card-title); margin: 0; }
 .card-action-error { align-items: center; background: var(--danger-surface); border-radius: var(--r-sm); color: var(--danger-text); display: flex; flex-wrap: wrap; font: var(--text-meta); font-size: .875rem; gap: var(--space-2); justify-content: space-between; padding: 8px 12px; }
 .card-action-error button { color: inherit; }
 
+h2:focus { outline: none; }
+h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
 @media (max-width: 760px) {
   .integration-note { padding-left: 0; }
   .integration-actions { width: 100%; }
+  .integration-actions a, .integration-actions button, .card-action-error button, .status-actions button { min-height: 44px; min-width: 44px; }
 }
 @media (pointer: coarse) {
-  .integration-actions a, .integration-actions button { min-height: 44px; }
+  .integration-actions a, .integration-actions button, .card-action-error button, .status-actions button { min-height: 44px; min-width: 44px; }
 }

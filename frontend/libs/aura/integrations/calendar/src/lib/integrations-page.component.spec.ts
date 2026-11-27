@@ -83,6 +83,16 @@ describe('IntegrationsPageComponent (Settings › Connections)', () => {
     expect(text(root)).toContain('You can see the status only. Ask the owner to connect or change calendars.');
     expect(root.querySelector('a[href="/integrations/calendar"]')?.textContent?.trim()).toBe('View');
     expect(root.querySelector('button[aria-label="More actions for Google Calendar"]')).toBeNull();
+    expect(root.querySelectorAll('.integration-card button')).toHaveLength(0);
+  });
+
+  it('moves focus to Connect after a disconnect from the card menu', async () => {
+    const { root, fixture } = await render();
+    fixture.componentInstance.requestDisconnectConfirmation();
+    fixture.detectChanges();
+    (root.querySelector('#confirm-disconnect') as HTMLButtonElement).click();
+    await flush(fixture);
+    expect(document.activeElement?.id).toBe('connect-calendar');
   });
 
   it('disconnects from the card menu through the confirm dialog', async () => {

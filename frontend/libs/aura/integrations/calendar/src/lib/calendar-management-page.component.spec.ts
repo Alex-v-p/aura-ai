@@ -56,8 +56,12 @@ describe('CalendarManagementPageComponent', () => {
     // Raw codes only inside Advanced.
     const advanced = root.querySelector('details.advanced') as HTMLDetailsElement;
     expect(advanced.open).toBe(false);
-    expect(text(advanced)).toContain('connected · reads enabled');
-    expect(text(advanced)).toContain('reauthorize, disconnect');
+    const rowsByLabel = Object.fromEntries([...advanced.querySelectorAll('dt')].map((term) => [term.textContent?.trim(), term.nextElementSibling?.textContent?.trim()]));
+    expect(Object.keys(rowsByLabel)).toEqual(['Permission', 'Connected', 'Last checked', 'Status code', 'Available actions']);
+    expect(rowsByLabel['Permission']).toBe('See your calendars and events (read-only)');
+    expect(rowsByLabel['Connected']).toMatch(/^12 November, \d{2}:\d{2}$/);
+    expect(rowsByLabel['Status code']).toBe('connected · reads enabled');
+    expect(rowsByLabel['Available actions']).toBe('reauthorize, disconnect');
     expect(text(root.querySelector('.connection-panel') as HTMLElement)).not.toContain('reauthorize, disconnect');
     expect(root.querySelector('a[href="/briefings"]')?.textContent).toContain('See your briefings');
   });
@@ -123,8 +127,12 @@ describe('CalendarManagementPageComponent', () => {
   it('explains a cancelled Google step and a blocked unsafe return', async () => {
     const cancelled = await render({ connection: connection('connecting', false, ['complete_connection', 'connect']), completeResult: apiError(502, 'Calendar connection could not be completed.') });
     expect(text(cancelled.root)).toContain("Calendar wasn't connected. Nothing changed.");
-    expect(buttonNamed(cancelled.root, /^Try again$/)).toBeDefined();
     expect(buttonNamed(cancelled.root, /^Finish connecting$/)).toBeDefined();
+    // Try again finishes the still-pending step instead of starting a new Google sign-in.
+    buttonNamed(cancelled.root, /^Try again$/)?.click();
+    await flush(cancelled.fixture);
+    expect(cancelled.api.completeConnectionCallback).toHaveBeenCalledTimes(2);
+    expect(cancelled.api.startConnection).not.toHaveBeenCalled();
     TestBed.resetTestingModule(); document.body.innerHTML = '';
     const blocked = await render({ connection: connection('connecting', false, ['complete_connection']), completeResult: apiError(400, 'Callback rejected.', { category: 'callback_rejected', retryable: false }) });
     expect(text(blocked.root)).toContain('We stopped this sign-in.');
@@ -152,7 +160,7 @@ describe('CalendarManagementPageComponent', () => {
     await flush(fixture);
     expect(api.disconnectConnection).toHaveBeenCalledTimes(1);
     expect(toasts.toasts().map((toast) => toast.message)).toContain('Calendar disconnected.');
-    expect(navigate).toHaveBeenCalledWith(['/integrations']);
+    expect(navigate).toHaveBeenCalledWith(['/integrations'], { state: { focusCalendarCard: true } });
   });
 
   it('keeps the dialog open with Try again when the disconnect fails', async () => {
@@ -191,6 +199,9 @@ describe('CalendarManagementPageComponent', () => {
     expect(text(root)).toContain("Aura can read, never change, the owner's events.");
     expect(text(root)).toContain('Only the owner can change this connection.');
     expect(root.querySelectorAll('.connection-panel button')).toHaveLength(0);
+    // (The closed disconnect dialog keeps its own buttons in the DOM, so only page buttons are checked.)
+    expect(buttonNamed(root, /^(Save selection|Refresh calendars|Reconnect)$/)).toBeUndefined();
+    expect(root.querySelector('#disconnect-calendar')).toBeNull();
     expect(root.querySelector('details.advanced')).toBeNull();
     expect([...root.querySelectorAll<HTMLInputElement>('.calendar-row input')].every((box) => box.disabled)).toBe(true);
   });

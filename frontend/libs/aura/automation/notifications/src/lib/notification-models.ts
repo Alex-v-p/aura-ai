@@ -1,4 +1,4 @@
-import type { Notification, NotificationLifecycleEvent, NotificationPage, NotificationStatus, WorkflowNotification } from '@aura/aura-api-client';
+import type { Notification, NotificationAcknowledgeAllRequest, NotificationBulkAcknowledgement, NotificationLifecycleEvent, NotificationPage, NotificationStatus, WorkflowNotification } from '@aura/aura-api-client';
 
 export type NotificationRecord = Notification;
 export type NotificationEvent = NotificationLifecycleEvent;
@@ -181,9 +181,9 @@ const MAX_UNREAD_PAGES = 40;
 const MAX_BULK_BATCHES = 200;
 function errorStatus(error: unknown): number | null { const status = (error as { readonly status?: unknown })?.status; return typeof status === 'number' ? status : null; }
 
-/** Body and answer of Core's bulk "mark all as read" call (`acknowledgeAllNotifications`). */
-export interface NotificationBulkRequest { readonly deliveredUpTo?: string | null }
-export interface NotificationBulkAnswer { readonly acknowledgedCount: number; readonly unacknowledgedCount: number; readonly hasMore: boolean }
+/** Body and answer of Core's bulk "mark all as read" call (`acknowledgeAllNotifications`), from the generated client. */
+export type NotificationBulkRequest = NotificationAcknowledgeAllRequest;
+export type NotificationBulkAnswer = NotificationBulkAcknowledgement;
 
 /**
  * Maps Core's bulk call (at most 500 per call) onto `AcknowledgeAllResult`: repeats while

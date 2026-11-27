@@ -64,15 +64,10 @@ describe('calendar workspace contracts', () => {
     expect(page).toContain('lastError.message');
     expect(page).toContain('connectionRecoveryGuidance(lastError.recoveryAction)');
     // The raw actions and reads flag moved to the calendar page's Advanced disclosure (CONN-12);
-    // the list card derives its buttons and status-only mode from the same authoritative actions.
-    expect(collection).toContain('statusOnly()');
-    expect(collection).toContain('store.connected()');
-    expect(collection).toContain('store.canDisconnect()');
+    // status-only mode and the Advanced rows are asserted on the rendered pages in
+    // integrations-page.component.spec.ts and calendar-management-page.component.spec.ts.
     expect(collection).toContain('store.connection()?.lastError');
     expect(collection).toContain('connectionRecoveryGuidance(lastError.recoveryAction)');
-    expect(pages).toContain("connection.availableActions.join(', ') || 'none'");
-    expect(pages).toContain("reads ${connection.readsEnabled ? 'enabled' : 'disabled'}");
-    expect(page).toContain('advancedRows()');
     expect(page).toContain('confirmingDisconnect()');
     expect(page).toContain('busy()');
     expect(page).toContain('id="refresh-agenda"');

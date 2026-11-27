@@ -34,6 +34,17 @@ export function calendarStatusView(connection: CalendarConnection | null): Calen
   }
 }
 
+/** Short plain label per raw status (for callers that only have the status, not the connection). */
+export const CALENDAR_STATUS_LABELS: Readonly<Record<CalendarConnectionStatus, string>> = {
+  disconnected: 'Not connected',
+  connecting: 'Connecting',
+  connected: 'Connected',
+  reauthorization_required: 'Needs reconnecting',
+  revocation_uncertain: 'Disconnect not confirmed',
+  unavailable: "Google isn't responding",
+  disabled: 'Turned off',
+};
+
 /** "3 calendars" / "1 calendar". */
 export function calendarCountLabel(count: number): string {
   return `${count} ${count === 1 ? 'calendar' : 'calendars'}`;

@@ -263,18 +263,36 @@ describe('NotificationStore mark all as read', () => {
     return api;
   }
 
-  it('uses the bulk call with the click time as the cutoff, and the tab count drops to zero', async () => {
-    const api = withBulk(fakeApi([unread('a'), unread('b')]));
+  it('uses the bulk call with the newest loaded deliveredAt, unchanged, as the cutoff, and the tab count drops to zero', async () => {
+    const newest = '2026-11-26T09:00:00.123456Z';
+    const api = withBulk(fakeApi([{ ...unread('a'), deliveredAt: '2026-11-26T08:00:00Z' }, { ...unread('b'), deliveredAt: newest }]));
     const { store } = harness(api);
     await store.refresh();
-    const before = Date.now();
     await expect(store.markAllRead()).resolves.toMatchObject({ acknowledged: 2, failed: 0 });
-    const cutoff = Date.parse(vi.mocked(api.acknowledgeAllUnread!).mock.calls[0][0]?.deliveredUpTo ?? '');
-    expect(cutoff).toBeGreaterThanOrEqual(before - 1);
-    expect(cutoff).toBeLessThanOrEqual(Date.now());
+    // The server's own string (microseconds kept), never the browser clock.
+    expect(vi.mocked(api.acknowledgeAllUnread!).mock.calls[0][0]?.deliveredUpTo).toBe(newest);
     expect(api.acknowledge).not.toHaveBeenCalled();
     expect(store.unreadTabCount()).toBe(0);
     expect(store.collection().items).toEqual([]);
+  });
+
+  it('sends no cutoff when no unread list is loaded', async () => {
+    const api = withBulk(fakeApi([unread('a')]));
+    const { store } = harness(api);
+    await store.markAllRead();
+    expect(vi.mocked(api.acknowledgeAllUnread!).mock.calls[0][0]).not.toHaveProperty('deliveredUpTo');
+  });
+
+  it('gives the per-item fallback the same cutoff, so newer arrivals stay unread', async () => {
+    const api = fakeApi([unread('seen')]);
+    const { store } = harness(api);
+    await store.refresh();
+    // Arrives after the list was loaded, so the person has not seen it.
+    api.items.set('new', { ...unread('new'), deliveredAt: '2026-11-26T09:05:00.000Z' });
+    await store.markAllRead();
+    expect(api.acknowledge).toHaveBeenCalledTimes(1);
+    expect(api.acknowledge).toHaveBeenCalledWith('seen', 1);
+    expect(api.items.get('new')?.status).toBe('delivered');
   });
 
   it('reloads an open panel so it no longer shows Unread after a bulk run', async () => {

@@ -62,7 +62,8 @@ test.describe('Inbox › Updates', () => {
     await expect(page.getByRole('heading', { name: "You're all caught up" })).toBeVisible();
     expect(acknowledged.size).toBe(3);
     expect(bulkBodies).toHaveLength(2);
-    expect(bulkBodies[0].deliveredUpTo).toEqual(expect.any(String));
+    // The cutoff is the newest delivered time the page loaded, sent exactly as Core gave it.
+    expect(bulkBodies[0].deliveredUpTo).toBe(now);
     expect(new Set(bulkKeys).size).toBe(2);
     await expect(tabs.getByRole('link', { name: /Updates/ })).not.toContainText('3');
     await expect(markAll).toBeDisabled();

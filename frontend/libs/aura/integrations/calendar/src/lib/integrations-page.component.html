@@ -16,7 +16,7 @@
       <div class="integration-card-row">
         <span class="integration-icon" aria-hidden="true"><aura-icon name="calendar" [size]="20" /></span>
         <div class="integration-card-copy">
-          <div class="integration-title-row"><h2 id="calendar-card-heading">Google Calendar</h2><aura-pill [tone]="view().tone">{{ view().label }}</aura-pill></div>
+          <div class="integration-title-row"><h2 id="calendar-card-heading" tabindex="-1">Google Calendar</h2><aura-pill [tone]="view().tone">{{ view().label }}</aura-pill></div>
           <p class="integration-summary">{{ summary() }}</p>
           @if (store.connected() && store.connection()?.lastError; as lastError) {
             <p class="integration-note warning-note">{{ lastError.message }} {{ connectionRecoveryGuidance(lastError.recoveryAction) }}</p>
@@ -24,23 +24,23 @@
         </div>
         <div class="integration-actions">
           @if (statusOnly()) {
-            <a auraButton size="sm" routerLink="/integrations/calendar">View</a>
+            <a auraButton routerLink="/integrations/calendar">View</a>
           } @else {
             @switch (status()) {
               @case ('disconnected') {
-                @if (store.canConnect()) { <button auraButton variant="primary" type="button" icon="calendar" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button> }
+                @if (store.canConnect()) { <button id="connect-calendar" auraButton variant="primary" type="button" icon="calendar" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button> }
               }
               @case ('connecting') {
                 @if (store.canComplete()) { <a auraButton variant="primary" routerLink="/integrations/calendar">Finish connecting</a> }
-                @else if (store.canConnect()) { <button auraButton variant="primary" type="button" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button> }
+                @else if (store.canConnect()) { <button id="connect-calendar" auraButton variant="primary" type="button" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button> }
               }
               @case ('reauthorization_required') {
                 @if (store.canReauthorize()) { <button auraButton variant="primary" type="button" icon="refresh" (click)="reauthorize()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Reconnect' }}</button> }
               }
-              @default { <a auraButton size="sm" routerLink="/integrations/calendar">Manage</a> }
+              @default { <a auraButton routerLink="/integrations/calendar">Manage</a> }
             }
             @if (hasMenu()) {
-              <button auraIconButton type="button" icon="ellipsis" aria-label="More actions for Google Calendar" title="More actions" [auraMenuTriggerFor]="cardMenu"></button>
+              <button id="calendar-card-menu" auraIconButton type="button" icon="ellipsis" aria-label="More actions for Google Calendar" title="More actions" [auraMenuTriggerFor]="cardMenu"></button>
             }
           }
         </div>

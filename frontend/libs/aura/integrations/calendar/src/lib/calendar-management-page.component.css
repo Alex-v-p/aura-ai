@@ -72,8 +72,9 @@ h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .kv dd { margin-bottom: 8px; }
   .agenda-row { grid-template-columns: 88px minmax(0, 1fr); }
+  .actions button, .actions a, .save-row button, .section-heading button, .status-actions button { min-height: 44px; min-width: 44px; }
 }
 @media (pointer: coarse) {
-  .actions button, .actions a, .save-row button { min-height: 44px; }
+  .actions button, .actions a, .save-row button, .section-heading button, .status-actions button { min-height: 44px; min-width: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .advanced-chevron { transition: none; } }
