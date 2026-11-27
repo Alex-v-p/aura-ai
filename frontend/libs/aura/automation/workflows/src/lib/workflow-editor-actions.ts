@@ -3,7 +3,7 @@ import { AuraToastService } from '@aura/shared/ui';
 import type { WorkflowRevision } from '@aura/aura-api-client';
 import { WorkflowStore } from './workflow-store';
 import { emptyWorkflowDraft } from './workflow-models';
-import { authoringOf } from './workflow-editor-copy';
+import { authoringOf, sameAuthoring } from './workflow-editor-copy';
 import type { WorkflowActionOutcome, WorkflowDefinitionAction } from './workflow-delete-dialogs.component';
 
 export type WorkflowSaveResult = 'created' | 'saved' | 'invalid' | 'failed';
@@ -73,6 +73,34 @@ export class WorkflowEditorActions {
     this.store.authoring.set(authoringOf(revision));
     return revision;
   }
+
+  /** Server copy behind "Use the latest instead" after `refreshDraft` kept local edits. */
+  private latestServer: ReturnType<typeof authoringOf> | null = null;
+
+  /**
+   * After the banner's Refresh: the workflow GET doesn't return the draft, so re-read it. Without
+   * edits take the server copy; with edits keep them on top of the latest version ('kept'). A 404
+   * means the draft was published or discarded elsewhere: drop it and re-base on the saved version.
+   */
+  async refreshDraft(workflowId: string, draftId: string, local: ReturnType<typeof authoringOf>, hadEdits: boolean, stillHere: () => boolean): Promise<'kept' | 'server' | 'none'> {
+    this.latestServer = null;
+    const fresh = await this.store.openDraft(workflowId, draftId);
+    if (!stillHere()) return 'none';
+    let latest: ReturnType<typeof authoringOf>;
+    if (fresh) latest = authoringOf(fresh);
+    else if (this.store.errorStatus() === 404) {
+      this.store.draft.set(null); this.store.notice.set(null); this.store.errorStatus.set(null); this.store.status.set('idle');
+      const revision = this.store.revision();
+      latest = revision ? authoringOf(revision) : emptyWorkflowDraft();
+      this.store.authoring.set(latest);
+    } else return 'none';
+    if (!hadEdits || sameAuthoring(local, latest)) return 'server';
+    this.store.setAuthoring(local); this.latestServer = latest;
+    return 'kept';
+  }
+
+  /** Drop the kept local edits and show the server copy. */
+  useLatest(): void { if (this.latestServer) { this.store.authoring.set(this.latestServer); this.store.fieldErrors.set({}); this.latestServer = null; } }
 
   ask(action: WorkflowDefinitionAction): void { this.actionOutcome.set('idle'); this.pendingAction.set(action); }
   closeAction(): void { if (!this.actionBusy()) { this.pendingAction.set(null); this.actionOutcome.set('idle'); } }

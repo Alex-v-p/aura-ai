@@ -81,12 +81,12 @@ export class ReminderActions {
   }
 
   async pauseSeries(series: ReminderSeries): Promise<void> {
-    if (!(await this.store.pauseSeriesItem(this.latestSeries(series)))) { this.failed(`Couldn't pause "${shortText(series.content)}". Nothing changed.`, () => void this.pauseSeries(series)); return; }
+    if (!(await this.store.pauseSeriesItem(this.latestSeries(series)))) { this.failed(`Couldn't pause "${shortText(series.content)}". Nothing changed.`, () => void this.pauseSeries(series), true); return; }
     this.toasts.undo('Paused. No reminders until you resume.', () => void this.resumeSeries(series, true));
   }
 
   async resumeSeries(series: ReminderSeries, fromUndo = false): Promise<void> {
-    if (!(await this.store.resumeSeriesItem(this.latestSeries(series)))) { this.failed(`Couldn't resume "${shortText(series.content)}". It stays paused.`, () => void this.resumeSeries(series, fromUndo)); return; }
+    if (!(await this.store.resumeSeriesItem(this.latestSeries(series)))) { this.failed(`Couldn't resume "${shortText(series.content)}". It stays paused.`, () => void this.resumeSeries(series, fromUndo), true); return; }
     const next = this.latestSeries(series).nextOccurrence;
     this.toasts.show({ message: fromUndo ? 'Resumed.' : next ? `Resumed. Next one: ${dateTimeLabel(next)}.` : 'Resumed.' });
   }
@@ -100,7 +100,7 @@ export class ReminderActions {
   /** Undo for a new repeating reminder: stops it again. */
   async removeCreatedSeries(series: ReminderSeries): Promise<void> {
     if (await this.store.cancelSeriesItem(this.latestSeries(series))) this.toasts.show({ message: 'Removed.' });
-    else this.failed("Couldn't remove the repeating reminder. It's still set.");
+    else this.failed("Couldn't remove the repeating reminder. It's still set.", undefined, true);
   }
 
   private latest(reminder: Reminder): Reminder {
@@ -116,10 +116,18 @@ export class ReminderActions {
    * No answer (status null / unknown outcome): never say "Nothing changed" and never resend;
    * offer Refresh so the next attempt uses the latest version.
    */
-  private failed(message: string, retry?: () => void): void {
+  private failed(message: string, retry?: () => void, series = false): void {
     const status = this.store.errorStatus();
     if (status === 401 || status === 403) return;
-    const unknown = status === null && (this.store.notice() !== null || this.store.seriesMutationOutcome() === 'unconfirmed');
+    // Refused before sending (series commands check the connection first): nothing was sent.
+    // A client-side cancel (status 0) can happen after sending, so it counts as unknown below.
+    const offline = series && this.store.seriesRecovery() === 'offline';
+    if (offline) {
+      this.store.clearNotice();
+      this.toasts.show({ message: `${message.replace(/ (Nothing changed\.|It stays paused\.)$/, '')} You're offline. Nothing changed.`, tone: 'danger', ...(retry ? { actionLabel: 'Try again', action: retry } : {}), durationMs: 8000 });
+      return;
+    }
+    const unknown = status === 0 || (status === null && (this.store.notice() !== null || this.store.seriesMutationOutcome() === 'unconfirmed'));
     const changedElsewhere = status === 409 || status === 404;
     const detail = changedElsewhere ? this.store.notice() : null;
     this.store.clearNotice();

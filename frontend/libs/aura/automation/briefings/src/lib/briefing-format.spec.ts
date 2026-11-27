@@ -29,7 +29,7 @@ describe('briefing format', () => {
     expect(lastResultFact(schedule, null, now)).toBe('No briefings yet');
     expect(lastResultFact(schedule, undefined, now)).toBe('');
     expect(lastResultFact({ ...schedule, status: 'paused' } as BriefingSchedule, occurrence('completed'), now)).toBe('Paused · none until you resume');
-    expect(lastResultFact({ ...schedule, status: 'paused', updatedAt: '2026-11-23T09:00:00Z' } as BriefingSchedule, null, now)).toBe('Paused since Mon 23 Nov · none until you resume');
+    expect(lastResultFact({ ...schedule, status: 'paused', updatedAt: '2026-11-23T09:00:00Z' } as BriefingSchedule, null, now)).toBe('Paused · none until you resume');
   });
 
   it('lists timezones with the device zone and maps field errors to plain words', () => {

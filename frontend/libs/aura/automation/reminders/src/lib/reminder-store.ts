@@ -262,6 +262,8 @@ export class ReminderStore {
   async findSeriesForReminder(reminderId: string, maxPages = 5): Promise<ReminderSeries | null> {
     const loaded = this.series().items.find((item) => item.nextReminderId === reminderId);
     if (loaded) return loaded;
+    // The whole list is already loaded: no repeating reminder points at it, so it is a one-off.
+    if (this.hasLoaded() && !this.series().nextCursor) return null;
     const session = this.sessionGeneration; let cursor: string | undefined;
     try {
       for (let page = 0; page < maxPages; page += 1) {

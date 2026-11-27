@@ -143,6 +143,24 @@ describe('ReminderStore row changes', () => {
     expect(api.update).toHaveBeenCalledTimes(1);
   });
 
+  it('load() unlocks series commands after a row command got no answer', async () => {
+    const pauseSeries = vi.fn().mockRejectedValueOnce({ status: null }).mockResolvedValue({ id: 's1', status: 'paused', version: 4 } as unknown as ReminderSeries);
+    const { store } = harness({ pauseSeries });
+    const listed = { id: 's1', status: 'active', version: 3, nextOccurrence: null } as unknown as ReminderSeries;
+    store.series.set({ items: [listed], nextCursor: null });
+
+    await expect(store.pauseSeriesItem(listed)).resolves.toBe(false);
+    expect(store.seriesMutationOutcome()).toBe('unconfirmed');
+    await expect(store.pauseSeriesItem(listed)).resolves.toBe(false);
+    expect(pauseSeries).toHaveBeenCalledTimes(1);
+
+    await store.load();
+    expect(store.seriesMutationOutcome()).toBe('idle');
+    expect(store.seriesRecovery()).toBe('idle');
+    await expect(store.pauseSeriesItem(listed)).resolves.toBe(true);
+    expect(pauseSeries).toHaveBeenCalledTimes(2);
+  });
+
   it('pauses a listed series without changing the selected series', async () => {
     const { store } = harness();
     const listed = { id: 's1', status: 'active', version: 3, nextOccurrence: null } as unknown as ReminderSeries;

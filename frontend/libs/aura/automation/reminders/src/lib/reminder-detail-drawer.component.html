@@ -61,6 +61,8 @@
         @if (!seriesHead()) { <p class="hint">To make it repeat, delete it and create a repeating reminder.</p> }
       </details>
     </form>
+  } @else if (reminder() && !seriesChecked()) {
+    <aura-loading-state label="Loading reminder…" skeleton="text" [count]="3" />
   } @else if (reminder(); as r) {
     <article class="detail" aria-labelledby="reminder-detail-message">
       <h3 class="message" id="reminder-detail-message">{{ r.content }}</h3>

@@ -213,10 +213,12 @@ describe('WorkflowEditorComponent', () => {
     await settle(fixture);
     const name = root.querySelector('#wf-name') as HTMLInputElement;
     name.value = 'First edit'; name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
     button('Save draft')?.click();
     await settle(fixture);
     api.updateDraft.mockRejectedValueOnce(Object.assign(new Error('changed'), { status: 409 }));
     name.value = 'Second edit'; name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
     button('Save draft')?.click();
     await settle(fixture);
     expect(store.errorStatus()).toBe(409);
@@ -229,6 +231,52 @@ describe('WorkflowEditorComponent', () => {
     button('Save draft')?.click();
     await settle(fixture);
     expect(api.updateDraft).toHaveBeenLastCalledWith(WF, DRAFT, expect.objectContaining({ displayName: 'Second edit', expectedVersion: 5 }), expect.any(String));
+  });
+
+  it('Use the latest instead drops the kept edits and shows the server copy', async () => {
+    const { api, store, fixture, button, root } = setup(WF);
+    await settle(fixture);
+    const name = root.querySelector('#wf-name') as HTMLInputElement;
+    name.value = 'First edit'; name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Save draft')?.click();
+    await vi.waitFor(() => expect(store.draft()?.displayName).toBe('First edit'));
+    await settle(fixture);
+    name.value = 'Local edit'; name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    api.getDraft.mockResolvedValueOnce(draftOf({ displayName: 'Changed elsewhere', version: 5 }));
+    await fixture.componentInstance.onRefreshed();
+    await settle(fixture);
+    expect(store.authoring().displayName).toBe('Local edit');
+    button('Use the latest instead')?.click();
+    await settle(fixture);
+    expect(store.authoring().displayName).toBe('Changed elsewhere');
+    expect(button('Use the latest instead')).toBeUndefined();
+  });
+
+  it('re-bases on the saved version, keeping edits, when the draft is gone (404) after Refresh', async () => {
+    const { api, store, fixture, button, root, text } = setup(WF);
+    await settle(fixture);
+    const name = root.querySelector('#wf-name') as HTMLInputElement;
+    name.value = 'First edit'; name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Save draft')?.click();
+    await vi.waitFor(() => expect(store.draft()?.displayName).toBe('First edit'));
+    await settle(fixture);
+    name.value = 'Local edit'; name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    api.getDraft.mockRejectedValueOnce(Object.assign(new Error('gone'), { status: 404 }));
+    await fixture.componentInstance.onRefreshed();
+    await settle(fixture);
+    expect(store.draft()).toBeNull();
+    expect(store.errorStatus()).toBeNull();
+    expect(store.authoring().displayName).toBe('Local edit');
+    expect(text()).toContain('Unsaved changes');
+    expect(text()).toContain('Your changes are kept on top of the latest version.');
+    button('Use the latest instead')?.click();
+    await settle(fixture);
+    expect(store.authoring().displayName).toBe('Friday wrap-up');
+    expect(text()).toContain('All changes saved');
   });
 
   it('shows assistants loading and a retry when they fail, without "An earlier version" (WF-05)', async () => {
@@ -283,7 +331,7 @@ describe('WorkflowEditorComponent', () => {
     expect(button('Delete this workflow')).toBeDefined();
     button('Edit as new draft')?.click();
     expect(api.cloneDraft).not.toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledWith(['/workflows/new'], { state: expect.objectContaining({ workflowCopyFrom: 'Friday wrap-up', workflowCopy: expect.objectContaining({ displayName: 'Friday wrap-up' }) }) });
+    expect(navigate).toHaveBeenCalledWith(['/workflows/new'], { state: expect.objectContaining({ workflowCopyFrom: 'Friday wrap-up', workflowCopy: expect.objectContaining({ displayName: 'Friday wrap-up (copy)' }) }) });
     history.replaceState({ workflowCopy: navigate.mock.calls[0][1]?.state?.['workflowCopy'], workflowCopyFrom: 'Friday wrap-up' }, '');
     fixture.componentRef.setInput('workflowId', 'new');
     await settle(fixture);

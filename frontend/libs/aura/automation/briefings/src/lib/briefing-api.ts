@@ -97,7 +97,7 @@ export class AuraBriefingApi implements BriefingApiContract {
     return this.transition('resumeBriefingSchedule', id, expectedVersion, idempotencyKey);
   }
 
-  /** Queues a one-off occurrence now (202, status `scheduled`); works for active and paused schedules. */
+  /** Queues a one-off occurrence now (202, status `admitted`); works for active and paused schedules. */
   async requestNow(
     scheduleId: string,
     command: { readonly expectedVersion: number },

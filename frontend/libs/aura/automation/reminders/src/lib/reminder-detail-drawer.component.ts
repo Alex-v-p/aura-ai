@@ -68,6 +68,8 @@ export class ReminderDetailDrawerComponent implements OnChanges {
   readonly actionError = signal<string | null>(null);
   /** Series found by a read when the loaded list doesn't hold it (e.g. opened from Today or Inbox). */
   private readonly fetchedSeries = signal<ReminderSeries | null>(null);
+  /** True once we know whether this is a repeating reminder's pending one; actions and ?action wait for it. */
+  readonly seriesChecked = signal(false);
 
   // Edit form (REM-07)
   readonly editBase = signal<Reminder | null>(null);
@@ -238,15 +240,17 @@ export class ReminderDetailDrawerComponent implements OnChanges {
 
   // ---- internals ----------------------------------------------------------------------------
   private async load(id: string): Promise<void> {
-    this.notFound.set(false);
+    this.notFound.set(false); this.seriesChecked.set(false);
     const reminder = await this.store.inspect(id);
     if (this.id() !== id) return;
     if (!reminder) { this.handleLoadFailure(); return; }
-    this.applyRouteAction();
     if (reminder.status !== 'completed' && reminder.status !== 'canceled' && !this.seriesHead()) {
       const series = await this.store.findSeriesForReminder(id);
-      if (this.id() === id) this.fetchedSeries.set(series);
+      if (this.id() !== id) return;
+      this.fetchedSeries.set(series);
     }
+    this.seriesChecked.set(true);
+    this.applyRouteAction();
   }
 
   private handleLoadFailure(): void {
@@ -286,7 +290,7 @@ export class ReminderDetailDrawerComponent implements OnChanges {
 
   private applyRouteAction(): void {
     const r = this.reminder(); const action = this.routeAction;
-    if (!r || !action || this.terminal() || this.notFound()) return;
+    if (!r || !action || !this.seriesChecked() || this.terminal() || this.notFound()) return;
     const key = `${r.id}:${action}`;
     if (this.consumedAction === key) return;
     this.consumedAction = key;
@@ -309,7 +313,7 @@ export class ReminderDetailDrawerComponent implements OnChanges {
   }
 
   private resetLocal(): void {
-    this.mode.set('view'); this.notFound.set(false); this.actionError.set(null); this.fetchedSeries.set(null);
+    this.mode.set('view'); this.notFound.set(false); this.actionError.set(null); this.fetchedSeries.set(null); this.seriesChecked.set(false);
     this.editBase.set(null); this.editProblem.set(null); this.editSaving.set(false); this.discardAsk.set(false); this.pendingEdit = null;
     this.contentError.set(null); this.whenError.set(null);
     this.deleteOpen.set(false); this.deleteTarget.set(null); this.deleteState.set('idle'); this.consumedAction = '';

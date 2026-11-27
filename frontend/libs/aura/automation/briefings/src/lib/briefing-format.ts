@@ -101,7 +101,8 @@ export function scheduleSourcesFact(schedule: BriefingSchedule, calendarNames: R
  * Only states the API reports; no per-source reasons are invented.
  */
 export function lastResultFact(schedule: BriefingSchedule, occurrence: BriefingOccurrence | null | undefined, now = new Date()): string {
-  if (schedule.status === 'paused') return schedule.updatedAt ? `Paused since ${briefingDayLabel(schedule.updatedAt, schedule.cadence.timeZone || undefined)} · none until you resume` : 'Paused · none until you resume';
+  // No pausedAt in the API (updatedAt changes for other reasons), so no "Paused since" date.
+  if (schedule.status === 'paused') return 'Paused · none until you resume';
   if (occurrence === undefined) return '';
   if (occurrence === null) return 'No briefings yet';
   const zone = occurrence.timeZone || schedule.cadence.timeZone;
