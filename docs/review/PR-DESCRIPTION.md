@@ -16,7 +16,7 @@ Overnight redesign of Aura Web and the Observatory, plus the governance, deploy-
 - **Docs:** getting started, READMEs, checks map, CONTRIBUTING, SECURITY, review and redesign records.
 - **Removed:** old sidebar collapse and tablet rail, Observatory stage highlights row, per-step incident confirm, the Observatory link in Aura Web (ADR-0017), work-item validators.
 - **Phase 3 command bar (Ctrl+K):** global search across chats, files, Made by Aura and memories, plus Go to and quick actions (merged).
-- **Phase 3, after the night:** demo seed reruns cleanly and the evaluation runner tolerates a quick NATS reconnect; Made by Aura versions (compare + restore as new version); source citations view (supporting passage for each numbered source).
+- **Phase 3, after the night:** demo seed reruns cleanly and the evaluation runner tolerates a quick NATS reconnect; Made by Aura versions (compare + restore as new version); source citations view (supporting passage for each numbered source); memory manager (sources, edit in place, pinned filter, bulk actions).
 
 ## How to review
 
