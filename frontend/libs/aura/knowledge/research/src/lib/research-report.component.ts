@@ -1,26 +1,29 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { ActiveResearchDetail, ResearchBudget } from '@aura/aura-api-client';
+import { CitationsPanelComponent, type CitationSource } from '@aura/aura/interaction/conversations';
 import { ButtonComponent, IconComponent, PillComponent, SkeletonComponent, StatusMessageComponent } from '@aura/shared/ui';
+import { researchCitationKey, researchCitationSources } from './research-citations';
 import { ResearchExtendPanelComponent } from './research-extend-panel.component';
 import { ResearchOutcomeComponent } from './research-outcome.component';
 import { RESEARCH_DRAWER_STYLES, ResearchAdvancedComponent, ResearchSourcesComponent, researchSourceItems, type ResearchAdvancedRow } from './research-sources.component';
 import { ResearchStore } from './research-store';
 import {
-  RESEARCH_STEPS, depthLabel, failureReasonLabel, formatDayTime, formatMinutesUsed, plural, researchStatus, safeResearchUrl, stepIndex,
+  RESEARCH_STEPS, depthLabel, failureReasonLabel, formatDayTime, formatMinutesUsed, plural, researchStatus, stepIndex,
 } from './research-view';
 
-/** A key finding with its numbered source links (null url: the link was removed for safety). */
-interface FindingView { readonly text: string; readonly refs: ReadonlyArray<{ readonly number: number; readonly url: string | null }> }
+/** A key finding with its numbered source markers; each opens the citations panel at `key`. */
+interface FindingView { readonly text: string; readonly refs: ReadonlyArray<{ readonly number: number; readonly key: string }> }
 
 /**
  * RES-07/08 finished report and RES-10/11 partly done, didn't finish and stopped: the outcome
  * panel, Keep going once, summary, key findings, sources, the saved report and Advanced.
+ * The `[n]` markers and the source titles open the citations panel with the supporting passage.
  */
 @Component({
   selector: 'aura-research-report',
   standalone: true,
-  imports: [RouterLink, ButtonComponent, IconComponent, PillComponent, SkeletonComponent, StatusMessageComponent, ResearchOutcomeComponent, ResearchExtendPanelComponent, ResearchSourcesComponent, ResearchAdvancedComponent],
+  imports: [RouterLink, ButtonComponent, IconComponent, PillComponent, SkeletonComponent, StatusMessageComponent, ResearchOutcomeComponent, ResearchExtendPanelComponent, ResearchSourcesComponent, ResearchAdvancedComponent, CitationsPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let d = value();
@@ -57,15 +60,14 @@ interface FindingView { readonly text: string; readonly refs: ReadonlyArray<{ re
               <ul class="findings">
                 @for (finding of findings(); track $index) {
                   <li>{{ finding.text }}@for (ref of finding.refs; track ref.number) {
-                    @if (ref.url) { <a class="ref" [href]="ref.url" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'Source ' + ref.number">[{{ ref.number }}]</a> }
-                    @else { <span class="ref" [attr.aria-label]="'Source ' + ref.number + ': Source unavailable'">[{{ ref.number }}]</span> }
+                    <button type="button" class="ref" aria-haspopup="dialog" [attr.aria-label]="'Source ' + ref.number + ', show where this came from'" (click)="openCitation(ref.key)">[{{ ref.number }}]</button>
                   }</li>
                 }
               </ul>
             </section>
           }
         }
-        <aura-research-sources [heading]="sourcesHeading()" [items]="sources()" [limit]="5" />
+        <aura-research-sources [heading]="sourcesHeading()" [items]="sources()" [limit]="5" [opensPanel]="true" (openSource)="openCitation($event)" />
         @if (report(); as r) {
           @if (r.available) {
             <div class="saved">
@@ -87,12 +89,19 @@ interface FindingView { readonly text: string; readonly refs: ReadonlyArray<{ re
           <button auraButton type="button" variant="ghost" size="sm" class="delete-research" (click)="delete.emit()">Delete research</button>
         }
       </div>
+      <aura-citations-panel [open]="panelOpen()" [sources]="citationSources()" [activeKey]="citationKey()" heading="Sources"
+        (activeKeyChange)="citationKey.set($event)" (closed)="panelOpen.set(false)" />
     }
   `,
   styles: [RESEARCH_DRAWER_STYLES, `
     .findings { display: flex; flex-direction: column; font: var(--text-body); font-size: .875rem; gap: 6px; margin: 0; overflow-wrap: anywhere; padding-left: 18px; }
-    .ref { font-variant-numeric: tabular-nums; margin-left: 4px; white-space: nowrap; }
-    span.ref { color: var(--text-muted); }
+    /* Inline [n] markers: look like the links they replace, no button chrome. */
+    .ref { appearance: none; background: none; border: 0; border-radius: 4px; color: var(--accent-text); cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; line-height: inherit; margin: 0 0 0 4px; padding: 0; position: relative; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+    .ref:hover { text-decoration-thickness: 2px; }
+    .ref:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    /* 44px touch target without changing the line box. */
+    @media (pointer: coarse) { .ref::after { content: ''; height: 44px; left: 50%; min-width: 44px; position: absolute; top: 50%; transform: translate(-50%, -50%); width: 100%; } }
+    @media (forced-colors: active) { .ref { color: LinkText; } }
     .banner-link { color: inherit; text-decoration: underline; }
     .report .delete-research { align-self: flex-start; color: var(--danger-text); }
   `],
@@ -117,7 +126,26 @@ export class ResearchReportComponent implements OnChanges {
     if (!value) throw new Error('aura-research-report: the required input is missing.');
     return value;
   }
-  ngOnChanges(changes: SimpleChanges): void { if (changes['detail']) this.value.set(this.detail); }
+  ngOnChanges(changes: SimpleChanges): void {
+    if (!changes['detail']) return;
+    // Another research: its sources are different, so the panel closes.
+    if (this.value()?.id !== this.detail.id) { this.panelOpen.set(false); this.citationKey.set(null); }
+    this.value.set(this.detail);
+  }
+
+  /** The citations panel (open, and which source it shows). */
+  readonly panelOpen = signal(false);
+  readonly citationKey = signal<string | null>(null);
+  readonly citationSources = computed<CitationSource[]>(() => {
+    const d = this.value();
+    return d ? researchCitationSources(d, this.report()?.parsed?.findings ?? []) : [];
+  });
+
+  /** A `[n]` marker or a source title was pressed: show that source in the panel. */
+  openCitation(key: string): void {
+    this.citationKey.set(key);
+    this.panelOpen.set(true);
+  }
 
   readonly status = computed(() => researchStatus(this.current()));
   readonly finished = computed(() => this.value()?.outcome === 'completed');
@@ -131,7 +159,7 @@ export class ResearchReportComponent implements OnChanges {
       text: finding.text,
       refs: finding.sourceIds.flatMap((id) => {
         const index = citations.findIndex((citation) => citation.sourceId === id);
-        return index < 0 ? [] : [{ number: index + 1, url: safeResearchUrl(citations[index].url) }];
+        return index < 0 ? [] : [{ number: index + 1, key: researchCitationKey(id) }];
       }),
     }));
   });

@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: ab394bb48b43add5fb98bd932ea6eacfecef8687aa3f178a09fbbbf96974caf7
+// Contract SHA-256: 6ca4f75e1f9ea9697de544236f3bef409c10299d79d5973d26632706c3f0fb55
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
@@ -632,6 +632,8 @@ export type DocumentDetail = { readonly "id": string; readonly "filename": strin
 
 export type DocumentPreview = { readonly "documentId": string; readonly "text": string; readonly "truncated": boolean; readonly "totalCharacters": number; };
 
+export type DocumentPassage = { readonly "documentId": string; readonly "filename": string; readonly "locator": string; readonly "before": string; readonly "text": string; readonly "after": string; };
+
 export type DocumentUploadReceipt = { readonly "document": DocumentDetail; readonly "duplicate": boolean; };
 
 export type SearchDocumentsRequest = { readonly "query": string; readonly "cursor"?: string; readonly "limit"?: number; readonly "mediaType"?: DocumentMediaType; };
@@ -743,6 +745,8 @@ export type ResearchPage = { readonly "items": ReadonlyArray<ResearchSummary>; r
 export type ResearchEvidence = { readonly "sourceId": string; readonly "label": string; readonly "url": string; readonly "publisher": string | null; readonly "retrievedAt": string; readonly "mediaType": "text/html" | "application/xhtml+xml" | "text/plain"; readonly "extractionMethod": "static" | "browser"; readonly "freshnessAt": string | null; readonly "locators": ReadonlyArray<string>; };
 
 export type ResearchEvidencePage = { readonly "items": ReadonlyArray<ResearchEvidence>; readonly "nextCursor": string | null; };
+
+export type ResearchEvidencePassages = { readonly "sourceId": string; readonly "label": string; readonly "url": string; readonly "publisher": string | null; readonly "retrievedAt": string; readonly "locator": string | null; readonly "excerpts": ReadonlyArray<string>; readonly "truncated": boolean; };
 
 export type ExtendResearchRequest = { readonly "expectedVersion": number; readonly "cumulativeBudget": ResearchBudget; };
 
@@ -955,6 +959,7 @@ export interface AuraApiOperations {
   readonly deleteDocument: { readonly response: DocumentDeletionReceipt; readonly body: DocumentTransitionRequest; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly downloadDocument: { readonly response: AuraBinaryResponse; readonly body: never; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly getDocumentPreview: { readonly response: DocumentPreview; readonly body: never; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly getDocumentPassage: { readonly response: DocumentPassage; readonly body: never; readonly path: { readonly "document_id": string; }; readonly query: { readonly "locator": string; }; readonly headers: Readonly<Record<string, never>>; };
   readonly retryDocumentProcessing: { readonly response: DocumentDetail; readonly body: DocumentTransitionRequest; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getCalendarConnection: { readonly response: CalendarConnection; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly startCalendarConnection: { readonly response: CalendarAuthorizationStart; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -971,6 +976,7 @@ export interface AuraApiOperations {
   readonly createResearchTask: { readonly response: ResearchAdmission; readonly body: CreateResearchRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getResearchTask: { readonly response: ResearchDetail; readonly body: never; readonly path: { readonly "research_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly listResearchEvidence: { readonly response: ResearchEvidencePage; readonly body: never; readonly path: { readonly "research_id": string; }; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly getResearchEvidencePassages: { readonly response: ResearchEvidencePassages; readonly body: never; readonly path: { readonly "research_id": string; readonly "source_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly cancelResearchTask: { readonly response: ResearchDetail; readonly body: VersionedCommand; readonly path: { readonly "research_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly extendResearchTask: { readonly response: ResearchDetail; readonly body: ExtendResearchRequest; readonly path: { readonly "research_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly deleteResearchContent: { readonly response: ResearchDetail; readonly body: DeleteResearchRequest; readonly path: { readonly "research_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -1143,6 +1149,7 @@ export const AURA_API_OPERATIONS = {
   deleteDocument: { method: 'DELETE', pathTemplate: '/api/v1/documents/{document_id}', requestMode: 'json', responseMode: 'json' },
   downloadDocument: { method: 'GET', pathTemplate: '/api/v1/documents/{document_id}/content', requestMode: 'none', responseMode: 'binary' },
   getDocumentPreview: { method: 'GET', pathTemplate: '/api/v1/documents/{document_id}/preview', requestMode: 'none', responseMode: 'json' },
+  getDocumentPassage: { method: 'GET', pathTemplate: '/api/v1/documents/{document_id}/passages', requestMode: 'none', responseMode: 'json' },
   retryDocumentProcessing: { method: 'POST', pathTemplate: '/api/v1/documents/{document_id}/retry', requestMode: 'json', responseMode: 'json' },
   getCalendarConnection: { method: 'GET', pathTemplate: '/api/v1/integrations/calendar/connection', requestMode: 'none', responseMode: 'json' },
   startCalendarConnection: { method: 'POST', pathTemplate: '/api/v1/integrations/calendar/connection/start', requestMode: 'none', responseMode: 'json' },
@@ -1159,6 +1166,7 @@ export const AURA_API_OPERATIONS = {
   createResearchTask: { method: 'POST', pathTemplate: '/api/v1/research', requestMode: 'json', responseMode: 'json' },
   getResearchTask: { method: 'GET', pathTemplate: '/api/v1/research/{research_id}', requestMode: 'none', responseMode: 'json' },
   listResearchEvidence: { method: 'GET', pathTemplate: '/api/v1/research/{research_id}/evidence', requestMode: 'none', responseMode: 'json' },
+  getResearchEvidencePassages: { method: 'GET', pathTemplate: '/api/v1/research/{research_id}/evidence/{source_id}', requestMode: 'none', responseMode: 'json' },
   cancelResearchTask: { method: 'POST', pathTemplate: '/api/v1/research/{research_id}/cancel', requestMode: 'json', responseMode: 'json' },
   extendResearchTask: { method: 'POST', pathTemplate: '/api/v1/research/{research_id}/extensions', requestMode: 'json', responseMode: 'json' },
   deleteResearchContent: { method: 'POST', pathTemplate: '/api/v1/research/{research_id}/deletions', requestMode: 'json', responseMode: 'json' },

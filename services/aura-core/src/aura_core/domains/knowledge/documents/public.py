@@ -143,8 +143,7 @@ def _reconstruct_chunk_text(chunks: list[DocumentChunk]) -> str:
                 text += chunk.text[overlap:]
                 break
         else:
-            # Keep manually supplied or legacy chunks readable while the
-            # production chunker continues to use its deterministic overlap.
+            # Keep manually supplied or legacy chunks without overlap readable.
             text += "\n\n" + chunk.text
     return text
 
@@ -932,7 +931,7 @@ class DocumentService:
         ):
             raise PermissionError("document projection capability is not admitted")
 
-    def _record_metric(
+    def record_metric(
         self,
         component: str,
         operation: str,
@@ -948,6 +947,7 @@ class DocumentService:
         context: ProviderTraceContext | None = None,
         degradation: str | None = None,
     ) -> None:
+        """Record metadata-only telemetry (no content); sibling use cases share it."""
         metrics = self.metrics
         if metrics is None:
             return
@@ -966,8 +966,7 @@ class DocumentService:
                 "outcome": outcome,
             }
             parent_span_id = lineage.span_id if lineage.span_id != span_id else None
-            # MetadataMetrics requires this structural field even for a root
-            # span; unlike lineage attributes, None is meaningful here.
+            # MetadataMetrics requires this structural field even for a root span (None counts).
             span_kwargs["parent_span_id"] = parent_span_id
             if error_class is not None:
                 span_kwargs["error_class"] = error_class
@@ -1161,7 +1160,7 @@ class DocumentService:
                         await self.repository.mark_upload_cleanup(
                             document_id, object_key, command_sink=self.commands
                         )
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_upload",
                 "document.upload",
                 started,
@@ -1417,7 +1416,7 @@ class DocumentService:
         try:
             item = await self.repository.get(owner, document_id)
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1429,7 +1428,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1441,7 +1440,7 @@ class DocumentService:
             )
             raise
         if item is None:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1455,7 +1454,7 @@ class DocumentService:
         try:
             chunks = await self.repository.chunks(document_id)
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1467,7 +1466,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1478,7 +1477,7 @@ class DocumentService:
                 context=context,
             )
             raise
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_retrieval",
             "document.detail",
             started,
@@ -1508,7 +1507,7 @@ class DocumentService:
         try:
             document = await self.repository.get(owner, document_id)
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1519,7 +1518,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1530,7 +1529,7 @@ class DocumentService:
             )
             raise
         if document is None:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1541,7 +1540,7 @@ class DocumentService:
             )
             raise DocumentNotFound("document not found")
         if document.status is not DocumentStatus.READY:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1556,7 +1555,7 @@ class DocumentService:
         try:
             chunks = await self.repository.preview_chunks(owner, document_id)
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1568,7 +1567,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1582,7 +1581,7 @@ class DocumentService:
         ordered = sorted(chunks, key=lambda item: (item.ordinal, item.id))
         text = _reconstruct_chunk_text(ordered)
         bounded = text[:MAX_PREVIEW_CHARS]
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_retrieval",
             "document.preview",
             started,
@@ -1699,7 +1698,7 @@ class DocumentService:
                 result = list(repository_result)
                 identity_mismatch = False
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.search",
                 started,
@@ -1710,7 +1709,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.search",
                 started,
@@ -1727,7 +1726,7 @@ class DocumentService:
             if embedding_degraded
             else None
         )
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_retrieval",
             "document.search",
             started,
@@ -1749,7 +1748,7 @@ class DocumentService:
         started = monotonic()
         current = await self._get_by_id(document_id)
         if current.status in {DocumentStatus.READY, DocumentStatus.DELETING}:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_processing",
                 "document.process",
                 started,
@@ -1886,7 +1885,7 @@ class DocumentService:
                     document.updated_at,
                 ),
             )
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_processing",
             "document.process",
             started,
@@ -1957,7 +1956,7 @@ class DocumentService:
                     document.updated_at,
                 ),
             )
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_deletion",
             "document.delete",
             started,
@@ -1997,7 +1996,7 @@ class DocumentService:
             and not document.subject
         ):
             # A successfully settled tombstone is an idempotent worker ACK.
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_deletion",
                 "document.delete",
                 started,
@@ -2058,7 +2057,7 @@ class DocumentService:
                 ),
                 expected_version=document.version,
             )
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_deletion",
                 "document.delete",
                 started,
@@ -2069,7 +2068,7 @@ class DocumentService:
                 context=context,
             )
             return failed
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_deletion",
             "document.delete",
             started,
@@ -2126,7 +2125,7 @@ class DocumentService:
             self.repository, "transactional_outbox", False
         ):
             await self.commands.publish(queued.id, operation="process")
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_processing",
             "document.retry",
             started,

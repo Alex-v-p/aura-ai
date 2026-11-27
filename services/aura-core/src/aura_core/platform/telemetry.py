@@ -992,7 +992,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
     "aura.knowledge.document_upload": frozenset({"document.upload"}),
     "aura.knowledge.document_processing": frozenset({"document.process", "document.retry"}),
     "aura.knowledge.document_retrieval": frozenset(
-        {"document.search", "document.preview", "document.detail"}
+        {"document.search", "document.preview", "document.detail", "document.passage"}
     ),
     "aura.knowledge.document_deletion": frozenset({"document.delete"}),
     "aura.evaluation.runner": frozenset({"evaluation.execute", "evaluation.fixture.load"}),
