@@ -206,3 +206,4 @@
 - 08:09 Merged slice/fix-seed-evalrunner (seed purge deletes worker-added lineage first; evaluation runner no longer reports a quick NATS reconnect as a failure). Separate reviewer a4789b76 approved after one fix round.
 - 08:10 — weekly 69%, 5-hour 0% (new window; watchdog; normal; weekly resets 12:00)
 - 08:21 Merged slice/artifact-versions (Versions tab, compare two versions, restore as new version via additive POST …/revisions/{revision}/restorations; separate reviewer approved). NEW feature (M).
+- 08:25 — weekly 70%, 5-hour 4% (watchdog; normal). Running: slice/source-citations, slice/memory-manager. Merged in Phase 3 continuation: fix-seed-evalrunner, artifact-versions.
