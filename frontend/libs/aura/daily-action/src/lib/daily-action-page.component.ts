@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, type OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ConversationStore } from '@aura/aura/interaction/conversations';
-import { AuraToastService, ButtonComponent, ChipComponent, EmptyStateComponent, IconComponent, LoadingStateComponent, PageComponent, StatePanelComponent } from '@aura/shared/ui';
+import { AuraToastService, ButtonComponent, ChipComponent, IconComponent, LoadingStateComponent, PageComponent } from '@aura/shared/ui';
 import { TODAY_TOAST, TODAY_UNDO_MS, formatTodayTime, type TodayAskError, type TodayAskRequest, type TodayLiveState as CardLiveState, type TodayReminderItem, type TodaySnoozeRequest } from './cards/today-card-models';
 import { TodayAskComponent } from './cards/today-ask.component';
 import { TodayBriefingComponent } from './cards/today-briefing.component';
@@ -50,10 +50,12 @@ export const TODAY_CAUGHT_UP_SUGGESTIONS: ReadonlyArray<TodayCaughtUpSuggestion>
   selector: 'aura-daily-action-page',
   standalone: true,
   imports: [
-    RouterLink, PageComponent, ButtonComponent, ChipComponent, EmptyStateComponent, IconComponent, LoadingStateComponent, StatePanelComponent,
+    RouterLink, PageComponent, ButtonComponent, ChipComponent, IconComponent, LoadingStateComponent,
     TodayAskComponent, TodayBriefingComponent, TodayLiveStatusComponent, TodayNeedsYouComponent, TodayPickUpComponent, TodayRemindersComponent, TodayRunningComponent, TodayScheduleComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `daily-action` is the hook the e2e and Storybook a11y specs scope to.
+  host: { class: 'daily-action' },
   template: `
     <aura-page>
       @switch (access()) {
@@ -173,7 +175,7 @@ export const TODAY_CAUGHT_UP_SUGGESTIONS: ReadonlyArray<TodayCaughtUpSuggestion>
             </div>
             <details class="gate-advanced">
               <summary>Advanced</summary>
-              <p>Your session is active, but your private space refused access ({{ access() === 'forbidden' ? '403' : 'session check failed' }}). This is not something a retry fixes. If it keeps happening, check Settings › Advanced.</p>
+              <p>Your session is active, but your private workspace refused access ({{ access() === 'forbidden' ? '403' : 'session check failed' }}). This is not something a retry fixes. If it keeps happening, check Settings › Advanced.</p>
             </details>
           </section>
         }
@@ -362,22 +364,36 @@ export class DailyActionPageComponent implements OnInit {
     } catch { /* The row shows "Couldn't mark as read." */ }
   }
 
-  /** The card already ran its Undo window, so save straight away. */
-  remember(id: string): void { this.settle(this.data.remember(id)); }
-  dontRemember(id: string): void { this.settle(this.data.dontRemember(id)); }
-  complete(key: string): void { this.settle(this.data.complete(key)); }
+  /**
+   * The cards already ran the 5 second Undo window before emitting, so these save straight away.
+   * A failure comes back on the row (the memory error line, or the reminder's doneError).
+   */
+  remember(id: string): void { this.data.remember(id).catch(() => undefined); }
+  dontRemember(id: string): void { this.data.dontRemember(id).catch(() => undefined); }
+  complete(key: string): void { this.data.complete(key).catch(() => undefined); }
   refreshReminder(key: string): void { void this.data.refreshReminder(key); }
 
-  snooze(request: TodaySnoozeRequest): void {
-    this.setSnoozeState(request.id, 'idle');
-    const action = this.data.snooze(request.id, request.until);
-    this.toasts.show({ message: TODAY_TOAST.snoozed(request.option, new Date(request.until)), actionLabel: 'Undo', action: () => action.undo(), durationMs: TODAY_UNDO_MS });
-    action.result.catch(() => this.setSnoozeState(request.id, 'error'));
-  }
-
-  private settle(action: { readonly commitNow: () => void; readonly result: Promise<unknown> }): void {
-    action.result.catch(() => undefined);
-    action.commitNow();
+  /** Snooze saves at once; Undo snoozes back to the original time when that is still ahead. */
+  async snooze(request: TodaySnoozeRequest): Promise<void> {
+    const row = [...this.data.reminders().today, ...this.data.reminders().later].find((item) => item.key === request.id);
+    const original = row ? row.snoozedFrom ?? row.dueAt : null;
+    this.setSnoozeState(request.id, 'saving');
+    try {
+      await this.data.snooze(request.id, request.until);
+      this.setSnoozeState(request.id, 'idle');
+      const undoTo: string | null = original !== null && Date.parse(original) > Date.now() ? original : null;
+      const message = TODAY_TOAST.snoozed(request.option, new Date(request.until));
+      if (undoTo === null) { this.toasts.show({ message, tone: 'success' }); return; }
+      this.toasts.show({
+        message,
+        tone: 'success',
+        durationMs: TODAY_UNDO_MS,
+        actionLabel: 'Undo',
+        action: () => { this.data.snooze(request.id, undoTo).catch(() => this.setSnoozeState(request.id, 'error')); },
+      });
+    } catch {
+      this.setSnoozeState(request.id, 'error');
+    }
   }
 
   private setSnoozeState(key: string, state: TodayReminderItem['snoozeState']): void {

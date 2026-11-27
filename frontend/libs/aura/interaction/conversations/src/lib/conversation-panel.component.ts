@@ -72,8 +72,228 @@ export function resetChatPanelTabState(): void { ownerSessionSeen = false; handl
     LoadingStateComponent, ErrorStateComponent, EmptyStateComponent, StatePanelComponent, NotOwnerPageComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  templateUrl: './conversation-panel.component.html',
-  styleUrl: './conversation-panel.component.css',
+  template: `
+    @switch (pageState()) {
+      @case ('all-chats') {
+        <aura-all-chats />
+      }
+      @case ('loading') {
+        <div class="page-state">
+          <h1 class="sr-only">Chat</h1>
+          <aura-loading-state label="Opening your chats…" skeleton="text" [count]="3" />
+        </div>
+      }
+      @case ('sign-in') {
+        <div class="page-state centered">
+          <h1 class="sr-only">Chat</h1>
+          <aura-state-panel layout="centered" border="solid" icon="lock" title="Sign in to continue"
+            message="Your chats are private. Sign in to see them and keep chatting.">
+            <button auraButton variant="primary" type="button" (click)="signIn()">Sign in</button>
+          </aura-state-panel>
+        </div>
+      }
+      @case ('session-ended') {
+        <div class="page-state centered">
+          <h1 class="sr-only">Chat</h1>
+          <aura-state-panel layout="centered" border="solid" icon="lock" title="Your session ended"
+            message="Sign in again to see your chats. Nothing was changed." mode="status">
+            <button auraButton variant="primary" type="button" (click)="signIn()">Sign in again</button>
+            <p class="state-note">You'll come back to this page after signing in.</p>
+          </aura-state-panel>
+        </div>
+      }
+      @case ('forbidden') {
+        <aura-not-owner-page [accountName]="store.accountName() ?? ''" [busy]="signingOut()" (signOut)="signOut()" />
+      }
+      @case ('error') {
+        <div class="page-state centered">
+          <h1 class="sr-only">Chat</h1>
+          <aura-error-state title="We couldn't load Aura"
+            message="Aura can't reach its server right now. Your draft is still here. Try again when you're ready."
+            (retry)="store.load()" />
+        </div>
+      }
+      @case ('not-found') {
+        <div class="page-state centered">
+          <h1 class="sr-only">Chat</h1>
+          <aura-empty-state icon="search" title="We can't find this chat"
+            message="It may have been deleted, or the link is wrong. Archived chats are under All chats with &quot;Show archived&quot; on.">
+            <div class="state-actions">
+              <a auraButton variant="primary" routerLink="/conversation" [queryParams]="{ view: 'all' }" icon="arrow-left">Back to Chats</a>
+              <button auraButton type="button" icon="plus" (click)="newChat()">New chat</button>
+            </div>
+          </aura-empty-state>
+        </div>
+      }
+      @case ('chat') {
+        <section class="chat" [attr.aria-labelledby]="showWelcome() ? null : 'chat-title'">
+          @if (!isDraft()) {
+            <header class="chat-header">
+              <a auraIconButton class="back" icon="arrow-left" routerLink="/conversation" [queryParams]="{ view: 'all' }" aria-label="Back to Chats" title="Back to Chats"></a>
+              @if (renaming()) {
+                <form class="rename" (submit)="saveRename($event)" (keydown.escape)="cancelRename(); $event.stopPropagation()">
+                  <aura-field label="Chat name" for="chat-rename" [hideLabel]="true" [error]="renameError()" help="Enter saves · Esc cancels">
+                    <input #renameInput auraInput id="chat-rename" type="text" autocomplete="off" [maxLength]="renameMax"
+                      [value]="renameValue()" [attr.aria-busy]="renameSaving() ? 'true' : null"
+                      (input)="onRenameInput($event)" />
+                  </aura-field>
+                  <button auraButton type="submit" size="sm" variant="primary" [busy]="renameSaving()">{{ renameSaving() ? 'Saving…' : 'Save' }}</button>
+                  <button auraButton type="button" size="sm" variant="ghost" [disabled]="renameSaving()" (click)="cancelRename()">Cancel</button>
+                </form>
+                <h1 id="chat-title" class="sr-only">{{ selected().title }}</h1>
+              } @else {
+                <h1 id="chat-title" class="title"><aura-truncate [text]="selected().title" /></h1>
+                <div class="pills">
+                  @if (assistantOff()) {
+                    <aura-pill tone="warning">{{ assistantName() }} is off</aura-pill>
+                  } @else {
+                    <aura-pill class="assistant" tone="accent" [dot]="false">{{ assistantName() }}</aura-pill>
+                  }
+                  @if (pinned()) { <aura-pill tone="neutral" [dot]="false"><span class="sr-only">This chat is </span>Pinned</aura-pill> }
+                  @if (archived()) { <aura-pill tone="neutral" [dot]="false">Archived</aura-pill> }
+                </div>
+              }
+              <span class="spacer"></span>
+              <button auraIconButton type="button" icon="info" aria-label="Chat details" title="Chat details"
+                [attr.aria-pressed]="detailsOpen()" [class.pressed]="detailsOpen()" (click)="toggleDetails()"></button>
+              <button #menuButton auraIconButton type="button" icon="ellipsis" aria-label="Chat menu" title="Chat menu" [auraMenuTriggerFor]="chatMenu"></button>
+              <ng-template #chatMenu>
+                <aura-menu aria-label="Chat menu">
+                  @if (archived()) {
+                    <button auraMenuItem icon="undo" (triggered)="restore()">Restore</button>
+                  } @else {
+                    <button auraMenuItem icon="pencil" (triggered)="startRename()">Rename</button>
+                  }
+                  @if (!archived() || pinned()) {
+                    <button auraMenuItem icon="pin" (triggered)="togglePin()">
+                      @if (pinned()) { Unpin } @else { Pin to top <aura-badge kind="new" label="New" /> }
+                    </button>
+                  }
+                  @if (!archived()) {
+                    <button auraMenuItem icon="archive" (triggered)="archive()">Archive</button>
+                  }
+                  <aura-menu-separator />
+                  <button auraMenuItem icon="list-checks" (triggered)="openRunDetails(latestRunId())">
+                    <span class="menu-two-line">Details (advanced)<span class="menu-hint">{{ archived() ? 'Read-only: no stop or retry' : 'Answers, models and tool activity' }}</span></span>
+                  </button>
+                </aura-menu>
+              </ng-template>
+            </header>
+          } @else if (!showWelcome()) {
+            <h1 id="chat-title" class="sr-only">New chat</h1>
+          }
+
+          @if (!online()) {
+            <div class="strip">
+              <aura-status-message tone="warning" icon="triangle-alert" title="You're offline." live="assertive">
+                Your draft is still here and stays in this browser. We'll reconnect automatically.
+              </aura-status-message>
+            </div>
+          }
+
+          @if (archived()) {
+            <div class="strip">
+              <aura-status-message tone="info" icon="archive" title="This chat is archived.">
+                It's read-only until you restore it. It's hidden from your recent chats.
+                <span class="banner-action">
+                  <button auraButton type="button" size="sm" [busy]="restoring()" (click)="restore()">{{ restoring() ? 'Restoring…' : 'Restore chat' }}</button>
+                </span>
+              </aura-status-message>
+            </div>
+          } @else if (assistantOff()) {
+            <div class="strip">
+              <aura-status-message tone="warning" [title]="assistantName() + ' is turned off.'">
+                Pick another assistant to keep chatting. Your earlier answers stay here.
+                <span class="banner-action">
+                  <button auraButton type="button" size="sm" (click)="pickAnotherAssistant()">Pick another assistant</button>
+                  @if (store.selectedAgent().profileId; as profileId) {
+                    <a auraButton size="sm" variant="ghost" [routerLink]="['/agents', profileId]">Turn it on in Assistants</a>
+                  }
+                </span>
+              </aura-status-message>
+            </div>
+          }
+
+          @if (showWelcome()) {
+            <div class="welcome-scroll">
+              <aura-new-chat-welcome>
+                <aura-chat-composer [autofocus]="true" [sendBlockedReason]="sendBlockedReason()" />
+              </aura-new-chat-welcome>
+            </div>
+          } @else {
+            <aura-chat-thread class="thread" (openRunDetails)="openRunDetails($event)" />
+            <aura-chat-composer class="composer" [sendBlockedReason]="sendBlockedReason()" />
+          }
+        </section>
+
+        <aura-chat-details-drawer [open]="detailsOpen()" (closed)="detailsOpen.set(false)" />
+        <aura-run-details-dialog [open]="runDetailsOpen()" [runId]="runDetailsId()" (closed)="closeRunDetails()" />
+      }
+    }
+  `,
+  styles: [`
+    :host {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      min-height: 0;
+      min-width: 0;
+      background: var(--canvas);
+      color: var(--text);
+    }
+
+    /* Full-page states (signed out, error, not found) */
+    .page-state { flex: 1 1 auto; overflow-y: auto; padding: var(--space-12) var(--gutter); }
+    .page-state.centered { display: flex; align-items: center; justify-content: center; }
+    .page-state.centered > * { width: 100%; max-width: 520px; }
+    .state-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: center; }
+    .state-note { color: var(--text-muted); font: var(--text-meta); margin: var(--space-2) 0 0; flex-basis: 100%; }
+
+    /* The chat itself: header, strips, thread (scrolls), composer */
+    .chat { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; min-width: 0; }
+
+    .chat-header {
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      box-sizing: border-box;
+      display: flex;
+      flex: 0 0 auto;
+      gap: var(--space-2);
+      min-height: var(--topbar-height);
+      padding: var(--space-2) var(--space-6);
+    }
+    .chat-header .back { display: none; }
+    .title { flex: 0 1 auto; font: var(--text-card-title); margin: 0; min-width: 0; }
+    .pills { align-items: center; display: flex; flex: 0 1 auto; gap: var(--space-2); min-width: 0; overflow: hidden; }
+    .pills aura-pill { flex: 0 0 auto; white-space: nowrap; }
+    .spacer { flex: 1 1 auto; }
+    .chat-header .pressed { background: var(--surface-sunken); }
+
+    .rename { align-items: flex-start; display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+    .rename aura-field { flex: 1 1 240px; min-width: 0; max-width: 480px; }
+    .rename button { margin-top: 4px; }
+
+    .menu-two-line { display: flex; flex-direction: column; }
+    .menu-hint { color: var(--text-muted); font: var(--text-meta); }
+
+    .strip { flex: 0 0 auto; margin: var(--space-3) auto 0; max-width: 808px; padding: 0 var(--space-6); width: 100%; box-sizing: border-box; }
+    .banner-action { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+
+    .thread { flex: 1 1 auto; min-height: 0; }
+    .composer { flex: 0 0 auto; }
+    .welcome-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+    /* Phone: the chat fills the screen under the shell's top bar, with Back to Chats in its header. */
+    @media (max-width: 760px) {
+      :host { height: calc(100dvh - var(--topbar-height)); }
+      .chat-header { padding: var(--space-1) var(--space-2); gap: var(--space-1); }
+      .chat-header .back { display: inline-flex; }
+      .title { font: var(--text-label); font-size: 15px; }
+      .pills { display: none; }
+      .strip { padding: 0 var(--space-4); }
+      .page-state { padding: var(--space-8) var(--space-4); }
+    }
+  `],
 })
 export class ConversationPanelComponent {
   readonly store = inject(ConversationStore);
@@ -162,6 +382,11 @@ export class ConversationPanelComponent {
     this.renameError.set(null);
     this.renaming.set(true);
     queueMicrotask(() => { const input = this.renameInput?.nativeElement; input?.focus(); input?.select(); });
+  }
+
+  onRenameInput(event: Event): void {
+    this.renameValue.set((event.target as HTMLInputElement).value);
+    this.renameError.set(null);
   }
 
   cancelRename(): void {
