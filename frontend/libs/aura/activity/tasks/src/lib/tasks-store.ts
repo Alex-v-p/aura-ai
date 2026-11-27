@@ -43,6 +43,8 @@ export class TasksStore {
   /** Which command the drawer last sent, for its notices. */
   readonly commandKind = signal<'cancel' | 'retry' | null>(null);
   private cursorStreams: CursorStream[] = [];
+  /** sourceVersion each kept idempotency key was created at. */
+  private readonly keyBaselines = new Map<string, number>();
 
   constructor() { this.api = this.injectedApi ?? inject(AuraTasksApi); }
   load(): Promise<void> {
@@ -52,7 +54,7 @@ export class TasksStore {
     if (this.listRequest) { this.listGeneration++; this.listController?.abort(); this.listRequest = null; this.listFingerprint = null; }
     const generation = this.listGeneration;
     const controller = new AbortController(); this.listController = controller; this.listFingerprint = fingerprint; this.loading.set(true); this.error.set(null);
-    const request = (async () => { try { const page = await this.api.list(query, controller.signal); if (generation === this.listGeneration && this.listFingerprint === fingerprint) { this.page.set(page); this.signedOut.set(false); } } catch (error) { if (generation === this.listGeneration && this.listFingerprint === fingerprint && !isAbort(error)) this.handleError(error, 'Task Center is temporarily unavailable.'); } finally { if (this.listController === controller) { this.listRequest = null; this.listFingerprint = null; this.listController = null; this.loading.set(false); } } })();
+    const request = (async () => { try { const page = await this.api.list(query, controller.signal); if (generation === this.listGeneration && this.listFingerprint === fingerprint) { this.page.set(page); this.signedOut.set(false); } } catch (error) { if (generation === this.listGeneration && this.listFingerprint === fingerprint && !isAbort(error)) this.handleError(error, "Aura couldn't load your tasks."); } finally { if (this.listController === controller) { this.listRequest = null; this.listFingerprint = null; this.listController = null; this.loading.set(false); } } })();
     this.listRequest = request; return request;
   }
 
@@ -76,6 +78,7 @@ export class TasksStore {
       if (generation !== this.listGeneration) return;
       this.cursorStreams = statuses.map((status, index) => ({ ...(status ? { status } : {}), cursor: pages[index]?.nextCursor ?? null }));
       this.page.set({ items: mergeTasks([], pages.flatMap((page) => page.items)).map((item) => this.withKnownDetail(item)), nextCursor: this.firstCursor() });
+      this.page().items.forEach((item) => this.pruneKeys(item));
       this.signedOut.set(false); this.loadedListKey.set(key); this.recordCounts();
     } catch (error) {
       if (generation === this.listGeneration && !isAbort(error)) {
@@ -98,6 +101,7 @@ export class TasksStore {
       if (generation !== this.listGeneration) return;
       streams.forEach((stream, index) => { stream.cursor = pages[index]?.nextCursor ?? null; });
       this.page.set({ items: mergeTasks(this.page().items, pages.flatMap((page) => page.items).map((item) => this.withKnownDetail(item))), nextCursor: this.firstCursor() });
+      this.page().items.forEach((item) => this.pruneKeys(item));
       this.recordCounts();
     } catch (error) {
       if (generation === this.listGeneration && !isAbort(error)) {
@@ -109,22 +113,22 @@ export class TasksStore {
   }
 
   /**
-   * Stop or Try again for a task row. Reuses the idempotency key until the service answers
-   * accepted or rejected, so a retry after an unknown outcome cannot run the command twice.
+   * Stop or Try again for a task row. The service stores every receipt (unknown ones too) under
+   * its idempotency key, so a key is reused only after a transport failure with no receipt; any
+   * receipt retires it, and a later attempt sends a new key (the version check protects it).
    */
   async runTaskCommand(kind: 'cancel' | 'retry', task: Pick<DurableTaskSummary, 'id' | 'sourceVersion' | 'capabilities'>): Promise<TaskCommandOutcome> {
     if ((kind === 'cancel' && !task.capabilities.canCancel) || (kind === 'retry' && !task.capabilities.canRetry)) return 'rejected';
     if (this.pendingTaskIds().has(task.id)) return 'busy';
     const epoch = this.resetEpoch();
     const keyId = `${kind}:${task.id}`;
-    const key = this.mutationKeys.get(keyId) ?? stableKey(keyId);
-    this.mutationKeys.set(keyId, key);
+    const key = this.keyFor(keyId, task.sourceVersion);
     this.setPending(task.id, true);
     try {
       const receipt = kind === 'cancel' ? await this.api.cancel(task.id, task.sourceVersion, key) : await this.api.retry(task.id, task.sourceVersion, key);
+      this.retireKey(keyId, key);
       if (epoch !== this.resetEpoch()) return 'signed-out';
       if (receipt.state === 'unknown') return 'unknown';
-      if (this.mutationKeys.get(keyId) === key) this.mutationKeys.delete(keyId);
       if (receipt.state === 'rejected') return 'rejected';
       if (kind === 'retry') this.patchRow(task.id, { status: 'running', sourceStatus: 'running', sourceOutcome: null, progress: null });
       void this.loadTasks();
@@ -142,12 +146,12 @@ export class TasksStore {
   async cancel(): Promise<void> { await this.command('cancel'); }
   async retry(): Promise<void> { await this.command('retry'); }
   clearSelection(clearFilters = false): void { this.generation++; this.activeId = null; this.controller?.abort(); this.controller = null; this.stopStream?.(); this.stopStream = null; this.selected.set(null); this.error.set(null); this.streamState.set(null); this.commandNotice.set(null); this.commandState.set('idle'); this.commandBaselineVersion = 0; this.commandTargetVersion = 0; this.activeCommandKeyId = null; this.activeCommandKey = null; this.loading.set(false); this.saving.set(false); this.detailLoading.set(false); this.detailError.set(null); this.detailMissing.set(false); this.commandKind.set(null); if (clearFilters) { this.statusFilter.set(null); this.sourceFilter.set(null); this.updatedFrom.set(null); this.updatedTo.set(null); this.cursor.set(null); this.statusGroup.set(null); } }
-  clearRouteState(): void { this.clearSelection(true); this.page.set({ items: [], nextCursor: null }); this.mutationKeys.clear(); this.resetListState(); }
-  resetSessionState(): void { this.clearSelection(true); this.listGeneration++; this.listController?.abort(); this.listController = null; this.listRequest = null; this.listFingerprint = null; this.api.clearSession(); this.page.set({ items: [], nextCursor: null }); this.mutationKeys.clear(); this.resetListState(); this.taskLabels.set(new Map()); this.resetEpoch.update((value) => value + 1); }
-  private async command(kind: 'cancel' | 'retry'): Promise<void> { const item = this.selected(); if (!item || (kind === 'cancel' && !item.capabilities.canCancel) || (kind === 'retry' && !item.capabilities.canRetry) || this.commandState() === 'unknown') return; this.commandKind.set(kind); const generation = this.generation; const controller = this.replaceController(); const keyId = `${kind}:${item.id}`; const key = this.mutationKeys.get(keyId) ?? stableKey(`${this.generation}:${kind}:${item.id}`); this.mutationKeys.set(keyId, key); this.activeCommandKeyId = keyId; this.activeCommandKey = key; let retired = false; this.saving.set(true); this.commandState.set('unknown'); this.commandNotice.set('Command sent; reconciling with the owning service…'); this.awaitedVersion = item.sourceVersion; this.commandBaselineVersion = item.sourceVersion; this.commandTargetVersion = item.sourceVersion + 1; try { const receipt = kind === 'cancel' ? await this.api.cancel(item.id, item.sourceVersion, key, controller.signal) : await this.api.retry(item.id, item.sourceVersion, key, controller.signal); if (!this.current(generation, item.id)) return; this.awaitedVersion = Math.max(this.awaitedVersion, receipt.sourceVersion); this.commandTargetVersion = Math.max(this.commandTargetVersion, receipt.sourceVersion); this.applyReceipt(receipt); if (receipt.state === 'rejected') { retired = true; } else { await this.refresh(item.id, generation); retired = this.commandState() === 'idle'; } } catch (error) { if (generation === this.generation && !isAbort(error)) { if (isAuth(error)) this.resetSessionState(); else { this.commandState.set('unknown'); this.commandNotice.set('Outcome unknown. Refresh before trying again.'); this.error.set(message(error, 'Aura could not confirm that task command.')); } } } finally { if (retired && this.mutationKeys.get(keyId) === key) this.mutationKeys.delete(keyId); if (retired && this.activeCommandKeyId === keyId && this.activeCommandKey === key) { this.activeCommandKeyId = null; this.activeCommandKey = null; } if (generation === this.generation) this.saving.set(false); } }
+  clearRouteState(): void { this.clearSelection(true); this.page.set({ items: [], nextCursor: null }); this.mutationKeys.clear(); this.keyBaselines.clear(); this.resetListState(); }
+  resetSessionState(): void { this.clearSelection(true); this.listGeneration++; this.listController?.abort(); this.listController = null; this.listRequest = null; this.listFingerprint = null; this.api.clearSession(); this.page.set({ items: [], nextCursor: null }); this.mutationKeys.clear(); this.keyBaselines.clear(); this.resetListState(); this.taskLabels.set(new Map()); this.resetEpoch.update((value) => value + 1); }
+  private async command(kind: 'cancel' | 'retry'): Promise<void> { const item = this.selected(); if (!item || (kind === 'cancel' && !item.capabilities.canCancel) || (kind === 'retry' && !item.capabilities.canRetry) || this.commandState() === 'unknown') return; this.commandKind.set(kind); const generation = this.generation; const controller = this.replaceController(); const keyId = `${kind}:${item.id}`; const key = this.keyFor(keyId, item.sourceVersion); this.activeCommandKeyId = keyId; this.activeCommandKey = key; let retired = false; this.saving.set(true); this.commandState.set('unknown'); this.commandNotice.set('Command sent; reconciling with the owning service…'); this.awaitedVersion = item.sourceVersion; this.commandBaselineVersion = item.sourceVersion; this.commandTargetVersion = item.sourceVersion + 1; try { const receipt = kind === 'cancel' ? await this.api.cancel(item.id, item.sourceVersion, key, controller.signal) : await this.api.retry(item.id, item.sourceVersion, key, controller.signal); if (receipt.state !== 'accepted') retired = true; if (!this.current(generation, item.id)) return; this.awaitedVersion = Math.max(this.awaitedVersion, receipt.sourceVersion); this.commandTargetVersion = Math.max(this.commandTargetVersion, receipt.sourceVersion); this.applyReceipt(receipt); if (receipt.state !== 'rejected') { await this.refresh(item.id, generation); retired = retired || this.commandState() === 'idle'; } } catch (error) { if (generation === this.generation && !isAbort(error)) { if (isAuth(error)) this.resetSessionState(); else { this.commandState.set('unknown'); this.commandNotice.set('Outcome unknown. Refresh before trying again.'); this.error.set(message(error, 'Aura could not confirm that task command.')); } } } finally { if (retired) this.retireKey(keyId, key); if (retired && this.activeCommandKeyId === keyId && this.activeCommandKey === key) { this.activeCommandKeyId = null; this.activeCommandKey = null; } if (generation === this.generation) this.saving.set(false); } }
   private applyReceipt(receipt: TaskCommandReceipt): void { if (receipt.state === 'accepted') { this.commandState.set('accepted'); this.commandNotice.set('Command accepted; waiting for authoritative task state.'); } else if (receipt.state === 'rejected') { this.commandState.set('rejected'); this.commandNotice.set('Command rejected by the owning service.'); } else { this.commandState.set('unknown'); this.commandNotice.set('Outcome unknown. Refresh before trying again.'); } }
   private acceptEvent(event: TaskStreamEvent, generation: number): void { if (!this.current(generation, event.taskId) || event.eventId === this.lastEventId || event.sourceVersion <= this.projectedVersion) return; this.lastEventId = event.eventId; this.projectedVersion = event.sourceVersion; this.awaitedVersion = Math.max(this.awaitedVersion, event.sourceVersion); void this.refresh(event.taskId, generation); }
-  private async refresh(id: string, generation: number): Promise<void> { const expectedVersion = this.projectedVersion; const controller = this.replaceController(); try { const detail = await this.api.get(id, controller.signal); if (this.current(generation, id) && detail.sourceVersion >= this.reconciledVersion && detail.sourceVersion >= expectedVersion) { const advanced = detail.sourceVersion > this.reconciledVersion; this.reconciledVersion = detail.sourceVersion; this.projectedVersion = Math.max(this.projectedVersion, detail.sourceVersion); this.selected.set(detail); this.remember(detail); if (this.commandState() === 'accepted' && advanced && detail.sourceVersion >= this.commandTargetVersion && detail.sourceVersion > this.commandBaselineVersion) { this.commandState.set('idle'); this.commandNotice.set('Task state reconciled.'); const keyId = this.activeCommandKeyId; const key = this.activeCommandKey; if (keyId && key && this.mutationKeys.get(keyId) === key) this.mutationKeys.delete(keyId); if (this.activeCommandKeyId === keyId && this.activeCommandKey === key) { this.activeCommandKeyId = null; this.activeCommandKey = null; } } } } catch (error) { if (generation === this.generation && !isAbort(error)) { if (isAuth(error)) this.resetSessionState(); else this.error.set(message(error, 'Task reconciliation is unavailable.')); } } }
+  private async refresh(id: string, generation: number): Promise<void> { const expectedVersion = this.projectedVersion; const controller = this.replaceController(); try { const detail = await this.api.get(id, controller.signal); if (this.current(generation, id) && detail.sourceVersion >= this.reconciledVersion && detail.sourceVersion >= expectedVersion) { const advanced = detail.sourceVersion > this.reconciledVersion; this.reconciledVersion = detail.sourceVersion; this.projectedVersion = Math.max(this.projectedVersion, detail.sourceVersion); this.selected.set(detail); this.remember(detail); if (this.commandState() === 'accepted' && advanced && detail.sourceVersion >= this.commandTargetVersion && detail.sourceVersion > this.commandBaselineVersion) { this.commandState.set('idle'); this.commandNotice.set('Task state reconciled.'); const keyId = this.activeCommandKeyId; const key = this.activeCommandKey; if (keyId && key) this.retireKey(keyId, key); if (this.activeCommandKeyId === keyId && this.activeCommandKey === key) { this.activeCommandKeyId = null; this.activeCommandKey = null; } } } } catch (error) { if (generation === this.generation && !isAbort(error)) { if (isAuth(error)) this.resetSessionState(); else this.error.set(message(error, 'Task reconciliation is unavailable.')); } } }
   private currentQuery(): TaskListQuery { const status = this.statusFilter(); const source = this.sourceFilter(); const from = this.updatedFrom(); const to = this.updatedTo(); const cursor = this.cursor(); return { ...(status ? { status } : {}), ...(source ? { sourceKind: source as TaskSourceKind } : {}), ...(from ? { updatedFrom: from } : {}), ...(to ? { updatedTo: to } : {}), ...(cursor ? { cursor } : {}) }; }
   private replaceController(): AbortController { this.controller?.abort(); this.controller = new AbortController(); return this.controller; }
   private current(generation: number, id: string): boolean { return generation === this.generation && this.activeId === id && !this.controller?.signal.aborted; }
@@ -173,6 +177,34 @@ export class TasksStore {
     const label = detail.displayLabel?.trim();
     if (label && this.taskLabels().get(detail.id) !== label) this.taskLabels.update((labels) => new Map(labels).set(detail.id, label));
     this.patchRow(detail.id, summaryOf(detail));
+    this.pruneKeys(detail);
+  }
+  private keyFor(keyId: string, version: number): string {
+    const kept = this.mutationKeys.get(keyId);
+    if (kept) return kept;
+    const key = stableKey(keyId);
+    this.mutationKeys.set(keyId, key);
+    this.keyBaselines.set(keyId, version);
+    return key;
+  }
+  private retireKey(keyId: string, key: string): void {
+    if (this.mutationKeys.get(keyId) !== key) return;
+    this.mutationKeys.delete(keyId);
+    this.keyBaselines.delete(keyId);
+  }
+  /** Drop a kept key once the task moved past the command's starting version or no longer offers it. */
+  private pruneKeys(task: Pick<DurableTaskSummary, 'id' | 'sourceVersion' | 'capabilities'>): void {
+    if (this.pendingTaskIds().has(task.id) || (this.saving() && this.activeCommandKeyId?.endsWith(`:${task.id}`))) return;
+    for (const kind of ['cancel', 'retry'] as const) {
+      const keyId = `${kind}:${task.id}`;
+      const key = this.mutationKeys.get(keyId);
+      if (!key) { this.keyBaselines.delete(keyId); continue; }
+      const baseline = this.keyBaselines.get(keyId);
+      const offered = kind === 'cancel' ? task.capabilities.canCancel : task.capabilities.canRetry;
+      if (offered && (baseline === undefined || task.sourceVersion <= baseline)) continue;
+      this.retireKey(keyId, key);
+      if (this.activeCommandKeyId === keyId) { this.activeCommandKeyId = null; this.activeCommandKey = null; }
+    }
   }
   private withKnownDetail(item: DurableTaskSummary): DurableTaskSummary {
     const selected = this.selected();

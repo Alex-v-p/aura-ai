@@ -502,13 +502,14 @@ async function installFixture(
 
 async function assertTaskCenterRecoveryAndCitation(page: Page): Promise<void> {
   await page.goto('/tasks');
-  const taskCard = page.locator('.task-card').first();
-  await expect(taskCard).toBeVisible();
-  await taskCard.click();
+  const taskRow = page.locator('.task-row .row-link').first();
+  await expect(taskRow).toBeVisible();
+  await taskRow.click();
   await expect(page).toHaveURL(new RegExp(`/tasks/${TASK_ID}$`));
-  await expect(page.getByText(/completed/i).first()).toBeVisible();
-  await expect(page.getByRole('link', { name: /open (?:research )?source/i })).toBeVisible();
-  await page.getByRole('link', { name: /open (?:research )?source/i }).click();
+  const taskDetail = page.locator('aura-task-detail');
+  await expect(taskDetail.getByText('Done', { exact: true }).first()).toBeVisible();
+  await expect(taskDetail.getByRole('link', { name: 'Open research', exact: true })).toBeVisible();
+  await taskDetail.getByRole('link', { name: 'Open research', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
   await expect(page.getByText('Cited evidence', { exact: true })).toBeVisible();
   await expect(page.getByText('Synthetic source', { exact: true })).toBeVisible();
@@ -575,10 +576,10 @@ test.describe('Aura governed research synthetic acceptance', () => {
     await page.goto(`/conversation/${CONVERSATION_ID}`);
     await expect(page.getByText('Research activity admitted.', { exact: true })).toBeVisible();
     await page.goto('/tasks');
-    await expect(page.locator('.task-card').first()).toBeVisible();
-    await page.locator('.task-card').first().click();
+    await expect(page.locator('.task-row').first()).toBeVisible();
+    await page.locator('.task-row .row-link').first().click();
     await expect(page).toHaveURL(new RegExp(`/tasks/${TASK_ID}$`));
-    await expect(page.getByText(/completed/i).first()).toBeVisible();
+    await expect(page.locator('aura-task-detail').getByText('Done', { exact: true }).first()).toBeVisible();
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
     await expect(page.getByText('Synthetic cited report', { exact: true })).toBeVisible();
     await expect(page.getByText(/revision 2/i).first()).toBeVisible();
@@ -703,8 +704,8 @@ test.describe('Aura governed research synthetic acceptance', () => {
       page.getByText(/deletion pending|cleanup|no longer readable/i).first(),
     ).toBeVisible();
     await page.goto('/tasks');
-    await page.locator('.task-card').first().click();
-    await expect(page.getByText(/completed/i).first()).toBeVisible();
+    await page.locator('.task-row .row-link').first().click();
+    await expect(page.locator('aura-task-detail').getByText('Done', { exact: true }).first()).toBeVisible();
     expect(requests.some((item) => item.pathname === '/api/v1/notifications')).toBe(true);
   });
 });

@@ -99,7 +99,7 @@ describe('TasksPageComponent (Inbox › Tasks)', () => {
 
   it('shows the list error with Try again (TASK-01 error)', async () => {
     const api = fakeApi();
-    vi.mocked(api.list).mockRejectedValueOnce(new TasksApiError(500, 'Aura could not load Task Center.'));
+    vi.mocked(api.list).mockRejectedValueOnce(new TasksApiError(500, "Aura couldn't load your tasks."));
     const { fixture } = await render(api);
     expect(text()).toContain("We couldn't load your tasks");
     expect(text()).toContain('Work already started keeps going. Nothing was lost.');
@@ -201,6 +201,25 @@ describe('TasksPageComponent (Inbox › Tasks)', () => {
     await flush(fixture);
     expect(text()).toContain("Couldn't stop this task");
     expect(text()).toContain("It's still running. Try again in a moment.");
+  });
+
+  it('waits for Refresh after an unclear stop instead of silently doing nothing', async () => {
+    const api = fakeApi();
+    vi.mocked(api.cancel).mockResolvedValueOnce({ taskId: TASK, command: 'cancel', state: 'unknown', sourceVersion: 3 });
+    const { fixture } = await render(api, { id: TASK });
+    button(/^Stop task$/)?.click();
+    fixture.detectChanges();
+    ([...document.querySelectorAll('dialog button')].find((element) => element.textContent?.trim() === 'Stop task') as HTMLButtonElement).click();
+    await flush(fixture);
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(text()).toContain("We're not sure the task stopped");
+    const stop = [...document.querySelectorAll('aura-task-detail button')].find((element) => element.textContent?.trim() === 'Stop task') as HTMLButtonElement;
+    expect(stop.disabled).toBe(true);
+    expect(stop.getAttribute('aria-describedby')).toBe('task-command-blocked');
+    button(/^Refresh$/)?.click();
+    await flush(fixture);
+    expect(text()).not.toContain("We're not sure the task stopped");
+    expect(([...document.querySelectorAll('aura-task-detail button')].find((element) => element.textContent?.trim() === 'Stop task') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('tries a failed row again without asking and shows a toast with See task (TASK-08)', async () => {

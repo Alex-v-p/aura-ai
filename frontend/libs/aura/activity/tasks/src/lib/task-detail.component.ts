@@ -17,6 +17,8 @@ const LIVE_COPY: Readonly<Record<Exclude<LiveBanner, null>, { title: string; tex
 /** Reconnecting shows after 3s without updates (never flashes); paused after 15s. */
 export const TASK_RECONNECTING_AFTER_MS = 3000;
 export const TASK_PAUSED_AFTER_MS = 15000;
+/** A connection counts as back once it has stayed up this long. */
+export const TASK_STABLE_CONNECTION_MS = 2000;
 const MAX_VISIBLE_STEPS = 5;
 
 /**
@@ -105,12 +107,12 @@ const MAX_VISIBLE_STEPS = 5;
         </aura-status-message>
       } @else if (retryUnknown()) {
         <aura-status-message tone="warning" title="We're not sure it started again" live="assertive">
-          <p class="notice-text">Refresh to check before trying again.</p>
+          <p class="notice-text" id="task-command-blocked">Refresh to check before trying again.</p>
           <div class="notice-actions"><button auraButton size="sm" type="button" icon="refresh" (click)="refresh()">Refresh</button></div>
         </aura-status-message>
       } @else if (stopUnknown()) {
         <aura-status-message tone="warning" title="We're not sure the task stopped" live="assertive">
-          <p class="notice-text">Refresh to check before trying again.</p>
+          <p class="notice-text" id="task-command-blocked">Refresh to check before trying again.</p>
           <div class="notice-actions"><button auraButton size="sm" type="button" icon="refresh" (click)="refresh()">Refresh</button></div>
         </aura-status-message>
       }
@@ -123,15 +125,15 @@ const MAX_VISIBLE_STEPS = 5;
             <a auraButton variant="primary" [routerLink]="fix.commands">{{ fix.label }}</a>
           }
           @if (v.canRetry) {
-            <button auraButton type="button" [variant]="v.retryPrimary ? 'primary' : 'secondary'" icon="refresh" [disabled]="store.saving() || retryRefused()" [busy]="retrying()"
-              [attr.aria-describedby]="v.retryNote ? 'task-retry-why' : null" (click)="retry()">{{ retrying() ? 'Starting again…' : 'Try again' }}</button>
+            <button auraButton type="button" [variant]="v.retryPrimary ? 'primary' : 'secondary'" icon="refresh" [disabled]="store.saving() || retryRefused() || commandBlocked()" [busy]="retrying()"
+              [attr.aria-describedby]="commandBlocked() ? 'task-command-blocked' : v.retryNote ? 'task-retry-why' : null" (click)="retry()">{{ retrying() ? 'Starting again…' : 'Try again' }}</button>
           }
           @if (v.destinations.open; as open) { <a auraButton [variant]="v.retryPrimary ? 'secondary' : 'ghost'" [routerLink]="open.commands">{{ open.label }}</a> }
         } @else {
           @if (v.status === 'waiting') { <a auraButton variant="secondary" routerLink="/approvals">Review in Needs you</a> }
           @if (v.destinations.open; as open) { <a auraButton variant="secondary" [routerLink]="open.commands">{{ open.label }}</a> }
           @if (v.made; as made) { <a auraButton variant="secondary" [routerLink]="made.commands">{{ made.label }}</a> }
-          @if (v.canStop) { <button auraButton type="button" variant="ghost" icon="stop" [disabled]="store.saving()" (click)="stopRequested.emit()">Stop task</button> }
+          @if (v.canStop) { <button auraButton type="button" variant="ghost" icon="stop" [disabled]="store.saving() || commandBlocked()" [attr.aria-describedby]="commandBlocked() ? 'task-command-blocked' : null" (click)="stopRequested.emit()">Stop task</button> }
         }
       </div>
       @if (v.status === 'failed' && v.retryNote && v.canRetry) { <p class="hint" id="task-retry-why">{{ v.retryNote }}</p> }
@@ -229,10 +231,13 @@ export class TaskDetailComponent {
   readonly stepsExpanded = signal(false);
   readonly reasonExpanded = signal(false);
   private readonly liveBanner = signal<LiveBanner>(null);
+  private disconnectedSince: number | null = null;
 
   readonly retrying = computed(() => this.store.saving() && this.store.commandKind() === 'retry');
   readonly retryRefused = computed(() => this.store.commandKind() === 'retry' && this.store.commandState() === 'rejected');
   readonly retryUnknown = computed(() => this.store.commandKind() === 'retry' && this.store.commandState() === 'unknown' && !this.store.saving());
+  /** After an unclear outcome, Stop and Try again wait for Refresh instead of doing nothing. */
+  readonly commandBlocked = computed(() => this.store.commandState() === 'unknown' && !this.store.saving());
   readonly stopUnknown = computed(() => this.store.commandKind() === 'cancel' && this.store.commandState() === 'unknown' && !this.store.saving());
 
   readonly view = computed(() => {
@@ -270,15 +275,27 @@ export class TaskDetailComponent {
   });
 
   constructor() {
+    // A reconnect that drops again at once (the stream retries with backoff) must not reset the
+    // clock, so the outage counts from the first drop until a connection stays up for a while.
     effect((onCleanup) => {
       const state = this.store.streamState();
       const timers: ReturnType<typeof setTimeout>[] = [];
+      const later = (ms: number, run: () => void) => timers.push(setTimeout(run, Math.max(0, ms)));
       if (state === 'gap' || state === 'malformed') this.liveBanner.set('catching-up');
       else if (state === 'disconnected') {
+        const since = this.disconnectedSince ?? Date.now();
+        this.disconnectedSince = since;
+        const elapsed = Date.now() - since;
+        if (elapsed < TASK_PAUSED_AFTER_MS) {
+          if (elapsed < TASK_RECONNECTING_AFTER_MS) later(TASK_RECONNECTING_AFTER_MS - elapsed, () => this.liveBanner.set('reconnecting'));
+          later(TASK_PAUSED_AFTER_MS - elapsed, () => this.liveBanner.set('paused'));
+        } else this.liveBanner.set('paused');
+      } else if (state === 'connected' && this.disconnectedSince !== null) {
+        later(TASK_STABLE_CONNECTION_MS, () => { this.disconnectedSince = null; this.liveBanner.set(null); });
+      } else {
+        this.disconnectedSince = null;
         this.liveBanner.set(null);
-        timers.push(setTimeout(() => this.liveBanner.set('reconnecting'), TASK_RECONNECTING_AFTER_MS));
-        timers.push(setTimeout(() => this.liveBanner.set('paused'), TASK_PAUSED_AFTER_MS));
-      } else this.liveBanner.set(null);
+      }
       onCleanup(() => timers.forEach((timer) => clearTimeout(timer)));
     });
   }

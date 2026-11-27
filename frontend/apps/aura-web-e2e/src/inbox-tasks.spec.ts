@@ -27,6 +27,11 @@ function task(id: string, patch: Partial<DurableTaskDetail>): DurableTaskDetail 
   };
 }
 
+function toSummary(detail: DurableTaskDetail): DurableTaskSummary {
+  const { id, sourceKind, sourceId, sourceVersion, status, sourceStatus, sourceOutcome, stage, progress, capabilities, routeKey, createdAt, updatedAt } = detail;
+  return { id, sourceKind, sourceId, sourceVersion, status, sourceStatus, sourceOutcome, stage, progress, capabilities, routeKey, createdAt, updatedAt };
+}
+
 async function installTasksFixture(page: Page): Promise<TasksFixture> {
   const fixture: TasksFixture = {
     requests: [],
@@ -54,7 +59,8 @@ async function installTasksFixture(page: Page): Promise<TasksFixture> {
     if (url.pathname === '/api/v1/notifications') return json({ items: [], nextCursor: null, unacknowledgedCount: 0 });
     if (url.pathname === '/api/v1/tasks' && request.method() === 'GET') {
       const status = url.searchParams.get('status');
-      const items: DurableTaskSummary[] = [...fixture.tasks.values()].filter((item) => !status || item.status === status);
+      // The list API returns summaries only: no displayLabel, failureClass or artifacts.
+      const items: DurableTaskSummary[] = [...fixture.tasks.values()].filter((item) => !status || item.status === status).map(toSummary);
       return json({ items, nextCursor: null });
     }
     const detail = /^\/api\/v1\/tasks\/([^/]+)$/.exec(url.pathname);
@@ -93,11 +99,14 @@ test.describe('Inbox › Tasks', () => {
     await expect(page.getByText('Reading sources · step 3 of 5')).toBeVisible();
     await expect(page.getByText(/Couldn't finish: it took too long/)).toBeVisible();
     await expect(page.getByText(RESEARCH_ID)).toHaveCount(0);
+    // Summaries carry no names, so rows use a plain name per kind until a task is opened.
+    await expect(page.getByRole('link', { name: 'Web research' })).toHaveCount(2);
+    await expect(page.getByRole('link', { name: 'Reading a file' })).toBeVisible();
 
     await page.getByRole('group', { name: 'Show tasks' }).getByRole('button', { name: /^Done/ }).click();
     await expect(page).toHaveURL(/status=done/);
-    await expect(page.getByText('Heat pumps vs gas boilers')).toBeVisible();
-    await expect(page.getByText('Best e-bikes under €2,000')).toHaveCount(0);
+    await expect(page.getByText(/Finished today/)).toBeVisible();
+    await expect(page.getByText('Reading sources · step 3 of 5')).toHaveCount(0);
     expect(fixture.requests.some((request) => request.pathname === '/api/v1/tasks' && request.query.includes('status=canceled'))).toBe(true);
     await page.getByRole('group', { name: 'Show tasks' }).getByRole('button', { name: /^Done/ }).click();
     await expect(page).not.toHaveURL(/status=/);
@@ -106,7 +115,9 @@ test.describe('Inbox › Tasks', () => {
   test('opens a task in the drawer and stops it after confirming', async ({ page }) => {
     const fixture = await installTasksFixture(page);
     await page.goto('/tasks');
-    await page.getByRole('link', { name: 'Best e-bikes under €2,000' }).click();
+    const runningRow = page.locator('.task-row').filter({ hasText: 'Reading sources' });
+    await expect(runningRow.getByRole('link')).toHaveText('Web research');
+    await runningRow.getByRole('link').click();
     await expect(page).toHaveURL(new RegExp(`/tasks/${RUNNING_ID}`));
     const drawer = page.getByRole('dialog', { name: 'Best e-bikes under €2,000' });
     await expect(drawer).toBeVisible();
@@ -131,15 +142,17 @@ test.describe('Inbox › Tasks', () => {
 
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/tasks$/);
+    // The row now carries the name learned from the opened task, and gets focus back.
     await expect(page.getByRole('link', { name: 'Best e-bikes under €2,000' })).toBeFocused();
+    await expect(page.getByRole('link', { name: 'Web research' })).toHaveCount(1);
   });
 
   test('tries a failed task again without asking', async ({ page }) => {
     const fixture = await installTasksFixture(page);
     await page.goto('/tasks');
-    await page.getByRole('button', { name: 'Try again: Heat pump quote – Whitmore.pdf' }).click();
+    await page.getByRole('button', { name: 'Try again: Reading a file' }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    await expect(page.getByRole('status').filter({ hasText: 'Trying again: Heat pump quote – Whitmore.pdf.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Trying again: Reading a file.' })).toBeVisible();
     expect(fixture.requests.filter((request) => request.pathname === `/api/v1/tasks/${FAILED_ID}/retry`)).toHaveLength(1);
     await expect(page.getByRole('heading', { name: /Running · 2/ })).toBeVisible();
   });

@@ -34,6 +34,8 @@ export interface TaskRow {
   /** Try again is a normal button when it usually helps, a quiet one when the fix is elsewhere. */
   readonly retryVariant: 'secondary' | 'ghost';
   readonly pending: boolean;
+  /** An unclear outcome waits for Refresh before Stop or Try again can be sent again. */
+  readonly blocked: boolean;
   readonly menu: readonly TaskRowMenuItem[];
   readonly notice: TaskRowNotice | null;
 }
@@ -171,14 +173,17 @@ export class TasksPageComponent implements OnDestroy {
     // Keep running is the safe default and gets focus first (TASK-07).
     setTimeout(() => document.getElementById('task-stop-keep')?.focus(), 0);
   }
-  askStopSelected(): void { const detail = this.store.selected(); if (detail) this.askStop(detail); }
+  askStopSelected(): void {
+    const detail = this.store.selected();
+    if (detail && this.store.commandState() !== 'unknown') this.askStop(detail);
+  }
   closeStop(): void { if (!this.stopping()) { this.stopTarget.set(null); this.stopRefused.set(false); } }
 
   async confirmStop(): Promise<void> {
     const target = this.stopTarget();
     if (!target || this.stopping()) return;
     this.stopping.set(true); this.stopRefused.set(false);
-    let outcome: 'done' | 'waiting' | 'refused' | 'unknown' | 'signed-out';
+    let outcome: 'done' | 'waiting' | 'refused' | 'unknown' | 'signed-out' | 'busy';
     try {
       if (this.store.selected()?.id === target.id) {
         await this.store.cancel();
@@ -186,7 +191,7 @@ export class TasksPageComponent implements OnDestroy {
         outcome = this.store.signedOut() ? 'signed-out' : state === 'rejected' ? 'refused' : state === 'unknown' ? 'unknown' : state === 'accepted' ? 'waiting' : 'done';
       } else {
         const result = await this.store.runTaskCommand('cancel', target);
-        outcome = result === 'accepted' ? 'waiting' : result === 'rejected' ? 'refused' : result === 'signed-out' ? 'signed-out' : 'unknown';
+        outcome = result === 'accepted' ? 'waiting' : result === 'rejected' ? 'refused' : result === 'signed-out' ? 'signed-out' : result === 'busy' ? 'busy' : 'unknown';
         if (outcome === 'unknown') this.setNotice(target.id, { title: "We're not sure the task stopped", text: 'Refresh to check before trying again.', refresh: true });
       }
     } finally {
@@ -201,6 +206,7 @@ export class TasksPageComponent implements OnDestroy {
   }
 
   async retryRow(row: TaskRow): Promise<void> {
+    if (row.blocked || row.pending) return;
     this.setNotice(row.task.id, null);
     const outcome = await this.store.runTaskCommand('retry', row.task);
     if (outcome === 'accepted') {
@@ -216,7 +222,7 @@ export class TasksPageComponent implements OnDestroy {
   refreshRow(row: TaskRow): void { this.setNotice(row.task.id, null); void this.store.loadTasks(); }
 
   menuAction(row: TaskRow, item: TaskRowMenuItem): void {
-    if (item.action === 'stop') this.askStop(row.task);
+    if (item.action === 'stop') { if (!row.blocked) this.askStop(row.task); }
     else if (item.action === 'retry') void this.retryRow(row);
     else if (item.commands) void this.router.navigate([...item.commands]);
   }
@@ -251,7 +257,7 @@ export class TasksPageComponent implements OnDestroy {
       task, title: label ?? taskTitle(task), kind: taskKindLabel(task.sourceKind), line: taskLine(task), failed: task.status === 'failed',
       icon: taskKindIcon(task.sourceKind), tile: taskKindTone(task.sourceKind), pill: taskPill(task.status),
       progress: group === 'running' && task.progress !== null ? Math.round(Math.min(1, Math.max(0, task.progress)) * 100) : null,
-      canStop, canRetry, retryVariant: failure && !failure.fix && failure.retryHelps ? 'secondary' : 'ghost', pending, menu, notice,
+      canStop, canRetry, retryVariant: failure && !failure.fix && failure.retryHelps ? 'secondary' : 'ghost', pending, blocked: notice?.refresh === true, menu, notice,
     };
   }
 
