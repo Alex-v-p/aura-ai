@@ -52,6 +52,7 @@ const CHECK_ICON: Record<CheckStatus, AuraIconName> = { met: 'circle-check', not
                 }
               </ul>
               <p class="closing">{{ checks.closing }}</p>
+              <p class="scope">{{ checks.note }}</p>
             </div>
           </details>
         </div>
@@ -100,6 +101,7 @@ const CHECK_ICON: Record<CheckStatus, AuraIconName> = { met: 'circle-check', not
     .status-not_met .check-icon, .status-not_met .word { color: var(--danger-text); }
     .status-unknown .check-icon, .status-unknown .word { color: var(--text-muted); }
     .closing { color: var(--text-muted); margin: 10px 0 0; }
+    .scope { border-top: 1px solid var(--border); color: var(--text-muted); font-size: 12px; margin: 10px 0 0; padding-top: 8px; }
     .strip { align-items: center; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; font-size: 15px; gap: var(--space-3) 20px; margin-top: 20px; padding-top: var(--space-4); }
     .strip-label { color: var(--text-muted); }
     .strip .failed b { color: var(--danger-text); }

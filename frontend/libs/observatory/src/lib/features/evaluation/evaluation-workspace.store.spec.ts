@@ -78,6 +78,38 @@ describe('EvaluationWorkspaceStore additions for the redesign', () => {
     session.authState.set('unauthenticated');
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(clear).toHaveBeenCalled();
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(store.state()).toBe('unauthorized');
+    expect(store.error()).toBeTruthy();
+    expect(store.data().datasets).toBeNull();
+  });
+
+  it('loadCases does not cancel a running load()', async () => {
+    const signals: Record<string, AbortSignal | undefined> = {};
+    const store = setup(((operation: string, _input: unknown, signal?: AbortSignal) => {
+      signals[operation] = signal;
+      return new Promise(() => undefined);
+    }) as never);
+    void store.load();
+    await Promise.resolve();
+    void store.loadCases(aDataset());
+    await Promise.resolve();
+    expect(signals['listEvaluationDatasets']?.aborted).toBe(false);
+    expect(signals['listEvaluationCases']?.aborted).toBe(false);
+  });
+
+  it('a failed submitJob is an action error, not a page-wide error', async () => {
+    const store = setup(async () => { throw new Error('503'); });
+    store.state.set('ready');
+    store.data.set(emptyData({ suites: page([aSuite()]), datasets: page([aDataset()]), evaluators: page([anEvaluator()]), cases: page([{ caseId: 'c' }] as never) }));
+    store.selectedDataset.set(aDataset());
+    store.selectSuite(aSuite());
+    store.selectEvaluator(anEvaluator());
+    store.setJobAdmissionBindings({ model: aJob().provenance.model, deploymentRevision: 'd', reproducibility: aJob().provenance.reproducibility, limits: aSuite().limits! });
+    expect(store.jobAdmissionReason()).toBeNull();
+    await expect(store.submitJob()).resolves.toBe(false);
+    expect(store.state()).toBe('ready');
+    expect(store.notice()).toContain('could not be submitted');
+    expect(store.busyAction()).toBeNull();
   });
 });

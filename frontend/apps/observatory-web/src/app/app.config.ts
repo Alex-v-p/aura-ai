@@ -1,5 +1,5 @@
 import type { ApplicationConfig } from '@angular/core';
-import { TitleStrategy, provideRouter, withComponentInputBinding, withInMemoryScrolling, withRouterConfig } from '@angular/router';
+import { TitleStrategy, provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
 import { EvaluationWorkspaceStore, FetchObservatoryTransport, OBSERVATORY_GATEWAY, ObservatoryStore } from '@aura/observatory';
 import { OBSERVATORY_ROUTES } from './app.routes';
 import { ObsTitleStrategy } from './title-strategy';
@@ -11,7 +11,8 @@ export const appConfig: ApplicationConfig = {
       OBSERVATORY_ROUTES,
       withComponentInputBinding(),
       withRouterConfig({ paramsInheritanceStrategy: 'always' }),
-      withInMemoryScrolling({ scrollPositionRestoration: 'top' }),
+      // No withInMemoryScrolling: AppComponent scrolls to the top only when the path changes,
+      // so filter and period changes (query only) keep the scroll position.
     ),
     { provide: TitleStrategy, useExisting: ObsTitleStrategy },
     FetchObservatoryTransport,

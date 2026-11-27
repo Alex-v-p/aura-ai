@@ -43,7 +43,7 @@ import { experimentPageView, ObsExperimentsStatusComponent } from './experiments
                   variant="secondary"
                   routerLink="/more/experiments/baselines/new"
                   [queryParams]="{ experiment: key(item) }"
-                  [attr.aria-label]="'Make a baseline candidate from ' + experimentTitle(item)"
+                  [attr.aria-label]="'Make baseline candidate from ' + experimentTitle(item)"
                 >Make baseline candidate</a>
               </li>
             }

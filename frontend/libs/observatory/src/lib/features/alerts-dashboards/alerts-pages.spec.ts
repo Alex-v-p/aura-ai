@@ -1,7 +1,7 @@
 import { computed, signal, type Type } from '@angular/core';
 import { getTestBed, TestBed, type ComponentFixture } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import type { AlertSuppression, Annotation, Dashboard, DashboardPreset, Incident, SavedQuery } from '@aura/observatory-api-client';
 import { AuraToastService } from '@aura/shared/ui';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -126,6 +126,19 @@ describe('Alerts and dashboards pages', () => {
     expect(store.releaseLive).toHaveBeenCalledTimes(1);
   });
 
+  it('hub: the phone "Show" menu only navigates on Go, not on change', async () => {
+    const store = fakeStore();
+    const { root, button, settle } = render(ObsAlertsHubPageComponent, store);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    const select = root.querySelector('#alerts-show-select') as HTMLSelectElement;
+    select.value = 'notes'; select.dispatchEvent(new Event('change'));
+    await settle();
+    expect(navigate).not.toHaveBeenCalled();
+    button('Go')?.click();
+    expect(navigate).toHaveBeenCalledWith('/more/alerts/notes');
+  });
+
   it('hub: reloads on the header Refresh and shows stopped live updates with Reconnect', async () => {
     const store = fakeStore(fullData(), 'disconnected');
     const { root, button, fixture } = render(ObsAlertsHubPageComponent, store);
@@ -234,7 +247,7 @@ describe('Alerts and dashboards pages', () => {
     await settle();
     expect((root.querySelector('#note-target-version') as HTMLInputElement).value).toBe('3');
     expect(root.textContent).toContain('23 / 2,000');
-    (root.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+    (root.querySelector('obs-note-form form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
     expect(store.createAnnotation).toHaveBeenCalledWith('incident', 'inc-1', '3', 'Paused the alert group.');
     expect(toast.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Note saved.' }));
@@ -251,7 +264,7 @@ describe('Alerts and dashboards pages', () => {
   it('notes: shows field errors and keeps the draft', async () => {
     const store = fakeStore();
     const { root, settle } = render(ObsNotesPageComponent, store);
-    (root.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+    (root.querySelector('obs-note-form form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
     expect(root.textContent).toContain('Choose what the note is about.');
     expect(root.textContent).toContain('Write the note first.');

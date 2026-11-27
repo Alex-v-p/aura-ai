@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild, computed, inject, signal } from '@angular/core';
 import { filterRunOptions, unknownRunOption, type RunOption } from './compare-view';
 
 /**
@@ -26,7 +26,7 @@ import { filterRunOptions, unknownRunOption, type RunOption } from './compare-vi
           [value]="inputText()"
           [disabled]="disabled"
           [attr.aria-expanded]="open()"
-          [attr.aria-controls]="listId()"
+          [attr.aria-controls]="open() ? listId() : null"
           [attr.aria-activedescendant]="activeOptionId()"
           [attr.aria-invalid]="invalid ? 'true' : null"
           [attr.aria-describedby]="describedBy || null"
@@ -98,6 +98,7 @@ export class ObsRunPickerComponent {
   @Output() readonly valueChange = new EventEmitter<string>();
 
   @ViewChild('field') private field?: ElementRef<HTMLInputElement>;
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly optionsState = signal<ReadonlyArray<RunOption>>([]);
   readonly valueState = signal('');
   readonly open = signal(false);
@@ -150,11 +151,13 @@ export class ObsRunPickerComponent {
         event.preventDefault();
         if (!this.open()) { this.openList(); return; }
         if (count) this.activeIndex.set((this.activeIndex() + 1) % count);
+        this.revealActive();
         break;
       case 'ArrowUp':
         event.preventDefault();
         if (!this.open()) { this.openList(); return; }
         if (count) this.activeIndex.set((this.activeIndex() - 1 + count) % count);
+        this.revealActive();
         break;
       case 'Enter': {
         if (!this.open()) return;
@@ -181,6 +184,15 @@ export class ObsRunPickerComponent {
     const next = event.relatedTarget as Node | null;
     if (next && (event.currentTarget as HTMLElement).contains(next)) return;
     this.close();
+  }
+
+  /** Keep the arrow-key option visible in a long list (after the view updates). */
+  private revealActive(): void {
+    setTimeout(() => {
+      const id = this.activeOptionId();
+      const option = id ? this.host.nativeElement.querySelector<HTMLElement>(`#${CSS.escape(id)}`) : null;
+      option?.scrollIntoView?.({ block: 'nearest' });
+    }, 0);
   }
 
   private close(): void {

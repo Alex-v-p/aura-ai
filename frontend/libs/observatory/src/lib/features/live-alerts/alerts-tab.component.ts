@@ -153,7 +153,7 @@ export const HIGHLIGHT_ALERT_STATE = 'highlightAlert';
                               variant="ghost"
                               icon="plus"
                               [disabled]="!!store.busyAction()"
-                              [attr.aria-label]="'Open an incident for ' + row.name"
+                              [attr.aria-label]="'Open incident for ' + row.name"
                               (click)="openIncident(row)"
                             >Open incident</button>
                           }

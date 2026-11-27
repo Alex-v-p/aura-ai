@@ -218,6 +218,9 @@ const runnerExecutionProvenance = {
   suite: { id: suiteId, version: '1.0.0' },
 };
 
+/** Reads the shell and other areas make on every page; they are not this spec's concern. */
+const SHELL_READS =
+  /\/api\/v1\/(alert-instances|alert-rules|alert-suppressions|incidents|annotations|dashboards|dashboard-presets|saved-queries|operations\/history|deployments|components|analytics\/metrics|health\/history|runs)$/;
 const envelope = (items: unknown[] = []) => ({
   items,
   nextCursor: null,
@@ -446,11 +449,15 @@ async function installEvaluationFixture(
     headers: Record<string, string>;
   }>;
   evaluationGetRequests: string[];
+  /** GET paths the fixture had no handler for (outside SHELL_READS); tests assert this stays empty. */
+  unexpectedGetPaths: string[];
   completeJob: () => void;
   getEvaluationEventConnections: () => number;
   restoreSession: () => void;
   releaseJobSubmit: () => void;
   releaseResult: () => void;
+  /** True once the held result response has reached the page. */
+  resultDelivered: () => boolean;
   releaseQualification: () => void;
 }> {
   const idleSse = options.evaluationEventsUrl ? null : await startIdleEvaluationSseFixture();
@@ -467,6 +474,7 @@ async function installEvaluationFixture(
     headers: Record<string, string>;
   }> = [];
   const evaluationGetRequests: string[] = [];
+  const unexpectedGetPaths: string[] = [];
   let deletionPolls = 0;
   let jobStatus: 'queued' | 'running' | 'succeeded' | 'cancelled' | 'failed' =
     options.jobStatus ?? 'queued';
@@ -493,6 +501,7 @@ async function installEvaluationFixture(
   let loggedOut = options.anonymous ?? false;
   let jobSubmitResolver: (() => void) | null = null;
   let resultResolver: (() => void) | null = null;
+  let resultDelivered = false;
   let qualificationResolver: (() => void) | null = null;
   let qualificationRejected = false;
   const insightsLog = createInsightsRequestLog();
@@ -820,6 +829,7 @@ async function installEvaluationFixture(
             resultResolver = resolve;
           });
         await route.fulfill({ json: result });
+        if (options.deferResult) resultDelivered = true;
         return;
       }
       if (path.endsWith('/scores')) {
@@ -856,12 +866,20 @@ async function installEvaluationFixture(
       await route.fulfill({ json: envelope() });
       return;
     }
+    // Shell-level reads of other areas (alerts, incidents, parts...) answer an empty collection
+    // instead of the dev server. Any other unserved read is recorded so tests can assert none.
+    if (request.method() === 'GET') {
+      if (!SHELL_READS.test(path)) unexpectedGetPaths.push(path);
+      await route.fulfill({ json: envelope() });
+      return;
+    }
     await route.continue();
   });
   return {
     deletionRequests,
     commandRequests,
     evaluationGetRequests,
+    unexpectedGetPaths,
     completeJob: () => {
       jobStatus = 'succeeded';
     },
@@ -877,6 +895,7 @@ async function installEvaluationFixture(
       resultResolver?.();
       resultResolver = null;
     },
+    resultDelivered: () => resultDelivered,
     releaseQualification: () => {
       qualificationResolver?.();
       qualificationResolver = null;
@@ -884,104 +903,183 @@ async function installEvaluationFixture(
   };
 }
 
-async function openEvaluationWorkspace(page: Page): Promise<Locator> {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Operational metadata' })).toBeVisible();
-  await openTopLevelDestination(page, 'Evaluations');
-  const workspace = page.locator('observatory-evaluation-workspace');
-  await expect(
-    workspace.getByRole('heading', { name: 'Datasets and cases', exact: true }),
-  ).toBeVisible();
-  await expect(workspace.getByRole('row', { name: new RegExp(datasetId) })).toBeVisible();
-  return workspace;
-}
-async function openTopLevelDestination(page: Page, label: string): Promise<void> {
-  const menu = page.getByRole('button', { name: 'Open Observatory navigation', exact: true });
-  if ((page.viewportSize()?.width ?? 1280) <= 832) {
-    await menu.click();
-    await page
-      .locator('#observatory-sections')
-      .getByRole('button', { name: label, exact: true })
-      .click();
-    return;
-  }
-  await page.getByRole('button', { name: label, exact: true }).click();
-}
-async function selectWorkspace(page: Page, workspace: Locator, tab: string): Promise<void> {
-  if ((page.viewportSize()?.width ?? 1280) <= 640)
-    await workspace.getByRole('combobox', { name: 'Evaluation workspace' }).selectOption(tab);
-  else
-    await workspace
-      .getByRole('tab', { name: new RegExp(tab === 'datasets' ? 'Datasets' : tab, 'i') })
-      .click();
-  const headings: Record<string, string> = {
-    datasets: 'Datasets and cases',
-    suites: 'Suite composition',
-    evaluators: 'Evaluator bindings',
-    jobs: 'Jobs and progress',
-    results: 'Results, scores, coverage, and reproducibility',
-    reviews: 'Human review and calibration',
-    qualification: 'Judge qualification',
-    retention: 'Data retention',
-  };
-  const heading = headings[tab];
-  if (heading)
-    await expect(workspace.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-}
-async function selectVersion(workspace: Locator): Promise<void> {
-  const button = workspace.getByRole('button', { name: 'Use this version' }).first();
-  await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
-}
-async function prepareAuthoritativeJob(page: Page, workspace: Locator): Promise<void> {
-  const inspect = workspace.getByRole('button', { name: 'Inspect cases' });
-  await inspect.click();
-  await expect(workspace.getByRole('row', { name: new RegExp(caseId) })).toBeVisible();
-  await expect(inspect).toHaveAttribute('aria-pressed', 'true');
-  await selectWorkspace(page, workspace, 'suites');
-  await selectVersion(workspace);
-  await selectWorkspace(page, workspace, 'evaluators');
-  await selectVersion(workspace);
-  await selectWorkspace(page, workspace, 'jobs');
-  for (const [label, value] of [
-    ['Evaluation model ID', modelBinding.modelId],
-    ['Evaluation model version', modelBinding.modelVersion],
-    ['Evaluation model digest', modelBinding.modelDigest],
-    ['Evaluation deployment revision', 'deploy-fixture-1'],
-    ['Evaluation reproducibility seed', '7'],
-    ['Evaluation fixture revision', 'fixture-1'],
-    ['Evaluation prompt revision', 'prompt-1'],
-    ['Evaluation policy revision', 'policy-1'],
-  ] as const)
-    await workspace.getByLabel(label).fill(value);
-  const bind = workspace.getByRole('button', { name: 'Bind selected metadata' });
-  await expect(bind).toBeEnabled();
-  await bind.click();
+// The evaluation setup now lives on its own pages under More › Experiments and baselines
+// (OBS-Q-07..15), and running checks and their results under Quality (OBS-Q-01..06). The shared
+// EvaluationWorkspaceStore is memory-only, so a flow that carries a selection from one page to the
+// next (set, suite, judge, then Run checks) navigates inside the app instead of reloading.
+const EXPERIMENTS_HUB = '/more/experiments';
+const SETUP_PAGES = {
+  'Test question sets': { path: `${EXPERIMENTS_HUB}/datasets`, heading: 'Test question sets' },
+  'Check suites': { path: `${EXPERIMENTS_HUB}/suites`, heading: 'Check suites' },
+  Judges: { path: `${EXPERIMENTS_HUB}/judges`, heading: 'Judges' },
+  'Check files': { path: `${EXPERIMENTS_HUB}/artifacts`, heading: 'Check files' },
+  'Check jobs': { path: `${EXPERIMENTS_HUB}/jobs`, heading: 'Check jobs' },
+  'Human reviews': { path: `${EXPERIMENTS_HUB}/reviews`, heading: 'Human reviews' },
+  'Judge qualification': { path: `${EXPERIMENTS_HUB}/qualification`, heading: 'Judge qualification' },
+} as const;
+type SetupSection = keyof typeof SETUP_PAGES;
+type SetupVia = 'link' | 'keyboard' | 'picker';
+
+const runnerValues = [
+  ['Model', modelBinding.modelId],
+  ['Model version', modelBinding.modelVersion],
+  ['Model digest', modelBinding.modelDigest],
+  ['Deployment revision', 'deploy-fixture-1'],
+  ['Seed', '7'],
+  ['Fixture revision', 'fixture-1'],
+  ['Prompt revision', 'prompt-1'],
+  ['Policy revision', 'policy-1'],
+] as const;
+
+const promptArtifactId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac';
+const rubricArtifactId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad';
+
+function main(page: Page): Locator {
+  return page.getByRole('main');
 }
 
-test.describe('Observatory evaluation workspace browser acceptance', () => {
+/** A toast (the visible stack, not its screen-reader announcement). */
+function toast(page: Page, text: string | RegExp): Locator {
+  return page.getByRole('region', { name: 'Notifications' }).getByText(text);
+}
+
+/** Back to the Experiments and baselines hub the way the owner does: the back link, else More. */
+async function returnToHub(page: Page): Promise<void> {
+  await expect(pageHeading(page)).toBeVisible();
+  if (new URL(page.url()).pathname === EXPERIMENTS_HUB) return;
+  const back = main(page).getByRole('link', { name: 'Back to Experiments and baselines', exact: true });
+  if (await back.isVisible()) await back.click();
+  else await openDestination(page, 'Experiments and baselines');
+  await expectPath(page, EXPERIMENTS_HUB);
+  await expect(pageHeading(page)).toHaveText('Experiments and baselines');
+}
+
+/**
+ * Opens one setup page from the hub: its card link (any width), the desktop section list by
+ * keyboard, or the phone "Section" picker.
+ */
+async function openEvaluationSetup(page: Page, section: SetupSection, via: SetupVia = 'link'): Promise<void> {
+  await returnToHub(page);
+  if (via === 'picker') {
+    await page.getByLabel('Section', { exact: true }).selectOption({ label: section });
+  } else {
+    const link =
+      via === 'keyboard'
+        ? page.getByRole('navigation', { name: 'Experiments and baselines sections' }).getByRole('link', { name: section, exact: true })
+        : page.getByRole('list', { name: 'Sections', exact: true }).getByRole('link', { name: section, exact: true });
+    if (via === 'keyboard') {
+      await link.focus();
+      await page.keyboard.press('Enter');
+    } else {
+      await link.click();
+    }
+  }
+  await expectPath(page, SETUP_PAGES[section].path);
+  await expect(pageHeading(page)).toHaveText(SETUP_PAGES[section].heading);
+}
+
+/** Opens a closed <details> disclosure by its summary text. */
+async function openDisclosure(scope: Locator, summary: string): Promise<void> {
+  await scope.getByText(summary, { exact: true }).click();
+}
+
+/** "Use this version" on the first row of a setup list; the button reads its in-use label after. */
+async function useFirstVersion(page: Page, list: 'Check suites' | 'Judges', inUseLabel: string): Promise<Locator> {
+  const row = main(page).getByRole('list', { name: list, exact: true }).getByRole('listitem').first();
+  const button = row.getByRole('button', { name: /^(Use this version|In use for )/ });
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toContainText(inUseLabel);
+  return button;
+}
+
+function evaluationRows(page: Page, list: string): Locator {
+  return main(page).getByRole('list', { name: list, exact: true }).getByRole('listitem');
+}
+
+function overflowWidth(page: Page): Promise<number> {
+  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+}
+
+/** Header account menu, then Sign out (OBS-H-11). */
+async function signOut(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: "You're signed out of the Observatory" })).toBeVisible();
+}
+
+function commandsTo(fixture: { commandRequests: Array<{ path: string }> }, suffix: string): number {
+  return fixture.commandRequests.filter((request) => request.path.endsWith(suffix)).length;
+}
+
+/**
+ * The old "inspect cases → select suite → select evaluator → bind runner metadata" flow: see the
+ * set's questions, use the suite and the judge, then Check jobs › Run checks opens Quality's
+ * "Run checks now" with that selection. The 8 runner details are typed in explicitly.
+ */
+async function prepareRunChecks(page: Page): Promise<Locator> {
+  await page.goto(SETUP_PAGES['Test question sets'].path);
+  await expect(pageHeading(page)).toHaveText('Test question sets');
+  await evaluationRows(page, 'Test question sets').first().getByRole('link', { name: 'See questions' }).click();
+  await expectPath(page, `${SETUP_PAGES['Test question sets'].path}/${datasetId}`);
+  await expect(main(page).getByRole('row', { name: /Question 1/ })).toBeVisible();
+  await openEvaluationSetup(page, 'Check suites');
+  await useFirstVersion(page, 'Check suites', 'In use for the next run');
+  await openEvaluationSetup(page, 'Judges');
+  await useFirstVersion(page, 'Judges', 'In use for new suites');
+  await openEvaluationSetup(page, 'Check jobs');
+  await main(page).getByRole('link', { name: 'Run checks', exact: true }).first().click();
+  await expectPath(page, '/quality');
+  const dialog = page.getByRole('dialog', { name: 'Run checks now' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Check suite', { exact: true })).toHaveValue(`${suiteId}@1.0.0`);
+  await expect(dialog.getByLabel('Judge', { exact: true })).toHaveValue(`${evaluatorId}@1.0.0`);
+  const model = dialog.getByLabel('Model', { exact: true });
+  if (!(await model.isVisible())) await openDisclosure(dialog, 'Advanced runner details');
+  for (const [label, value] of runnerValues) await dialog.getByLabel(label, { exact: true }).fill(value);
+  await expect(dialog.getByRole('button', { name: 'Start checks' })).toBeEnabled();
+  return dialog;
+}
+
+/** Fills the qualify form (OBS-Q-14): 5 main fields plus the exact IDs under Advanced. */
+async function fillQualification(page: Page): Promise<Locator> {
+  const form = main(page).getByRole('form', { name: 'Qualify an AI judge' });
+  await form.getByLabel('Calibration', { exact: true }).selectOption(calibrationId);
+  await form.getByLabel('Model the judge runs on').fill(modelBinding.modelId);
+  await form.getByLabel('Judge instructions').selectOption(promptArtifactId);
+  await form.getByLabel('Scoring guide').selectOption(rubricArtifactId);
+  await form.getByLabel('Owner approval ID').fill(authRecordId);
+  await openDisclosure(form, 'Advanced: exact IDs');
+  await form.getByLabel('Calibration result ID').fill(resultId);
+  await expect(form.getByLabel('Judge definition ID')).toHaveValue(judgeDefinitionId);
+  await form.getByLabel('Judge definition version').fill('1.0.0');
+  await form.getByLabel('Model version').fill(modelBinding.modelVersion);
+  await form.getByLabel('Model digest').fill(modelBinding.modelDigest);
+  const qualify = form.getByRole('button', { name: 'Qualify judge' });
+  await expect(qualify).not.toHaveAttribute('aria-disabled', 'true');
+  return qualify;
+}
+
+test.describe('Observatory evaluation setup and checks browser acceptance', () => {
   test('renders the exact persisted provider suite projection for selection', async ({ page }) => {
     await installEvaluationFixture(page, { providerSuiteProjection: true });
-    const workspace = await openEvaluationWorkspace(page);
-    await selectWorkspace(page, workspace, 'suites');
-    const button = workspace
-      .getByRole('row', { name: new RegExp(suiteId) })
-      .getByRole('button', { name: 'Use this version', exact: true });
-    await expect(button).toBeVisible();
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await page.goto(SETUP_PAGES['Check suites'].path);
+    await expect(pageHeading(page)).toHaveText('Check suites');
+    await expect(evaluationRows(page, 'Check suites')).toHaveCount(1);
+    await useFirstVersion(page, 'Check suites', 'In use for the next run');
+    await openDisclosure(main(page), 'Technical details');
+    await expect(main(page)).toContainText(`${suiteId} 1.0.0`);
   });
 
   test('renders and selects the exact persisted provider evaluator projection', async ({ page }) => {
     await installEvaluationFixture(page, { providerEvaluatorProjection: true });
-    const workspace = await openEvaluationWorkspace(page);
-    await selectWorkspace(page, workspace, 'evaluators');
-    const button = workspace
-      .getByRole('row', { name: new RegExp(evaluatorId) })
-      .getByRole('button', { name: 'Use this version', exact: true });
-    await expect(button).toBeVisible();
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await page.goto(SETUP_PAGES.Judges.path);
+    await expect(pageHeading(page)).toHaveText('Judges');
+    await expect(evaluationRows(page, 'Judges')).toHaveCount(1);
+    await useFirstVersion(page, 'Judges', 'In use for new suites');
+    await openDisclosure(main(page), 'Advanced');
+    await expect(main(page)).toContainText(evaluatorId);
   });
 
   test('materializes and selects suites when live events arrive during initial metadata loading', async ({ page }) => {
@@ -992,15 +1090,12 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
         evaluationEventsUrl: events.url,
       });
       events.release();
-      const workspace = await openEvaluationWorkspace(page);
-      await selectWorkspace(page, workspace, 'suites');
-      const button = workspace
-        .getByRole('row', { name: new RegExp(suiteId) })
-        .getByRole('button', { name: 'Use this version', exact: true });
-      await expect(button).toBeVisible();
-      await button.click();
-      await expect(button).toHaveAttribute('aria-pressed', 'true');
-      expect(fixture.evaluationGetRequests.filter((path) => path.endsWith('/suites')).length).toBeGreaterThan(1);
+      await page.goto(SETUP_PAGES['Check suites'].path);
+      await expect(pageHeading(page)).toHaveText('Check suites');
+      await useFirstVersion(page, 'Check suites', 'In use for the next run');
+      await expect
+        .poll(() => fixture.evaluationGetRequests.filter((path) => path.endsWith('/suites')).length)
+        .toBeGreaterThan(1);
     } finally {
       await events.close();
     }
@@ -1014,9 +1109,9 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
         evaluationEventsUrl: events.url,
         suiteAbsentRequests: 4,
       });
-      const workspace = await openEvaluationWorkspace(page);
-      await selectWorkspace(page, workspace, 'suites');
-      await expect(workspace.getByText('No suites are available.', { exact: true })).toBeVisible();
+      await page.goto(SETUP_PAGES['Check suites'].path);
+      await expect(pageHeading(page)).toHaveText('Check suites');
+      await expect(main(page).getByText('No suites yet', { exact: true })).toBeVisible();
 
       events.release();
       await expect
@@ -1025,10 +1120,9 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
           { timeout: 5_000 },
         )
         .toBeGreaterThan(1);
-      const button = workspace
-        .getByRole('row', { name: new RegExp(suiteId) })
-        .getByRole('button', { name: 'Use this version', exact: true });
-      await expect(button).toBeVisible({ timeout: 5_000 });
+      const row = evaluationRows(page, 'Check suites').first();
+      await expect(row).toBeVisible({ timeout: 5_000 });
+      const button = row.getByRole('button', { name: /^(Use this version|In use for )/ });
       await button.click({ timeout: 5_000 });
       await expect(button).toHaveAttribute('aria-pressed', 'true');
     } finally {
@@ -1036,124 +1130,98 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
     }
   });
 
-  test('renders bounded metadata, supports keyboard tab navigation, and performs confirmed deletion', async ({
+  test('walks every setup section by keyboard or section picker, fits narrow widths, and confirms check data cleanup', async ({
     page,
   }) => {
     const fixture = await installEvaluationFixture(page, { seedAllTables: true });
-    await page.goto('/');
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Operational metadata' }),
-    ).toBeVisible();
-    await openTopLevelDestination(page, 'Evaluations');
-    const workspace = page.locator('observatory-evaluation-workspace');
-    await expect(
-      workspace.getByRole('heading', { name: 'Datasets and cases', exact: true }),
-    ).toBeVisible();
-    await expect(workspace.getByRole('row', { name: new RegExp(datasetId) })).toBeVisible();
+    await page.goto(EXPERIMENTS_HUB);
+    await expect(pageHeading(page)).toHaveText('Experiments and baselines');
+    const viewport = page.viewportSize() ?? { width: 1280, height: 900 };
+    const phone = isPhoneLayout(page);
+    const sectionList = page.getByRole('navigation', { name: 'Experiments and baselines sections' });
+    if (phone) {
+      // Phones get one "Section" picker instead of the side list (W2ObsQExpPhone).
+      await expect(sectionList).toBeHidden();
+      await expect(page.getByLabel('Section', { exact: true })).toBeVisible();
+    } else {
+      await expect(sectionList).toBeVisible();
+      await expect(sectionList.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    }
 
-    const viewportWidth = page.viewportSize()?.width ?? 1280;
-    if (viewportWidth <= 640) {
-      const selector = workspace.getByRole('combobox', { name: 'Evaluation workspace' });
-      await expect(selector).toBeVisible();
-      await expect(workspace.getByRole('tablist')).toHaveCount(0);
-      const expectedLabels: Record<string, string[][]> = {
-        datasets: [
-          ['Dataset', 'Version', 'Cases', 'State', 'Capture', 'Action'],
-          ['Case', 'Version', 'Artifacts'],
-        ],
-        suites: [['Suite', 'Dataset', 'Evaluators', 'Budget', 'State', 'Action']],
-        evaluators: [['Evaluator', 'Kind', 'Metric', 'Components', 'Version', 'Action']],
-        jobs: [['Job', 'Status', 'Attempts', 'Results', 'Recovery', 'Action']],
-        results: [
-          ['Result', 'Status', 'Scores', 'Evidence', 'Reproducible'],
-          ['Metric', 'Value', 'Outcome', 'Disposition'],
-        ],
-        artifacts: [['Artifact', 'Purpose', 'Media', 'Bytes', 'Retention']],
-        reviews: [['Review', 'Label', 'Outcome', 'Disagreement', 'Calibration']],
-        qualification: [['Qualification', 'State', 'Disposition', 'Calibration', 'Action']],
-        history: [['Resource', 'Change', 'State', 'Occurred']],
-      };
-      for (const width of [viewportWidth, 320]) {
-        await page.setViewportSize({ width, height: page.viewportSize()?.height ?? 844 });
-        for (const tab of Object.keys(expectedLabels)) {
-          await selector.selectOption(tab);
-          if (tab === 'datasets')
-            await workspace.getByRole('button', { name: 'Inspect cases' }).click();
-          if (tab === 'results') await workspace.getByRole('button', { name: resultId }).click();
-          const tables = workspace.locator('table.data-table');
-          await expect(tables).toHaveCount(expectedLabels[tab].length);
-          for (const [index, expected] of expectedLabels[tab].entries()) {
-            const table = tables.nth(index);
-            const headers = (await table.locator('thead th').allTextContents()).map((value) =>
-              value.trim(),
-            );
-            expect(headers).toEqual(expected);
-            const row = table
-              .locator('tbody tr')
-              .filter({ hasNot: table.locator('td.empty') })
-              .first();
-            const labels = await row
-              .locator('th,td')
-              .evaluateAll((cells) =>
-                cells.map((cell) =>
-                  getComputedStyle(cell, '::before').content.replace(/^"|"$/g, ''),
-                ),
-              );
-            expect(labels).toEqual(headers);
-          }
+    for (const section of Object.keys(SETUP_PAGES) as SetupSection[]) {
+      await openEvaluationSetup(page, section, phone ? 'picker' : 'keyboard');
+      switch (section) {
+        case 'Test question sets':
+        case 'Check suites':
+        case 'Judges':
+        case 'Check jobs':
+          await expect(evaluationRows(page, section).first()).toBeVisible();
+          break;
+        case 'Check files':
+          await expect(main(page).getByRole('columnheader')).toHaveText(['File', 'Belongs to', 'Type', 'Size', 'Fingerprint', 'Status']);
+          await expect(main(page).getByRole('row', { name: /Judge instructions/ })).toBeVisible();
+          await expect(main(page).getByRole('row', { name: /Scoring guide/ })).toBeVisible();
+          break;
+        case 'Human reviews':
+          await expect(main(page).getByRole('heading', { name: 'Your reviews' })).toBeVisible();
+          await expect(main(page).getByRole('heading', { name: 'Calibration results' })).toBeVisible();
+          break;
+        case 'Judge qualification':
+          await expect(main(page).getByRole('heading', { name: 'Qualification history' })).toBeVisible();
+          await expect(main(page).getByText('Trusted', { exact: true })).toBeVisible();
+          break;
+        default: {
+          // A new setup section must get its own content check here.
+          const unchecked: never = section;
+          throw new Error(`No content check for setup section ${String(unchecked)}`);
         }
       }
-      await page.setViewportSize({
-        width: viewportWidth,
-        height: page.viewportSize()?.height ?? 844,
-      });
-      await selector.selectOption('retention');
-    } else {
-      const tabs = workspace.getByRole('tab');
-      await expect(workspace.getByRole('tablist')).toBeVisible();
-      await tabs.first().focus();
-      await page.keyboard.press('End');
-      await expect(tabs.filter({ hasText: 'Retention' })).toBeFocused();
-      await page.keyboard.press('Home');
-      await expect(tabs.first()).toBeFocused();
-      await page.keyboard.press('ArrowRight');
-      await expect(tabs.nth(1)).toBeFocused();
-      await tabs.filter({ hasText: 'Retention' }).focus();
-      await page.keyboard.press('Enter');
+      for (const width of [viewport.width, 320]) {
+        await page.setViewportSize({ width, height: viewport.height });
+        await expect(pageHeading(page)).toHaveText(SETUP_PAGES[section].heading);
+        expect(await overflowWidth(page)).toBeLessThanOrEqual(2);
+      }
+      await page.setViewportSize(viewport);
     }
-    await expect(
-      workspace.getByRole('heading', { name: 'Data retention', exact: true }),
-    ).toBeVisible();
-    const cutoff = workspace.getByRole('textbox', { name: 'Deletion cutoff in local time' });
-    await cutoff.fill('2026-10-01T00:00');
-    const deleteBefore = workspace.getByRole('button', {
-      name: 'Delete before cutoff',
-      exact: true,
-    });
-    await deleteBefore.scrollIntoViewIfNeeded();
-    await deleteBefore.click();
-    const deletionDialog = workspace.getByRole('dialog');
-    await expect(deletionDialog).toContainText('Delete evaluation data before cutoff');
-    await expect(deletionDialog).toContainText(
-      'All observations and artifacts before this UTC cutoff',
-    );
-    await expect(deletionDialog).toContainText('Matching evaluation data is permanently removed');
+
+    // Every setup page was served by the fixture: no read fell through to an empty answer.
+    expect(fixture.unexpectedGetPaths).toEqual([]);
+
+    // The set's questions table keeps its columns at 320px.
+    await openEvaluationSetup(page, 'Test question sets');
+    await evaluationRows(page, 'Test question sets').first().getByRole('link', { name: 'See questions' }).click();
+    await expect(main(page).getByRole('columnheader')).toHaveText(['Question', 'Question ID', 'Version', 'Files']);
+    await page.setViewportSize({ width: 320, height: viewport.height });
+    expect(await overflowWidth(page)).toBeLessThanOrEqual(2);
+    await page.setViewportSize(viewport);
+
+    // The old in-workspace Data retention tab is the Quality check data card on Storage and cleanup.
+    await openDestination(page, 'Storage and cleanup');
+    const card = main(page).getByRole('region', { name: 'Quality check data' });
+    await expect(card).toBeVisible();
+    await card.getByLabel('Delete check data from before').fill('2026-10-01T00:00');
+    const deleteOlder = card.getByRole('button', { name: 'Delete older check data', exact: true });
+    await deleteOlder.scrollIntoViewIfNeeded();
+    await deleteOlder.click();
+    const deletionDialog = page.getByRole('alertdialog', { name: /^Delete check data from before/ });
+    await expect(deletionDialog).toContainText('Results, scores and files from before');
+    await expect(deletionDialog).toContainText("This can't be undone.");
+    await expect(deletionDialog).toContainText('Kept: suites, judges, baselines and the audit history.');
+    await expect(deletionDialog.getByRole('button', { name: 'Keep it', exact: true })).toBeFocused();
     await expect.poll(() => fixture.deletionRequests.length).toBe(0);
     await page.keyboard.press('Escape');
     await expect(deletionDialog).toBeHidden();
-    await expect(deleteBefore).toBeFocused();
-    await deleteBefore.click();
-    await expect(
-      deletionDialog.getByRole('button', { name: 'Confirm action', exact: true }),
-    ).toBeVisible();
-    await deletionDialog.getByRole('button', { name: 'Confirm action', exact: true }).click();
+    await expect(deleteOlder).toBeFocused();
+    await deleteOlder.click();
+    await deletionDialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect.poll(() => fixture.deletionRequests.length).toBe(1);
+    expect(fixture.deletionRequests[0]?.body['kind']).toBe('cutoff');
     expect(fixture.deletionRequests[0]?.headers['x-observatory-csrf']).toBe(csrfToken);
     expect(fixture.deletionRequests[0]?.headers['idempotency-key']).toBeTruthy();
     expect(fixture.deletionRequests[0]?.headers['x-observatory-confirmation']).toBe(
       'DELETE_EVALUATION_ARTIFACTS',
     );
-    await expect(workspace.locator('.progress')).toContainText(/Deletion .*succeeded/i);
+    await expect(card.getByText('Check data cleaned up', { exact: true })).toBeVisible({ timeout: 10_000 });
 
     const storage = await page.evaluate(() => ({
       local: Object.keys(localStorage),
@@ -1163,62 +1231,47 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
     expect(storage.local.join(' ')).not.toMatch(/dataset|evaluation|api/i);
     expect(storage.session.join(' ')).not.toMatch(/dataset|evaluation|api/i);
     expect(storage.url).not.toMatch(/token|credential|secret/i);
-    const axe = await new AxeBuilder({ page })
-      .include('observatory-evaluation-workspace')
-      .analyze();
+    const axe = await new AxeBuilder({ page }).include('main').analyze();
     expect(axe.violations).toEqual([]);
-    const originalViewport = page.viewportSize();
+    const deleteAll = card.getByRole('button', { name: 'Delete all check data', exact: true });
     for (const equivalentWidth of [640, 320]) {
-      await page.setViewportSize({
-        width: equivalentWidth,
-        height: originalViewport?.height ?? 900,
-      });
-      await expect(
-        workspace.getByRole('heading', { name: 'Data retention', exact: true }),
-      ).toBeVisible();
-      const layout = await page.evaluate(() => {
-        const root = document.documentElement;
-        const action = document.querySelector<HTMLButtonElement>(
-          'observatory-evaluation-workspace button.danger',
-        );
-        action?.focus();
-        const rect = action?.getBoundingClientRect();
+      await page.setViewportSize({ width: equivalentWidth, height: viewport.height });
+      await expect(card).toBeVisible();
+      // Reach the action by keyboard so the focus ring is the one keyboard users see.
+      await deleteAll.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(deleteAll).toBeFocused();
+      const layout = await deleteAll.evaluate((action) => {
+        const rect = action.getBoundingClientRect();
         return {
-          overflow: root.scrollWidth - root.clientWidth,
-          actionReachable: Boolean(rect && rect.width > 0 && rect.height > 0),
-          focusOutline: action ? getComputedStyle(action).outlineStyle : 'none',
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          actionReachable: rect.width > 0 && rect.height > 0,
+          focusOutline: getComputedStyle(action).outlineStyle,
         };
       });
       expect(layout.overflow).toBeLessThanOrEqual(2);
       expect(layout.actionReachable).toBe(true);
       expect(layout.focusOutline).not.toBe('none');
     }
-    if (originalViewport) await page.setViewportSize(originalViewport);
+    await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: 'dark' });
-    await expect(
-      workspace.getByRole('heading', { name: 'Data retention', exact: true }),
-    ).toBeVisible();
+    await expect(card).toBeVisible();
     expect(
       await page.evaluate(() =>
         getComputedStyle(document.documentElement).getPropertyValue('--on-danger').trim(),
       ),
-    ).toBe('#24141b');
+    ).toBe('#2a111b');
   });
 
-  test('walks authoritative dataset, case, suite, evaluator, job progress, and terminal result routes', async ({
+  test('walks authoritative dataset, case, suite, judge, job progress, and finished result pages', async ({
     page,
   }) => {
     const fixture = await installEvaluationFixture(page);
-    const workspace = await openEvaluationWorkspace(page);
+    const dialog = await prepareRunChecks(page);
     await expect.poll(() => fixture.getEvaluationEventConnections()).toBeGreaterThan(0);
-    await prepareAuthoritativeJob(page, workspace);
-    await expect(workspace.getByRole('button', { name: 'Submit evaluation' })).toBeEnabled();
-    await workspace.getByRole('button', { name: 'Submit evaluation' }).click();
-    await expect
-      .poll(
-        () => fixture.commandRequests.filter((request) => request.path.endsWith('/jobs')).length,
-      )
-      .toBe(1);
+    await dialog.getByRole('button', { name: 'Start checks' }).click();
+    await expect.poll(() => commandsTo(fixture, '/jobs')).toBe(1);
     const submission = fixture.commandRequests.find((request) => request.path.endsWith('/jobs'));
     expect(submission?.body).toMatchObject({
       requestId: expect.any(String),
@@ -1227,68 +1280,80 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
       evaluator: { id: evaluatorId, version: '1.0.0' },
       captureClassification: 'metadata_only',
     });
-    expect((submission?.body['requestData'] as Record<string, unknown>)['caseIds']).toEqual([caseId]);
-    await expect(
-      workspace.getByRole('row', { name: new RegExp(`${jobId}.*running`, 'i') }),
-    ).toBeVisible();
+    const requestData = submission?.body['requestData'] as Record<string, unknown>;
+    expect(requestData['caseIds']).toEqual([caseId]);
+    expect((requestData['provenance'] as Record<string, unknown>)['model']).toEqual(modelBinding);
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, /^Checks started on /)).toBeVisible();
+
+    await openEvaluationSetup(page, 'Check jobs');
+    const jobRow = evaluationRows(page, 'Check jobs').first();
+    await expect(jobRow).toContainText('Running');
+    await openDisclosure(main(page), 'Advanced');
+    await expect(main(page)).toContainText(jobId);
     fixture.completeJob();
-    await workspace.getByRole('button', { name: 'Refresh' }).click();
-    await expect(
-      workspace.getByRole('row', { name: new RegExp(`${jobId}.*succeeded`, 'i') }),
-    ).toBeVisible();
-    await selectWorkspace(page, workspace, 'results');
-    await workspace.getByRole('button', { name: new RegExp(resultId) }).click();
-    await expect(
-      workspace.getByRole('heading', { name: 'Scores for selected result' }),
-    ).toBeVisible();
+    await page.getByRole('banner').getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(jobRow).toContainText('Done');
+
+    await openTab(page, 'Quality');
+    await contentLink(page, 'Check history').click();
+    await expectPath(page, '/quality/history');
+    await main(page).getByRole('link', { name: /1 score/ }).first().click();
+    await expectPath(page, `/quality/runs/${resultId}`);
+    await expect(main(page).getByRole('heading', { name: 'Scores', exact: true })).toBeVisible();
+    await expect(main(page).getByRole('row', { name: /^Question 1/ })).toBeVisible();
   });
 
   test('composes an authoritative immutable suite with bounded metadata', async ({ page }) => {
     const fixture = await installEvaluationFixture(page);
-    const workspace = await openEvaluationWorkspace(page);
-    await selectWorkspace(page, workspace, 'suites');
-    const compose = workspace.getByRole('button', { name: 'Compose immutable suite' });
-    await expect(compose).toBeDisabled();
-    await workspace.getByLabel('Suite dataset version').selectOption(`${datasetId}|1.0.0`);
-    await workspace.getByLabel('Suite evaluator version').selectOption(`${evaluatorId}|1.0.0`);
+    await page.goto(SETUP_PAGES['Check suites'].path);
+    await main(page).getByRole('link', { name: 'New suite' }).first().click();
+    await expectPath(page, `${SETUP_PAGES['Check suites'].path}/new`);
+    await expect(pageHeading(page)).toHaveText('New check suite');
+    const form = main(page).getByRole('form', { name: 'New check suite' });
+    await form.getByLabel('Test question set').selectOption(`${datasetId}|1.0.0`);
+    await form.getByLabel('Judge', { exact: true }).selectOption(`${evaluatorId}|1.0.0`);
+    await form.getByLabel('Version', { exact: true }).fill('2.0.0');
+    await form.getByLabel('Pass mark', { exact: true }).fill('0.8');
+    await openDisclosure(form, 'Limits · defaults are fine for most suites');
+    // The form asks for whole minutes, so the 30 s limit of the old form is now its 1 minute minimum.
     for (const [label, value] of [
-      ['Suite version', '2.0.0'],
-      ['Suite component ID', 'aura.core.api'],
-      ['Suite component version', '1.0.0'],
-      ['Suite code revision', 'rev-core-1'],
-      ['Suite image digest', componentBinding.imageDigest],
-      ['Suite configuration revision', 'cfg-core-1'],
-      ['Suite case budget', '2'],
-      ['Suite timeout milliseconds', '30000'],
-      ['Suite max concurrency', '1'],
-      ['Suite max attempts', '1'],
-      ['Suite max cases', '2'],
-      ['Suite max input bytes', '0'],
-      ['Suite max output bytes', '0'],
-      ['Suite max tokens', '0'],
-      ['Suite threshold metric', 'quality.pass_rate'],
-      ['Suite threshold value', '0.8'],
-      ['Suite provenance component', 'aura.observatory.evaluation_api'],
-      ['Suite provenance version', '1.0.0'],
-      ['Suite provenance source digest', dataset.provenance.sourceDigest],
+      ['Questions per run', '2'],
+      ['Most questions allowed', '2'],
+      ['Time limit (minutes)', '1'],
+      ['Checks at the same time', '1'],
+      ['Tries per question', '1'],
+      ['Largest question (KB)', '0'],
+      ['Largest answer (KB)', '0'],
+      ['Longest answer (tokens)', '0'],
     ] as const)
-      await workspace.getByLabel(label).fill(value);
-    await expect(workspace.getByText(/At least \(≥\) semantics are fixed/)).toBeVisible();
-    await expect(compose).toBeEnabled();
-    await compose.focus();
+      await form.getByLabel(label, { exact: true }).fill(value);
+    await openDisclosure(form, 'Advanced: which part of Aura, and where it came from');
+    for (const [label, value] of [
+      ['Part of Aura (component ID)', 'aura.core.api'],
+      ['Component version', '1.0.0'],
+      ['Code revision', 'rev-core-1'],
+      ['Image digest', componentBinding.imageDigest],
+      ['Configuration revision', 'cfg-core-1'],
+      ['Created by (component)', 'aura.observatory.evaluation_api'],
+      ['Created by (version)', '1.0.0'],
+      ['Source digest', dataset.provenance.sourceDigest],
+    ] as const)
+      await form.getByLabel(label, { exact: true }).fill(value);
+    await expect(form.getByLabel('Measure key')).toHaveValue('quality.pass_rate');
+    await expect(form.getByText(/must be at least the pass mark/)).toBeVisible();
+    await expect(form.getByRole('status').filter({ hasText: 'Ready to create' })).toBeVisible();
+    const create = form.getByRole('button', { name: 'Create suite' });
+    await create.focus();
     await page.keyboard.press('Enter');
-    await expect
-      .poll(
-        () => fixture.commandRequests.filter((request) => request.path.endsWith('/suites')).length,
-      )
-      .toBe(1);
+    await expect.poll(() => commandsTo(fixture, '/suites')).toBe(1);
     const request = fixture.commandRequests.find((item) => item.path.endsWith('/suites'));
     expect(request?.body).toMatchObject({
       suiteVersion: '2.0.0',
       dataset: { id: datasetId, version: '1.0.0' },
       evaluators: [{ evaluatorId, evaluatorVersion: '1.0.0', kind: 'deterministic' }],
       components: [componentBinding],
-      limits,
+      limits: { ...limits, timeoutMs: 60_000 },
       manualThresholds: { 'quality.pass_rate': 0.8 },
       retentionMode: 'manual_only',
       provenance: {
@@ -1299,33 +1364,29 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
     });
     expect(request?.body['suiteId']).not.toBe(suiteId);
     const createdSuiteId = String(request?.body['suiteId']);
-    await expect(workspace.getByRole('row', { name: new RegExp(createdSuiteId) })).toBeVisible();
-    await expect(
-      workspace.getByRole('heading', { name: 'Selected suite created', exact: true }),
-    ).toBeVisible();
-    await expect(workspace.locator('#created-suite-summary')).toBeFocused();
-    await expect(
-      workspace.getByText(/minimum sample 1, missing evidence inconclusive/),
-    ).toBeVisible();
-    if ((page.viewportSize()?.width ?? 0) <= 640) {
+    await expectPath(page, SETUP_PAGES['Check suites'].path);
+    const created = main(page).getByRole('status').filter({ hasText: 'Suite created:' });
+    await expect(created).toContainText('Suite created: Sample set checks 2.0.0');
+    await expect(created).toContainText('80% or more of answers pass (averaged)');
+    await expect(created).toContainText('1 min per run · 1 at once · 1 try');
+    await openDisclosure(main(page), 'Technical details');
+    await expect(main(page)).toContainText(`${createdSuiteId} 2.0.0`);
+    const runWithIt = created.getByRole('link', { name: 'Run checks with it' });
+    if (isPhoneLayout(page)) {
       await page.setViewportSize({ width: 320, height: 900 });
-      const layout = await page.evaluate(() => {
-        const root = document.documentElement;
-        const summary = document.querySelector<HTMLElement>('#created-suite-summary');
-        const action = document.querySelector<HTMLButtonElement>('.suite-actions button.primary');
-        const summaryRect = summary?.getBoundingClientRect();
-        const actionRect = action?.getBoundingClientRect();
+      const layout = await created.evaluate((summary) => {
+        const rect = summary.getBoundingClientRect();
         return {
-          overflow: root.scrollWidth - root.clientWidth,
-          summaryOverflow: summary ? summary.scrollWidth - summary.clientWidth : 999,
-          summaryHeight: summaryRect?.height ?? 0,
-          actionReachable: Boolean(actionRect && actionRect.width > 0 && actionRect.height > 0),
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          summaryOverflow: summary.scrollWidth - summary.clientWidth,
+          summaryHeight: rect.height,
         };
       });
       expect(layout.overflow).toBeLessThanOrEqual(2);
       expect(layout.summaryOverflow).toBeLessThanOrEqual(2);
       expect(layout.summaryHeight).toBeGreaterThan(0);
-      expect(layout.actionReachable).toBe(true);
+      const actionBox = await runWithIt.boundingBox();
+      expect((actionBox?.width ?? 0) > 0 && (actionBox?.height ?? 0) > 0).toBe(true);
     }
     const storage = await page.evaluate(() => ({
       local: Object.keys(localStorage),
@@ -1335,114 +1396,70 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
     expect(storage.session.join(' ')).not.toMatch(/suite|dataset|evaluation|api/i);
   });
 
-  test('keeps invalid suite metadata disabled, focuses the first invalid control, and avoids compact overflow', async ({
+  test('keeps invalid suite metadata from saving, focuses the first invalid control, and avoids compact overflow', async ({
     page,
   }) => {
     const fixture = await installEvaluationFixture(page);
-    const workspace = await openEvaluationWorkspace(page);
-    await selectWorkspace(page, workspace, 'suites');
-    await expect(workspace.getByRole('button', { name: 'Compose immutable suite' })).toBeDisabled();
-    await workspace.getByRole('button', { name: 'Check suite readiness' }).click();
-    await expect(workspace.getByLabel('Suite dataset version')).toBeFocused();
-    await workspace.getByLabel('Suite dataset version').selectOption(`${datasetId}|1.0.0`);
-    await workspace.getByLabel('Suite evaluator version').selectOption(`${evaluatorId}|1.0.0`);
-    await workspace.getByLabel('Suite version').fill('not-semver');
-    await workspace.getByLabel('Suite image digest').fill('not-a-digest');
-    await workspace.getByLabel('Suite case budget').fill('0');
-    await workspace.getByRole('button', { name: 'Check suite readiness' }).click();
-    await expect(workspace.getByRole('button', { name: 'Compose immutable suite' })).toBeDisabled();
-    await expect(workspace.getByLabel('Suite version')).toBeFocused();
+    await page.goto(`${SETUP_PAGES['Check suites'].path}/new`);
+    await expect(pageHeading(page)).toHaveText('New check suite');
+    const form = main(page).getByRole('form', { name: 'New check suite' });
+    const check = form.getByRole('button', { name: 'Check what is missing' });
+    // Defaults copy the newest suite's part of Aura; only the source digest is left to fill in.
+    await check.click();
+    await expect(form.getByLabel('Source digest', { exact: true })).toBeFocused();
+    await form.getByLabel('Version', { exact: true }).fill('not-semver');
+    await form.getByLabel('Image digest', { exact: true }).fill('not-a-digest');
+    await openDisclosure(form, 'Limits · defaults are fine for most suites');
+    await form.getByLabel('Questions per run', { exact: true }).fill('0');
+    await check.click();
+    await expect(form.getByLabel('Version', { exact: true })).toBeFocused();
     await expect(
-      workspace.getByRole('status').filter({ hasText: /Suite is not ready/ }),
+      form.getByRole('alert').filter({ hasText: /things to fix before you can create this suite/ }),
     ).toBeVisible();
+    await form.getByRole('button', { name: 'Create suite' }).click();
+    await expect(form.getByLabel('Version', { exact: true })).toBeFocused();
     await page.setViewportSize({ width: 320, height: 900 });
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      ),
-    ).toBeLessThanOrEqual(2);
-    const suiteFormBounds = await workspace.locator('.suite-form').evaluate((element) => {
+    expect(await overflowWidth(page)).toBeLessThanOrEqual(2);
+    const suiteFormBounds = await form.evaluate((element) => {
       const rect = element.getBoundingClientRect();
       return { left: rect.left, right: rect.right, width: rect.width };
     });
     expect(suiteFormBounds.left).toBeGreaterThanOrEqual(0);
     expect(suiteFormBounds.right).toBeLessThanOrEqual(320);
     expect(suiteFormBounds.width).toBeGreaterThan(0);
-    expect(
-      await workspace.getByRole('button', { name: 'Check suite readiness' }).evaluate((element) => {
-        const rect = element.getBoundingClientRect();
-        return {
-          width: rect.width,
-          height: rect.height,
-          reachable: rect.width > 0 && rect.height > 0,
-        };
-      }),
-    ).toMatchObject({ reachable: true });
-    expect(
-      fixture.commandRequests.filter((request) => request.path.endsWith('/suites')),
-    ).toHaveLength(0);
+    const checkBox = await check.boundingBox();
+    expect((checkBox?.width ?? 0) > 0 && (checkBox?.height ?? 0) > 0).toBe(true);
+    expect(commandsTo(fixture, '/suites')).toBe(0);
   });
 
   test('cancels a running job with exact confirmation and stable idempotency', async ({ page }) => {
     const fixture = await installEvaluationFixture(page);
-    const workspace = await openEvaluationWorkspace(page);
-    await workspace.getByRole('button', { name: 'Inspect cases' }).click();
-    await expect(workspace.getByRole('row', { name: new RegExp(caseId) })).toBeVisible();
-    await selectWorkspace(page, workspace, 'suites');
-    await selectVersion(workspace);
-    await selectWorkspace(page, workspace, 'evaluators');
-    await selectVersion(workspace);
-    await selectWorkspace(page, workspace, 'jobs');
-    for (const [label, value] of [
-      ['Evaluation model ID', modelBinding.modelId],
-      ['Evaluation model version', modelBinding.modelVersion],
-      ['Evaluation model digest', modelBinding.modelDigest],
-      ['Evaluation deployment revision', 'deploy-fixture-1'],
-      ['Evaluation reproducibility seed', '7'],
-      ['Evaluation fixture revision', 'fixture-1'],
-      ['Evaluation prompt revision', 'prompt-1'],
-      ['Evaluation policy revision', 'policy-1'],
-    ] as const)
-      await workspace.getByLabel(label).fill(value);
-    await workspace.getByRole('button', { name: 'Bind selected metadata' }).click();
-    await workspace.getByRole('button', { name: 'Submit evaluation' }).click();
-    await expect(workspace.getByRole('button', { name: 'Cancel' })).toBeVisible();
-    const cancelJob = workspace.getByRole('button', { name: 'Cancel', exact: true });
+    const dialog = await prepareRunChecks(page);
+    await dialog.getByRole('button', { name: 'Start checks' }).click();
+    await expect(dialog).toBeHidden();
+    await openEvaluationSetup(page, 'Check jobs');
+    const jobRow = evaluationRows(page, 'Check jobs').first();
+    await expect(jobRow).toContainText('Running');
+    const cancelJob = jobRow.getByRole('button', { name: 'Cancel', exact: true });
     await cancelJob.click();
-    const cancelDialog = workspace.getByRole('dialog');
-    await expect(cancelDialog).toContainText('Cancel evaluation job');
-    await expect(cancelDialog).toContainText(jobId);
-    await expect(cancelDialog).toContainText('Exactly this queued or running evaluation job');
-    await expect(cancelDialog).toContainText('The job will stop and be recorded as cancelled');
-    await expect
-      .poll(
-        () =>
-          fixture.commandRequests.filter((request) =>
-            request.path.endsWith(`/jobs/${jobId}/cancel`),
-          ).length,
-      )
-      .toBe(0);
+    const cancelDialog = page.getByRole('alertdialog', { name: 'Stop checks on “Sample set checks”?' });
+    await expect(cancelDialog).toContainText('Sample set checks · check job started');
+    await expect(cancelDialog).toContainText('Only this job');
+    await expect(cancelDialog).toContainText('It stops and shows as cancelled. Results so far are kept.');
+    await expect.poll(() => commandsTo(fixture, `/jobs/${jobId}/cancel`)).toBe(0);
     await page.keyboard.press('Escape');
     await expect(cancelDialog).toBeHidden();
     await expect(cancelJob).toBeFocused();
     await cancelJob.click();
-    await cancelDialog.getByRole('button', { name: 'Confirm action', exact: true }).click();
-    await expect
-      .poll(
-        () =>
-          fixture.commandRequests.filter((request) =>
-            request.path.endsWith(`/jobs/${jobId}/cancel`),
-          ).length,
-      )
-      .toBe(1);
+    await cancelDialog.getByRole('button', { name: 'Stop checks', exact: true }).click();
+    await expect.poll(() => commandsTo(fixture, `/jobs/${jobId}/cancel`)).toBe(1);
     const cancellation = fixture.commandRequests.find((request) =>
       request.path.endsWith(`/jobs/${jobId}/cancel`),
     );
     expect(cancellation?.headers['x-observatory-confirmation']).toBe('cancel-job');
     expect(cancellation?.body).toEqual({ action: 'cancel', reason: 'OWNER_REQUESTED' });
-    await expect(
-      workspace.getByRole('row', { name: new RegExp(`${jobId}.*cancelled`, 'i') }),
-    ).toBeVisible();
+    await expect(cancelDialog).toBeHidden();
+    await expect(jobRow).toContainText('Cancelled');
   });
 
   test('keeps a rejected evaluation command recoverable inside its confirmation dialog', async ({
@@ -1452,84 +1469,40 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
       rejectQualification: true,
       deferQualification: true,
     });
-    const workspace = await openEvaluationWorkspace(page);
-    await workspace.getByRole('button', { name: 'Inspect cases' }).click();
-    await expect(workspace.getByRole('row', { name: new RegExp(caseId) })).toBeVisible();
-    await selectWorkspace(page, workspace, 'suites');
-    await selectVersion(workspace);
-    await selectWorkspace(page, workspace, 'evaluators');
-    await selectVersion(workspace);
-    await selectWorkspace(page, workspace, 'qualification');
-    await workspace.getByLabel('Qualification calibration selection').selectOption(calibrationId);
-    await workspace
-      .getByLabel('Qualification prompt artifact selection')
-      .selectOption('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac');
-    await workspace
-      .getByLabel('Qualification rubric artifact selection')
-      .selectOption('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad');
-    await workspace.getByLabel('Qualification authorization record ID').fill(authRecordId);
-    await workspace.getByLabel('Calibration result ID').fill(resultId);
-    await workspace.getByLabel('Judge definition ID').fill(judgeDefinitionId);
-    await workspace.getByLabel('Judge definition version').fill('1.0.0');
-    await workspace.getByLabel('Local model ID').fill(modelBinding.modelId);
-    await workspace.getByLabel('Local model version').fill(modelBinding.modelVersion);
-    await workspace.getByLabel('Local model digest').fill(modelBinding.modelDigest);
-
-    const qualify = workspace.getByRole('button', { name: 'Qualify local judge' });
+    await page.goto(SETUP_PAGES['Judge qualification'].path);
+    await expect(pageHeading(page)).toHaveText('Judge qualification');
+    const qualify = await fillQualification(page);
     await qualify.click();
-    const dialog = workspace.getByRole('dialog');
-    await expect(dialog).toContainText('Qualify local judge');
+    const dialog = page.getByRole('alertdialog', { name: 'Trust this AI judge?' });
+    await expect(dialog).toContainText(`Pass rate judge · ${calibrationId}`);
+    await expect(dialog).toContainText('Quality scores from this judge');
     await expect(dialog).toContainText(
-      `Dataset ${datasetId}@1.0.0; suite ${suiteId}@1.0.0; evaluator ${evaluatorId}@1.0.0`,
+      'Its scores start counting on Quality for the exact setup picked in this form.',
     );
-    await expect(dialog).toContainText(
-      'This enables calibrated judge scores for the exact persisted metadata selected in this form.',
-    );
-    await expect
-      .poll(
-        () =>
-          fixture.commandRequests.filter((request) => request.path.endsWith('/qualifications'))
-            .length,
-      )
-      .toBe(0);
+    await expect.poll(() => commandsTo(fixture, '/qualifications')).toBe(0);
 
-    const confirm = dialog.getByRole('button', { name: 'Confirm action', exact: true });
+    const confirm = dialog.getByRole('button', { name: 'Qualify judge', exact: true });
     await confirm.click();
-    await expect
-      .poll(
-        () =>
-          fixture.commandRequests.filter((request) => request.path.endsWith('/qualifications'))
-            .length,
-      )
-      .toBe(1);
-    await confirm.click({ force: true });
-    await expect
-      .poll(
-        () =>
-          fixture.commandRequests.filter((request) => request.path.endsWith('/qualifications'))
-            .length,
-      )
-      .toBe(1);
+    await expect.poll(() => commandsTo(fixture, '/qualifications')).toBe(1);
+    await expect(dialog.getByRole('button', { name: 'Working…' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Working…' }).click({ force: true });
+    await expect.poll(() => commandsTo(fixture, '/qualifications')).toBe(1);
 
     fixture.releaseQualification();
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('alert')).toHaveText(
-      'The action could not be completed. Your draft is preserved; retry when the service is available.',
+    await expect(dialog.getByRole('alert')).toContainText("Couldn't qualify the judge");
+    await expect(dialog.getByRole('alert')).toContainText(
+      "The calibration may no longer be trusted, or the check service didn't answer. Pick another calibration or try again.",
     );
     await expect(dialog).not.toContainText(/raw provider diagnostic|evaluation_command_rejected/i);
-    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
-    await expect(confirm).toBeEnabled();
-    await confirm.focus();
-    await expect(confirm).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Keep it', exact: true })).toBeEnabled();
+    const retry = dialog.getByRole('button', { name: 'Try again', exact: true });
+    await expect(retry).toBeEnabled();
+    await retry.focus();
+    await expect(retry).toBeFocused();
 
-    await confirm.click();
-    await expect
-      .poll(
-        () =>
-          fixture.commandRequests.filter((request) => request.path.endsWith('/qualifications'))
-            .length,
-      )
-      .toBe(2);
+    await retry.click();
+    await expect.poll(() => commandsTo(fixture, '/qualifications')).toBe(2);
     await expect(dialog).toBeHidden();
     await expect(qualify).toBeFocused();
   });
@@ -1538,91 +1511,68 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
     page,
   }) => {
     const fixture = await installEvaluationFixture(page);
-    const workspace = await openEvaluationWorkspace(page);
-    await workspace.getByRole('button', { name: 'Inspect cases' }).click();
-    await expect(workspace.getByRole('row', { name: new RegExp(caseId) })).toBeVisible();
-    await selectWorkspace(page, workspace, 'suites');
-    await selectVersion(workspace);
-    await selectWorkspace(page, workspace, 'evaluators');
-    await selectVersion(workspace);
-    await selectWorkspace(page, workspace, 'results');
-    await workspace.getByRole('button', { name: new RegExp(resultId) }).click();
-    await expect(
-      workspace.getByRole('heading', { name: 'Scores for selected result' }),
-    ).toBeVisible();
-    await selectWorkspace(page, workspace, 'reviews');
-    await expect(workspace.getByRole('button', { name: 'Record review' })).toBeVisible();
-    await workspace.getByLabel('Review score selection').selectOption(scoreId);
-    await workspace.getByLabel('Review calibration selection').selectOption(calibrationId);
-    await workspace.getByRole('spinbutton', { name: 'Review score' }).fill('1');
-    await workspace.getByLabel('Review authorization record ID').fill(authRecordId);
-    await workspace.getByRole('button', { name: 'Record review' }).click();
-    await expect
-      .poll(
-        () => fixture.commandRequests.filter((request) => request.path.endsWith('/reviews')).length,
-      )
-      .toBe(1);
-    await selectWorkspace(page, workspace, 'qualification');
-    await workspace.getByLabel('Qualification calibration selection').selectOption(calibrationId);
-    await workspace
-      .getByLabel('Qualification prompt artifact selection')
-      .selectOption('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac');
-    await workspace
-      .getByLabel('Qualification rubric artifact selection')
-      .selectOption('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad');
-    await workspace.getByLabel('Qualification authorization record ID').fill(authRecordId);
-    await workspace.getByLabel('Calibration result ID').fill(resultId);
-    await workspace.getByLabel('Judge definition ID').fill(judgeDefinitionId);
-    await workspace.getByLabel('Judge definition version').fill('1.0.0');
-    await workspace.getByLabel('Local model ID').fill(modelBinding.modelId);
-    await workspace.getByLabel('Local model version').fill(modelBinding.modelVersion);
-    await workspace.getByLabel('Local model digest').fill(modelBinding.modelDigest);
-    await workspace.getByRole('button', { name: 'Qualify local judge' }).click();
-    const qualificationDialog = workspace.getByRole('dialog');
-    await expect(qualificationDialog).toContainText('Qualify local judge');
-    await expect(qualificationDialog).toContainText('Target:');
+    await page.goto(SETUP_PAGES['Human reviews'].path);
+    await expect(pageHeading(page)).toHaveText('Human reviews');
+    const reviewForm = main(page).getByRole('form', { name: 'Record a human review' });
+    await reviewForm.getByLabel('Check run').selectOption(resultId);
+    const scorePick = reviewForm.getByLabel('Score to review');
+    await expect(scorePick).toBeEnabled();
+    await scorePick.selectOption(scoreId);
+    await reviewForm.getByLabel('Calibration set').selectOption(calibrationId);
+    await reviewForm.getByLabel('Your score (0 to 1)').fill('1');
+    await reviewForm.getByLabel('Owner approval ID').fill(authRecordId);
+    const record = reviewForm.getByRole('button', { name: 'Record review' });
+    await expect(record).not.toHaveAttribute('aria-disabled', 'true');
+    await record.click();
+    await expect.poll(() => commandsTo(fixture, '/reviews')).toBe(1);
+    expect(fixture.commandRequests.find((request) => request.path.endsWith('/reviews'))?.body).toMatchObject({
+      calibration: { calibrationId, calibrationVersion: '1.0.0' },
+      caseId,
+      resultId,
+      scoreId,
+      reviewScore: 1,
+      authorizationRecordId: authRecordId,
+    });
+    await expect(toast(page, 'Review recorded.')).toBeVisible();
+
+    await openEvaluationSetup(page, 'Judge qualification');
+    const qualify = await fillQualification(page);
+    await qualify.click();
+    const qualificationDialog = page.getByRole('alertdialog', { name: 'Trust this AI judge?' });
+    await expect(qualificationDialog).toContainText(`Pass rate judge · ${calibrationId}`);
     await expect(qualificationDialog).toContainText(
-      `Dataset ${datasetId}@1.0.0; suite ${suiteId}@1.0.0; evaluator ${evaluatorId}@1.0.0`,
+      'Its scores start counting on Quality for the exact setup picked in this form.',
     );
-    await expect(qualificationDialog).toContainText(
-      'This enables calibrated judge scores for the exact persisted metadata selected in this form.',
-    );
-    await expect
-      .poll(
-        () =>
-          fixture.commandRequests.filter((request) => request.path.endsWith('/qualifications'))
-            .length,
-      )
-      .toBe(0);
-    await qualificationDialog.getByRole('button', { name: 'Confirm action', exact: true }).click();
-    await expect
-      .poll(
-        () =>
-          fixture.commandRequests.filter((request) => request.path.endsWith('/qualifications'))
-            .length,
-      )
-      .toBe(1);
-    const revoke = workspace.getByRole('button', { name: 'Revoke' });
+    await expect.poll(() => commandsTo(fixture, '/qualifications')).toBe(0);
+    await qualificationDialog.getByRole('button', { name: 'Qualify judge', exact: true }).click();
+    await expect.poll(() => commandsTo(fixture, '/qualifications')).toBe(1);
+    expect(fixture.commandRequests.find((request) => request.path.endsWith('/qualifications'))?.body).toMatchObject({
+      dataset: { id: datasetId, version: '1.0.0' },
+      suite: { id: suiteId, version: '1.0.0' },
+      evaluator: { evaluatorId, evaluatorVersion: '1.0.0' },
+      calibration: { calibrationId, calibrationVersion: '1.0.0' },
+      prompt: { artifactId: promptArtifactId },
+      rubric: { artifactId: rubricArtifactId },
+      calibrationResultId: resultId,
+      authorizationRecordId: authRecordId,
+    });
+    await expect(qualificationDialog).toBeHidden();
+    const history = main(page).getByRole('list', { name: 'Qualification history' });
+    await expect(history).toContainText('Trusted');
+    const revoke = history.getByRole('button', { name: 'Revoke', exact: true });
     await revoke.click();
-    const revokeDialog = workspace.getByRole('dialog');
-    await expect(revokeDialog).toContainText('Revoke judge qualification');
-    await expect(revokeDialog).toContainText('The selected qualification record');
-    await expect
-      .poll(
-        () => fixture.commandRequests.filter((request) => request.path.endsWith('/revoke')).length,
-      )
-      .toBe(0);
-    await revokeDialog.getByRole('button', { name: 'Confirm action', exact: true }).click();
-    await expect
-      .poll(
-        () => fixture.commandRequests.filter((request) => request.path.endsWith('/revoke')).length,
-      )
-      .toBe(1);
+    const revokeDialog = page.getByRole('alertdialog', { name: 'Stop trusting this judge?' });
+    await expect(revokeDialog).toContainText('This qualification only');
+    await expect(revokeDialog).toContainText('Its scores become advice only and stop counting on Quality.');
+    await expect.poll(() => commandsTo(fixture, '/revoke')).toBe(0);
+    await revokeDialog.getByRole('button', { name: 'Revoke', exact: true }).click();
+    await expect.poll(() => commandsTo(fixture, '/revoke')).toBe(1);
     expect(
       fixture.commandRequests.find((request) => request.path.endsWith('/revoke'))?.headers[
         'x-observatory-confirmation'
       ],
     ).toBe('revoke-qualification');
+    await expect(history).toContainText('Revoked');
     expect(await page.locator('body').textContent()).not.toMatch(
       /prompt content|rubric content|secret|credential/i,
     );
@@ -1631,42 +1581,46 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
   test('loads the next cursor page and exercises every deletion scope with duplicate-safe commands', async ({
     page,
   }) => {
-    const fixture = await installEvaluationFixture(page);
-    const workspace = await openEvaluationWorkspace(page);
-    await expect(workspace.getByRole('button', { name: 'Load more' })).toBeVisible();
-    await workspace.getByRole('button', { name: 'Load more' }).click();
-    await expect(
-      workspace.getByRole('row', { name: /aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf/ }),
-    ).toBeVisible();
-    await workspace.getByRole('button', { name: 'Delete' }).first().click();
-    await workspace
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Confirm action', exact: true })
-      .click();
-    await selectWorkspace(page, workspace, 'retention');
-    await expect(workspace.locator('.progress')).toContainText(/Deletion .*succeeded/i);
-    await selectWorkspace(page, workspace, 'suites');
-    await workspace.getByRole('button', { name: 'Delete' }).first().click();
-    await workspace
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Confirm action', exact: true })
-      .click();
-    await selectWorkspace(page, workspace, 'retention');
-    await expect(workspace.locator('.progress')).toContainText(/Deletion .*succeeded/i);
-    await selectWorkspace(page, workspace, 'jobs');
-    await workspace.getByRole('button', { name: 'Delete' }).first().click();
-    await workspace
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Confirm action', exact: true })
-      .click();
-    await selectWorkspace(page, workspace, 'retention');
-    await expect(workspace.locator('.progress')).toContainText(/Deletion .*succeeded/i);
-    await selectWorkspace(page, workspace, 'retention');
-    await workspace.getByRole('button', { name: 'Purge all evaluation data' }).click();
-    await workspace
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Confirm action', exact: true })
-      .click();
+    // A finished job: only waiting or running jobs offer Cancel instead of Delete.
+    const fixture = await installEvaluationFixture(page, { jobStatus: 'succeeded' });
+    await page.goto(SETUP_PAGES['Test question sets'].path);
+    await expect(pageHeading(page)).toHaveText('Test question sets');
+    await expect(evaluationRows(page, 'Test question sets')).toHaveCount(1);
+    await main(page).getByRole('button', { name: 'Load more' }).click();
+    await expect(evaluationRows(page, 'Test question sets')).toHaveCount(2);
+    await openDisclosure(main(page), 'Advanced');
+    await expect(main(page)).toContainText('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf');
+
+    const deleteSet = main(page).getByRole('button', { name: 'Delete Sample set version 1.0.0' }).first();
+    await deleteSet.click();
+    await page.getByRole('alertdialog', { name: 'Delete “Sample set”?' }).getByRole('button', { name: 'Delete set', exact: true }).click();
+    await expect.poll(() => fixture.deletionRequests.length).toBe(1);
+    // Delete turns back on once the deletion finished (only one cleanup runs at a time).
+    await expect(deleteSet).toBeEnabled({ timeout: 10_000 });
+
+    await openEvaluationSetup(page, 'Check suites');
+    const deleteSuite = main(page).getByRole('button', { name: 'Delete Sample set checks version 1.0.0' });
+    await deleteSuite.click();
+    await page.getByRole('alertdialog', { name: 'Delete this check suite?' }).getByRole('button', { name: 'Delete suite', exact: true }).click();
+    await expect.poll(() => fixture.deletionRequests.length).toBe(2);
+    await expect(deleteSuite).toBeEnabled({ timeout: 10_000 });
+
+    await openEvaluationSetup(page, 'Check jobs');
+    const deleteJob = evaluationRows(page, 'Check jobs').first().getByRole('button', { name: /^Delete check job / });
+    await deleteJob.click();
+    await page.getByRole('alertdialog', { name: 'Delete this check job?' }).getByRole('button', { name: 'Delete job', exact: true }).click();
+    await expect.poll(() => fixture.deletionRequests.length).toBe(3);
+    await expect(deleteJob).toBeEnabled({ timeout: 10_000 });
+
+    await openDestination(page, 'Storage and cleanup');
+    const card = main(page).getByRole('region', { name: 'Quality check data' });
+    await expect(card.getByText('Check data cleaned up', { exact: true })).toBeVisible();
+    await card.getByRole('button', { name: 'Delete all check data', exact: true }).click();
+    const purgeDialog = page.getByRole('alertdialog', { name: 'Delete all check data?' });
+    const purge = purgeDialog.getByRole('button', { name: 'Delete all', exact: true });
+    await expect(purge).toBeDisabled();
+    await purgeDialog.getByLabel('Type delete all check data to confirm').fill('delete all check data');
+    await purge.click();
     await expect.poll(() => fixture.deletionRequests.length).toBe(4);
     expect(fixture.deletionRequests.map((request) => request.body['kind'])).toEqual([
       'dataset',
@@ -1674,6 +1628,9 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
       'job',
       'purge_all',
     ]);
+    expect(fixture.deletionRequests[0]?.body['datasetId']).toBe(datasetId);
+    expect(fixture.deletionRequests[1]?.body['suiteId']).toBe(suiteId);
+    expect(fixture.deletionRequests[2]?.body['jobId']).toBe(jobId);
     expect(
       new Set(fixture.deletionRequests.map((request) => request.headers['idempotency-key'])).size,
     ).toBe(4);
@@ -1683,26 +1640,25 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
           request.headers['x-observatory-confirmation'] === 'DELETE_EVALUATION_ARTIFACTS',
       ),
     ).toBe(true);
+    await expect(card.getByText('Check data cleaned up', { exact: true })).toBeVisible({ timeout: 10_000 });
   });
 
   test('recovers from an initial signed-out session without exposing evaluation routes', async ({
     page,
   }) => {
     const fixture = await installEvaluationFixture(page, { anonymous: true });
-    await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Sign in to Observatory' })).toBeVisible();
+    await page.goto('/quality');
+    await expect(page.getByRole('heading', { name: 'Sign in to the Observatory' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in as owner' })).toHaveAttribute(
       'href',
       /auth\/login/,
     );
+    await expect(page.getByRole('navigation', { name: 'Observatory sections' })).toHaveCount(0);
+    expect(fixture.evaluationGetRequests).toEqual([]);
     fixture.restoreSession();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Operational metadata' })).toBeVisible();
-    if ((page.viewportSize()?.width ?? 1280) <= 832)
-      await expect(
-        page.getByRole('button', { name: 'Open Observatory navigation', exact: true }),
-      ).toBeVisible();
-    else await expect(page.getByRole('button', { name: 'Evaluations', exact: true })).toBeVisible();
+    await expect(pageHeading(page)).toHaveText('Quality');
+    await expect(sectionTab(page, 'Quality')).toHaveAttribute('aria-current', 'page');
   });
 
   test('reconnects evaluation SSE with Last-Event-ID and renders disconnected recovery', async ({
@@ -1711,14 +1667,15 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
     const nativeSse = await startNativeEvaluationSseFixture();
     try {
       const fixture = await installEvaluationFixture(page, { evaluationEventsUrl: nativeSse.url });
-      const workspace = await openEvaluationWorkspace(page);
+      await page.goto(SETUP_PAGES['Test question sets'].path);
+      await expect(evaluationRows(page, 'Test question sets').first()).toBeVisible();
       nativeSse.releaseInitialEvent();
       await expect
         .poll(() => nativeSse.lastEventIds, { timeout: 10000 })
         .toContain(evaluationCatchupEventId);
       await expect.poll(() => nativeSse.isCatchupAccepted(), { timeout: 10000 }).toBe(true);
       expect(fixture.getEvaluationEventConnections()).toBeGreaterThan(1);
-      await expect(workspace.getByRole('row', { name: new RegExp(datasetId) })).toBeVisible();
+      await expect(evaluationRows(page, 'Test question sets').first()).toBeVisible();
     } finally {
       await nativeSse.close();
     }
@@ -1726,35 +1683,31 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
 
   test('maps provider-unavailable job admission to bounded recovery copy', async ({ page }) => {
     const fixture = await installEvaluationFixture(page, { providerUnavailable: true });
-    const workspace = await openEvaluationWorkspace(page);
-    await prepareAuthoritativeJob(page, workspace);
-    await workspace.getByRole('button', { name: 'Submit evaluation' }).click();
-    await expect(workspace.locator('.live-banner')).toContainText(
-      'local judge provider is unavailable',
-    );
-    expect(fixture.commandRequests.filter((request) => request.path.endsWith('/jobs')).length).toBe(
-      1,
-    );
+    const dialog = await prepareRunChecks(page);
+    await dialog.getByRole('button', { name: 'Start checks' }).click();
+    await expect(dialog.getByRole('alert')).toContainText("Couldn't start the checks");
+    await expect(dialog.getByRole('alert')).toContainText("Aura's check service didn't answer. Your choices are kept.");
+    await expect(main(page).getByText("The AI judge isn't running", { exact: true })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(/provider_unavailable|local judge provider unavailable/);
+    expect(commandsTo(fixture, '/jobs')).toBe(1);
   });
 
   test('prevents duplicate job admission while the first request is uncertain', async ({
     page,
   }) => {
     const fixture = await installEvaluationFixture(page, { deferJobSubmit: true });
-    const workspace = await openEvaluationWorkspace(page);
-    await prepareAuthoritativeJob(page, workspace);
-    const submit = workspace.getByRole('button', { name: 'Submit evaluation' });
-    await expect(submit).toBeEnabled();
-    await submit.click();
-    await expect
-      .poll(
-        () => fixture.commandRequests.filter((request) => request.path.endsWith('/jobs')).length,
-      )
-      .toBe(1);
+    const dialog = await prepareRunChecks(page);
+    await dialog.getByRole('button', { name: 'Start checks' }).click();
+    await expect.poll(() => commandsTo(fixture, '/jobs')).toBe(1);
+    const starting = dialog.getByRole('button', { name: 'Starting…' });
+    await expect(starting).toBeDisabled();
+    await starting.click({ force: true });
+    await expect.poll(() => commandsTo(fixture, '/jobs')).toBe(1);
     fixture.releaseJobSubmit();
-    await expect(
-      workspace.getByRole('row', { name: new RegExp(`${jobId}.*running`, 'i') }),
-    ).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await openEvaluationSetup(page, 'Check jobs');
+    await expect(evaluationRows(page, 'Check jobs').first()).toContainText('Running');
+    expect(commandsTo(fixture, '/jobs')).toBe(1);
   });
 
   test('retains a submitted job while live list reconciliation catches up', async ({ page }) => {
@@ -1767,15 +1720,18 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
         evaluationEventsUrl: events.url,
         jobAbsentRequests: 4,
       });
-      const workspace = await openEvaluationWorkspace(page);
-      await prepareAuthoritativeJob(page, workspace);
+      const dialog = await prepareRunChecks(page);
       await expect.poll(() => fixture.getEvaluationEventConnections(), { timeout: 5_000 }).toBeGreaterThan(0);
-      await workspace.getByRole('button', { name: 'Submit evaluation' }).click();
-      const row = workspace.getByRole('row', { name: new RegExp(jobId) });
+      await dialog.getByRole('button', { name: 'Start checks' }).click();
+      await expect(dialog).toBeHidden();
+      await openEvaluationSetup(page, 'Check jobs');
+      const row = evaluationRows(page, 'Check jobs').first();
       await expect(row).toBeVisible();
+      await openDisclosure(main(page), 'Advanced');
+      await expect(main(page)).toContainText(jobId);
       fixture.completeJob();
       events.release();
-      await expect(row).toContainText(/succeeded/i, { timeout: 8_000 });
+      await expect(row).toContainText('Done', { timeout: 8_000 });
     } finally {
       await events.close();
     }
@@ -1783,16 +1739,16 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
 
   test('clears deferred evaluation responses after sign-out', async ({ page }) => {
     const fixture = await installEvaluationFixture(page, { deferResult: true });
-    const workspace = await openEvaluationWorkspace(page);
-    await selectWorkspace(page, workspace, 'results');
-    await workspace.getByRole('button', { name: new RegExp(resultId) }).click();
-    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-    await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect(
-      page.getByRole('heading', { name: 'You are signed out of Observatory' }),
-    ).toBeVisible();
+    await page.goto('/quality/history');
+    await expect(pageHeading(page)).toHaveText('Check history');
+    await main(page).getByRole('link', { name: /1 score/ }).first().click();
+    await expectPath(page, `/quality/runs/${resultId}`);
+    await signOut(page);
     fixture.releaseResult();
-    await expect(page.locator('body')).not.toContainText('Scores for selected result');
+    // Absence only counts once the held response has actually reached the page.
+    await expect.poll(() => fixture.resultDelivered()).toBe(true);
+    await expect(page.getByRole('heading', { name: "You're signed out of the Observatory" })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('How this run was made');
   });
 
   test('cancels the remainder of a queued live refresh batch on sign-out', async ({ page }) => {
@@ -1806,7 +1762,8 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
         delayAllSuiteRequestsMs: 1000,
         evaluationEventsUrl: events.url,
       });
-      await openEvaluationWorkspace(page);
+      await page.goto(SETUP_PAGES['Check suites'].path);
+      await expect(evaluationRows(page, 'Check suites').first()).toBeVisible();
       const initialSuiteGets = fixture.evaluationGetRequests.filter((path) => path.endsWith('/suites')).length;
       const initialEvaluatorGets = fixture.evaluationGetRequests.filter((path) => path.endsWith('/evaluators')).length;
       events.release();
@@ -1816,8 +1773,7 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
           { timeout: 5_000 },
         )
         .toBeGreaterThan(initialSuiteGets);
-      await page.getByRole('button', { name: 'Sign out' }).click();
-      await expect(page.getByRole('heading', { name: 'You are signed out of Observatory' })).toBeVisible();
+      await signOut(page);
       const requestCountAfterClear = fixture.evaluationGetRequests.length;
       await expect
         .poll(
@@ -1828,7 +1784,7 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
       expect(fixture.evaluationGetRequests.filter((path) => path.endsWith('/evaluators')).length).toBeGreaterThanOrEqual(
         initialEvaluatorGets,
       );
-      expect(await page.locator('body').textContent()).not.toContain('Controlled evaluation metadata');
+      expect(await page.locator('body').textContent()).not.toContain('Sample set checks');
     } finally {
       await events.close();
     }
@@ -1836,45 +1792,52 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
 
   test('shows sanitized failed-job recovery without exposing causes', async ({ page }) => {
     await installEvaluationFixture(page, { jobStatus: 'failed' });
-    const workspace = await openEvaluationWorkspace(page);
-    await selectWorkspace(page, workspace, 'jobs');
-    await expect(workspace.getByText('Cause: Runner failed')).toBeVisible();
-    await expect(workspace.getByRole('button', { name: 'Inspect' })).toBeVisible();
-    await workspace.getByRole('button', { name: 'Prepare new evaluation' }).click();
-    await expect(workspace.getByText(/Prepared a new evaluation from job/i)).toBeVisible();
+    await page.goto(SETUP_PAGES['Check jobs'].path);
+    const row = evaluationRows(page, 'Check jobs').first();
+    await expect(row).toContainText('Failed');
+    await expect(row).toContainText('The check runner stopped with an error.');
+    const whatHappened = row.getByRole('button', { name: 'What happened' });
+    await whatHappened.click();
+    await expect(whatHappened).toHaveAttribute('aria-expanded', 'true');
+    await expect(row.getByRole('heading', { name: 'Why “Sample set checks” failed' })).toBeVisible();
+    await row.getByRole('button', { name: 'Run again' }).click();
+    await expectPath(page, '/quality');
+    const dialog = page.getByRole('dialog', { name: 'Run checks now' });
+    await expect(dialog).toContainText('Filled in from the run you chose.');
+    await expect(dialog.getByLabel('Model', { exact: true })).toHaveValue(modelBinding.modelId);
+    await expect(dialog.getByRole('button', { name: 'Start checks' })).toBeEnabled();
     expect(await page.locator('body').textContent()).not.toMatch(
       /stack trace|secret|credential|prompt content/i,
     );
   });
 
   test('keeps storage 503 generic instead of labeling it a judge outage', async ({ page }) => {
-    await installEvaluationFixture(page, { providerUnavailable: false });
-    const workspace = await openEvaluationWorkspace(page);
-    await expect(
-      workspace.getByRole('heading', { name: 'Datasets and cases', exact: true }),
-    ).toBeVisible();
-    expect(await workspace.locator('.live-banner').textContent()).not.toMatch(
-      /local judge provider/i,
-    );
+    const fixture = await installEvaluationFixture(page, { providerUnavailable: false });
+    await page.goto('/quality');
+    await expect(pageHeading(page)).toHaveText('Quality');
+    await expect.poll(() => fixture.evaluationGetRequests.some((path) => path.endsWith('/datasets'))).toBe(true);
+    await expect(main(page).getByRole('heading', { name: 'Latest checks' })).toBeVisible();
+    await expect(main(page)).not.toContainText("The AI judge isn't running");
   });
 
   test('distinguishes rejected scope recovery from a fulfilled partial snapshot', async ({
     page,
   }) => {
     const fixture = await installEvaluationFixture(page, { rejectDatasets: true });
-    await page.goto('/');
-    await openTopLevelDestination(page, 'Evaluations');
-    const workspace = page.locator('observatory-evaluation-workspace');
-    await expect(workspace.locator('.live-banner')).toContainText(/rejected/i);
-    await expect(workspace.getByRole('button', { name: 'Retry datasets' })).toBeVisible();
-    await expect(workspace.locator('.live-banner')).not.toContainText(/partial snapshot/i);
+    await page.goto('/quality');
+    await expect(pageHeading(page)).toHaveText('Quality');
+    const banner = main(page).getByRole('alert').filter({ hasText: "Test question sets couldn't be loaded" });
+    await expect(banner).toContainText('The Observatory refused this part of the request.');
+    await expect(main(page)).not.toContainText(/Some check data is unavailable/);
+    const retry = banner.getByRole('button', { name: 'Retry test question sets' });
+    await expect(retry).toBeVisible();
     const initialDatasetGets = fixture.evaluationGetRequests.filter((path) =>
       path.endsWith('/datasets'),
     ).length;
     const initialSuiteGets = fixture.evaluationGetRequests.filter((path) =>
       path.endsWith('/suites'),
     ).length;
-    await workspace.getByRole('button', { name: 'Retry datasets' }).click();
+    await retry.click();
     await expect
       .poll(() => fixture.evaluationGetRequests.filter((path) => path.endsWith('/datasets')).length)
       .toBe(initialDatasetGets + 1);

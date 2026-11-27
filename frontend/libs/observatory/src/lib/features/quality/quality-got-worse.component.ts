@@ -40,8 +40,9 @@ function phoneQuery(): MediaQueryList | null {
                   <span class="name">{{ row.title }}</span>
                   <span class="meta">{{ row.meta }}</span>
                 </span>
-                <span class="change num" [attr.aria-label]="'from ' + row.before + ' to ' + row.after">
-                  {{ row.before }} → {{ row.after }}
+                <span class="change num">
+                  <span aria-hidden="true">{{ row.before }} → {{ row.after }}</span>
+                  <span class="sr-only">from {{ row.before }} to {{ row.after }}</span>
                 </span>
               </button>
               @if (isPhone() && row.regressionId === selectedId) {

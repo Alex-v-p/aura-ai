@@ -99,7 +99,7 @@ type Load = 'loading' | 'ready' | 'error' | 'not-found';
           <h2 id="result-scores-title">Scores</h2>
           @switch (scoresState()) {
             @case ('loading') {
-              <div aria-busy="true" aria-label="Loading scores"><aura-skeleton variant="row" [count]="6" /></div>
+              <div role="status" aria-busy="true" aria-label="Loading scores"><aura-skeleton variant="row" [count]="6" /></div>
             }
             @case ('error') {
               <aura-error-state compact [headingLevel]="3" title="Couldn't load the scores" message="The summary above is still correct." (retry)="reloadScores()" />
@@ -158,7 +158,7 @@ type Load = 'loading' | 'ready' | 'error' | 'not-found';
         </details>
       } @else {
         <aura-page-header title="Check results" />
-        <div aria-busy="true" aria-label="Loading check results">
+        <div role="status" aria-busy="true" aria-label="Loading check results">
           <aura-skeleton variant="card" [count]="1" />
           <aura-skeleton variant="row" [count]="6" />
         </div>

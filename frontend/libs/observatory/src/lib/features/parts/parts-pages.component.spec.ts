@@ -41,6 +41,7 @@ function fakeStore(parts: ReadonlyArray<ComponentSummary> = PARTS, state: Observ
     resourceState: () => states(),
     isComponentHealthLoading: () => false,
     load: vi.fn(async () => undefined),
+    refreshCatalog: vi.fn(),
     closeComponent: vi.fn(() => selectedComponent.set(null)),
     componentHealth: vi.fn(async (id: string) => { componentHealthById.update((v) => ({ ...v, [id]: componentHealthFixture() })); return componentHealthFixture(); }),
     openComponent: vi.fn(async (componentId: string, componentVersion: string) => {
@@ -71,9 +72,11 @@ describe('ObsPartsPageComponent', () => {
   }
 
   it('lists parts with trouble first, plain names and Open / No details', () => {
-    const fixture = render(fakeStore());
+    const store = fakeStore();
+    const fixture = render(store);
     expect(el(fixture).querySelector('h1')?.textContent).toContain('Parts of Aura');
     expect(el(fixture).querySelector('a.back')?.getAttribute('href')).toBe('/more');
+    expect(store.refreshCatalog).toHaveBeenCalled();
     const names = Array.from(el(fixture).querySelectorAll('.name')).map((n) => n.textContent?.trim());
     expect(names).toEqual(['Web reader', 'Calendar sync', 'Extraction', 'Replies']);
     expect(el(fixture).querySelector('.name')?.getAttribute('title')).toContain('aura.tools.web_reader');
@@ -169,11 +172,19 @@ describe('ObsPartDetailPageComponent', () => {
   it('opens the part and shows outcomes, description and connections', async () => {
     const store = fakeStore();
     const fixture = await render(store);
+    expect(store.refreshCatalog).toHaveBeenCalled();
     expect(store.openComponent).toHaveBeenCalledWith('aura.integrations.calendar_sync', '1.4.0');
     expect(store.componentHealth).toHaveBeenCalledWith('aura.integrations.calendar_sync');
-    const heading = el(fixture).querySelector('h2#part-detail-title');
-    expect(heading?.textContent).toContain('Calendar sync');
-    expect(heading?.getAttribute('title')).toBe('aura.integrations.calendar_sync');
+    expect(el(fixture).querySelectorAll('h1')).toHaveLength(1);
+    expect(el(fixture).querySelector('h1')?.textContent).toContain('Calendar sync');
+
+    // Picking a version doesn't navigate; "Show version" links to it.
+    const select = el(fixture).querySelector('#part-detail-version') as HTMLSelectElement;
+    select.value = '1.3.2';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const show = Array.from(el(fixture).querySelectorAll('a')).find((a) => a.textContent?.includes('Show version 1.3.2'));
+    expect(show?.getAttribute('href')).toBe('/more/parts/aura.integrations.calendar_sync/1.3.2');
     const page = text(fixture);
     expect(page).toContain('Recent outcomes');
     expect(page).toContain('318');

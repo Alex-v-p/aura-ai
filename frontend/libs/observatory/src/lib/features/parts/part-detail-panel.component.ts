@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Input, ViewChild, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, Input, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import {
   AuraInputDirective,
   AuraPreferencesService,
@@ -39,25 +39,25 @@ import { defaultVersion, definitionWord, healthWord, partLink, trendBars, trendS
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="panel" aria-labelledby="part-detail-title">
+    <section class="panel" [attr.aria-label]="name() + ', version ' + version()">
       <header class="head">
-        <div class="title-row">
-          <h2 #heading id="part-detail-title" tabindex="-1" [attr.title]="id()">{{ name() }}</h2>
-          <a auraButton variant="ghost" size="sm" icon="x" class="close" routerLink="/more/parts">Close</a>
-        </div>
         <div class="sub-row">
           <aura-pill [tone]="health().tone">{{ health().word }}</aura-pill>
           @if (versions().length > 1) {
             <aura-field label="Version" for="part-detail-version">
-              <select auraInput id="part-detail-version" [value]="version()" (change)="changeVersion($event)">
+              <select auraInput id="part-detail-version" [value]="pickedVersion()" (change)="pickVersion($event)">
                 @for (item of versions(); track item) {
                   <option [value]="item">{{ item }}{{ item === runningVersion() ? ' (running now)' : '' }}</option>
                 }
               </select>
             </aura-field>
+            @if (pickedVersion() !== version()) {
+              <a auraButton size="sm" variant="primary" class="show-version" [routerLink]="link(pickedVersion())">Show version {{ pickedVersion() }}</a>
+            }
           } @else {
             <span class="meta version">Version {{ version() }}</span>
           }
+          <a auraButton variant="ghost" size="sm" icon="x" class="close" routerLink="/more/parts">Close</a>
         </div>
       </header>
 
@@ -71,7 +71,7 @@ import { defaultVersion, definitionWord, healthWord, partLink, trendBars, trendS
         <aura-error-state
           title="We couldn't load this part's details"
           message="The connection to the Observatory dropped. Nothing was lost."
-          [headingLevel]="3"
+          [headingLevel]="2"
           (retry)="retryAll()"
         />
       } @else {
@@ -85,7 +85,7 @@ import { defaultVersion, definitionWord, healthWord, partLink, trendBars, trendS
         @if (isEmpty()) {
           <aura-empty-state
             icon="file-text"
-            [headingLevel]="3"
+            [headingLevel]="2"
             [title]="'No description or connections for version ' + version()"
             [message]="emptyMessage()"
           >
@@ -96,7 +96,7 @@ import { defaultVersion, definitionWord, healthWord, partLink, trendBars, trendS
         }
 
         <section class="block" aria-labelledby="part-outcomes-title">
-          <h3 id="part-outcomes-title">Recent outcomes</h3>
+          <h2 id="part-outcomes-title">Recent outcomes</h2>
           @if (healthLoading()) {
             <aura-skeleton variant="block" height="96px" />
           } @else if (healthError()) {
@@ -127,7 +127,7 @@ import { defaultVersion, definitionWord, healthWord, partLink, trendBars, trendS
 
         @if (definition(); as definition) {
           <section class="block" aria-labelledby="part-description-title">
-            <h3 id="part-description-title">Description</h3>
+            <h2 id="part-description-title">Description</h2>
             <dl class="facts">
               <div><dt>Owner</dt><dd>{{ plain(definition.owner) }}</dd></div>
               <div><dt>Kind</dt><dd>{{ plain(definition.category) }}</dd></div>
@@ -166,10 +166,10 @@ import { defaultVersion, definitionWord, healthWord, partLink, trendBars, trendS
     :host { display: block; min-width: 0; }
     .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); display: grid; gap: var(--space-6); min-width: 0; padding: var(--space-6); }
     .head { display: grid; gap: var(--space-3); }
-    .title-row { align-items: flex-start; display: flex; gap: var(--space-3); justify-content: space-between; }
-    h2 { font: var(--text-section); margin: 0; min-width: 0; overflow-wrap: anywhere; }
-    h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-    h3 { font: var(--text-card-title); margin: 0; }
+
+
+
+    h2 { font: var(--text-card-title); margin: 0; }
     .sub-row { align-items: end; display: flex; flex-wrap: wrap; gap: var(--space-3); }
     .version { overflow-wrap: anywhere; }
     .meta { color: var(--text-muted); font: var(--text-meta); margin: 0; overflow-wrap: anywhere; }
@@ -193,14 +193,14 @@ import { defaultVersion, definitionWord, healthWord, partLink, trendBars, trendS
 export class ObsPartDetailPanelComponent {
   // Decorator inputs (not input()): the vitest JIT renderer only binds decorator metadata.
   @Input({ required: true }) set componentId(value: string) { this.id.set(value ?? ''); }
-  @Input({ required: true }) set componentVersion(value: string) { this.version.set(value ?? ''); }
-  @ViewChild('heading') private heading?: ElementRef<HTMLHeadingElement>;
+  @Input({ required: true }) set componentVersion(value: string) { this.version.set(value ?? ''); this.picked.set(null); }
 
   readonly store = inject(ObservatoryStore);
   readonly prefs = inject(AuraPreferencesService);
-  private readonly router = inject(Router);
   readonly id = signal('');
   readonly version = signal('');
+  private readonly picked = signal<string | null>(null);
+  readonly pickedVersion = computed(() => this.picked() ?? this.version());
 
   readonly summary = computed(() => this.store.components().find((part) => part.componentId === this.id()) ?? null);
   readonly name = computed(() => partName(this.id()));
@@ -270,17 +270,13 @@ export class ObsPartDetailPanelComponent {
     return values.map((value) => value.replace(/_(ms|count)$/, '').replaceAll('_', ' ').replaceAll('.', ' ')).join(', ').replace(/^./, (c) => c.toUpperCase());
   }
 
-  changeVersion(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value;
-    if (value && value !== this.version()) void this.router.navigate(partLink(this.id(), value));
+  /** Choosing a version only picks it; "Show version" opens it (WCAG 3.2.2: no navigation on change). */
+  pickVersion(event: Event): void {
+    this.picked.set((event.target as HTMLSelectElement).value || null);
   }
 
   retryAll(): void {
     void this.store.openComponent(this.id(), this.version());
     if (!this.healthEntry() && !this.healthLoading()) void this.store.componentHealth(this.id());
-  }
-
-  focusHeading(): void {
-    this.heading?.nativeElement.focus();
   }
 }

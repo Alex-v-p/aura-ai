@@ -28,7 +28,9 @@ import { captureStateTone, captureStateWord } from './run-wording';
             <p class="error" role="alert">Couldn't load this item. Close it and open it again to retry.</p>
           } @else if (disclosure.loadedMatches(evidenceValue())) {
             @if (evidenceValue().mediaClassification === 'text' || evidenceValue().mediaClassification === 'structured') {
-              <pre class="preview" tabindex="0" [attr.aria-label]="title() + ', captured text'">{{ disclosure.text() }}</pre>
+              <div class="preview-box" role="region" tabindex="0" [attr.aria-label]="title() + ', captured text, scrollable'">
+                <pre class="preview">{{ disclosure.text() }}</pre>
+              </div>
               <p class="note">Shown as plain text. Links and code in it never run.</p>
             } @else if (evidenceValue().mediaClassification === 'image' && disclosure.imageUrl()) {
               <img class="image" [src]="disclosure.imageUrl()" [alt]="title() + ', captured image'" />
@@ -59,10 +61,8 @@ import { captureStateTone, captureStateWord } from './run-wording';
     .title { flex: 1 1 10rem; font: var(--text-label); min-width: 0; overflow-wrap: anywhere; }
     .meta { color: var(--text-muted); font: var(--text-meta); }
     .body { display: grid; gap: var(--space-2); padding: var(--space-2) 0 var(--space-2) var(--space-6); }
-    .preview {
-      background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--r-sm); font-family: var(--font-mono);
-      font-size: 13px; margin: 0; max-height: 180px; overflow: auto; overflow-wrap: anywhere; padding: var(--space-3); white-space: pre-wrap;
-    }
+    .preview-box { background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--r-sm); max-height: 180px; overflow: auto; }
+    .preview { font-family: var(--font-mono); font-size: 13px; margin: 0; overflow-wrap: anywhere; padding: var(--space-3); white-space: pre-wrap; }
     .image { background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--r-sm); display: block; max-height: 20rem; max-width: 100%; object-fit: contain; }
     .note, .tech { color: var(--text-muted); font: var(--text-meta); margin: 0; }
     .tech { font-family: var(--font-mono); overflow-wrap: anywhere; }

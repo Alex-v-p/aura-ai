@@ -59,6 +59,8 @@ function operationsStore(queries: ReadonlyArray<SavedQuery> | null = []) {
     releaseLive: vi.fn(),
     refresh: vi.fn(),
     createSavedQuery: vi.fn(async () => undefined),
+    deleteSavedQuery: vi.fn(async () => undefined),
+    busyAction: signal<string | null>(null),
   };
 }
 
@@ -188,8 +190,26 @@ describe('Saved views page', () => {
     expect(root.querySelector('tbody tr')?.textContent).toContain('Last 24 hours');
     const use = root.querySelector<HTMLAnchorElement>('tbody a');
     expect(use?.getAttribute('href')).toBe('/more/alerts/dashboards?view=q-1&version=1');
-    expect(root.textContent).toContain("Saved views can't be renamed or deleted yet.");
+    expect(use?.getAttribute('aria-label')).toBe('Use in a dashboard: Errors today');
+    expect(root.textContent).toContain("Saved views can't be renamed yet.");
     expect(root.textContent).toContain('version 1 · id q-1');
+  });
+
+  it('deletes a saved view only after confirming, then says so', async () => {
+    const saved: SavedQuery = { queryId: 'q-1', queryVersion: '1', name: 'Errors today', createdAt: '2026-11-24T10:00:00Z', definition: { kind: 'analytics', metric: 'errors', unit: 'count', aggregation: 'sum', window: 'twenty_four_hours', bucket: 'auto', groupBy: 'component', focus: 'all', facets: [], seriesLimit: 12, pointLimit: 200 } };
+    const ops = operationsStore([saved]);
+    const { root, fixture } = renderSaved(ops);
+    const remove = root.querySelector<HTMLButtonElement>('button[aria-label="Delete: Errors today"]');
+    expect(remove?.textContent?.trim()).toBe('Delete');
+    remove?.click();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Delete "Errors today"?');
+    expect(ops.deleteSavedQuery).not.toHaveBeenCalled();
+    (Array.from(root.querySelectorAll<HTMLButtonElement>('dialog[open] button')).find((button) => button.textContent?.trim() === 'Delete permanently'))?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(ops.deleteSavedQuery).toHaveBeenCalledWith(saved);
+    expect(root.querySelector('obs-cleanup-confirm-dialog')).toBeNull();
   });
 
   it('holds the shared store live while open and releases it on leave', () => {

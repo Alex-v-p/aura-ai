@@ -14,7 +14,7 @@ import { connectionRows, usedByCards, usesCards, type ConnectionCard } from './p
   template: `
     <section class="block" aria-labelledby="part-connections-title">
       <div class="head">
-        <h3 id="part-connections-title">How parts connect</h3>
+        <h2 id="part-connections-title">How parts connect</h2>
         @if (topologyState(); as topology) {
           <span class="meta">{{ topology.nodes.length }} {{ topology.nodes.length === 1 ? 'part' : 'parts' }}, up to 2 steps away</span>
         }
@@ -25,7 +25,7 @@ import { connectionRows, usedByCards, usesCards, type ConnectionCard } from './p
           <aura-skeleton variant="card" [count]="1" />
         </div>
       } @else if (failed) {
-        <aura-error-state title="We couldn't load the connections" message="Try again in a moment." [compact]="true" [headingLevel]="3" (retry)="retry.emit()" />
+        <aura-error-state title="We couldn't load the connections" message="Try again in a moment." [compact]="true" [headingLevel]="2" (retry)="retry.emit()" />
       } @else if (topologyState(); as topology) {
         @if (topology.partial || topology.nodes.length >= 100) {
           <aura-status-message tone="warning" [title]="topology.nodes.length >= 100 ? 'Showing the closest 100 parts' : 'Some health numbers are missing'">
@@ -34,7 +34,7 @@ import { connectionRows, usedByCards, usesCards, type ConnectionCard } from './p
         }
         <div class="columns">
           <div class="column">
-            <h4>Uses ({{ uses().length }})</h4>
+            <h3>Uses ({{ uses().length }})</h3>
             @for (card of uses(); track card.id + card.versionText) {
               <ng-container [ngTemplateOutlet]="cardTpl" [ngTemplateOutletContext]="{ $implicit: card }" />
             } @empty {
@@ -42,7 +42,7 @@ import { connectionRows, usedByCards, usesCards, type ConnectionCard } from './p
             }
           </div>
           <div class="column">
-            <h4>Used by ({{ usedBy().length }})</h4>
+            <h3>Used by ({{ usedBy().length }})</h3>
             @for (card of usedBy(); track card.id + card.versionText) {
               <ng-container [ngTemplateOutlet]="cardTpl" [ngTemplateOutletContext]="{ $implicit: card }" />
             } @empty {
@@ -95,8 +95,8 @@ import { connectionRows, usedByCards, usesCards, type ConnectionCard } from './p
     :host { display: block; min-width: 0; }
     .block { display: grid; gap: var(--space-3); min-width: 0; }
     .head { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); justify-content: space-between; }
-    h3 { font: var(--text-card-title); margin: 0; }
-    h4 { color: var(--text-muted); font: var(--text-label); margin: 0; }
+    h2 { font: var(--text-card-title); margin: 0; }
+    h3 { color: var(--text-muted); font: var(--text-label); margin: 0; }
     .meta { color: var(--text-muted); font: var(--text-meta); overflow-wrap: anywhere; }
     .mono { font-family: var(--font-mono); }
     .columns { display: grid; gap: var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }

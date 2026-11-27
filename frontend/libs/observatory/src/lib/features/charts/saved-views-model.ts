@@ -1,6 +1,7 @@
 import type { AnalyticsSavedQuery, OperationalWindow, SavedQuery } from '@aura/observatory-api-client';
 import { formatClockTime } from '../../ui/obs-format';
 import { metricLabel } from './charts-labels';
+import type { ConfirmConfig } from '../storage/storage-model';
 import type { ChartPeriod } from './charts-query';
 
 /** Saved views (saved queries, OBS-M-10). The backend stores a closed analytics shape only. */
@@ -109,6 +110,20 @@ export function savedViewRow(query: SavedQuery, now: number = Date.now()): Saved
     saved: formatClockTime(query.createdAt, now),
     kind: definition.kind,
     technical: `${query.name} · kind ${definition.kind} · version ${query.queryVersion} · id ${query.queryId}`,
+  };
+}
+
+/** The delete confirm for one saved view (no typed word: one view, nothing else is removed). */
+export function deleteViewConfirm(name: string): ConfirmConfig {
+  return {
+    title: `Delete "${name}"?`,
+    lines: ["The saved view is deleted for good. Dashboard panels made from it can't show it any more."],
+    kept: 'Kept: your charts and the records behind them.',
+    confirmWord: null,
+    confirmLabel: 'Delete permanently',
+    busyLabel: 'Deleting…',
+    cancelLabel: 'Cancel',
+    errorTitle: "Couldn't delete the view",
   };
 }
 

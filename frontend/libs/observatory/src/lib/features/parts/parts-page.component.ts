@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, Input, effect, inject, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Input, effect, inject, untracked } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { IconComponent, PageComponent, PageHeaderComponent } from '@aura/shared/ui';
 import { ObservatoryStore } from '../../observatory-store';
@@ -50,8 +50,12 @@ export class ObsPartsPageComponent {
   private readonly store = inject(ObservatoryStore);
   private readonly refresh = inject(ObsRefreshService);
   private lastRevision: number | null = null;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    // Load the catalogue on enter (the old shell did this for the Components view).
+    this.store.refreshCatalog();
+    inject(DestroyRef).onDestroy(() => { if (this.searchTimer) clearTimeout(this.searchTimer); });
     // Header Refresh: reload the catalogue in place.
     effect(() => {
       const revision = this.refresh.revision();
@@ -64,10 +68,14 @@ export class ObsPartsPageComponent {
     });
   }
 
-  /** Keep `?search=` in step with the box (replaces the history entry, no extra Back steps). */
+  /** Keep `?search=` in step with the box, 300 ms after typing stops (replaces the history entry). */
   syncSearch(text: string): void {
     const value = text.trim();
     this.search = value || undefined;
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { search: value || null }, queryParamsHandling: 'merge', replaceUrl: true });
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = null;
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { search: value || null }, queryParamsHandling: 'merge', replaceUrl: true });
+    }, 300);
   }
 }

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { IconComponent, PageHeaderComponent, TabsComponent } from '@aura/shared/ui';
+import { ButtonComponent, IconComponent, PageHeaderComponent, TabsComponent } from '@aura/shared/ui';
 import { OperationsWorkspaceStore } from '../operations/operations-workspace.store';
 import { alertsHubCounts, alertsHubTabs, hubSectionRoute, type AlertsHubSection } from './alerts-view-models';
 
@@ -12,7 +12,7 @@ import { alertsHubCounts, alertsHubTabs, hubSectionRoute, type AlertsHubSection 
 @Component({
   selector: 'obs-alerts-header',
   standalone: true,
-  imports: [RouterLink, IconComponent, PageHeaderComponent, TabsComponent],
+  imports: [RouterLink, ButtonComponent, IconComponent, PageHeaderComponent, TabsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <a class="back-link" routerLink="/more">
@@ -27,14 +27,16 @@ import { alertsHubCounts, alertsHubTabs, hubSectionRoute, type AlertsHubSection 
     </aura-page-header>
     <div class="section-nav">
       <aura-tabs class="wide-tabs" [tabs]="tabs()" label="Alerts and dashboards sections" />
-      <div class="show-menu">
+      <!-- Changing the select only picks; "Go" navigates (WCAG 3.2.2, no change of context on input). -->
+      <form class="show-menu" (submit)="go($event)">
         <label for="alerts-show-select">Show</label>
-        <select id="alerts-show-select" class="aura-input" (change)="go($event)">
+        <select id="alerts-show-select" class="aura-input" (change)="pick($event)">
           @for (tab of tabs(); track tab.id) {
-            <option [value]="tab.id" [selected]="tab.id === sectionState()">{{ tab.label }}{{ tab.count !== undefined ? ' (' + tab.count + ')' : '' }}</option>
+            <option [value]="tab.id" [selected]="tab.id === chosen()">{{ tab.label }}{{ tab.count !== undefined ? ' (' + tab.count + ')' : '' }}</option>
           }
         </select>
-      </div>
+        <button auraButton type="submit" size="sm">Go</button>
+      </form>
     </div>
   `,
   styles: [`
@@ -50,7 +52,8 @@ import { alertsHubCounts, alertsHubTabs, hubSectionRoute, type AlertsHubSection 
     @media (max-width: 560px) {
       .wide-tabs { display: none; }
       .show-menu { align-items: center; display: flex; gap: var(--space-3); }
-      .show-menu select { flex: 1; min-height: 44px; }
+      .show-menu select { flex: 1; min-height: 44px; min-width: 0; }
+      .show-menu button { min-height: 44px; }
     }
     @media (pointer: coarse) { .back-link { min-height: 44px; } }
   `],
@@ -68,8 +71,17 @@ export class ObsAlertsHeaderComponent {
 
   readonly tabs = computed(() => alertsHubTabs(alertsHubCounts(this.store.data()), this.onHubState()));
 
+  /** Section picked in the phone "Show" menu; null until the owner changes it. */
+  private readonly picked = signal<AlertsHubSection | null>(null);
+  readonly chosen = computed(() => this.picked() ?? this.sectionState());
+
+  pick(event: Event): void {
+    this.picked.set((event.target as HTMLSelectElement).value as AlertsHubSection);
+  }
+
   go(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value as AlertsHubSection;
+    event.preventDefault();
+    const value = this.chosen();
     if (value === this.sectionState()) return;
     void this.router.navigateByUrl(hubSectionRoute(value));
   }

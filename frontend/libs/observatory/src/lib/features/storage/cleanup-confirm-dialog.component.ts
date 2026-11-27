@@ -18,9 +18,9 @@ let nextId = 0;
     <aura-dialog [open]="isOpen()" [title]="c.title" size="sm" role="alertdialog" [dismissible]="!isBusy()" (closed)="cancel()">
       <div class="body">
         @for (line of c.lines; track line) { <p>{{ line }}</p> }
-        <p class="kept">{{ c.kept }}</p>
+        @if (c.kept) { <p class="kept">{{ c.kept }}</p> }
         @if (failure()) {
-          <aura-status-message tone="danger" title="Couldn't start the cleanup" live="assertive">{{ failure() }}</aura-status-message>
+          <aura-status-message tone="danger" [title]="c.errorTitle ?? defaultErrorTitle" live="assertive">{{ failure() }}</aura-status-message>
         }
         @if (c.confirmWord !== null && !failure()) {
           <aura-field [label]="'Type ' + c.confirmWord + ' to confirm'" [for]="inputId" [help]="matches() ? null : 'Type ' + c.confirmWord + ' first'">
@@ -64,6 +64,7 @@ export class ObsCleanupConfirmDialogComponent {
   @Output() readonly confirmed = new EventEmitter<void>();
   @Output() readonly closed = new EventEmitter<void>();
 
+  readonly defaultErrorTitle = "Couldn't start the cleanup";
   readonly inputId = `cleanup-confirm-${nextId++}`;
   readonly typed = signal('');
   readonly matches = computed(() => confirmMatches(this.typed(), this.settings().confirmWord));

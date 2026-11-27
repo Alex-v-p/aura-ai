@@ -53,9 +53,11 @@ import { obsAuthCopy, type ObsAuthAction, type ObsAuthButton, type ObsAuthCopy }
     </section>
 
     <ng-template #action let-button let-primary="primary">
-      @if (button.action === 'login') {
-        <a auraButton [variant]="primary ? 'primary' : 'secondary'" [href]="loginHref"
-          [attr.aria-disabled]="busy ? 'true' : null">{{ button.label }}</a>
+      @if (button.action === 'login' && !busy) {
+        <a auraButton [variant]="primary ? 'primary' : 'secondary'" [href]="loginHref">{{ button.label }}</a>
+      } @else if (button.action === 'login') {
+        <!-- While another action runs, sign-in waits: a disabled button, not a dead link. -->
+        <button auraButton type="button" [variant]="primary ? 'primary' : 'secondary'" disabled>{{ button.label }}</button>
       } @else {
         <button auraButton type="button" [variant]="primary ? 'primary' : 'secondary'" [busy]="busy"
           [disabled]="busy" (click)="run(button)">{{ busy && button.busyLabel ? button.busyLabel : button.label }}</button>

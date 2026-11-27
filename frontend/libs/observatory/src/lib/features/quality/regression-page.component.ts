@@ -39,7 +39,7 @@ import { gotWorseRow } from './quality-view';
             </div>
           } @else {
             <aura-page-header title="What changed" />
-            <div class="body" aria-busy="true" aria-label="Loading this change">
+            <div class="body" role="status" aria-busy="true" aria-label="Loading this change">
               <aura-skeleton variant="card" [count]="2" />
             </div>
           }

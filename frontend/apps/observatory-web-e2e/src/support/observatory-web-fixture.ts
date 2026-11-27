@@ -674,6 +674,7 @@ export type FixtureHandle = {
   restoreIdentity: () => void;
   expireSession: () => void;
   insights: InsightsRequestLog;
+  deliveredKinds: Set<string>;
 };
 
 export async function installFixture(page: Page, options: FixtureOptions = {}): Promise<FixtureHandle> {
@@ -685,6 +686,8 @@ export async function installFixture(page: Page, options: FixtureOptions = {}): 
   }> = [];
   const logoutRequests: Array<{ headers: Record<string, string> }> = [];
   const deferredKinds = new Set<string>();
+  /** Deferred kinds whose response has been handed to the page after releaseDeferred(). */
+  const deliveredKinds = new Set<string>();
   const analyticsQueryUrls: string[] = [];
   const comparisonRequests: Array<{ leftRunId?: string; rightRunId?: string }> = [];
   const runsRequests: Array<void> = [];
@@ -1094,6 +1097,7 @@ export async function installFixture(page: Page, options: FixtureOptions = {}): 
       const currentRunDetailRequest = runDetailRequests++;
       const delayedTrace = options.traceMaterializesAfterAttempts !== undefined && currentRunDetailRequest < options.traceMaterializesAfterAttempts;
       await route.fulfill({ json: delayedTrace ? { ...runDetail(), traceId: null } : runDetail() });
+      deliveredKinds.add('run');
       return;
     }
     if (path.endsWith(`/runs/${comparisonRunId}`)) {
@@ -1108,6 +1112,7 @@ export async function installFixture(page: Page, options: FixtureOptions = {}): 
           })),
         },
       });
+      deliveredKinds.add('run');
       return;
     }
     if (path.endsWith(`/traces/${traceId}`)) {
@@ -1851,6 +1856,7 @@ export async function installFixture(page: Page, options: FixtureOptions = {}): 
           failureCode: options.retentionFailure ? 'storage_failure' : null,
         },
       });
+      deliveredKinds.add('retention');
       return;
     }
     // Nothing else is served in mocked mode: an unknown read is an empty collection (so new
@@ -1863,6 +1869,7 @@ export async function installFixture(page: Page, options: FixtureOptions = {}): 
   });
   return {
     insights: insightsLog,
+    deliveredKinds,
     apiRequests,
     retentionRequests,
     logoutRequests,

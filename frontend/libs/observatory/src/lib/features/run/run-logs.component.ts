@@ -34,7 +34,8 @@ import { offsetLabel } from './run-wording';
               <span><strong>What happened:</strong> {{ failure.errorSummary }} ({{ failure.componentId }} · {{ failure.operation }}, at {{ offset(failure.at) }})</span>
             </p>
           }
-          <ol class="events" aria-label="Log events">
+          <div class="events-box" role="region" aria-label="Log events, scrollable" tabindex="0">
+          <ol class="events">
             @for (event of events(); track event.observationId) {
               <li [class]="'level-' + event.level">
                 <span class="level">
@@ -49,6 +50,7 @@ import { offsetLabel } from './run-wording';
               </li>
             }
           </ol>
+          </div>
           @if (log()?.partial) {
             <p class="muted">{{ partialNote() }}</p>
           }
@@ -66,7 +68,8 @@ import { offsetLabel } from './run-wording';
     .error { align-items: center; color: var(--danger-text); display: flex; flex-wrap: wrap; font: var(--text-meta); gap: var(--space-2); }
     .failure { align-items: flex-start; color: var(--danger-text); display: flex; gap: var(--space-2); }
     .failure span { color: var(--text); overflow-wrap: anywhere; }
-    .events { border: 1px solid var(--border); border-radius: var(--r-md); list-style: none; margin: 0; max-height: 24rem; overflow: auto; padding: 0; }
+    .events-box { border: 1px solid var(--border); border-radius: var(--r-md); max-height: 24rem; overflow: auto; }
+    .events { list-style: none; margin: 0; padding: 0; }
     .events li { align-items: baseline; display: grid; gap: var(--space-1) var(--space-3); grid-template-columns: 6rem 7.5rem minmax(0, 1fr); padding: var(--space-2) var(--space-3); }
     .events li + li { border-top: 1px solid var(--border); }
     .level { align-items: center; display: inline-flex; font: var(--text-meta); font-weight: 600; gap: var(--space-1); }

@@ -35,6 +35,8 @@ export interface SlowData {
 /** Runs read per request and the most requests per load for the Slow tab (2,000 runs). */
 export const SLOW_SCAN_PAGE_SIZE = 200;
 export const SLOW_SCAN_MAX_PAGES = 10;
+/** Bursts of live run updates become one reload after this quiet time. */
+export const LIVE_RELOAD_DELAY_MS = 2_000;
 
 /** Presets keep their data across reloads; a picked range is its own period. */
 export function periodKey(period: ObsPeriod): string {
@@ -63,6 +65,7 @@ export class ProblemsDataService {
   private readonly periods = inject(ObsPeriodService);
   private readonly refresh = inject(ObsRefreshService);
   private abort: AbortController | null = null;
+  private liveTimer: ReturnType<typeof setTimeout> | null = null;
   private loadedKey: string | null = null;
 
   readonly failed = signal<FailedData>({ state: 'loading', list: null, window: null, loadedAt: null });
@@ -82,7 +85,20 @@ export class ProblemsDataService {
       this.refresh.revision();
       untracked(() => void this.load(period));
     });
-    inject(DestroyRef).onDestroy(() => this.abort?.abort());
+    // Live run updates reach the store's runs snapshot; follow them, coalesced into one reload.
+    let lastRuns: string | null | undefined;
+    effect(() => {
+      const runs = this.store.snapshot?.().runs;
+      const key = runs ? `${runs.snapshotAt}|${runs.latestObservationId ?? ''}` : null;
+      untracked(() => {
+        if (lastRuns !== undefined && key !== null && key !== lastRuns) this.queueLiveReload();
+        lastRuns = key;
+      });
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.abort?.abort();
+      if (this.liveTimer) clearTimeout(this.liveTimer);
+    });
   }
 
   /** Loads both lists for the period. Same period: keeps the last lists while reloading. */
@@ -102,6 +118,14 @@ export class ProblemsDataService {
     }
     await Promise.allSettled([this.loadFailed(period, abort.signal), this.loadSlow(period, abort.signal)]);
     if (!abort.signal.aborted) this.refresh.settled();
+  }
+
+  private queueLiveReload(): void {
+    if (this.liveTimer) clearTimeout(this.liveTimer);
+    this.liveTimer = setTimeout(() => {
+      this.liveTimer = null;
+      void this.load();
+    }, LIVE_RELOAD_DELAY_MS);
   }
 
   /** Try again on one tab reloads both, so the counts stay in step. */

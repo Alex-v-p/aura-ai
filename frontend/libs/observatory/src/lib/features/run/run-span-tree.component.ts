@@ -45,7 +45,7 @@ import { offsetLabel, stepStateTone, stepStateWord } from './run-wording';
               <span class="bar" role="img" [attr.aria-label]="'Bar: ' + durationAria(span.durationMs)">
                 <span aria-hidden="true" [style.margin-left.%]="barOffset(span)" [style.width.%]="barWidth(span)"></span>
               </span>
-              <time class="duration" [attr.aria-label]="durationAria(span.durationMs)">{{ duration(span.durationMs) }}</time>
+              <span class="duration"><span aria-hidden="true">{{ duration(span.durationMs) }}</span><span class="sr-only">{{ durationAria(span.durationMs) }}</span></span>
               <aura-pill [tone]="tone(span)">{{ word(span) }}</aura-pill>
             </li>
           }

@@ -36,6 +36,7 @@ function fakeStore(runs: RunPage | null, state: ObservatoryResourceState) {
     load: vi.fn(async () => undefined),
     setFilters: vi.fn(),
     activateRunsView: vi.fn(),
+    refreshCatalog: vi.fn(),
     deactivateRunsView: vi.fn(),
     requireSession: vi.fn(),
   };
@@ -83,8 +84,10 @@ describe('All runs page', () => {
     expect(root.querySelectorAll('a[href$="/steps"]').length).toBe(1);
     expect(root.textContent).toContain('No filters on');
     expect(store.activateRunsView).toHaveBeenCalledTimes(1);
+    expect(store.refreshCatalog).toHaveBeenCalled();
     fixture.destroy();
     expect(store.deactivateRunsView).toHaveBeenCalled();
+    expect(store.setFilters).not.toHaveBeenCalled();
   });
 
   it('loads 50 more by cursor and appends them', async () => {
@@ -147,5 +150,7 @@ describe('All runs page', () => {
     expect(store.filters()).toEqual({ status: 'failed' });
     expect(store.load).toHaveBeenCalled();
     expect(root.textContent).not.toContain('Filter runs');
+    fixture.destroy();
+    expect(store.setFilters).toHaveBeenCalledWith({});
   });
 });

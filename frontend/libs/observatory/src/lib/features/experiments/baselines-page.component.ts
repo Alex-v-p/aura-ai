@@ -64,7 +64,7 @@ import { ObsPromoteBaselineDialogComponent } from './promote-baseline-dialog.com
                       variant="ghost"
                       routerLink="/more/experiments/compare"
                       [queryParams]="{ baseline: key(item) }"
-                      [attr.aria-label]="'Compare with ' + baselineName(item)"
+                      [attr.aria-label]="'Compare with this: ' + baselineName(item)"
                     >Compare with this</a>
                   }
                 </div>

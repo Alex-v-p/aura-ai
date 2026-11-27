@@ -10,6 +10,7 @@ import {
   signal,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { TableBoxComponent } from '@aura/shared/ui';
 import { formatCompactCount, formatCount } from '../obs-format';
 
 /** One bar: a category label and its value. `highlight` paints it in the accent (e.g. today). */
@@ -146,7 +147,7 @@ export function barChartSummary(label: string, data: readonly ObsBarDatum[], for
     }
 
     <ng-template #tableTpl>
-      <div class="table-wrap">
+      <aura-table-box class="table-wrap" [label]="labelState() + ', table'">
         <table class="aura-table">
           <caption class="sr-only">{{ labelState() }}</caption>
           <thead>
@@ -166,10 +167,10 @@ export function barChartSummary(label: string, data: readonly ObsBarDatum[], for
             }
           </tbody>
         </table>
-      </div>
+      </aura-table-box>
     </ng-template>
   `,
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, TableBoxComponent],
   styles: [`
     :host { display: block; min-width: 0; }
     .chart { display: block; max-width: 100%; overflow: visible; }
@@ -182,7 +183,7 @@ export function barChartSummary(label: string, data: readonly ObsBarDatum[], for
     .category { fill: var(--text-muted); font: 400 12px var(--font-sans); text-anchor: middle; }
     .table-toggle { margin-top: var(--space-2); }
     .table-toggle > summary { color: var(--accent-text); cursor: pointer; font: var(--text-label); min-height: 24px; padding: 2px 0; width: fit-content; }
-    .table-wrap { margin-top: var(--space-2); max-width: 100%; overflow-x: auto; }
+    .table-wrap { display: block; margin-top: var(--space-2); max-width: 100%; }
     .table-wrap table { width: 100%; }
     @media (pointer: coarse) { .table-toggle > summary { align-items: center; display: flex; min-height: 44px; } }
     @media (forced-colors: active) {

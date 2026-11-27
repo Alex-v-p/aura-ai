@@ -72,6 +72,8 @@ export type ConfirmConfig = {
   readonly confirmLabel: string;
   readonly busyLabel: string;
   readonly cancelLabel: string;
+  /** Heading of the in-dialog failure; defaults to "Couldn't start the cleanup". */
+  readonly errorTitle?: string;
 };
 
 /** The typed-confirm dialog for records (OBS-M-20). */

@@ -16,7 +16,14 @@ export const OBS_MOVED_PAGES: readonly ObsMovedPage[] = [
   { old: 'Components', destinations: [{ label: 'More › Parts of Aura', route: '/more/parts' }] },
   { old: 'Workflows', destinations: [{ label: 'More › Automations', route: '/more/automations' }] },
   { old: 'Analytics, Compare', destinations: [{ label: 'More › Activity charts', route: '/more/charts' }, { label: 'More › Compare two runs', route: '/more/compare' }] },
-  { old: 'Operations', destinations: [{ label: 'Problems › Alerts and Incidents', route: '/problems/alerts' }, { label: 'More › Alerts and dashboards', route: '/more/alerts' }] },
+  {
+    old: 'Operations',
+    destinations: [
+      { label: 'Problems › Alerts', route: '/problems/alerts' },
+      { label: 'Problems › Incidents', route: '/problems/incidents' },
+      { label: 'More › Alerts and dashboards', route: '/more/alerts' },
+    ],
+  },
   { old: 'Retention', destinations: [{ label: 'More › Storage and cleanup', route: '/more/storage' }] },
 ];
 

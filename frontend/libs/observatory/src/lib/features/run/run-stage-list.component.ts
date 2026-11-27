@@ -37,7 +37,7 @@ import { reasonWords, stepStateTone, stepStateWord } from './run-wording';
                 }
               </span>
               <aura-pill [tone]="tone(stage)">{{ word(stage) }}</aura-pill>
-              <span class="duration" [attr.aria-label]="durationLabel(stage)">{{ formatDuration(stage.durationMs) }}</span>
+              <span class="duration"><span aria-hidden="true">{{ formatDuration(stage.durationMs) }}</span><span class="sr-only">{{ durationLabel(stage) }}</span></span>
             </summary>
             <div class="preview">
               @for (item of preview(stage.key); track item.id) {

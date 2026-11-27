@@ -31,6 +31,11 @@ export class ObsLiveAlertCounts {
     if (!Object.values(store.data()).some((value) => value !== null)) void store.load();
   }
 
+  /** Forget the reasons remembered in this visit (call on sign-out). */
+  reset(): void {
+    this.reasons.set(new Map());
+  }
+
   rememberReason(instanceId: string, reason: AlertAcknowledgementReason): void {
     this.reasons.update((current) => new Map(current).set(instanceId, reason));
   }
