@@ -1,64 +1,251 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { AgentDraft, AgentProfile, AgentRevision, AgentStatus } from './agent-models';
-import { AgentStore } from './agent-store';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { map } from 'rxjs';
+import {
+  AuraPreferencesService, AuraToastService, ButtonComponent, IconComponent, PillComponent, SkeletonComponent, StatusMessageComponent, SwitchComponent, TruncateComponent,
+} from '@aura/shared/ui';
 import { PersonaStore } from '@aura/aura/interaction/personas';
-import { ToolPolicyStore } from './tool-policy-store';
+import type { AgentStatus } from './agent-models';
+import { AgentStore } from './agent-store';
+import { AssistantFrameComponent } from './assistant-frame.component';
+import { AgentHistoryComponent } from './agent-history.component';
+import { AgentDetailBasicsComponent } from './agent-detail-basics.component';
+import { AgentDetailStatesComponent } from './agent-detail-states.component';
+import { AgentDetailStatusPanelComponent } from './agent-detail-status-panel.component';
+import { AGENT_DETAIL_PICKED_PERSONALITY_PARAM, agentDetailView, authStatusOf, currentRevision, sectionFromFragment, shortDate } from './agent-detail-state';
+import { assistantSignInUrl } from './assistant-sign-in';
 
-const blankDraft = (): AgentDraft => ({ displayName: '', purpose: '', behavioralInstructions: '', personaRevisionId: '' });
-const defaultMemoryPolicy = (): NonNullable<AgentDraft['initialMemoryPolicy']> => ({ recallMode: 'automatic', sharedUserRead: true, currentAgentRead: true, sharedUserPromotion: false, fallbackRelevanceThreshold: 0.7, maxMemories: 8, contextBudgetFraction: 0.15, fallbackAgentProfileIds: [] });
-const effectiveMemoryLabel = (draft: Pick<AgentDraft, 'initialMemoryPolicy'>): string => draft.initialMemoryPolicy ? 'Automatic recall of authorized memories' : 'No automatic recall';
+/**
+ * /agents/:id — the assistant page (ASST-09 to ASST-13, ASST-22, ASST-23). Basics by default,
+ * History on #versions. Owns the title row, the Turned on switch with its confirm panel and the
+ * turned-off banner, and every page-level state (loading, not found, couldn't load, 401, 403).
+ */
+@Component({
+  selector: 'aura-agent-detail-page',
+  standalone: true,
+  imports: [
+    AgentDetailBasicsComponent, AgentDetailStatesComponent, AgentDetailStatusPanelComponent, AgentHistoryComponent, AssistantFrameComponent,
+    ButtonComponent, IconComponent, PillComponent, SkeletonComponent, StatusMessageComponent, SwitchComponent, TruncateComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <aura-assistant-frame [agentId]="profileId()" [active]="section()" [showSections]="view() === 'ready' || view() === 'loading'" [sectionsLabel]="agent()?.displayName ?? ''">
+      @if (agent(); as current) {
+        <div assistantTitle class="title">
+          <span class="avatar" [class.off]="current.status === 'disabled'"><aura-icon name="bot" [size]="24" /></span>
+          <div class="title-text">
+            <h2 class="name"><aura-truncate [text]="current.displayName" /></h2>
+            <p class="meta">{{ meta() }}</p>
+          </div>
+        </div>
+      } @else if (view() === 'loading') {
+        <div assistantTitle class="title" aria-hidden="true">
+          <aura-skeleton variant="circle" width="48px" height="48px" />
+          <div class="title-text skeleton-text"><aura-skeleton width="40%" height="18px" /><aura-skeleton width="30%" height="10px" /></div>
+        </div>
+      }
+      @if (agent(); as current) {
+        <div assistantActions class="status-box">
+          <aura-switch [checked]="switchChecked()" [label]="current.status === 'active' ? 'Turned on' : 'Turned off'" [disabled]="statusBusy()" (checkedChange)="onSwitch($event)" />
+          <aura-pill [tone]="current.status === 'active' ? 'success' : 'neutral'">{{ current.status === 'active' ? 'On' : 'Off' }}</aura-pill>
+        </div>
+      }
+      @if (pending(); as target) {
+        <aura-agent-detail-status-panel assistantNotice [name]="agent()?.displayName ?? ''" [target]="target" [busy]="statusBusy()" [error]="statusError()"
+          (confirmed)="confirmStatus()" (cancelled)="cancelStatus()" />
+      }
 
-@Component({ selector: 'aura-agent-detail-page', standalone: true, imports: [DatePipe, FormsModule, RouterLink, RouterLinkActive], changeDetection: ChangeDetectionStrategy.OnPush, template: `
-  @if (agent(); as current) { <section class="feature-page detail-page" data-feature-root><a class="back-link" routerLink="/agents">← Back to Agents</a><header class="feature-heading"><div><p class="eyebrow">Agent workspace</p><h1>{{ current.displayName }}</h1><p class="lede">{{ current.revisions.at(-1)?.purpose }}</p></div><div class="form-actions"><button id="status-trigger" class="secondary-button" type="button" [disabled]="store.isStatusSaving(current.id)" [attr.aria-expanded]="pendingStatus() !== null" aria-controls="status-confirmation-panel" (click)="requestStatusChange(current)">{{ store.isStatusSaving(current.id) ? 'Saving…' : current.status === 'active' ? 'Disable agent' : 'Enable agent' }}</button><button class="primary-button" type="button" (click)="showRevision.set(!showRevision())">{{ showRevision() ? 'Close editor' : 'New revision' }}</button></div></header>
-  @if (pendingStatus(); as nextStatus) { <section id="status-confirmation-panel" class="confirmation-panel" aria-labelledby="status-confirmation-heading" tabindex="-1"><div><p class="eyebrow">Confirm status change</p><h2 id="status-confirmation-heading" tabindex="-1">{{ nextStatus === 'disabled' ? 'Disable this agent?' : 'Enable this agent?' }}</h2><p>{{ nextStatus === 'disabled' ? 'New runs will stop using this agent. Its revisions and history remain available.' : 'This agent will become available for new runs again. Its existing revisions remain unchanged.' }}</p></div><div class="form-actions"><button class="secondary-button" type="button" [disabled]="store.isStatusSaving(current.id)" (click)="cancelStatusChange()">Cancel</button><button class="primary-button" type="button" [disabled]="store.isStatusSaving(current.id)" (click)="confirmStatusChange(current)">{{ store.isStatusSaving(current.id) ? 'Saving…' : nextStatus === 'disabled' ? 'Disable agent' : 'Enable agent' }}</button></div></section> }
-  <p class="sr-only" aria-live="polite">{{ statusAnnouncement() }}</p>
-  @if (store.notice()) { <p class="notice" role="status" aria-live="polite">{{ store.notice() }}</p> }
-  <nav class="workspace-tabs" aria-label="Agent sections"><a routerLink="./" [routerLinkActive]="['is-active']" [routerLinkActiveOptions]="{ exact: true }">Overview</a><a routerLink="./" fragment="behavior" [class.is-active]="activeSection() === 'behavior'">Behavior</a><a routerLink="./" fragment="capabilities" [class.is-active]="activeSection() === 'capabilities'">Capabilities</a><a routerLink="./" fragment="memory" [class.is-active]="activeSection() === 'memory'">Memory</a><a routerLink="./" fragment="versions" [class.is-active]="activeSection() === 'versions'">Versions</a></nav>
-  <label class="mobile-section-picker">Open section<select [value]="activeSection()" (change)="navigateToSection($any($event.target).value)"><option value="overview">Overview</option><option value="behavior">Behavior</option><option value="capabilities">Capabilities</option><option value="memory">Memory</option><option value="versions">Versions</option></select></label>
-  @if (showRevision()) { <section class="detail-card editor-card" aria-labelledby="revision-heading"><div class="section-heading"><div><p class="eyebrow">Immutable revision</p><h2 id="revision-heading">Shape the next version</h2></div><span class="disclosure-note">Nothing changes until you save.</span></div><form class="editor" (ngSubmit)="saveRevision(current)"><label>Display name<input name="displayName" [(ngModel)]="draft.displayName" required autocomplete="off" /></label><label>Purpose<textarea name="purpose" [(ngModel)]="draft.purpose" required></textarea></label><label>Behavioral guidance<textarea name="instructions" [(ngModel)]="draft.behavioralInstructions" required></textarea></label><label>Persona<select name="personaRevisionId" [(ngModel)]="draft.personaRevisionId" required><option value="" disabled>Select a persona revision</option>@for (persona of personaRevisions(); track persona.id) { <option [value]="persona.id">{{ persona.displayName }} · revision {{ persona.revision }}</option> }</select></label><div class="form-actions"><button class="secondary-button" type="button" (click)="showRevision.set(false)">Cancel</button><button class="primary-button" type="submit" [disabled]="!canSaveRevision()">Save immutable revision</button></div></form></section> }
-  <section class="detail-card overview-grid workspace-section" data-section="overview" [class.section-hidden-mobile]="!isSectionVisible('overview')" id="overview"><div><p class="eyebrow">Current revision</p><h2>{{ current.revisions.at(-1)?.displayName }} · r{{ current.revisions.at(-1)?.revision }}</h2><p>{{ current.revisions.at(-1)?.purpose }}</p></div><dl class="summary-list"><div><dt>Status</dt><dd><span class="status" [class.disabled]="current.status === 'disabled'">{{ current.status }}</span></dd></div><div><dt>Persona</dt><dd>{{ personaName(current.revisions.at(-1)?.personaRevisionId) }}</dd></div><div><dt>Last updated</dt><dd>{{ current.revisions.at(-1)?.createdAt | date:'mediumDate' }}</dd></div></dl></section>
-  <section class="detail-card workspace-section" data-section="behavior" [class.section-hidden-mobile]="!isSectionVisible('behavior')" id="behavior"><div class="section-heading"><div><p class="eyebrow">Behavior</p><h2>How this agent shows up</h2></div></div><p class="reading-measure">{{ current.revisions.at(-1)?.behavioralInstructions }}</p></section>
-  <section class="detail-card workspace-section" data-section="capabilities" [class.section-hidden-mobile]="!isSectionVisible('capabilities')" id="capabilities"><div class="section-heading"><div><p class="eyebrow">Capabilities</p><h2>Tools and access</h2><p>Review technical permissions only when you need to tune execution.</p></div><a class="secondary-button" [routerLink]="['/agents', current.id, 'tools']">Open tool policy</a></div><details class="advanced-disclosure"><summary>Advanced policy references</summary><dl class="technical-list"><div><dt>Tool policy revision</dt><dd>{{ current.revisions.at(-1)?.toolPolicyRevisionId || 'Default deny' }}</dd></div><div><dt>Model policy revision</dt><dd>{{ current.revisions.at(-1)?.modelPolicyRevisionId }}</dd></div></dl></details></section>
-  <section class="detail-card workspace-section" data-section="memory" [class.section-hidden-mobile]="!isSectionVisible('memory')" id="memory"><div class="section-heading"><div><p class="eyebrow">Memory</p><h2>What this agent can recall</h2><p>Plain-language memory controls stay here; exact thresholds remain under Advanced.</p></div><a class="secondary-button" [routerLink]="['/agents', current.id, 'memory']">Open memory policy</a></div><p>{{ current.revisions.at(-1)?.memoryPolicyRevisionId ? 'Uses its pinned memory policy.' : 'No separate memory policy is pinned.' }}</p></section>
-  <section class="detail-card workspace-section" data-section="versions" [class.section-hidden-mobile]="!isSectionVisible('versions')" id="versions"><div class="section-heading"><div><p class="eyebrow">Versions</p><h2>Immutable history</h2><p>Historical revisions remain read-only. Compare two revisions to understand what changed.</p></div></div><div class="compare-row"><label>Compare <select [(ngModel)]="compareFrom"><option value="">Select a revision</option>@for (revision of current.revisions; track revision.revisionId) { <option [value]="revision.revisionId">Revision {{ revision.revision }}</option> }</select></label><label>with <select [(ngModel)]="compareTo"><option value="">Select a revision</option>@for (revision of current.revisions; track revision.revisionId) { <option [value]="revision.revisionId">Revision {{ revision.revision }}</option> }</select></label></div>@if (compared(); as pair) { <div class="comparison"><div><strong>Revision {{ pair.from.revision }}</strong><p>{{ pair.from.behavioralInstructions }}</p></div><div><strong>Revision {{ pair.to.revision }}</strong><p>{{ pair.to.behavioralInstructions }}</p></div></div> }<ol class="revision-list">@for (revision of current.revisions; track revision.revisionId) { <li><div><strong>{{ revision.displayName }} · revision {{ revision.revision }}</strong><span>{{ revision.createdAt | date:'mediumDate' }}</span></div><p>{{ revision.purpose }}</p><details class="advanced-disclosure"><summary>Show technical references</summary><small>Prompt {{ revision.promptBundleRevisionId }} · memory {{ revision.memoryPolicyRevisionId || 'default' }} · tools {{ revision.toolPolicyRevisionId || 'default' }}</small></details></li> }</ol></section>
-  </section> } @else if (store.detailLoading()) { <section class="feature-page" data-feature-root><p class="state-panel" role="status">Loading agent…</p></section> } @else if (store.detailError()) { <section class="feature-page" data-feature-root><p class="notice" role="alert">{{ store.detailError() }}</p><section class="state-panel"><strong>Agent details are unavailable</strong><span>We could not confirm this configuration. Try again when your connection is ready.</span><button class="secondary-button" type="button" (click)="store.retryDetail(profileId)">Try again</button><a class="secondary-button" routerLink="/agents">Back to Agents</a></section></section> } @else { <section class="feature-page" data-feature-root><p class="state-panel" role="status">Agent not found.</p></section> }`, styleUrl: './agent-pages.component.css' })
+      @if (agent(); as current) {
+        <div class="panel">
+          @if (current.status === 'disabled') {
+            <aura-status-message tone="warning" [title]="current.displayName + ' is turned off'">
+              <p class="banner-text">Chats and workflows can't use it. Everything it had is kept.</p>
+              @if (pending() === null) { <button auraButton size="sm" type="button" class="banner-turn-on" (click)="requestStatus('active', 'banner')">Turn on</button> }
+            </aura-status-message>
+          }
+          @if (section() === 'history') {
+            <aura-agent-history [agent]="current" [personaNames]="personaNames()" [loading]="store.detailLoading()" [error]="detailLoadError()" (retry)="reload()" />
+          } @else {
+            @if (detailLoadError()) {
+              <aura-status-message tone="danger" title="Couldn't load the latest details" live="assertive">
+                <p class="banner-text">What you see may be out of date. Nothing was changed.</p>
+                <button auraButton size="sm" type="button" icon="refresh" (click)="reload()">Try again</button>
+              </aura-status-message>
+            }
+            <aura-agent-detail-basics [agent]="current" [pickedPersonality]="picked()" />
+          }
+        </div>
+      } @else {
+        <aura-agent-detail-states [view]="view()" [signInHref]="signInHref" (retry)="reload()" />
+      }
+    </aura-assistant-frame>
+  `,
+  styles: [`
+    :host { display: block; }
+    .title { align-items: center; display: flex; gap: var(--space-4); min-width: 0; }
+    .avatar { align-items: center; background: var(--accent-subtle); border-radius: 14px; color: var(--accent-text); display: inline-flex; flex: 0 0 48px; height: 48px; justify-content: center; width: 48px; }
+    .avatar.off { background: var(--surface-sunken); color: var(--text-muted); }
+    .title-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-1); min-width: 0; }
+    .skeleton-text { gap: var(--space-2); }
+    .name { font: var(--text-section); font-size: 1.5rem; margin: 0; min-width: 0; }
+    .meta { color: var(--text-muted); font: var(--text-meta); margin: 0; }
+    .status-box { align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); display: inline-flex; gap: var(--space-3); min-height: 40px; padding: var(--space-1) var(--space-3); }
+    .status-box aura-switch { font-weight: 600; }
+    .panel { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+    .banner-text { margin: 0 0 var(--space-2); }
+  `],
+})
 export class AgentDetailPageComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly host = inject(ElementRef<HTMLElement>);
-  private readonly destroyRef = inject(DestroyRef);
-  readonly profileId = this.route.snapshot.paramMap.get('id') ?? '';
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly toast = inject(AuraToastService);
+  private readonly preferences = inject(AuraPreferencesService);
   readonly store = inject(AgentStore);
-  readonly personaStore = inject(PersonaStore);
-  readonly agent = computed(() => this.store.find(this.profileId));
-  readonly personaRevisions = computed(() => this.personaStore.activePersonas().flatMap((persona) => persona.revisions));
-  readonly showRevision = signal(false);
-  readonly activeSection = signal('overview');
-  readonly pendingStatus = signal<AgentStatus | null>(null);
-  readonly statusAnnouncement = signal('');
-  draft: AgentDraft = blankDraft();
-  compareFrom = '';
-  compareTo = '';
-  private readonly initialResetEpoch = this.store.resetEpoch();
+  private readonly personaStore = inject(PersonaStore);
+
+  readonly profileId = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), { initialValue: this.route.snapshot.paramMap.get('id') ?? '' });
+  readonly section = toSignal(this.route.fragment.pipe(map(sectionFromFragment)), { initialValue: sectionFromFragment(this.route.snapshot.fragment) });
+  readonly agent = computed(() => this.store.find(this.profileId()));
+  readonly view = computed(() => agentDetailView({
+    hasAgent: Boolean(this.agent()),
+    listLoading: this.store.loading(),
+    listFailed: this.store.loadFailed(),
+    detailLoading: this.store.detailLoading(),
+    authStatus: this.authStatus(),
+    detailStatus: this.store.detailErrorStatus(),
+    detailFailed: this.store.detailError() !== null,
+  }));
+  /** 401/403 the agent store reported itself (any request). */
+  readonly authStatus = computed(() => authStatusOf(this.store.errorStatus(), this.store.detailErrorStatus(), this.store.lastFailureStatus()));
+  /** A refresh of an assistant that is already shown failed (not a session problem). */
+  readonly detailLoadError = computed(() => (this.agent() && !this.store.detailLoading() && this.authStatus() === null ? this.store.detailError() : null));
+  readonly meta = computed(() => {
+    const agent = this.agent();
+    if (!agent) return '';
+    const revision = currentRevision(agent);
+    const changed = shortDate(revision?.createdAt);
+    const parts = [changed ? `Last changed ${changed}` : ''];
+    if (this.preferences.showTechnicalDetails() && revision) parts.push(`Version ${revision.revision}`);
+    return parts.filter(Boolean).join(' · ');
+  });
+  readonly personaNames = computed<Readonly<Record<string, string>>>(() => Object.fromEntries(
+    this.personaStore.personas().flatMap((persona) => persona.revisions.map((revision) => [revision.id, revision.displayName] as const)),
+  ));
+  /** Read once from `?personality=` (New personality round trip); the URL is cleaned right away. */
+  readonly pickedPersonality = this.route.snapshot.queryParamMap.get(AGENT_DETAIL_PICKED_PERSONALITY_PARAM);
+  private readonly pickedFor = this.route.snapshot.paramMap.get('id') ?? '';
+  /** Only for the assistant the round trip started from, never after moving to another one. */
+  readonly picked = computed(() => (this.profileId() === this.pickedFor ? this.pickedPersonality : null));
+  /** Back to exactly this page after signing in, including #versions. */
+  get signInHref(): string { return assistantSignInUrl(this.router.url || `/agents/${this.profileId()}`); }
+  private handledEpoch = this.store.resetEpoch();
+
+  /** The status the confirm panel would set, or null when it is closed. */
+  readonly pending = signal<AgentStatus | null>(null);
+  readonly statusBusy = signal(false);
+  readonly statusError = signal<string | null>(null);
+  /** The switch flips itself on click; this briefly mirrors that before snapping back to the real status. */
+  private readonly switchOverride = signal<boolean | null>(null);
+  readonly switchChecked = computed(() => this.switchOverride() ?? this.agent()?.status === 'active');
+  private returnFocus: 'switch' | 'banner' = 'switch';
+  private statusFailed = false;
+
   constructor() {
-    effect(() => { if (this.store.resetEpoch() !== this.initialResetEpoch) { this.showRevision.set(false); this.draft = blankDraft(); this.compareFrom = ''; this.compareTo = ''; this.pendingStatus.set(null); } });
-    this.route.fragment.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((fragment) => this.activeSection.set(this.normalizeSection(fragment)));
-    void this.store.loadDetail(this.profileId);
+    effect(() => {
+      const id = this.profileId();
+      untracked(() => { this.closePanel(); if (id) void this.store.loadDetail(id); });
+    });
+    effect(() => {
+      const epoch = this.store.resetEpoch();
+      if (epoch === this.handledEpoch) return;
+      this.handledEpoch = epoch;
+      untracked(() => {
+        this.closePanel();
+        // Another store reset the session (no 401/403 of our own): load this assistant again.
+        if (this.authStatus() === null && this.profileId()) { void this.store.load(); void this.store.loadDetail(this.profileId()); }
+      });
+    });
+    if (this.pickedPersonality) {
+      setTimeout(() => void this.router.navigate([], {
+        relativeTo: this.route, queryParams: { [AGENT_DETAIL_PICKED_PERSONALITY_PARAM]: null }, queryParamsHandling: 'merge', preserveFragment: true, replaceUrl: true,
+      }));
+    }
   }
-  isSectionVisible(section: string): boolean { return this.activeSection() === section; }
-  navigateToSection(section: string): void { const normalized = this.normalizeSection(section); this.activeSection.set(normalized); void this.router.navigate([], { relativeTo: this.route, fragment: normalized === 'overview' ? undefined : normalized }); }
-  private normalizeSection(fragment: string | null): string { return ['overview', 'behavior', 'capabilities', 'memory', 'versions'].find((section) => section === fragment) ?? 'overview'; }
-  requestStatusChange(current: AgentProfile): void { if (this.store.isStatusSaving(current.id)) return; const nextStatus = current.status === 'active' ? 'disabled' : 'active'; this.pendingStatus.set(nextStatus); this.statusAnnouncement.set(nextStatus === 'disabled' ? 'Review the consequence before disabling this agent.' : 'Review the consequence before enabling this agent.'); queueMicrotask(() => this.focusStatusHeading()); }
-  cancelStatusChange(): void { this.pendingStatus.set(null); this.statusAnnouncement.set('Status change canceled.'); queueMicrotask(() => this.focusStatusTrigger()); }
-  confirmStatusChange(current: AgentProfile): void { const nextStatus = this.pendingStatus(); if (!nextStatus || this.store.isStatusSaving(current.id)) return; this.statusAnnouncement.set(nextStatus === 'disabled' ? 'Disabling agent…' : 'Enabling agent…'); void this.store.setStatus(current.id, nextStatus).then((succeeded) => { if (!succeeded) { this.statusAnnouncement.set('Status change needs attention. Review the message and try again.'); return; } this.pendingStatus.set(null); this.statusAnnouncement.set(nextStatus === 'disabled' ? 'Agent disabled.' : 'Agent enabled.'); queueMicrotask(() => this.focusStatusTrigger()); }); }
-  private focusStatusHeading(): void { const root = this.host.nativeElement as HTMLElement; (root.querySelector('#status-confirmation-heading') as HTMLElement | null)?.focus(); }
-  private focusStatusTrigger(): void { const root = this.host.nativeElement as HTMLElement; (root.querySelector('#status-trigger') as HTMLElement | null)?.focus(); }
-  personaName(id: string | undefined): string { return this.personaRevisions().find((revision) => revision.id === id)?.displayName ?? 'Not available'; }
-  canSaveRevision(): boolean { return Boolean(this.draft.displayName.trim() && this.draft.purpose.trim() && this.draft.behavioralInstructions.trim() && this.draft.personaRevisionId); }
-  saveRevision(current: AgentProfile): void { void this.store.revise(current.id, this.draft).then((succeeded) => { if (succeeded) { this.showRevision.set(false); this.draft = blankDraft(); } }); }
-  compared(): { from: AgentRevision; to: AgentRevision } | null { const revisions = this.agent()?.revisions ?? []; const from = revisions.find((revision) => revision.revisionId === this.compareFrom); const to = revisions.find((revision) => revision.revisionId === this.compareTo); return from && to && from.revisionId !== to.revisionId ? { from, to } : null; }
+
+  reload(): void {
+    if (this.store.loadFailed()) void this.store.load();
+    void this.store.retryDetail(this.profileId());
+  }
+
+  onSwitch(checked: boolean): void {
+    // Keep the switch on the real status until the change is confirmed (W2AsstStatus A).
+    this.switchOverride.set(checked);
+    afterNextRender(() => this.switchOverride.set(null), { injector: this.injector });
+    this.requestStatus(checked ? 'active' : 'disabled', 'switch');
+  }
+
+  requestStatus(target: AgentStatus, from: 'switch' | 'banner'): void {
+    if (this.statusBusy() || this.agent()?.status === target) return;
+    this.returnFocus = from;
+    this.statusFailed = false;
+    this.statusError.set(null);
+    this.pending.set(target);
+  }
+
+  cancelStatus(): void {
+    if (this.statusBusy()) return;
+    this.closePanel();
+    this.focusReturn();
+  }
+
+  async confirmStatus(): Promise<void> {
+    const target = this.pending();
+    const agent = this.agent();
+    if (!target || !agent || this.statusBusy()) return;
+    const epoch = this.store.resetEpoch();
+    const previous = agent.status;
+    this.statusBusy.set(true);
+    this.statusError.set(null);
+    // After a failure (often a stale version) reload first, then retry against the latest version.
+    if (this.statusFailed) await this.store.loadDetail(agent.id);
+    const already = this.store.find(agent.id)?.status === target;
+    const ok = already || await this.store.setStatus(agent.id, target);
+    if (this.store.resetEpoch() !== epoch) { this.statusBusy.set(false); return; }
+    this.statusBusy.set(false);
+    if (!ok) {
+      this.statusFailed = true;
+      this.statusError.set(target === 'disabled' ? "Couldn't turn it off. Try again." : "Couldn't turn it on. Try again.");
+      return;
+    }
+    this.closePanel();
+    this.returnFocus = 'switch';
+    this.focusReturn();
+    const name = agent.displayName;
+    this.toast.show({
+      message: target === 'disabled' ? `Turned off ${name}.` : `Turned on ${name}.`,
+      actionLabel: 'Undo',
+      action: () => void this.undoStatus(agent.id, previous),
+    });
+  }
+
+  private async undoStatus(id: string, status: AgentStatus): Promise<void> {
+    const ok = await this.store.setStatus(id, status);
+    if (ok) this.toast.show({ message: status === 'active' ? 'Turned on again.' : 'Turned off again.' });
+    else if (this.store.find(id)) this.toast.show({ message: "Couldn't undo. Use the switch to try again.", tone: 'danger' });
+  }
+
+  private closePanel(): void {
+    this.pending.set(null);
+    this.statusError.set(null);
+    this.statusBusy.set(false);
+    this.statusFailed = false;
+  }
+
+  private focusReturn(): void {
+    const selector = this.returnFocus === 'banner' && this.agent()?.status === 'disabled' ? '.banner-turn-on' : 'aura-switch button';
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), { injector: this.injector });
+  }
 }
