@@ -89,7 +89,7 @@ describe('MemorySavedBulkOutcomeComponent', () => {
     return { el: fixture.nativeElement as HTMLElement, retried: () => retried };
   }
 
-  const base = { selected: 4, attempted: 4, skipped: [], stopped: false, authStatus: null } as const;
+  const base = { selected: 4, attempted: 4, changed: [], skipped: [], stopped: false, authStatus: null } as const;
 
   it('says what happened after a clean run', () => {
     const { el } = render({ ...base, action: 'pin', succeeded: ['a', 'b', 'c', 'd'], failed: [] });
@@ -111,8 +111,7 @@ describe('MemorySavedBulkOutcomeComponent', () => {
   it('names skipped memories and a stop', () => {
     const { el } = render({ ...base, action: 'pin', succeeded: ['a'], failed: [], skipped: [{ id: 'b', text: '"Vegetarian"', why: 'Already pinned' }], stopped: true });
     expect(el.querySelector('.status-title')?.textContent?.trim()).toBe('Stopped');
-    expect(el.textContent).toContain("Pinned 1 of 4. The other 2 weren't changed and are still selected.");
-    expect(el.textContent).toContain('1 was skipped:');
+    expect(el.textContent).toContain("Pinned 1 of 3. The other 2 weren't changed and are still selected. 1 was already pinned.");
     expect(el.textContent).toContain('Already pinned');
   });
 });

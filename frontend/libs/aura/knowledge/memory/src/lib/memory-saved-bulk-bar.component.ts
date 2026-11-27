@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild } from '@angular/core';
 import { ButtonComponent, StatusMessageComponent } from '@aura/shared/ui';
-import { savedNeedsAttention, savedOutcomeBody, savedOutcomeTitle, savedProgressText, type SavedBulkOutcome, type SavedBulkProgress } from './memory-saved-bulk';
+import { savedOutcomeBody, savedOutcomeTitle, savedProgressText, type SavedBulkOutcome, type SavedBulkProgress } from './memory-saved-bulk';
 
 /** Sticky selection bar on Saved: "3 selected", Pin or Unpin, Turn off, Forget…, Clear, and progress with Stop while looping. */
 @Component({
@@ -101,8 +101,7 @@ export class MemorySavedBulkBarComponent {
             </ul>
           }
           @if (o.skipped.length) {
-            <p class="text">{{ o.skipped.length }} {{ o.skipped.length === 1 ? 'was' : 'were' }} skipped:</p>
-            <ul class="items">
+            <ul class="items" aria-label="Left as they were">
               @for (item of o.skipped; track item.id) { <li><span class="item-text">{{ item.text }}</span> <span class="why">{{ item.why }}</span></li> }
             </ul>
           }
@@ -136,7 +135,8 @@ export class MemorySavedBulkOutcomeComponent {
     const o = this.outcome;
     if (!o) return 'info';
     if (o.failed.length || o.authStatus) return 'warning';
-    return savedNeedsAttention(o) ? 'info' : 'success';
+    // Skips alone are still a success: they were already as asked.
+    return o.stopped ? 'info' : 'success';
   }
 
   focus(): boolean { const wrap = this.wrap?.nativeElement; wrap?.focus(); return !!wrap; }

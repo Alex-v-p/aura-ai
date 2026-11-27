@@ -4,7 +4,7 @@ import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@ang
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { MemoryPage, MemoryScope, MemorySummary } from '@aura/aura-api-client';
+import type { MemoryDetail, MemoryPage, MemoryScope, MemorySummary } from '@aura/aura-api-client';
 import { AGENT_API, type AgentApi } from '@aura/aura/interaction/agents';
 import { AuraToastService } from '@aura/shared/ui';
 import { MemoryAddDialogComponent } from './memory-add-dialog.component';
@@ -350,9 +350,11 @@ describe('MemoryPageComponent (Saved)', () => {
     await settle(harness);
     await settle(harness);
     expect(core.calls.map((call) => call.id)).toEqual(['m-rental']);
-    expect(el.textContent).toContain('Pinned 1 of 2');
-    expect(el.textContent).toContain('1 was skipped:');
-    expect(el.textContent).toContain('Already pinned');
+    // The one already pinned is not counted as a failure.
+    expect(el.textContent).toContain('Pinned 1 memory.');
+    expect(el.textContent).toContain('1 was already pinned.');
+    expect(el.textContent).not.toContain('1 of 2');
+    expect(el.querySelector('aura-memory-saved-bulk-outcome .status-success')).not.toBeNull();
   });
 
   it('asks before forgetting, then forgets the selected memories for good', async () => {
@@ -394,19 +396,46 @@ describe('MemoryPageComponent (Saved)', () => {
     expect(Array.from(el.querySelectorAll('aura-memory-saved-bulk-outcome button')).some((item) => item.textContent?.trim() === 'Try again')).toBe(true);
   });
 
-  it('refreshes the memory open in the drawer after a bulk pin', async () => {
+  it('patches the memory open in the drawer after a bulk pin, without reloading it', async () => {
     const core = fakeSavedBulkApi([trains, rental]);
     const api = bulkApi(core);
     const { el, harness } = await render('/memory/m-rental?scopeType=agent&agentProfileId=home', api);
-    expect(api.getMemory).not.toHaveBeenCalled();
+    const store = TestBed.inject(MemoryStore);
+    await store.loadDetail('m-rental', { type: 'agent', agentProfileId: 'home' });
+    expect(api.getMemory).toHaveBeenCalledTimes(1);
     checkbox(el, 'Rental contract')?.click();
     await settle(harness);
     barButton(el, 'Pin')?.click();
     await settle(harness);
     await settle(harness);
     expect(core.calls.map((call) => [call.op, call.id])).toEqual([['pin', 'm-rental']]);
-    expect(api.getMemory).toHaveBeenCalledWith('m-rental', { type: 'agent', agentProfileId: 'home' });
-    expect(TestBed.inject(MemoryStore).selected()?.pinned).toBe(true);
+    expect(api.getMemory).toHaveBeenCalledTimes(1);
+    expect(store.detailLoading()).toBe(false);
+    expect(store.selected()).toMatchObject({ id: 'm-rental', pinned: true, version: 2 });
+  });
+
+  it('keeps an edit being saved in the drawer successful when a bulk pin finishes meanwhile', async () => {
+    const core = fakeSavedBulkApi([trains, rental]);
+    let finishSave: () => void = () => undefined;
+    const correctMemory = vi.fn((_id: string, _scope: MemoryScope, input: { readonly content: string }) => new Promise<MemoryDetail>((resolve) => {
+      finishSave = () => resolve(fakeMemoryDetail({ ...rental, pinned: true, version: 3, currentRevision: { ...rental.currentRevision, content: input.content } }));
+    }));
+    const api = { ...bulkApi(core), correctMemory };
+    const { el, harness } = await render('/memory/m-rental?scopeType=agent&agentProfileId=home', api);
+    const store = TestBed.inject(MemoryStore);
+    await store.loadDetail('m-rental', { type: 'agent', agentProfileId: 'home' });
+    const saving = store.correct('m-rental', { content: 'Rental contract ends in September', reason: 'Edited by you', expectedVersion: 1 });
+    expect(store.saving()).toBe(true);
+    checkbox(el, 'Rental contract')?.click();
+    await settle(harness);
+    barButton(el, 'Pin')?.click();
+    await settle(harness);
+    await settle(harness);
+    expect(store.selected()).toMatchObject({ id: 'm-rental', pinned: true, version: 2 });
+    finishSave();
+    expect(await saving).toBe(true);
+    expect(store.selected()).toMatchObject({ pinned: true, version: 3, currentRevision: expect.objectContaining({ content: 'Rental contract ends in September' }) });
+    expect(api.getMemory).toHaveBeenCalledTimes(1);
   });
 
   it('turns off instead from the forget dialog', async () => {

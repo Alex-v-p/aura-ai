@@ -26,6 +26,7 @@ describe('runSavedBulk', () => {
     expect(progress).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
     expect(savedNeedsAttention(outcome)).toBe(false);
     expect(savedOutcomeTitle(outcome)).toBe('Pinned 3 memories.');
+    expect(outcome.changed.map((detail) => [detail.id, detail.pinned, detail.version])).toEqual([['a', true, 4], ['b', true, 2], ['c', true, 8]]);
   });
 
   it('turns off with the disabled status and forgets with the purge phrase', async () => {
@@ -73,6 +74,23 @@ describe('runSavedBulk', () => {
     expect(savedOutcomeTitle(outcome)).toBe('Forgot 0 of 3');
   });
 
+  it('counts only the memories it could change and names the skips apart', async () => {
+    const already = fakeMemory('p', 'Pinned one', { pinned: true });
+    const api = fakeSavedBulkApi([...items(), already]);
+    const clean = await runSavedBulk(api, [...items(), already], 'pin');
+    expect(savedOutcomeTitle(clean)).toBe('Pinned 3 memories.');
+    expect(savedOutcomeBody(clean)).toBe('1 was already pinned.');
+    const again = fakeSavedBulkApi([...items(), already]);
+    again.failures.set('b', 409);
+    const partial = await runSavedBulk(again, [...items(), already], 'pin');
+    expect(savedOutcomeTitle(partial)).toBe('Pinned 2 of 3');
+    expect(savedOutcomeBody(partial)).toBe("1 memory couldn't be pinned and is still selected. Nothing else changed. 1 was already pinned.");
+    const none = await runSavedBulk(fakeSavedBulkApi([already]), [already], 'pin');
+    expect(savedOutcomeTitle(none)).toBe('Nothing was pinned.');
+    const stopped = { action: 'pin', selected: 5, attempted: 1, succeeded: ['a'], changed: [], failed: [], skipped: [{ id: 'p', text: '"Pinned one"', why: 'Already pinned' }], stopped: true, authStatus: null } as const;
+    expect(savedOutcomeBody(stopped)).toBe("Pinned 1 of 4. The other 3 weren't changed and are still selected. 1 was already pinned.");
+  });
+
   it('skips memories the action would not change and says why', () => {
     const pinned = fakeMemory('p', 'Pinned one', { pinned: true });
     const off = fakeMemory('o', 'Off one', { status: 'disabled' });
@@ -89,7 +107,7 @@ describe('runSavedBulk', () => {
     expect(savedProgressText({ action: 'pin', done: 1, total: 5 })).toBe('Pinning 2 of 5…');
     expect(savedProgressText({ action: 'disable', done: 3, total: 3 })).toBe('Turning off 3 of 3…');
     expect(savedProgressText({ action: 'forget', done: 0, total: 1 })).toBe('Forgetting 1 of 1…');
-    const stopped = { action: 'pin', selected: 5, attempted: 2, succeeded: ['a', 'b'], failed: [], skipped: [], stopped: true, authStatus: null } as const;
+    const stopped = { action: 'pin', selected: 5, attempted: 2, succeeded: ['a', 'b'], changed: [], failed: [], skipped: [], stopped: true, authStatus: null } as const;
     expect(savedOutcomeTitle(stopped)).toBe('Stopped');
     expect(savedOutcomeBody(stopped)).toBe("Pinned 2 of 5. The other 3 weren't changed and are still selected.");
     expect(forgetDialogWords(3)).toEqual(expect.objectContaining({ title: 'Forget 3 memories?', confirm: 'Forget 3 memories' }));
