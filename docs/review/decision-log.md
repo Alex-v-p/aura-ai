@@ -226,3 +226,4 @@
 - 11:25 — weekly 82%, 5-hour 53% (watchdog; nothing new; wrap-up in progress)
 - 11:40 — weekly 83%, 5-hour 56% (watchdog; nothing new). Merged slice/obs-conversation-replay (head f95100c; separate reviewer approved; isolation check clean). Waiting on document-collections wrap-up.
 - 11:48 Merged slice/document-collections (head cefa02f; migration 0037 after 0035; separate reviewer approved). Resolved coverage total (398 rows), canvas.json union, regenerated client. All Phase 3 slices merged; no agents running.
+- 12:12 Wrap-up done: final check.py 9/10, aura-web + observatory-web builds pass, gitleaks on the 58 commits since 6608f4e clean, banned-term grep 0. Watchdog cron 65205e80 deleted; no agents running; merged slice branches deleted; finished worktree folders being removed.
