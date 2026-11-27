@@ -13,7 +13,9 @@ const reuseExistingServer = process.env['AURA_OBSERVATORY_WEB_E2E_REUSE_SERVERS'
  */
 export default defineConfig({
   testDir: 'src',
-  testMatch: /observatory(?:-web|-evaluation|-experiments|-operations|-workflows)\.spec\.ts/,
+  // observatory-web-<area>.spec.ts covers the four-tab app (Health, Problems, Quality, More);
+  // the storybook spec runs from storybook.config.ts and the real stack from full-stack.config.ts.
+  testMatch: /observatory-(?:web(?:-[a-z]+)?|evaluation|experiments|operations|workflows)\.spec\.ts/,
   fullyParallel: false,
   workers,
   timeout: 30_000,
