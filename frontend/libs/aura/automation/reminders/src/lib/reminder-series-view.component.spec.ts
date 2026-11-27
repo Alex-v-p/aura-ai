@@ -9,7 +9,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ReminderOccurrence, ReminderSeries } from './reminder-models';
 import { AuraRemindersApi } from './reminders-api';
 import { ReminderStore } from './reminder-store';
-import { ReminderSeriesViewComponent, describeRecurrence } from './reminder-series-view.component';
+import { describeRecurrence } from './reminder-recurrence';
+import { ReminderSeriesViewComponent } from './reminder-series-view.component';
 
 const dir = 'libs/aura/automation/reminders/src/lib';
 const inHours = (hours: number): string => new Date(Date.now() + hours * 3_600_000).toISOString();
@@ -83,8 +84,12 @@ describe('ReminderSeriesViewComponent', () => {
   });
   afterEach(() => { TestBed.resetTestingModule(); document.body.innerHTML = ''; });
 
-  it('describes rules in plain words', () => {
+  it('describes rules in plain words (one formatter for rows, drawer and this page)', () => {
     const base = series().recurrence;
+    expect(describeRecurrence({ ...base, weekdays: [5, 2] })).toBe('Every Tuesday and Friday');
+    expect(describeRecurrence({ ...base, interval: 2, weekdays: [3] })).toBe('Every 2 weeks on Wednesday');
+    expect(describeRecurrence({ ...base, frequency: 'daily', interval: 1, weekdays: [] })).toBe('Every day');
+    expect(describeRecurrence({ ...base, frequency: 'monthly', interval: 2, monthDay: 1, weekdays: [] })).toBe('Every 2 months on the 1st');
     expect(describeRecurrence(base)).toBe('Every Thursday');
     expect(describeRecurrence({ ...base, interval: 2, weekdays: [1, 5] })).toBe('Every 2 weeks on Monday and Friday');
     expect(describeRecurrence({ ...base, frequency: 'selected_weekday', weekdays: [1, 2, 3, 4, 5] })).toBe('Weekdays');
@@ -124,6 +129,29 @@ describe('ReminderSeriesViewComponent', () => {
     await settle(fixture);
     expect(api.listOccurrences).toHaveBeenLastCalledWith('s1', 'c1');
     expect(root.textContent).toContain('You skipped it');
+  });
+
+  it('shows a full-page not found for a malformed id (422), like 404', async () => {
+    const { fixture, root } = setup({ getSeries: vi.fn(async () => { throw statusError(422); }) });
+    await settle(fixture);
+    expect(root.textContent).toContain("We can't find this reminder");
+    expect(root.textContent).not.toContain('Repeating reminder details are unavailable');
+  });
+
+  it('does not list the upcoming (not fired yet) reminder under Past reminders', async () => {
+    const listOccurrences = vi.fn(async () => ({ items: [occurrence('next', 'scheduled', '2026-12-03T18:00:00Z'), occurrence('o1', 'completed')], nextCursor: null }));
+    const { fixture, root } = setup({ listOccurrences });
+    await settle(fixture);
+    const rows = root.querySelectorAll('.occurrences .occurrence');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('Done');
+    expect(root.querySelector('.occurrences')?.textContent).not.toContain('Coming up');
+  });
+
+  it('shows the empty past state when only the upcoming reminder exists', async () => {
+    const { fixture, root } = setup({ listOccurrences: vi.fn(async () => ({ items: [occurrence('next', 'scheduled', '2026-12-03T18:00:00Z')], nextCursor: null })) });
+    await settle(fixture);
+    expect(root.textContent).toContain('No past reminders yet');
   });
 
   it('shows a full-page not found on 404', async () => {

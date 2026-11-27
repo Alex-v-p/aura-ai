@@ -7,9 +7,10 @@ import {
   LoadingStateComponent, PillComponent, StatePanelComponent, StatusMessageComponent, type AuraPillTone,
 } from '@aura/shared/ui';
 import { ReminderActions } from './reminder-actions';
+import { isNotFoundStatus } from './reminder-hub';
 import type { ReminderChange, ReminderSeries } from './reminder-models';
 import { deviceTimeZone } from './reminder-format';
-import { describeRecurrence } from './reminder-series-view.component';
+import { describeRecurrence } from './reminder-recurrence';
 import { ReminderSnoozeButtonComponent } from './reminder-snooze-button.component';
 import { ReminderStore } from './reminder-store';
 
@@ -269,7 +270,7 @@ export class ReminderDetailDrawerComponent implements OnChanges {
 
   private handleLoadFailure(): void {
     if (this.isSessionError()) return;
-    if (this.store.errorStatus() === 404) { this.notFound.set(true); this.mode.set('view'); this.store.clearNotice(); }
+    if (isNotFoundStatus(this.store.errorStatus())) { this.notFound.set(true); this.mode.set('view'); this.store.clearNotice(); }
   }
 
   private async runEdit(request: { readonly base: Reminder; readonly change: ReminderChange; readonly requestId: string }): Promise<void> {

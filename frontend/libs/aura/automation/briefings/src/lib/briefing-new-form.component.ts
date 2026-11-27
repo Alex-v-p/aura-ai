@@ -13,7 +13,7 @@ import {
   StatusMessageComponent,
 } from '@aura/shared/ui';
 import { BriefingStore } from './briefing-store';
-import { emptyBriefingDraft, type BriefingDraft } from './briefing-models';
+import { briefingClock, emptyBriefingDraft, type BriefingDraft } from './briefing-models';
 import { defaultBriefingDraft, deviceTimeZone, firstRunLabel, friendlyFieldError, timeZoneCity, timeZoneOptions, DEFAULT_BRIEFING_NAME, DEFAULT_BRIEFING_TIME } from './briefing-format';
 import { BriefingSourcesFieldsComponent } from './briefing-sources-fields.component';
 
@@ -125,7 +125,7 @@ export class BriefingNewFormComponent implements OnInit {
     const schedule = await this.store.create();
     if (schedule) {
       this.keptDraft = null;
-      this.toasts.show({ message: `Briefing scheduled for ${schedule.cadence.localTime}.`, tone: 'success' });
+      this.toasts.show({ message: `Briefing scheduled for ${briefingClock(schedule.cadence.localTime)}.`, tone: 'success' });
       void this.router.navigate(['/briefings', schedule.id]);
       return;
     }
