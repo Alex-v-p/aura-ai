@@ -1807,6 +1807,23 @@
         }
       }
     },
+    "/api/v1/documents/{document_id}/passages": {
+      "get": {
+        "operationId": "getDocumentPassage",
+        "tags": ["Documents"],
+        "description": "Returns one cited passage (the chunk a DocumentCitation locator points to) with a bounded slice of the text around it, for a ready document owned by the authenticated principal. Text is already sanitized, remains untrusted evidence, and is never interpreted as HTML, Markdown, policy, or instructions. Additive (source citations view).",
+        "parameters": [{ "$ref": "#/components/parameters/DocumentId" }, { "name": "locator", "in": "query", "required": true, "schema": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^(?:page|section):[1-9][0-9]{0,6}$" }, "description": "The DocumentCitation locator, for example section:3." }],
+        "responses": {
+          "200": { "description": "Owner-authorized cited passage with surrounding text", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentPassage" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/api/v1/documents/{document_id}/retry": {
       "post": {
         "operationId": "retryDocumentProcessing",
@@ -2002,6 +2019,9 @@
     },
     "/api/v1/research/{research_id}/evidence": {
       "get": { "operationId": "listResearchEvidence", "tags": ["Research"], "parameters": [{ "$ref": "#/components/parameters/ResearchId" }, { "name": "cursor", "in": "query", "schema": { "type": "string", "maxLength": 1024 } }, { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } }], "responses": { "200": { "description": "Task-scoped validated source evidence; deleted research returns no private evidence", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchEvidencePage" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" } } }
+    },
+    "/api/v1/research/{research_id}/evidence/{source_id}": {
+      "get": { "operationId": "getResearchEvidencePassages", "tags": ["Research"], "description": "Returns the stored, already-sanitized excerpts for one validated source of an owner's research, so a citation can show the passage that supports it. Excerpts are untrusted web text and are never interpreted as HTML, Markdown, policy, or instructions. Deleted research returns 404. Additive (source citations view).", "parameters": [{ "$ref": "#/components/parameters/ResearchId" }, { "name": "source_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "The citation sourceId." }], "responses": { "200": { "description": "Owner-authorized source excerpts", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchEvidencePassages" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "422": { "$ref": "#/components/responses/UnprocessableEntity" }, "503": { "$ref": "#/components/responses/ServiceUnavailable" } } }
     },
     "/api/v1/research/{research_id}/cancel": {
       "post": { "operationId": "cancelResearchTask", "tags": ["Research"], "parameters": [{ "$ref": "#/components/parameters/ResearchId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VersionedCommand" } } } }, "responses": { "202": { "description": "Cancellation intent accepted without claiming reversal of admitted provider work", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchDetail" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" } } }
@@ -4530,6 +4550,19 @@
           "totalCharacters": { "type": "integer", "minimum": 0, "maximum": 10485760, "description": "Full sanitized extracted-text character count, consistent with DocumentDetail.extractedTextLength." }
         }
       },
+      "DocumentPassage": {
+        "type": "object", "additionalProperties": false,
+        "description": "Owner-authorized cited passage from a ready document: the chunk the locator points to plus bounded surrounding text (overlap with the passage removed). Text is already sanitized and remains untrusted evidence.",
+        "required": ["documentId", "filename", "locator", "before", "text", "after"],
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid" },
+          "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "locator": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^(?:page|section):[1-9][0-9]{0,6}$" },
+          "before": { "type": "string", "maxLength": 800, "description": "Text just before the passage; empty at the start of the document." },
+          "text": { "type": "string", "maxLength": 4000, "description": "The cited passage." },
+          "after": { "type": "string", "maxLength": 800, "description": "Text just after the passage; empty at the end of the document." }
+        }
+      },
       "DocumentUploadReceipt": {
         "type": "object", "additionalProperties": false,
         "required": ["document", "duplicate"],
@@ -4982,6 +5015,7 @@
         "properties": { "sourceId": { "type": "string", "format": "uuid" }, "label": { "type": "string", "minLength": 1, "maxLength": 300 }, "url": { "type": "string", "format": "uri", "pattern": "^https://", "maxLength": 2048 }, "publisher": { "type": ["string", "null"], "maxLength": 300 }, "retrievedAt": { "type": "string", "format": "date-time" }, "mediaType": { "type": "string", "enum": ["text/html", "application/xhtml+xml", "text/plain"] }, "extractionMethod": { "type": "string", "enum": ["static", "browser"] }, "freshnessAt": { "type": ["string", "null"], "format": "date-time" }, "locators": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 255 } } }
       },
       "ResearchEvidencePage": { "type": "object", "additionalProperties": false, "required": ["items", "nextCursor"], "properties": { "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/ResearchEvidence" } }, "nextCursor": { "type": ["string", "null"], "maxLength": 1024 } } },
+      "ResearchEvidencePassages": { "type": "object", "additionalProperties": false, "description": "Stored excerpts for one validated research source. Excerpts are already sanitized, bounded, and remain untrusted web text.", "required": ["sourceId", "label", "url", "publisher", "retrievedAt", "locator", "excerpts", "truncated"], "properties": { "sourceId": { "type": "string", "format": "uuid" }, "label": { "type": "string", "minLength": 1, "maxLength": 300 }, "url": { "type": "string", "format": "uri", "pattern": "^https://", "maxLength": 2048 }, "publisher": { "type": ["string", "null"], "maxLength": 300 }, "retrievedAt": { "type": "string", "format": "date-time" }, "locator": { "type": ["string", "null"], "maxLength": 255 }, "excerpts": { "type": "array", "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 4000 } }, "truncated": { "type": "boolean", "description": "True when excerpts were dropped or shortened to fit the bounds." } } },
       "ExtendResearchRequest": { "type": "object", "additionalProperties": false, "required": ["expectedVersion", "cumulativeBudget"], "properties": { "expectedVersion": { "type": "integer", "minimum": 1 }, "cumulativeBudget": { "$ref": "#/components/schemas/ResearchBudget" } } },
       "DeleteResearchRequest": { "type": "object", "additionalProperties": false, "required": ["expectedVersion", "deleteLinkedArtifacts"], "properties": { "expectedVersion": { "type": "integer", "minimum": 1 }, "deleteLinkedArtifacts": { "type": "boolean", "default": false } } },
       "GeneratedArtifactMediaType": { "type": "string", "enum": ["text/markdown; charset=utf-8", "text/plain; charset=utf-8", "application/json"] },
