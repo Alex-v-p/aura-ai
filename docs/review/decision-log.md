@@ -46,6 +46,7 @@
 - 00:38 — weekly 40%, 5-hour 76% (watchdog; normal; 5-hour cap expected ~01:00–01:15, resets 03:10)
 - 00:53 — weekly 43%, 5-hour 88% (watchdog; normal; 5-hour cap imminent, resets 03:10; resume via check-in cron)
 - 01:09 — 5-hour usage limit reached (weekly ~45%). Run pauses until the 03:10 reset; the check-in cron resumes from the 00:38 snapshot. UI2–UI7 + core-logging still in flight on their branches. Before merging UI4: confirm the 'Delete past briefings' wording/behaviour fix (text stays stored) and that all its tests were actually run.
+- 03:12 — RESUMED after the 5-hour limit (paused ~01:05–03:10). Weekly 47%, 5-hour 0% (window to 08:10). Forecast: one full 5-hour window ≈ +23% weekly → ~70% by 07:00. Under 80%.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
@@ -136,6 +137,7 @@
 - 00:15 Phase 2 test plan ready: docs/redesign/test-plan/ (8 area files, 1,646 checks, all 377 coverage rows covered; 11 gaps found and filled by the critic; sweep order in README.md). Real cost ~1%.
 - 00:29 UI1 foundation (Opus-reviewed in-slice: 6 should-fix + 8 nits, 13 fixed) MERGED (828bfbb). Dep added: lucide@1.69.0 (ISC; icons). Decisions by UI1, accepted: no Observatory link/label in Aura Web (ADR-0017 forbids it — design's "Open in Observatory" and Settings › Advanced link dropped; ADR_REQUIRED if wanted); "Default model for new chats" not built (no endpoint); chat search/filters/rename/archive live in the Chats slice's All chats view. axe on 45 stories: 0 violations at 1280/375. Area slices told to merge integration.
 - 00:48 UI3 progress: Research + Files committed (vitest 192/192 and 107/107), Made by Aura green. Shared e2e specs that span areas (aura0151-landmarks, aura0153-governed-product-ux, aura-web.spec, full-stack, briefings) are left untouched by area slices → an e2e reconciliation step after all UI merges (orchestrator assigns; specs not run). playwright testMatch line: expect trivial merges.
+- 03:12 Resumed UI4–UI7 agents and UI2/UI3 sessions by message (they continue their own sub-agents), told to run their deferred checks one heavy command at a time and report DONE well before 07:00. Auditor told to resume. S03 Core logging DONE (slice/core-logging @ 5b3d37b, internally Opus-approved) → independent review started.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
