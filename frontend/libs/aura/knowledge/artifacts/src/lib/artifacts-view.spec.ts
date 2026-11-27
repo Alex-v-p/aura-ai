@@ -4,6 +4,7 @@ import type {
   DeletedGeneratedArtifactTombstone,
   GeneratedArtifactKind,
   GeneratedArtifactLineage,
+  GeneratedArtifactRevision,
 } from '@aura/aura-api-client';
 import { describe, expect, it } from 'vitest';
 import {
@@ -20,6 +21,7 @@ import {
   kindLabel,
   kindNoun,
   madeFrom,
+  revisionOrigin,
   shortHash,
   shortId,
   supportReference,
@@ -236,5 +238,18 @@ describe('Made by Aura view helpers', () => {
       expect(shortId('task_7Hq2abcdefgLm9')).toBe('task_7Hq…gLm9');
       expect(shortId('short')).toBe('short');
     });
+  });
+});
+
+describe('revisionOrigin', () => {
+  const rev = (revision: number, creatorComponent: string, sha256: string): GeneratedArtifactRevision => ({
+    revision, creatorComponent, sha256, mediaType: 'text/plain; charset=utf-8', byteCount: 1, previousRevision: null, createdAt: '2026-11-01T10:00:00Z',
+  });
+  const all = [rev(1, 'aura.research.synthesis@1', 'a'), rev(2, 'aura.interaction.conversation_persistence@1', 'b'), rev(3, 'aura.artifacts.restore@1', 'a'), rev(4, 'aura.artifacts.restore@1', 'z'), rev(5, 'aura.other@1', 'c')];
+
+  it('says what made each version in plain words', () => {
+    expect(all.map((entry) => revisionOrigin(entry, all))).toEqual([
+      'Made by research', 'Saved from a chat', 'Restored from version 1', 'Restored an earlier version', 'Made by Aura',
+    ]);
   });
 });

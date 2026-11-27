@@ -3,6 +3,7 @@ import type {
   DeletedGeneratedArtifactTombstone,
   GeneratedArtifactDetail,
   GeneratedArtifactKind,
+  GeneratedArtifactRevision,
   GeneratedArtifactSummary,
 } from '@aura/aura-api-client';
 
@@ -163,3 +164,23 @@ export function shortId(id: string): string { return id.length > 13 ? `${id.slic
 
 /** Preview texts up to this length fit the drawer and read 'Complete'; longer ones read 'Showing the start'. */
 export const DRAWER_PREVIEW_CHARS = 700;
+
+/** Core's creator for a version saved by "Restore this version". */
+export const RESTORE_CREATOR = 'aura.artifacts.restore@1';
+
+/**
+ * What made a version, in plain words: "Made by research", "Saved from a chat", "Restored from
+ * version 1" or "Made by Aura". Core records only the creator, so the restored-from number is the
+ * earliest older version with exactly the same content (same SHA-256).
+ */
+export function revisionOrigin(entry: GeneratedArtifactRevision, all: ReadonlyArray<GeneratedArtifactRevision>): string {
+  if (entry.creatorComponent.startsWith('aura.artifacts.restore@')) {
+    const source = all
+      .filter((other) => other.revision < entry.revision && other.sha256 === entry.sha256)
+      .sort((a, b) => a.revision - b.revision)[0];
+    return source ? `Restored from version ${source.revision}` : 'Restored an earlier version';
+  }
+  if (entry.creatorComponent.startsWith('aura.research.')) return 'Made by research';
+  if (entry.creatorComponent.startsWith('aura.interaction.')) return 'Saved from a chat';
+  return 'Made by Aura';
+}

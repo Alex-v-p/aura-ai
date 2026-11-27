@@ -90,6 +90,7 @@ function setup(overrides: Partial<FakeApi> = {}): { store: ArtifactsStore; api: 
     delete: vi.fn(async (id: string): Promise<GeneratedArtifactDetail> => tombstone(id, 'deletion_pending')),
     retryCleanup: vi.fn(async (id: string): Promise<GeneratedArtifactDetail> => tombstone(id, 'deleted')),
     reconcileCleanup: vi.fn(async (id: string): Promise<GeneratedArtifactDetail> => tombstone(id, 'deleted')),
+    restore: vi.fn(async (id: string): Promise<GeneratedArtifactDetail> => active(id, { currentRevision: 3, version: 5, revision: revision(3, { creatorComponent: 'aura.artifacts.restore@1', sha256: sha('old') }) })),
     ...overrides,
   };
   TestBed.configureTestingModule({ providers: [{ provide: ARTIFACTS_API, useValue: api }] });
@@ -812,5 +813,80 @@ describe('ArtifactsStore session', () => {
     expect(store.selected()).toBeNull();
     expect(store.items()).toHaveLength(1);
     expect(store.typeFilter()).toBe('research_report');
+  });
+});
+
+describe('ArtifactsStore versions', () => {
+  const mock = (value: unknown) => value as ReturnType<typeof vi.fn>;
+
+  it('restores an earlier version with the item version and a stable key, then reloads', async () => {
+    const { store, api } = setup();
+    await store.loadDetail('a');
+    const restored = active('a', { currentRevision: 3, version: 5, revision: revision(3, { creatorComponent: 'aura.artifacts.restore@1' }) });
+    mock(api.get).mockResolvedValueOnce(restored);
+    mock(api.revisions).mockResolvedValueOnce([revision(3), revision(2), revision(1)]);
+    const outcome = await store.restore(1);
+    expect(outcome).toEqual({ status: 'restored', revision: 3 });
+    expect(api.restore).toHaveBeenCalledWith('a', 1, 4, expect.stringMatching(/^[0-9a-f]{32}$/), expect.any(AbortSignal));
+    expect(store.revisions().map((entry) => entry.revision)).toEqual([3, 2, 1]);
+    expect(store.saving()).toBe(false);
+  });
+
+  it('never restores the current version', async () => {
+    const { store, api } = setup();
+    await store.loadDetail('a');
+    expect(await store.restore(2)).toEqual({ status: 'failed' });
+    expect(api.restore).not.toHaveBeenCalled();
+  });
+
+  it('keeps the same idempotency key after an unanswered restore', async () => {
+    const restore = vi.fn()
+      .mockRejectedValueOnce(failure(null))
+      .mockResolvedValueOnce(active('a', { currentRevision: 3, version: 5, revision: revision(3) }));
+    const { store } = setup({ restore });
+    await store.loadDetail('a');
+    expect(await store.restore(1)).toEqual({ status: 'unknown' });
+    expect((await store.restore(1)).status).toBe('restored');
+    expect(restore.mock.calls[0][3]).toBe(restore.mock.calls[1][3]);
+  });
+
+  it('reloads the item on a version conflict', async () => {
+    const { store, api } = setup({ restore: vi.fn(async () => { throw failure(409); }) });
+    await store.loadDetail('a');
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(await store.restore(1)).toEqual({ status: 'conflict' });
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(store.selected()?.contentState).toBe('active');
+  });
+
+  it('says failed when the server refuses, and signs out on 401', async () => {
+    const refused = setup({ restore: vi.fn(async () => { throw failure(422); }) });
+    await refused.store.loadDetail('a');
+    expect(await refused.store.restore(1)).toEqual({ status: 'failed' });
+    TestBed.resetTestingModule();
+    const expired = setup({ restore: vi.fn(async () => { throw failure(401); }) });
+    await expired.store.loadDetail('a');
+    expect(await expired.store.restore(1)).toEqual({ status: 'failed' });
+    expect(expired.store.signedOut()).toBe(true);
+  });
+
+  it('caches version previews for Compare and reuses the loaded current preview', async () => {
+    const { store, api } = setup();
+    await store.loadDetail('a');
+    const before = mock(api.preview).mock.calls.length;
+    expect((await store.revisionPreview(2))?.revision).toBe(2);
+    expect((await store.revisionPreview(1))?.revision).toBe(1);
+    expect((await store.revisionPreview(1))?.revision).toBe(1);
+    expect(mock(api.preview).mock.calls.length).toBe(before + 1);
+  });
+
+  it('returns null when a version preview fails, and forgets the cache with the selection', async () => {
+    const { store, api } = setup();
+    await store.loadDetail('a');
+    mock(api.preview).mockRejectedValueOnce(failure(503));
+    expect(await store.revisionPreview(1)).toBeNull();
+    expect((await store.revisionPreview(1))?.revision).toBe(1);
+    store.clearSelection();
+    expect(await store.revisionPreview(1)).toBeNull();
   });
 });

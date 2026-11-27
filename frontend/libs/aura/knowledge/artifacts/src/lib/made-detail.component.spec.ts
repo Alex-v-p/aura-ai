@@ -28,7 +28,7 @@ function detail(overrides: Partial<ActiveGeneratedArtifactDetail> = {}): ActiveG
 
 const fakeApi = (): ArtifactsApi => ({
   clearSession: vi.fn(), list: vi.fn(async () => ({ items: [], nextCursor: null })), get: vi.fn(), revisions: vi.fn(async () => []),
-  preview: vi.fn(), download: vi.fn(), delete: vi.fn(), retryCleanup: vi.fn(), reconcileCleanup: vi.fn(),
+  preview: vi.fn(), download: vi.fn(), delete: vi.fn(), retryCleanup: vi.fn(), reconcileCleanup: vi.fn(), restore: vi.fn(),
 });
 
 interface Harness { fixture: ComponentFixture<MadeDetailComponent>; store: ArtifactsStore; toast: { show: ReturnType<typeof vi.fn> }; root: HTMLElement; render: () => void }
@@ -174,22 +174,34 @@ describe('MadeDetailComponent', () => {
     expect(emitted).toHaveBeenCalledOnce();
   });
 
-  it('lists versions newest first, three at a time, with View for older ones', () => {
+  it('has Details and Versions tabs; Versions shows the version list instead of the preview', () => {
     const item = detail({ currentRevision: 5, revision: revision(5) });
-    const { root, store, render } = setup(item, (s) => s.revisions.set([1, 2, 3, 4, 5].map((n) => revision(n))));
-    const rows = () => Array.from(root.querySelectorAll('.versions li')).map((li) => text(li));
-    expect(rows()).toHaveLength(3);
-    expect(rows()[0]).toMatch(/^Version 5 · current\s*Today \d\d:\d\d · 14 KB$/);
-    expect(rows()[1]).toMatch(/^Version 4\s*Today \d\d:\d\d · 14 KB\s*View$/);
-    const show = button(root, 'Show 2 older versions');
-    expect(show).toBeDefined();
-    show?.click();
+    const { root, render } = setup(item, (s) => s.revisions.set([1, 2, 3, 4, 5].map((n) => revision(n))));
+    const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
+    expect(text(tabs[0])).toBe('Details');
+    expect(text(tabs[1])).toMatch(/^Versions ?5/);
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(root.querySelector('#made-detail-details')?.getAttribute('aria-labelledby')).toBe('made-detail-tab-details');
+    expect(root.querySelector('aura-made-versions')).toBeNull();
+    expect(text(root.querySelector('.advanced summary'))).toBe('Advanced Checks, origin, cleanup');
+
+    (tabs[1] as HTMLButtonElement).click();
     render();
-    expect(rows()).toHaveLength(5);
-    expect(button(root, 'Show 2 older versions')).toBeUndefined();
-    const open = vi.spyOn(store, 'openReader').mockResolvedValue(undefined);
-    (root.querySelector('button[aria-label="View version 4"]') as HTMLButtonElement).click();
-    expect(open).toHaveBeenCalledWith(4);
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.id).toBe('made-detail-tab-versions');
+    expect(root.querySelector('#made-detail-versions aura-made-versions')).not.toBeNull();
+    expect(root.querySelector('.preview-section')).toBeNull();
+    expect(root.querySelectorAll('#made-detail-versions li')).toHaveLength(5);
+  });
+
+  it('goes back to Details when another item opens', () => {
+    const { root, fixture, render } = setup();
+    (root.querySelectorAll('[role="tab"]')[1] as HTMLButtonElement).click();
+    render();
+    expect(root.querySelector('aura-made-versions')).not.toBeNull();
+    fixture.componentRef.setInput('detail', detail({ id: 'art-2' }));
+    render();
+    expect(root.querySelector('aura-made-versions')).toBeNull();
+    expect(root.querySelector('.preview-section')).not.toBeNull();
   });
 
   it('shows the integrity check states', () => {
