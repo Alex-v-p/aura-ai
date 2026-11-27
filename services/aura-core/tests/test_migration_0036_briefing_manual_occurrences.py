@@ -22,7 +22,7 @@ def _migration() -> ModuleType:
 
 def test_migration_is_the_single_head_after_workflow_revision_timestamps() -> None:
     module = _migration()
-    assert module.revision == "0036_briefing_manual_occurrence"
+    assert module.revision == "0036_briefing_manual_occurrences"
     assert len(module.revision) <= 32
     assert module.down_revision == "0034_workflow_revision_updated"
     siblings = [
