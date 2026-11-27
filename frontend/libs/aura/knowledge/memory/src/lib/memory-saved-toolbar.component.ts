@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild, signal } from '@angular/core';
-import { BadgeComponent, ButtonComponent, IconComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective } from '@aura/shared/ui';
+import { AuraInputDirective, BadgeComponent, ButtonComponent, IconComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective } from '@aura/shared/ui';
 import type { MemoryFilters } from './memory-models';
 import { MemorySavedFilterPanelComponent, type MemoryAssistantOption } from './memory-saved-filter-panel.component';
 import { MEMORY_STATUS_CHOICES, hasSavedFilters, memoryStatusChoice, memoryStatusLabel, moreFiltersCount, moreFiltersSummary, type MemoryStatusChoice } from './memory-saved-filters';
@@ -14,14 +14,14 @@ const SEARCH_MAX = 200;
 @Component({
   selector: 'aura-memory-saved-toolbar',
   standalone: true,
-  imports: [BadgeComponent, ButtonComponent, IconComponent, MemorySavedFilterPanelComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective],
+  imports: [AuraInputDirective, BadgeComponent, ButtonComponent, IconComponent, MemorySavedFilterPanelComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tool" role="search" aria-label="Find memories">
       <div class="search">
         <aura-icon name="search" [size]="16" />
         <label class="sr-only" for="memory-search">Search memory</label>
-        <input #searchInput id="memory-search" type="search" placeholder="Search memory" autocomplete="off" [attr.maxlength]="searchMax"
+        <input #searchInput auraInput id="memory-search" type="search" placeholder="Search memory" autocomplete="off" [attr.maxlength]="searchMax"
           [attr.aria-describedby]="atLimit() ? 'memory-search-limit' : null" [value]="text()" (input)="onInput($event)" />
       </div>
       <button auraButton type="button" iconEnd="chevron-down" class="status" [auraMenuTriggerFor]="statusMenu">Status: {{ statusLabel }}</button>
@@ -49,9 +49,11 @@ const SEARCH_MAX = 200;
   styles: [`
     :host { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
     .tool { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
-    .search { align-items: center; background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--r-sm); box-sizing: border-box; color: var(--text-muted); display: flex; flex: 1 1 240px; gap: 8px; height: var(--control-height); min-width: 0; padding: 0 12px; }
-    .search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-    .search input { background: transparent; border: 0; color: var(--text); flex: 1 1 auto; font: var(--text-body); font-size: .875rem; min-width: 0; outline: none; }
+    /* The input is the shared auraInput, so it gets the shared border and focus ring at every width;
+       the icon sits inside it. */
+    .search { align-items: center; color: var(--text-muted); display: flex; flex: 1 1 240px; min-width: 0; position: relative; }
+    .search aura-icon { left: 12px; pointer-events: none; position: absolute; }
+    .search input { padding-left: 36px; }
     .status { white-space: nowrap; }
     .unmarked { padding-left: 36px; }
     .limit, .summary { color: var(--text-muted); font: var(--text-meta); margin: 0; }

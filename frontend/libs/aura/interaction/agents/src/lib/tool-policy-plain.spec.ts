@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentToolPolicy, ToolDescriptorSummary, ToolGrant } from '@aura/aura-api-client';
-import { grantKeys, keysToGrants, limitsInWords, limitsShort, onlyReads, plainTool, policySummary, sameKeys, savedMessage, versionDate } from './tool-policy-plain';
+import { grantKeys, keysToGrants, limitsInWords, limitsShort, onlyReads, plainTool, plainToolWording, policySummary, sameKeys, savedMessage, technicalToolText, UNKNOWN_TOOL_DESCRIPTION, versionDate } from './tool-policy-plain';
 
 const tool = (id: string, patch: Partial<ToolDescriptorSummary> = {}): ToolDescriptorSummary => ({
   id, version: 1, displayName: `${id} tool`, description: `${id} description`, classification: 'read', permissionScope: 'x:read', confirmation: 'never',
@@ -17,7 +17,32 @@ describe('tool-policy-plain', () => {
   it('maps known tools to plain names and keeps others as registered', () => {
     expect(plainTool(CATALOG[0]).name).toBe('Search your memory');
     expect(plainTool(CATALOG[1]).name).toBe('Search your files');
-    expect(plainTool(CATALOG[2])).toMatchObject({ name: 'Read calendar', description: 'calendar.read description', key: 'calendar.read:1' });
+    // Unknown tools keep their registry name but never show the registry's technical description.
+    expect(plainTool(CATALOG[2])).toMatchObject({ name: 'Read calendar', description: UNKNOWN_TOOL_DESCRIPTION, key: 'calendar.read:1' });
+  });
+
+  it('gives every tool Core registers plain wording, with the registry text only in technicalToolText', () => {
+    const registered = [
+      ['web.research', 'Admit bounded owner-private web research for background execution.'],
+      ['reminder.create', 'Create an owner-scoped one-shot reminder after confirmation.'],
+      ['reminder.series.create', 'Create an owner-scoped recurring reminder after confirmation.'],
+      ['reminder.list', 'List up to ten owner-authorized reminders and recurring series.'],
+      ['reminder.inspect', 'Inspect one uniquely resolved owner-authorized reminder or series.'],
+      ['reminder.reschedule', 'Reschedule one uniquely resolved owner reminder after confirmation.'],
+      ['reminder.series.update', 'Update one uniquely resolved reminder series after confirmation.'],
+      ['reminder.series.pause', 'Pause one uniquely resolved reminder series after confirmation.'],
+      ['reminder.series.resume', 'Resume one uniquely resolved reminder series after confirmation.'],
+      ['reminder.cancel', 'Cancel an explicitly scoped reminder occurrence or series after confirmation.'],
+    ] as const;
+    for (const [id, description] of registered) {
+      const plain = plainTool(tool(id, { description, permissionScope: 'owner' }));
+      expect(plainToolWording(id)).not.toBeNull();
+      expect(plain.description).not.toMatch(/owner|scoped|bounded|admit|one-shot|uniquely/i);
+      expect(plain.name).not.toBe(`${id} tool`);
+      expect(technicalToolText(tool(id, { description }))).toContain(description);
+    }
+    expect(plainTool(tool('web.research')).name).toBe('Research the web');
+    expect(plainTool(tool('reminder.create')).description).toBe('Sets a one-time reminder for you. Asks you first.');
   });
 
   it('summarises what was on', () => {
