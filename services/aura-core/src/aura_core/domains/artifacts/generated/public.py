@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -64,7 +65,9 @@ from aura_core.domains.artifacts.generated.ports import (
     GeneratedArtifactObjectStoreError,
     GeneratedArtifactRepository,
 )
+from aura_core.platform.logging import log_swallowed
 
+LOGGER = logging.getLogger(__name__)
 ARTIFACT_ID_NAMESPACE = UUID("3c6d24c6-8707-4e31-a403-2bd9d8f6ed7f")
 
 
@@ -362,8 +365,9 @@ class GeneratedArtifactService:
                     error_class=error_class,
                     link_span_ids=link_span_ids,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                # Metadata telemetry is advisory; it must never fail the artifact operation.
+                log_swallowed(LOGGER, "artifacts.generated.metric", exc)
 
     async def _emit(self, event: GeneratedArtifactLifecycleEvent) -> None:
         self.lifecycle_events.append(event)

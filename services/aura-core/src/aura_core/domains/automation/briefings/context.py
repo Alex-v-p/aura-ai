@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from time import monotonic
 from typing import Protocol
@@ -40,6 +41,10 @@ from aura_core.domains.knowledge.documents.public import (
     DocumentPreview,
     DocumentStatus,
 )
+from aura_core.platform.clock import utc_now
+from aura_core.platform.logging import log_swallowed
+
+LOGGER = logging.getLogger(__name__)
 
 MAX_CALENDAR_ITEMS = 50
 MAX_REMINDER_ITEMS = 50
@@ -335,7 +340,8 @@ def _record_context_span(
             outcome=_context_telemetry_outcome(outcome),
             error_class=error_class,
         )
-    except Exception:
+    except Exception as exc:
+        log_swallowed(LOGGER, "briefings.context.span", exc)
         return
 
 
@@ -380,7 +386,8 @@ def _record_context_evidence(
         )
         serialize_briefing_run_evidence(item)
         recorder.record(item)
-    except Exception:
+    except Exception as exc:
+        log_swallowed(LOGGER, "briefings.context.evidence", exc)
         return
 
 
@@ -412,10 +419,6 @@ class DocumentReadPort(Protocol):
     async def get(self, issuer: str, subject: str, document_id: UUID) -> Document: ...
 
     async def preview(self, issuer: str, subject: str, document_id: UUID) -> DocumentPreview: ...
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _bounded_text(value: object, maximum: int = MAX_SOURCE_ITEM_CHARS) -> str:
@@ -506,7 +509,7 @@ class BriefingContextAssembler:
         self.authorization = authorization
         self.metrics = metrics or _NullMetrics()
         self.evidence = evidence
-        self.clock = clock or _now
+        self.clock = clock or utc_now
 
     @staticmethod
     def _check(request: BriefingContextRequest) -> None:
@@ -587,8 +590,8 @@ class BriefingContextAssembler:
                     "briefing_outcome_count",
                     outcome=_context_telemetry_outcome(completeness.value),
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                log_swallowed(LOGGER, "briefings.context.metrics", exc)
             return BriefingContext(
                 serialized=serialized,
                 evidence=tuple(kept),
@@ -672,6 +675,7 @@ class BriefingContextAssembler:
                 reason="calendar_not_connected",
             )
         except Exception as exc:
+            log_swallowed(LOGGER, "briefings.context.calendar_read", exc)
             return [], BriefingSourceReport(
                 SourceKind.CALENDAR,
                 SourceCompleteness.UNAVAILABLE
@@ -717,7 +721,8 @@ class BriefingContextAssembler:
                     self._check(request)
                     try:
                         item = await self.reminders.get(*request.owner, reminder_id)
-                    except Exception:
+                    except Exception as exc:
+                        log_swallowed(LOGGER, "briefings.context.reminder_get", exc)
                         read_failures += 1
                         continue
                     reminders.append(item)
@@ -738,7 +743,8 @@ class BriefingContextAssembler:
                             break
         except asyncio.CancelledError, BriefingContextCancelled:
             raise
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "briefings.context.reminder_list", exc)
             return [], BriefingSourceReport(
                 SourceKind.REMINDER,
                 SourceCompleteness.UNKNOWN,
@@ -799,7 +805,8 @@ class BriefingContextAssembler:
             except DocumentNotFound, BriefingContextError:
                 omitted += 1
                 continue
-            except Exception:
+            except Exception as exc:
+                log_swallowed(LOGGER, "briefings.context.document_read", exc)
                 omitted += 1
                 continue
             result.append(

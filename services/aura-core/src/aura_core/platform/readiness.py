@@ -1,5 +1,6 @@
 """Technical readiness probe adapters."""
 
+import logging
 from collections.abc import Awaitable, Callable
 
 import httpx
@@ -7,6 +8,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aura_core.bootstrap.health import DependencyCheck
+from aura_core.platform.logging import log_swallowed
+
+LOGGER = logging.getLogger(__name__)
+_PROBE_FAILED = "readiness probe failed; dependency reported unavailable"
 
 
 class StaticProbe:
@@ -32,7 +37,8 @@ class DatabaseProbe:
             async with self.engine.connect() as connection:
                 await connection.execute(text("SELECT 1"))
             return DependencyCheck("ready")
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "readiness.database", exc, message=_PROBE_FAILED)
             return DependencyCheck("unavailable", "database unavailable")
 
 
@@ -48,7 +54,8 @@ class CallableProbe:
     async def check(self) -> DependencyCheck:
         try:
             ready = await self.readiness()
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "readiness.callable", exc, message=_PROBE_FAILED)
             ready = False
         return DependencyCheck(
             "ready" if ready else "unavailable",
@@ -70,7 +77,8 @@ class DiagnosticProbe:
     async def check(self) -> DependencyCheck:
         try:
             ready, detail = await self.readiness()
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "readiness.diagnostic", exc, message=_PROBE_FAILED)
             ready, detail = False, None
         return DependencyCheck(
             "ready" if ready else "unavailable",
@@ -90,5 +98,6 @@ class OidcDiscoveryProbe:
                 )
                 response.raise_for_status()
             return DependencyCheck("ready")
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "readiness.oidc_discovery", exc, message=_PROBE_FAILED)
             return DependencyCheck("unavailable", "OIDC discovery unavailable")

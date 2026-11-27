@@ -32,6 +32,7 @@ from aura_core.entrypoints.api.routes import (
 )
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Settings
+from aura_core.platform.logging import configure_logging
 from aura_core.platform.telemetry import new_span_id
 
 
@@ -46,8 +47,8 @@ def create_app(settings: Settings | None = None, *, testing: bool = False) -> Fa
     state = AppState(settings, testing=testing)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        del app
+    async def lifespan(_app: FastAPI):
+        configure_logging()
         await state.startup()
         try:
             yield

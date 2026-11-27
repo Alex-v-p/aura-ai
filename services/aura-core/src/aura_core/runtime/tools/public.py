@@ -17,11 +17,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
+
+from aura_core.platform.logging import log_swallowed
+
+LOGGER = logging.getLogger(__name__)
 
 MEMORY_SEARCH_TOOL_ID = "memory.search"
 MEMORY_SEARCH_TOOL_VERSION = 1
@@ -766,14 +771,7 @@ class ToolExecutor:
             try:
                 validate_tool_arguments(descriptor, call.arguments)
             except ToolExecutionError as exc:
-                return ToolExecutionResult(
-                    call.call_id,
-                    descriptor.id,
-                    descriptor.version,
-                    "failed",
-                    error_class="validation",
-                    error_code=exc.error_code,
-                )
+                return _failed_result(call, descriptor, "validation", exc.error_code)
             return ToolExecutionResult(
                 call.call_id,
                 descriptor.id,
@@ -791,14 +789,7 @@ class ToolExecutor:
                 call.call_id, descriptor.id, descriptor.version, "completed", value
             )
         except asyncio.TimeoutError:
-            return ToolExecutionResult(
-                call.call_id,
-                descriptor.id,
-                descriptor.version,
-                "failed",
-                error_class="timeout",
-                error_code="TOOL_TIMEOUT",
-            )
+            return _failed_result(call, descriptor, "timeout", "TOOL_TIMEOUT")
         except asyncio.CancelledError:
             raise
         except ToolExecutionError as exc:
@@ -806,23 +797,24 @@ class ToolExecutor:
             error_code = (
                 exc.error_code if exc.error_code in _SAFE_ERROR_CODES else "TOOL_EXECUTION_FAILED"
             )
-            return ToolExecutionResult(
-                call.call_id,
-                descriptor.id,
-                descriptor.version,
-                "failed",
-                error_class=error_class,
-                error_code=error_code,
-            )
-        except Exception:
-            return ToolExecutionResult(
-                call.call_id,
-                descriptor.id,
-                descriptor.version,
-                "failed",
-                error_class="execution",
-                error_code="TOOL_EXECUTION_FAILED",
-            )
+            return _failed_result(call, descriptor, error_class, error_code)
+        except Exception as exc:
+            # A handler bug must not break the run; keep only the exception class.
+            log_swallowed(LOGGER, "tools.execute", exc, message="tool handler failed")
+            return _failed_result(call, descriptor, "execution", "TOOL_EXECUTION_FAILED")
+
+
+def _failed_result(
+    call: ToolCall, descriptor: ToolDescriptor, error_class: str, error_code: str
+) -> ToolExecutionResult:
+    return ToolExecutionResult(
+        call.call_id,
+        descriptor.id,
+        descriptor.version,
+        "failed",
+        error_class=error_class,
+        error_code=error_code,
+    )
 
 
 def _memory_handler(arguments: Mapping[str, object], context: object) -> Awaitable[object]:

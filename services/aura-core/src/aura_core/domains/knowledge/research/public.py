@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import inspect
 import ipaddress
+import logging
 import re
 import socket
 from collections.abc import Callable, Mapping, Sequence
@@ -41,7 +42,9 @@ from aura_core.domains.execution.tasks.contracts import (
     decode_cursor,
     encode_cursor,
 )
+from aura_core.platform.logging import best_effort, log_swallowed
 
+LOGGER = logging.getLogger(__name__)
 RESEARCH_COMPONENT = "aura.research.coordinator@1"
 RESEARCH_ID_NAMESPACE = UUID("9fae2b80-f0c7-4f1d-8e9a-8bd4d7c9a145")
 OWNER_SCOPE_NAMESPACE = UUID("d2a0a4e4-1a6d-4cd1-b2e8-5ce2ef4b8f9d")
@@ -1128,14 +1131,12 @@ def _emit_research_metric(
     ):
         if candidate is not None:
             attributes[key] = candidate
-    try:
+    # Observatory and local sinks are never on the research critical path.
+    with best_effort(LOGGER, "research.telemetry.metric"):
         if metric.endswith("_latency_ms") or metric.endswith("_lag_ms") or metric.endswith("_ratio") or metric.endswith("_consumed_ms") or (metric.startswith("research_budget_") and metric.endswith("_count") and metric != "research_budget_exhaustion_count"):
             metrics.observe(component, metric, value, **attributes)
         else:
             metrics.increment(component, metric, **attributes)
-    except Exception:
-        # Observatory and local sinks are never on the research critical path.
-        return
 
 
 def _emit_research_span(
@@ -1168,10 +1169,8 @@ def _emit_research_span(
             attributes["run_id"] = run_id
         if conversation_id is not None:
             attributes["conversation_id"] = conversation_id
-    try:
+    with best_effort(LOGGER, "research.telemetry.span"):
         metrics.record_span(component, operation, max(0.0, duration_ms), **attributes)
-    except Exception:
-        return
 
 
 def _emit_research_budget_metrics(metrics: ResearchMetrics | None, task: ResearchTask) -> None:
@@ -1675,10 +1674,8 @@ class ResearchApplicationService:
                     for cancel_id in active_by_provider[provider_name]:
                         try:
                             await cast(Callable[..., Any], cancel)(cancel_id, reason="owner_cancel")
-                        except Exception:
-                            # Cancellation is fenced by the durable intent; a provider
-                            # outage is reconciled by the worker after the call returns.
-                            pass
+                        except Exception as exc:  # The durable intent fences cancellation.
+                            log_swallowed(LOGGER, "research.cancel.provider", exc)
             self._remember_command(owner, idempotency_key, fingerprint, result)
             return result
         except ResearchConflict:
@@ -1806,8 +1803,8 @@ class ResearchApplicationService:
                 if pending.content_state is ResearchContentState.DELETION_PENDING:
                     unknown = await self.repository.save(replace(pending, content_state=ResearchContentState.CLEANUP_UNKNOWN, version=pending.version + 1, updated_at=_utc(self.clock())), expected_version=pending.version)
                     await self._record_cleanup(unknown, delete_linked_artifacts=delete_linked_artifacts, evidence_status="unknown", artifact_status="unknown" if delete_linked_artifacts else "not_requested", status="unknown", last_error="cleanup proof unavailable")
-            except Exception:
-                pass
+            except Exception as exc:  # The original deletion failure is re-raised below.
+                log_swallowed(LOGGER, "research.delete.mark_cleanup_unknown", exc)
             _emit_research_metric(self.metrics, "aura.research.deletion@1", "research_deletion_outcome_count", operation="research.delete", outcome="failed", dependency=_RESEARCH_DEPENDENCY, status=task.content_state.value, error_class="deletion_failed")
             _emit_research_metric(self.metrics, "aura.research.deletion@1", "research_deletion_latency_ms", (monotonic() - started) * 1000, operation="research.delete", outcome="failed", dependency=_RESEARCH_DEPENDENCY, status=task.content_state.value, error_class="deletion_failed")
             _emit_research_span(self.metrics, "aura.research.deletion@1", "research.delete", (monotonic() - started) * 1000, outcome="failed", dependency=_RESEARCH_DEPENDENCY, error_class="deletion_failed", trace_id=uuid4().hex)
@@ -2148,9 +2145,8 @@ class ResearchCoordinator:
             )
             try:
                 _, _, ratio = cast(tuple[int, int, float], await cast(Any, recorder)(cohort_time, accepted=fallback_accepted))
-            except Exception:
-                # A telemetry cohort outage cannot alter provider settlement or
-                # the research result.  Do not fabricate a zero ratio.
+            except Exception as exc:  # Never fabricate a zero ratio on outage.
+                log_swallowed(LOGGER, "research.telemetry.fallback_cohort", exc)
                 ratio = None
         else:
             ratio = None
@@ -2457,12 +2453,13 @@ class ResearchCoordinator:
                 operation_response = {"evidence": self._evidence_response(evidence[-1]) if evidence and evidence[-1].url == getattr(getattr(result, "evidence", None), "final_url", None) else {}, "consumed": consumed.as_dict()}
                 try:
                     await self._settle_operation(task, "fetch", fetch_request_id, "settled", operation_response)
-                except Exception:
+                except Exception as exc:
                     # The provider response is durably settled before this
                     # process-level failure is surfaced.  Leave the task
                     # resumable so the next worker run can recover the bounded
                     # response from the operation ledger.
                     if operation_response.get("evidence"):
+                        log_swallowed(LOGGER, "research.fetch.settle_operation", exc)
                         return await self._authoritative_task(task)
                     raise
                 task = await self.service.checkpoint(task, ResearchStage.FETCHING, operation="fetch_evidence", consumed=consumed, evidence=tuple(evidence))
@@ -2539,6 +2536,7 @@ class ResearchCoordinator:
         except Exception as exc:
             if isinstance(exc, (ResearchConflict, ResearchNotFound)):
                 raise
+            log_swallowed(LOGGER, "research.run", exc)
             return await self._settle(task, ResearchOutcome.PARTIAL if evidence else ResearchOutcome.FAILED, failure_class="provider_unavailable", consumed=consumed, evidence=() if synthesis_failed_closed else tuple(evidence), citations=())
 
 

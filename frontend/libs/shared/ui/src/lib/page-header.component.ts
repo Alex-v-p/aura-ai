@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { TabsComponent, type AuraTab } from './tabs.component';
 
+let nextId = 0;
+
 /**
  * Page title row (28/700 h1, optional eyebrow + description, actions on the right) with an
  * optional tab strip under it. Project the page actions as content (one primary at most).
@@ -11,6 +13,8 @@ import { TabsComponent, type AuraTab } from './tabs.component';
   standalone: true,
   imports: [TabsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `title` is an input; keep a static `title="..."` from also becoming a native tooltip on the host.
+  host: { '[attr.title]': 'null' },
   template: `
     <header class="page-header">
       <div class="title-row">
@@ -43,7 +47,7 @@ export class PageHeaderComponent {
   @Input() eyebrow = '';
   @Input() title = '';
   @Input() description = '';
-  @Input() headingId = `page-title-${Math.random().toString(36).slice(2, 9)}`;
+  @Input() headingId = `page-title-${nextId++}`;
   @Input() tabs: ReadonlyArray<AuraTab> = [];
   @Input() tabsLabel = '';
   @Input() activeTab = '';

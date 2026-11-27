@@ -12,6 +12,8 @@ import { StatePanelComponent } from './state-panel.component';
   standalone: true,
   imports: [StatePanelComponent, ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `title` is an input; keep a static title="…" from becoming a host tooltip.
+  host: { '[attr.title]': 'null' },
   template: `
     <aura-state-panel tone="danger" mode="alert" icon="circle-alert" [title]="title" [message]="message"
       [details]="details" [compact]="compact" [headingLevel]="headingLevel">
