@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory redesign: start here</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+</style>
+</helmet>
+<div class="{{cls}}" style="min-height: 900px">
+<div style="max-width: 1120px; margin: 0 auto; padding: 56px 40px; display: flex; flex-direction: column; gap: 40px">
+<div style="display: flex; align-items: center; gap: 14px">
+<div class="brand-mark" style="width: 44px; height: 44px; border-radius: 12px; font-size: 22px" aria-hidden="true">✦</div>
+<div>
+<p class="muted small">Design for the overnight redesign · 26 November 2026</p>
+<h1 style="font-size: 40px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em">Aura Observatory redesign</h1>
+</div>
+</div>
+<p style="font-size: 19px; max-width: 62ch; color: var(--text)">The Observatory half of the Aura redesign. The landing page answers two questions: is Aura healthy, and how much is it being used? "What went wrong?" and "How good are the answers?" are one click away. Tokens, navigation and the Aura app are on the <a href="https://claude.ai/artifact/MTYqU24monkcrQRkwXMAjZ" target="_blank" rel="noopener">Aura redesign canvas</a>.</p>
+<div class="grid3">
+<div class="card">
+<h2>Observatory</h2>
+<p class="muted small" style="margin-top: 6px">The structure, plus the first full-fidelity screens: Health, Problems, Quality and More, light and dark, with phone versions.</p>
+</div>
+<div class="card">
+<h2>Health · Problems · Quality · More</h2>
+<p class="muted small" style="margin-top: 6px">One page per tab with every screen, dialog, menu and state in light and dark, and a Flows board showing where each action leads.</p>
+</div>
+<div class="card">
+<h2>Coverage</h2>
+<p class="muted small" style="margin-top: 6px">The checklist rows for the Observatory, state by state. The full checklist is <span class="mono">docs/redesign/coverage.md</span>.</p>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

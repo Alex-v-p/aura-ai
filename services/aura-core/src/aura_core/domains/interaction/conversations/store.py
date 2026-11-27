@@ -11,6 +11,7 @@ import copy
 import hashlib
 import inspect
 import json
+import logging
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from time import perf_counter
@@ -26,13 +27,7 @@ from aura_core.domains.artifacts.attachments.public import (
     AttachmentNotFound,
     AttachmentStatus,
 )
-from aura_core.domains.execution.runs.dto import (
-    Run,
-    RunClaim,
-    RunClaimLost,
-    RunError,
-    RunStatus,
-)
+from aura_core.domains.execution.runs.dto import Run, RunClaim, RunClaimLost, RunError, RunStatus
 from aura_core.domains.interaction.agents.public import (
     GENERAL_DOCUMENT_REVISION_ID,
     GENERAL_POLICY_ID,
@@ -89,12 +84,14 @@ from aura_core.domains.knowledge.research.public import (
     ResearchCitationLifecycleQueryPort,
     ResearchContentState,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.outbox import OutboxCommand
 from aura_core.platform.telemetry import new_span_id
 from aura_core.runtime.models.capacity import DEFAULT_CONTEXT_TOKENS
 from aura_core.runtime.models.ports import ModelDescriptor, ModelSelectionPort
 from aura_core.runtime.prompting.public import PromptCompilation, PromptMetricsPort
 
+LOGGER = logging.getLogger(__name__)
 NAMESPACE = UUID("a8a6b450-20fb-4c6a-b0af-e7cb0f9c7b8a")
 type CommandResult = tuple[Conversation, Message, Run]
 GENERAL_AGENT = SeededAgent(
@@ -480,7 +477,8 @@ class ConversationStore:
                 gate_outcome=gate_outcome,
             )
             return items, policy.context_budget_fraction
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "conversations.memory_recall", exc)
             run.memory_recall_metadata = serialize_memory_recall_metadata(
                 (),
                 policy_revision_id=run.memory_policy_revision_id,
@@ -617,9 +615,9 @@ class ConversationStore:
                 state = await query.citation_lifecycle(
                     owner[0], owner[1], research_id
                 )
-            except Exception:
-                # An owner-scoped source that can no longer be read is treated
-                # as deleted; never retain stale URL or locator metadata.
+            except Exception as exc:
+                # An unreadable owner-scoped source is treated as deleted (no stale locators).
+                log_swallowed(LOGGER, "conversations.citation_lifecycle", exc)
                 return True
             return state is not ResearchContentState.ACTIVE
 
@@ -856,8 +854,8 @@ class ConversationStore:
                     result_count=str(result_count),
                     outcome=outcome,
                 )
-        except Exception:
-            return
+        except Exception as exc:
+            log_swallowed(LOGGER, "conversations.list_telemetry", exc)
 
     async def create(
         self,
@@ -2425,7 +2423,7 @@ class ConversationStore:
             }
             try:
                 profile, revision = self.personas.find_revision(persona_revision_id)
-            except Exception:
+            except Exception:  # optional enrichment of advisory telemetry only
                 profile = revision = None
             if profile is not None and revision is not None:
                 attributes.update(
@@ -2456,8 +2454,8 @@ class ConversationStore:
                     conversation_id=str(conversation.id),
                     outcome=outcome,
                 )
-        except Exception:
-            return
+        except Exception as exc:
+            log_swallowed(LOGGER, "conversations.persona_configuration_telemetry", exc)
 
     def _record_persona_configuration_rejection(
         self,

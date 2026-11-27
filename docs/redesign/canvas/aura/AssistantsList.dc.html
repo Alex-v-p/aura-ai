@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>All assistants</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.aura .tabs{overflow-y:hidden}
+.acard{display:flex;flex-direction:column;gap:12px;color:var(--text)}
+.acard:hover{border-color:var(--control-border)}
+.acard .facts{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text-muted);margin-top:auto;padding-top:12px;border-top:1px solid var(--border)}
+.acard .facts span{display:flex;gap:8px;align-items:center}
+.acard .facts svg{width:15px;height:15px;flex:0 0 15px}
+.acard.off{background:var(--surface-subtle)}
+.addcard{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border:1px dashed var(--control-border);border-radius:var(--r-md);padding:20px;color:var(--text);min-height:220px;background:transparent}
+.addcard:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="app">
+<nav class="side" aria-label="Main">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span>Aura</a>
+  <a class="btn primary" href="#" style="margin: 0 2px 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Today</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Chats</a>
+  <div class="recent" aria-label="Recent chats">
+    <a href="#" style="padding-left: 38px">Energy contract comparison</a>
+    <a href="#" style="padding-left: 38px">Plan for the garden shed</a>
+    <a href="#" style="padding-left: 38px">Summarise the board minutes</a>
+    <a href="#" style="padding-left: 38px">Birthday gift ideas for Sam</a>
+    <a href="#" style="padding-left: 38px; color: var(--text-muted)">All chats</a>
+  </div>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Library</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Automations</a>
+  <a class="nav on" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Assistants</a>
+  <a class="nav" href="#" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox<span class="count">2</span></a>
+  <div class="side-foot">
+    <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    <a class="nav" href="#"><span class="avatar" style="width: 24px; height: 24px; font-size: 11px">O</span>Owner<span class="hint">Theme: automatic</span></a>
+  </div>
+</nav>
+<main class="main">
+  <header class="topbar mbar">
+    <button class="iconbtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="brand" style="padding: 0; font-size: 17px"><span class="brand-mark" style="width: 24px; height: 24px; font-size: 13px" aria-hidden="true">✦</span>Aura</span>
+    <span class="spacer"></span>
+    <button class="iconbtn" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span class="dot">2</span></button>
+    <button class="iconbtn" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="page">
+    <div class="col" style="gap: 16px">
+      <div class="ph">
+        <div><h1>Assistants</h1><p>Helpers with their own job, way of talking and memory.</p></div>
+        <div class="actions"><a class="btn primary" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New assistant</a></div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Assistants">
+        <a class="tab on" role="tab" aria-selected="true" href="#">All assistants</a>
+        <a class="tab" role="tab" aria-selected="false" href="#">Personalities</a>
+        <a class="tab" role="tab" aria-selected="false" href="#">Memory</a>
+      </div>
+    </div>
+
+    <div class="row between wrap">
+      <div class="chips" role="group" aria-label="Show">
+        <button class="chip on" type="button" aria-pressed="true">All 5</button>
+        <button class="chip" type="button" aria-pressed="false">Turned on 4</button>
+        <button class="chip" type="button" aria-pressed="false">Turned off 1</button>
+      </div>
+      <span class="small muted">Pick one in a new chat with the assistant picker.</span>
+    </div>
+
+    <div class="grid3">
+      <a class="card acard" href="#">
+        <div class="row between" style="align-items: flex-start">
+          <span class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8H20l-5 3.6 1.9 5.8L12 14.6l-4.9 3.6L9 12.4 4 8.8h6.1z"/></svg></span>
+          <span class="pill ok">Turned on</span>
+        </div>
+        <div><h3>Aura</h3><p class="small muted" style="margin-top: 4px">Your everyday assistant for chats, questions and research.</p></div>
+        <div class="facts">
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Personality: Friendly coach</span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Not used in workflows</span>
+        </div>
+      </a>
+      <a class="card acard" href="#">
+        <div class="row between" style="align-items: flex-start">
+          <span class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span>
+          <span class="pill ok">Turned on</span>
+        </div>
+        <div><h3>Home helper</h3><p class="small muted" style="margin-top: 4px">Keeps track of the house: bills, repairs, the heat pump project and the garden.</p></div>
+        <div class="facts">
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Personality: Calm and practical</span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Used in 3 workflows</span>
+        </div>
+      </a>
+      <a class="card acard" href="#">
+        <div class="row between" style="align-items: flex-start">
+          <span class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+          <span class="pill ok">Turned on</span>
+        </div>
+        <div><h3>Research buddy</h3><p class="small muted" style="margin-top: 4px">Compares products and sources, like e-bikes under €2,000, and cites where facts came from.</p></div>
+        <div class="facts">
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Personality: Straight to the point</span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Not used in workflows</span>
+        </div>
+      </a>
+      <a class="card acard" href="#">
+        <div class="row between" style="align-items: flex-start">
+          <span class="ico ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></span>
+          <span class="pill ok">Turned on</span>
+        </div>
+        <div><h3>Money check</h3><p class="small muted" style="margin-top: 4px">Reads statements and contracts in Library and flags anything that changed.</p></div>
+        <div class="facts">
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Personality: Calm and practical</span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Not used in workflows</span>
+        </div>
+      </a>
+      <a class="card acard off" href="#">
+        <div class="row between" style="align-items: flex-start">
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10Z"/><path d="M2 21c0-3 1.9-5.4 5.1-6"/></svg></span>
+          <span class="pill neutral">Turned off</span>
+        </div>
+        <div><h3>Garden planner</h3><p class="small muted" style="margin-top: 4px">Plans planting and the garden shed build. Paused for the winter.</p></div>
+        <div class="facts">
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Personality: Friendly coach</span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Not used in workflows</span>
+        </div>
+      </a>
+      <a class="addcard" href="#">
+        <span class="ico accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span style="font-weight: 600">New assistant</span>
+        <span class="small muted">Name it, say what it's for, pick a personality. One page.</span>
+      </a>
+    </div>
+  </div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":880}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

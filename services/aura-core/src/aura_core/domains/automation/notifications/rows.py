@@ -28,6 +28,7 @@ from aura_core.domains.automation.notifications.public import (
     ResearchNotificationSource,
     WorkflowNotificationSource,
 )
+from aura_core.platform.clock import utc_now
 
 _SOURCE_COLUMNS = (
     "reminder_id",
@@ -44,17 +45,13 @@ _SOURCE_COLUMNS = (
 )
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def notification_from_row(row: NotificationRow | dict[str, object]) -> Notification:
     def value(name: str) -> object:
         return row[name] if isinstance(row, dict) else getattr(row, name)
 
     def stamp(name: str) -> datetime:
         item = value(name)
-        return item.astimezone(UTC) if isinstance(item, datetime) else _now()
+        return item.astimezone(UTC) if isinstance(item, datetime) else utc_now()
 
     acknowledged = value("acknowledged_at")
     source_kind = str(value("source_kind"))
@@ -148,7 +145,7 @@ def replay_from_row(row: NotificationEventRow | dict[str, object]) -> Notificati
         source,
         NotificationStatus(str(value("status"))),
         int(str(value("version"))),
-        occurred.astimezone(UTC) if isinstance(occurred, datetime) else _now(),
+        occurred.astimezone(UTC) if isinstance(occurred, datetime) else utc_now(),
     )
 
 

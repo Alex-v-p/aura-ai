@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import Any, Protocol, cast
@@ -20,6 +21,7 @@ from aura_core.platform.evaluation_transport import (
     TransportValidationError,
     validate_message,
 )
+from aura_core.platform.logging import best_effort, log_swallowed
 from aura_core.platform.outbox.service import (
     APPROVAL_EVENT_TOPIC,
     BRIEFING_EVENT_TOPIC,
@@ -47,6 +49,7 @@ THINKING_EVENT_SUBJECT = "aura.runs.thinking.v1"
 AURA_RUNS_STREAM = "AURA_RUNS"
 _STREAM_LOOKUP_ATTEMPTS = 3
 _STREAM_LOOKUP_DELAY_SECONDS = 0.1
+LOGGER = logging.getLogger(__name__)
 
 
 class EvaluationTransportMetrics(Protocol):
@@ -67,10 +70,8 @@ def _evaluation_metric(
     attributes = {"dependency": "nats_jetstream", "outcome": outcome}
     if error_class is not None:
         attributes["error_class"] = error_class
-    try:
+    with best_effort(LOGGER, "outbox.evaluation_metric"):
         metrics.increment("aura.evaluation.runner", name, **attributes)
-    except Exception:
-        return
 
 
 class EvaluationJetStreamPublisher:
@@ -382,7 +383,8 @@ class NatsOutbox:
             if any(subject not in subjects for subject in self.additional_subjects):
                 self._readiness_detail = "configured command subject missing"
                 return False, self._readiness_detail
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "outbox.nats_readiness", exc, message="readiness check failed")
             self._readiness_detail = "JetStream account or run stream unavailable"
             return False, self._readiness_detail
         self._readiness_detail = None
@@ -505,9 +507,7 @@ class NatsOutbox:
             "aura.runs.events.>", cb=callback
         )
 
-    async def subscribe_notification_events(
-        self, handler: NotificationEventHandler
-    ) -> Any:
+    async def subscribe_notification_events(self, handler: NotificationEventHandler) -> Any:
         """Subscribe to notification wakeups after database replay."""
 
         if self._connection is None:

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Task detail states 3</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.tk{display:flex;flex:1 1 auto;min-height:0;align-items:stretch}
+.tk > .page{flex:1 1 auto;min-width:0;padding:28px 32px 48px;gap:20px}
+.tk .drawer{width:400px;flex:0 0 400px}
+.tk-h{display:flex;flex-direction:column;gap:16px}
+.tk-h .tabs{overflow-y:hidden}
+.tk-h .tab .cnt{font-size:12px;font-weight:700;background:var(--accent-subtle);color:var(--accent-text);border-radius:999px;padding:0 7px;line-height:20px}
+.tk-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tk-tools .chip .n{font-variant-numeric:tabular-nums;font-weight:700}
+.tk-badge{min-width:20px;height:20px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.tk-grp{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.03em;padding:14px 16px 6px;background:var(--surface-subtle);border-top:1px solid var(--border)}
+.tk-grp:first-child{border-top:0}
+.tk-li{align-items:center}
+.tk-li .grow{min-width:0}
+.aura .tk-title{display:block;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tk-line.bad{color:var(--danger-text)}
+.tk-st{display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:132px;flex:0 0 132px}
+.tk-act{display:flex;align-items:center;gap:4px;flex:0 0 auto;justify-content:flex-end;min-width:118px}
+.tk-li.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.tk-pbar{display:flex;align-items:center;gap:8px;width:100%}
+.tk-bar{height:6px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;flex:1 1 auto}
+.tk-bar i{display:block;height:100%;background:var(--info);border-radius:999px}
+.tk-bar.wait i{background:var(--warning)}
+.dlabel{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.02em}
+.tk-tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.tk-tl li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;position:relative;padding-bottom:14px}
+.tk-tl li::before{content:'';position:absolute;left:11px;top:26px;bottom:2px;width:2px;background:var(--border)}
+.tk-tl li.d::before{background:var(--success)}
+.tk-tl li:last-child::before{display:none}
+.tk-tl li:last-child{padding-bottom:0}
+.tk-tl .st{font-size:14px;font-weight:600}
+.tk-tl .sm{font-size:13px;color:var(--text-muted)}
+.tk-tl li.todo .st{color:var(--text-muted);font-weight:500}
+.tk-m{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;border:2px solid var(--border);background:var(--surface);color:var(--text-muted)}
+.tk-m svg{width:13px;height:13px}
+.tk-m.done{background:var(--success-surface);border-color:var(--success);color:var(--success-text)}
+.tk-m.now{border-color:var(--info);background:var(--info-surface)}
+.tk-m.now::after{content:'';width:8px;height:8px;border-radius:999px;background:var(--info)}
+.tk-m.fail{background:var(--danger-surface);border-color:var(--danger);color:var(--danger-text)}
+.tk-m.stop{background:var(--surface-sunken);border-color:var(--control-border);color:var(--text-muted)}
+.tk-collapse{border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--accent-text);padding:0;cursor:pointer;text-align:left}
+.tk-back{display:none}
+.tk-fix{border:1px solid var(--border);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-subtle);display:flex;flex-direction:column;gap:8px;font-size:14px}
+.tk-fix ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.tk-idrow{display:flex;align-items:flex-start;gap:6px}
+.tk-idrow .mono{overflow-wrap:anywhere;word-break:break-all;font-size:12px;color:var(--text)}
+.tk-copy{width:28px;height:28px;flex:0 0 28px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.tk-copy svg{width:14px;height:14px}
+.tk-frame{position:relative}
+.tk-frame + .tk-frame{border-top:6px solid var(--surface-sunken)}
+.tk-flabel{position:absolute;top:12px;right:16px;z-index:5;background:var(--text);color:var(--canvas);font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px}
+.tk-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);z-index:2}
+.dark .tk-scrim{background:rgb(0 0 0 / .62)}
+.tk-pop{position:absolute;z-index:3;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md)}
+.tk-menu{padding:6px;width:220px;display:flex;flex-direction:column}
+.tk-mi{display:flex;gap:10px;align-items:center;width:100%;min-height:40px;padding:0 12px;border:0;background:none;font:inherit;font-size:14px;color:var(--text);border-radius:8px;text-align:left;cursor:pointer}
+.tk-mi svg{width:16px;height:16px;color:var(--text-muted)}
+.tk-mi:hover,.tk-mi.hl{background:var(--surface-subtle)}
+.tk-mi.hl{outline:2px solid var(--focus);outline-offset:-2px}
+.tk-mi[disabled]{color:var(--text-muted);cursor:not-allowed}
+.tk-msep{height:1px;background:var(--border);margin:6px 4px}
+.tk-panel{width:380px;padding:18px;display:flex;flex-direction:column;gap:16px}
+.tk-panel fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.tk-panel legend{font-size:14px;font-weight:600;padding:0;margin-bottom:8px}
+.tk-radio{display:flex;flex-wrap:wrap;gap:8px}
+.tk-radio label{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:999px;font-size:13px;font-weight:500;cursor:pointer;background:var(--surface)}
+.tk-radio label.on{border-color:var(--text);background:var(--text);color:var(--canvas)}
+.tk-radio input{accent-color:var(--accent);margin:0}
+.tk-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tk-dlg{z-index:3;left:50%;top:150px;transform:translateX(-50%);width:480px;border-radius:var(--r-xl);padding:24px;display:flex;flex-direction:column;gap:16px}
+.tk-dlg h2{font-size:18px;font-weight:700}
+.tk-sheet-grab{display:none}
+@container (max-width: 760px){
+ .tk > .page{padding:20px 16px 88px}
+ .tk-li{flex-wrap:wrap;align-items:flex-start}
+ .tk-li > .grow{flex:1 1 calc(100% - 50px)}
+ .tk-st{flex:1 1 0;min-width:0;width:auto;flex-direction:row;align-items:center;margin-left:50px}
+ .tk-act{min-width:0;align-self:center;margin-left:auto}
+ .tk-st .tk-pbar{flex:1 1 auto;width:auto;min-width:64px}
+ .tk-bar{min-width:48px}
+ .tk-tools .tk-hint{display:none}
+ .tk.det > .page{display:none}
+ .tk.det .drawer{display:flex;width:100%;flex:1 1 auto;border-left:0;background:var(--canvas)}
+ .tk.det .drawer-h{padding:12px 16px}
+ .tk.det .drawer-b{padding:16px 16px 32px}
+ .tk-back{display:inline-flex}
+ .tk-close{display:none}
+ .tk-pop.tk-menu,.tk-pop.tk-panel{left:0 !important;right:0 !important;top:auto !important;bottom:0 !important;width:auto;border-radius:20px 20px 0 0;padding-bottom:24px}
+ .tk-sheet-grab{display:block;width:40px;height:4px;border-radius:999px;background:var(--border);margin:4px auto 8px}
+ .tk-mi{min-height:48px}
+ .tk-flabel{top:64px}
+ .tk-act button[aria-label^="Stop "]{display:none}
+ .tk-dlg{width:auto;left:0;right:0;top:auto;bottom:0;transform:none;border-radius:var(--r-xl) var(--r-xl) 0 0;padding-bottom:32px}
+ .tk-dates{grid-template-columns:1fr}
+ .tk-ov{max-height:812px;overflow:hidden}
+}
+
+.tk-sb{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:44px}
+.tk-sec{display:flex;flex-direction:column;gap:20px}
+.tk-sec > .hd{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px}
+.tk-sec > .hd h2{font-size:22px;font-weight:700}
+.tk-sec > .hd .rid{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-muted)}
+.tk-cell{display:flex;flex-direction:column;gap:10px}
+.tk-cell > .lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.tk-cell > .note{font-size:13px;color:var(--text-muted);max-width:90ch}
+.tk-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.tk-pair.phone{grid-template-columns:375px 375px;justify-content:start}
+.aura.tk-side{container-type:normal;background:var(--canvas);border:1px solid var(--border);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;position:relative;color:var(--text);min-width:0}
+.aura.tk-side.ph{container-type:inline-size;padding:0;overflow:hidden;width:375px}
+.tk-side .tk-pop{position:static;transform:none;box-shadow:var(--shadow-md)}
+.tk-side .tk-dlg{width:100%}
+.tk-side .tk{width:100%}
+.tk-side .tk .drawer{flex:1 1 100%;border:0;border-radius:0}
+.tk-side .drawer{flex:0 0 auto;width:100%;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.tk-side .tk-tools + p{display:none}
+.tk-menus{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.tk-menus .tk-menu{width:230px}
+.tk-tag{font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.03em}
+.tk-na{font-size:13px;color:var(--text-muted);border:1px dashed var(--border);border-radius:12px;padding:12px 14px}
+.tk-side .tk-st{width:112px;flex-basis:112px}
+.tk-side .tk-act{min-width:0}
+.tk-map td,.tk-map th{font-size:13px;padding:9px 12px}
+</style>
+</helmet>
+<div class="aura">
+<div class="tk-sb">
+  <div>
+    <p class="muted small">Inbox › Tasks · states</p>
+    <h1 style="font-size: 32px; font-weight: 700">Task detail states, part 3</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">Try again from the task detail, in light and dark. Part 1: W2TaskStatesDetail. Part 2: W2TaskStatesDetail2.</p>
+  </div>
+  <section class="tk-sec">
+    <div class="hd"><h2>Try again in the detail</h2><span class="rid">TASK-08</span><span class="small muted">action on /tasks/:id</span></div>
+    <div class="tk-cell">
+      <p class="lbl">LOADING</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b">
+      <div class="col" style="gap: 6px"><p class="small muted">Research · started today 09:12</p><h2 style="font-size: 18px; font-weight: 700">Compare e-bike insurance</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span></div></div>
+      <button class="btn primary" type="button" disabled="disabled" aria-disabled="true" style="width: 100%; opacity: .6">Starting again…</button>
+    </div></div></div>
+        <div class="aura dark tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b">
+      <div class="col" style="gap: 6px"><p class="small muted">Research · started today 09:12</p><h2 style="font-size: 18px; font-weight: 700">Compare e-bike insurance</h2><div class="row" style="gap: 8px"><span class="pill info">Running</span></div></div>
+      <button class="btn primary" type="button" disabled="disabled" aria-disabled="true" style="width: 100%; opacity: .6">Starting again…</button>
+    </div></div></div>
+      </div>
+      <p class="note">Button becomes "Starting again…" and the pill goes back to Running straight away.</p>
+    </div><div class="tk-cell">
+      <p class="lbl">ERROR · REFUSED</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b">
+      <div class="col" style="gap: 6px"><p class="small muted">Research · started today 09:12</p><h2 style="font-size: 18px; font-weight: 700">Compare e-bike insurance</h2><div class="row" style="gap: 8px"><span class="pill bad">Failed</span></div></div>
+      <div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>Couldn't try again</b>This research can't be repeated any more because its question was deleted. Start a new one in Library › Research.</div></div></div><button class="btn primary" type="button" disabled="disabled" aria-disabled="true" style="width: 100%; opacity: .55"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button>
+    </div></div></div>
+        <div class="aura dark tk-side"><div class="tk-dbox drawer" style="display: flex"><div class="drawer-b">
+      <div class="col" style="gap: 6px"><p class="small muted">Research · started today 09:12</p><h2 style="font-size: 18px; font-weight: 700">Compare e-bike insurance</h2><div class="row" style="gap: 8px"><span class="pill bad">Failed</span></div></div>
+      <div class="banner warn" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="col" style="gap: 8px"><div><b>Couldn't try again</b>This research can't be repeated any more because its question was deleted. Start a new one in Library › Research.</div></div></div><button class="btn primary" type="button" disabled="disabled" aria-disabled="true" style="width: 100%; opacity: .55"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button>
+    </div></div></div>
+      </div>
+      <p class="note">Explains why and where to go instead. Try again stays disabled. Example is a research that failed on slow websites, where trying again is the primary action (TASK-09).</p>
+    </div><div class="tk-cell">
+      <p class="lbl">SUCCESS</p>
+      <div class="tk-pair">
+        <div class="aura tk-side"><div class="toast" role="status" style="align-self: flex-start">Trying again.</div></div>
+        <div class="aura dark tk-side"><div class="toast" role="status" style="align-self: flex-start">Trying again.</div></div>
+      </div>
+      <p class="note">Then the drawer shows the running timeline from step 1 again (as TASK-05 success).</p>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1206}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

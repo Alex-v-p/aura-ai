@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID, uuid4
+
+from aura_core.platform.clock import utc_now
 
 if TYPE_CHECKING:
     from aura_core.domains.interaction.conversations.dto import (
@@ -32,10 +34,6 @@ class RunStatus(StrEnum):
     WAITING_FOR_CONFIRMATION = "waiting_for_confirmation"
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass(slots=True)
 class RunError:
     code: str
@@ -56,7 +54,7 @@ class Run:
     status: RunStatus = RunStatus.QUEUED
     id: UUID = field(default_factory=uuid4)
     assistant_message_id: UUID | None = None
-    created_at: datetime = field(default_factory=_now)
+    created_at: datetime = field(default_factory=utc_now)
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error: RunError | None = None

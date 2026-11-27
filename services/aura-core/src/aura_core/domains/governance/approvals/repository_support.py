@@ -34,6 +34,7 @@ from aura_core.domains.governance.approvals.public import (
     WorkflowApprovalOrigin,
     WorkflowApprovalProposal,
 )
+from aura_core.platform.clock import as_utc
 from aura_core.platform.outbox import (
     OutboxCommand,
     make_aggregate_command,
@@ -153,15 +154,6 @@ def record_expiry_metrics(
                 "reminder_command_approval_outcome",
                 outcome="expired",
             )
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
-
-
-def as_utc(value: datetime) -> datetime:
-    """Normalize a clock reading; naive values are treated as UTC."""
-    return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def owner(issuer: str, subject: str) -> tuple[str, str]:

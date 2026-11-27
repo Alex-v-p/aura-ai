@@ -8,6 +8,7 @@ create a less restrictive briefing execution path.
 from __future__ import annotations
 
 import inspect
+import logging
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Any, cast
@@ -51,8 +52,11 @@ from aura_core.domains.automation.briefings.public import (
 )
 from aura_core.domains.automation.briefings.worker import validate_briefing_command
 from aura_core.domains.interaction.agents.public import GENERAL_POLICY_ID
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.outbox import OutboxCommand
 from aura_core.platform.telemetry import MetadataMetrics
+
+LOGGER = logging.getLogger(__name__)
 
 _RESULT_NAMESPACE = UUID("5a2cc0df-341e-40fb-bd6d-d7e086d9b88c")
 
@@ -227,7 +231,8 @@ class BriefingRunStateAdapter(BriefingRunStatePort):
             return None
         try:
             occurrence = await self.service.occurrence_by_id(lineage.occurrence_id)
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "briefings.lineage.resolve", exc)
             return None
         if occurrence.run_id != run_id or occurrence.owner != (issuer, subject):
             return None
@@ -322,7 +327,8 @@ class BriefingAdmissionRevalidator:
                 getattr(policy, "id", None) == pinned_tool
                 and getattr(policy, "max_calls_per_run", 0) == 0
             )
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "briefings.revalidate.tool_policy", exc)
             return False
 
     async def _current_sources(self, owner: tuple[str, str]) -> bool:
@@ -353,7 +359,8 @@ class BriefingAdmissionRevalidator:
                 }
                 if any(calendar_id not in selected for calendar_id in calendar_ids):
                     return False
-            except Exception:
+            except Exception as exc:
+                log_swallowed(LOGGER, "briefings.revalidate.calendar", exc)
                 return False
         getter = getattr(self.documents, "get", None)
         for document_id in tuple(getattr(grants, "document_ids", ())):
@@ -368,7 +375,8 @@ class BriefingAdmissionRevalidator:
                     or getattr(getattr(document, "status", None), "value", None) != "ready"
                 ):
                     return False
-            except Exception:
+            except Exception as exc:
+                log_swallowed(LOGGER, "briefings.revalidate.document", exc)
                 return False
         return True
 

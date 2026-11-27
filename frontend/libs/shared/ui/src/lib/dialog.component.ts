@@ -1,5 +1,7 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, ViewChild, booleanAttribute,
+  inject,
 } from '@angular/core';
 import { IconButtonComponent } from './button.component';
 
@@ -15,6 +17,8 @@ let nextDialogId = 0;
   standalone: true,
   imports: [IconButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // `title` and `role` are inputs; keep static values off the host (no whole-component tooltip, no unnamed role).
+  host: { '[attr.title]': 'null', '[attr.role]': 'null' },
   template: `
     <dialog #dialog [class]="'size-' + size" [attr.role]="role === 'alertdialog' ? 'alertdialog' : null" aria-modal="true"
       [attr.aria-labelledby]="titleId" [attr.aria-describedby]="description ? descriptionId : null"
@@ -63,7 +67,12 @@ export class DialogComponent implements OnChanges, OnInit, OnDestroy {
   private readonly uid = nextDialogId++;
   readonly titleId = `aura-dialog-title-${this.uid}`;
   readonly descriptionId = `aura-dialog-description-${this.uid}`;
+  private readonly document = inject(DOCUMENT);
   private opener: HTMLElement | null = null;
+  /** Where the current press started; a drag from the panel onto the scrim must not close the dialog. */
+  private pressTarget: EventTarget | null = null;
+  private readonly onMouseDown = (event: MouseEvent): void => { this.pressTarget = event.target; };
+  private readonly onClick = (event: MouseEvent): void => this.onDialogClick(event);
 
   @ViewChild('dialog', { static: true }) private dialogRef?: ElementRef<HTMLDialogElement>;
 
@@ -77,11 +86,18 @@ export class DialogComponent implements OnChanges, OnInit, OnDestroy {
 
   ngOnInit(): void {
     // Scrim clicks land on the <dialog> itself (the panel fills the box); keyboard users have Escape and the close button.
-    this.dialogRef?.nativeElement.addEventListener('click', (event) => this.onDialogClick(event));
+    const dialog = this.dialogRef?.nativeElement;
+    dialog?.addEventListener('mousedown', this.onMouseDown);
+    dialog?.addEventListener('click', this.onClick);
     this.sync();
   }
   ngOnChanges(): void { this.sync(); }
-  ngOnDestroy(): void { if (this.isShown()) this.hide(); }
+  ngOnDestroy(): void {
+    const dialog = this.dialogRef?.nativeElement;
+    dialog?.removeEventListener('mousedown', this.onMouseDown);
+    dialog?.removeEventListener('click', this.onClick);
+    if (this.isShown()) this.hide();
+  }
 
   onCancel(event: Event): void {
     event.preventDefault();
@@ -94,14 +110,18 @@ export class DialogComponent implements OnChanges, OnInit, OnDestroy {
   }
 
   onDialogClick(event: MouseEvent): void {
-    if (this.dismissible && event.target === this.dialogRef?.nativeElement) this.closed.emit();
+    const dialog = this.dialogRef?.nativeElement;
+    const pressedOnScrim = this.pressTarget === dialog;
+    this.pressTarget = null;
+    if (this.dismissible && dialog && event.target === dialog && pressedOnScrim) this.closed.emit();
   }
 
   private sync(): void {
     const dialog = this.dialogRef?.nativeElement;
     if (!dialog) return;
     if (this.open && !this.isShown()) {
-      this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const active = this.document.activeElement as HTMLElement | null;
+      this.opener = active && typeof active.focus === 'function' ? active : null;
       if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
     } else if (!this.open && this.isShown()) {
       this.hide();
