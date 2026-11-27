@@ -61,9 +61,26 @@ describe('AuraPersonaApi', () => {
     );
 
     await expect(new AuraPersonaApi().listModels()).resolves.toEqual([
-      { id: 'm1', displayName: 'One' },
+      { id: 'm1', displayName: 'One', isDefault: false },
     ]);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/models']);
+  });
+
+  it('lists the default model first and marks it', async () => {
+    stubFetch(() =>
+      json({
+        defaultModelId: 'm2',
+        models: [
+          { id: 'm1', displayName: 'One', selectable: true, availability: 'available' },
+          { id: 'm2', displayName: 'Two', selectable: true, availability: 'available' },
+        ],
+      }),
+    );
+
+    await expect(new AuraPersonaApi().listModels()).resolves.toEqual([
+      { id: 'm2', displayName: 'Two', isDefault: true },
+      { id: 'm1', displayName: 'One', isDefault: false },
+    ]);
   });
 
   it('creates a persona with CSRF and idempotency headers, loading the session once', async () => {
