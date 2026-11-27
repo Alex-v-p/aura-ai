@@ -474,7 +474,7 @@ async function installFixture(
           previousRevision: null,
           createdAt: NOW,
         },
-        artifact().revision,
+        artifact()['revision'],
       ]);
     if (url.pathname === `/api/v1/artifacts/${ARTIFACT_ID}/preview`)
       return json({
@@ -511,7 +511,7 @@ async function installFixture(
             canReconcileCleanup: cleanupState === 'cleanup_unknown',
           },
           integrity: {
-            revision: current.currentRevision,
+            revision: current['currentRevision'],
             sha256: ARTIFACT_SHA256,
             byteCount: 128,
             createdAt: NOW,
