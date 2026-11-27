@@ -374,12 +374,11 @@ export class DailyActionPageComponent implements OnInit {
   refreshReminder(key: string): void { void this.data.refreshReminder(key); }
 
   /**
-   * Snooze saves at once, then the toast offers Undo, which snoozes back to the original time.
-   * Undo is offered whenever the reminder was found, even when that original time has already
-   * passed (an overdue reminder is the usual thing to snooze). RemindersApi has no snooze yet
-   * (canSnooze() stays false until it ships), so there is no rule against a past time to honour;
-   * putting the original time back is the honest undo, and the row simply shows as overdue again.
-   * Moving it to "now" instead would quietly change the reminder.
+   * Snooze saves at once (RemindersApi.snooze), then the toast offers Undo, which snoozes back to
+   * the original time. Same rule as the Reminders page: Undo is only offered while that original
+   * time is still ahead. For a reminder that is already overdue (the usual thing to snooze) the
+   * toast just confirms the new time, since moving it back would put it straight into the past.
+   * The time is checked again when Undo runs, in case it passed while the toast was showing.
    */
   async snooze(request: TodaySnoozeRequest): Promise<void> {
     const row = [...this.data.reminders().today, ...this.data.reminders().later].find((item) => item.key === request.id);
@@ -393,7 +392,7 @@ export class DailyActionPageComponent implements OnInit {
       return;
     }
     const message = TODAY_TOAST.snoozed(request.option, new Date(request.until));
-    if (undoTo === null) { this.toasts.show({ message, tone: 'success' }); return; }
+    if (undoTo === null || !isAhead(undoTo)) { this.toasts.show({ message, tone: 'success' }); return; }
     this.toasts.show({
       message,
       tone: 'success',
@@ -409,6 +408,10 @@ export class DailyActionPageComponent implements OnInit {
    * with Try again for the undo itself.
    */
   private async undoSnooze(key: string, undoTo: string, snoozedUntil: string): Promise<void> {
+    if (!isAhead(undoTo)) {
+      this.toasts.show({ message: `It can't move back to ${formatTodayTime(new Date(undoTo))}: that time has passed.`, tone: 'danger' });
+      return;
+    }
     this.setSnoozeState(key, 'saving');
     try {
       await this.data.snooze(key, undoTo);
@@ -443,4 +446,9 @@ export class DailyActionPageComponent implements OnInit {
       this.pendingDecisions.update((current) => { const next = { ...current }; delete next[id]; return next; });
     }
   }
+}
+
+/** True while `iso` is still in the future (the Undo-a-snooze rule, as on the Reminders page). */
+function isAhead(iso: string): boolean {
+  return Date.parse(iso) > Date.now();
 }
