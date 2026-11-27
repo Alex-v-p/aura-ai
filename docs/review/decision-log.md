@@ -50,6 +50,7 @@
 - 03:20 — weekly 50%, 5-hour 14% (check-in). Weekly now rising ~18%/h with everything resumed → 80% around 05:00. Plan: no new slices; Phase 3 only if it fits; Phase 2 sweep kept small; slices with no commit for 4h (UI2, UI6, UI7) told to commit work in progress now.
 - 03:23 — weekly 50%, 5-hour 15% (watchdog; normal)
 - 03:38 — weekly 55%, 5-hour 32% (watchdog; normal). Weekly ~17%/h → 80% around 05:05. From ~04:45, start nothing new beyond merging finished slices; Phase 2 kept to one small agent; Phase 3 dropped unless usage slows.
+- 03:49 — weekly 56%, 5-hour 37% (check-in; normal; pace slowed to ~6%/h). Merged so far tonight: everything backend + design + UI1 + UI3. Pending: UI2, UI4, UI5, UI6, UI7 (all finishing fix rounds), stack rebuild on 99ac4bb.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
