@@ -127,6 +127,7 @@ modules:
   - aura_observatory.adapters
   dependencies:
   - aura-observatory.contract
+  - aura-observatory.evaluation-query
   - aura-observatory.metrics
   - aura-observatory.ports
   - aura-observatory.query
@@ -209,6 +210,7 @@ modules:
   python_modules:
   - aura_observatory.adapters.evaluation_query
   dependencies:
+  - aura-observatory.adapters
   - aura-observatory.evaluation-query
 - id: aura-observatory.adapters.evaluation-live
   root: services/aura-observatory/src/aura_observatory/adapters/evaluation_live.py
@@ -970,7 +972,12 @@ modules:
   public_api: services/aura-core/src/aura_core/bootstrap/conversation_uow.py
   python_modules:
   - aura_core.bootstrap
-  dependencies: []
+  dependencies:
+  - aura-core.domains.interaction.conversations.public
+  - aura-core.domains.interaction.personas.public
+  - aura-core.platform.logging
+  - aura-core.platform.telemetry
+  - aura-core.runtime.prompting.public
 - id: aura-core.domains.execution.runs
   root: services/aura-core/src/aura_core/domains/execution/runs
   kind: package
@@ -1075,14 +1082,22 @@ modules:
   public_api: services/aura-core/src/aura_core/domains/interaction/conversations/public.py
   python_modules:
   - aura_core.domains.interaction.conversations
-  dependencies: []
+  dependencies:
+  - aura-core.domains.interaction.conversations.dto
 - id: aura-core.entrypoints.api
   root: services/aura-core/src/aura_core/entrypoints/api
   kind: package
   public_api: services/aura-core/src/aura_core/entrypoints/api/app.py
   python_modules:
   - aura_core.entrypoints.api
-  dependencies: []
+  dependencies:
+  - aura-core.domains.interaction.agents.public
+  - aura-core.domains.interaction.personas.public
+  - aura-core.platform.auth
+  - aura-core.platform.telemetry
+  - aura-core.runtime.models.gateway
+  - aura-core.runtime.models.ports
+  - aura-core.runtime.tools
 - id: aura-core.entrypoints.api.routes
   root: services/aura-core/src/aura_core/entrypoints/api/routes
   kind: package
@@ -1091,7 +1106,10 @@ modules:
   - aura_core.entrypoints.api.routes
   dependencies:
   - aura-core.domains.automation.workflows
+  - aura-core.domains.execution.runs.public
+  - aura-core.domains.interaction.agents.public
   - aura-core.domains.interaction.conversations.public
+  - aura-core.domains.interaction.personas.public
   - aura-core.entrypoints.api.routes.conversations
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
@@ -1196,6 +1214,7 @@ modules:
   python_modules:
   - aura_core.bootstrap.conversation_uow
   dependencies:
+  - aura-core.bootstrap
   - aura-core.domains.artifacts.attachments.ports
   - aura-core.domains.artifacts.attachments.public
   - aura-core.domains.execution.runs.events
@@ -1820,6 +1839,7 @@ modules:
   - aura-core.domains.artifacts.attachments.public
   - aura-core.domains.execution.runs.dto
   - aura-core.domains.interaction.agents.public
+  - aura-core.domains.interaction.conversations
   - aura-core.domains.interaction.conversations.context
   - aura-core.domains.interaction.conversations.dto
   - aura-core.domains.interaction.conversations.library
@@ -1959,9 +1979,8 @@ modules:
   - aura-core.domains.artifacts.attachments.public
   - aura-core.domains.artifacts.generated.public
   - aura-core.domains.execution.runs.public
-  - aura-core.domains.interaction.agents.public
   - aura-core.domains.interaction.conversations.public
-  - aura-core.domains.interaction.personas.public
+  - aura-core.entrypoints.api.routes
   - aura-core.entrypoints.api.routes.dependencies
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
@@ -2112,6 +2131,7 @@ modules:
   - aura-core.domains.knowledge.memory
   - aura-core.domains.knowledge.memory.public
   - aura-core.domains.knowledge.research.public
+  - aura-core.entrypoints.api
   - aura-core.platform.auth
   - aura-core.platform.database.engine
   - aura-core.platform.oidc
@@ -2386,6 +2406,7 @@ modules:
   python_modules:
   - aura_core.platform.telemetry
   dependencies:
+  - aura-core.platform
   - aura-core.platform.telemetry-research
 - id: aura-core.providers.models.ollama.adapter
   root: services/aura-core/src/aura_core/providers/models/ollama/adapter.py
