@@ -67,6 +67,14 @@ describe('shell template accessibility', () => {
     expect(templateSource).toContain('[attr.aria-label]="inboxLabel()"');
   });
 
+  it('offers search in the sidebar and the phone top bar, with the shortcut named, and renders the command bar once', () => {
+    expect(templateSource).toContain('class="nav-link search-button"');
+    expect(templateSource).toContain('icon="search" class="search-icon-button" aria-label="Search"');
+    expect(templateSource.match(/aria-keyshortcuts="Control\+K Meta\+K"/g)?.length).toBe(2);
+    expect(templateSource.match(/<aura-command-bar /g)?.length).toBe(1);
+    expect(templateSource).toContain('[open]="commandBarOpen()" (closed)="closeCommandBar()"');
+  });
+
   it('places the toast outlet once and the theme choice in the account menu', () => {
     expect(templateSource.match(/<aura-toast-outlet/g)?.length).toBe(1);
     expect(templateSource).toContain('cdkMenuItemRadio');
