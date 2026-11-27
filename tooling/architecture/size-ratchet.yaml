@@ -17,8 +17,8 @@ ceilings:
     services/aura-core/src/aura_core/domains/automation/notifications/repository.py: 1407
     services/aura-core/src/aura_core/domains/automation/reminders/public.py: 1292
     services/aura-core/src/aura_core/domains/automation/reminders/repository.py: 3335
-    services/aura-core/src/aura_core/domains/automation/workflows/application.py: 1027
-    services/aura-core/src/aura_core/domains/automation/workflows/public.py: 1568
+    services/aura-core/src/aura_core/domains/automation/workflows/application.py: 1026
+    services/aura-core/src/aura_core/domains/automation/workflows/public.py: 1566
     services/aura-core/src/aura_core/domains/automation/workflows/repository.py: 3133
     services/aura-core/src/aura_core/domains/execution/runs/service.py: 5010
     services/aura-core/src/aura_core/domains/integrations/calendar/application.py: 1043

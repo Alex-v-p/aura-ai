@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 5a8b3e29f0d93ba7fcfc3df138b3281b6517b592fdcfa7d07ac7ab2dca7cdd3a
+// Contract SHA-256: 4ad4eb2f338a814afa4a53d2b18efffa1eed59214fd6f20e5ce8e58ac16d0f2e
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
@@ -434,7 +434,7 @@ export type WorkflowLimits = { readonly "maxSteps": 8; readonly "maxAgentRuns": 
 
 export type WorkflowDefinitionStatus = "active" | "retired" | "deleted";
 
-export type WorkflowDefinition = { readonly "id": string; readonly "displayName": string; readonly "status": WorkflowDefinitionStatus; readonly "latestRevisionId": string | null; readonly "version": number; readonly "createdAt": string; readonly "updatedAt": string; readonly "retiredAt": string | null; };
+export type WorkflowDefinition = { readonly "id": string; readonly "displayName": string; readonly "status": WorkflowDefinitionStatus; readonly "latestRevisionId": string | null; readonly "version": number; readonly "createdAt": string; readonly "updatedAt": string; readonly "retiredAt": string | null; readonly "latestDraftId"?: string | null; };
 
 export type WorkflowDefinitionPage = { readonly "items": ReadonlyArray<WorkflowDefinition>; readonly "nextCursor": string | null; };
 
