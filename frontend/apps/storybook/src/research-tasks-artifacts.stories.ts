@@ -12,7 +12,6 @@ import type {
   ActiveGeneratedArtifactDetail,
   ActiveResearchDetail,
   DeletedGeneratedArtifactTombstone,
-  DurableTaskDetail,
   GeneratedArtifactDetail,
   GeneratedArtifactPage,
   GeneratedArtifactPreview,
@@ -45,7 +44,6 @@ import {
   type ArtifactTimeFilter,
   type ArtifactTypeFilter,
 } from '@aura/aura/knowledge/artifacts';
-import { TasksPageComponent, TasksStore } from '@aura/aura/activity/tasks';
 
 const now = '2026-10-30T10:00:00.000Z';
 const researchId = 'storybook-research-0147';
@@ -107,26 +105,6 @@ const research: ActiveResearchDetail = {
       locator: 'Overview',
     },
   ],
-};
-
-const task: DurableTaskDetail = {
-  id: taskId,
-  sourceKind: 'research',
-  sourceId: researchId,
-  sourceVersion: 3,
-  status: 'running',
-  sourceStatus: 'fetching',
-  sourceOutcome: null,
-  stage: 'fetching',
-  progress: 0.35,
-  capabilities: { canCancel: true, canRetry: true, hasSourceDetail: true },
-  routeKey: 'research_detail',
-  createdAt: now,
-  updatedAt: now,
-  displayLabel: 'Compare local-first research tools using public evidence',
-  failureClass: null,
-  recoveryAction: null,
-  artifactRefs: [{ artifactId }],
 };
 
 const artifact: ActiveGeneratedArtifactDetail = {
@@ -257,31 +235,6 @@ function researchStore(
     resetSessionState: () => undefined,
   };
   return fake as unknown as ResearchStore;
-}
-
-function tasksStore(value: DurableTaskDetail = task): TasksStore {
-  return {
-    page: signal({ items: [value], nextCursor: null }),
-    selected: signal(value),
-    loading: signal(false),
-    error: signal(null),
-    saving: signal(false),
-    statusFilter: signal(null),
-    sourceFilter: signal(null),
-    resetEpoch: signal(0),
-    streamState: signal<'connected' | 'disconnected' | 'unauthorized' | 'malformed' | null>(
-      'connected',
-    ),
-    commandNotice: signal(null),
-    commandState: signal<'idle' | 'accepted' | 'rejected' | 'unknown'>('idle'),
-    signedOut: signal(false),
-    items: signal([value]),
-    load: async () => undefined,
-    loadDetail: async () => undefined,
-    cancel: async () => undefined,
-    retry: async () => undefined,
-    clearSelection: () => undefined,
-  } as unknown as TasksStore;
 }
 
 function artifactStore(
@@ -437,30 +390,6 @@ export const AgentLed: ResearchStory = {
     providers(
       { provide: ResearchStore, useValue: researchStore(null, storySettings('agent_led')) },
       routeFor(),
-    ),
-  ],
-};
-export const TaskRecovery: StoryObj<TasksPageComponent> = {
-  name: 'Task recovery and unknown outcome',
-  render: () => ({
-    template: '<aura-tasks-page></aura-tasks-page>',
-    moduleMetadata: { imports: [TasksPageComponent] },
-  }),
-  decorators: [
-    providers(
-      {
-        provide: TasksStore,
-        useValue: tasksStore({
-          ...task,
-          status: 'unknown',
-          sourceStatus: 'unknown',
-          sourceOutcome: null,
-          progress: null,
-          failureClass: 'provider_unavailable',
-          recoveryAction: 'Reconcile before retrying.',
-        }),
-      },
-      routeFor(taskId),
     ),
   ],
 };
