@@ -66,6 +66,22 @@ describe('AuraArtifactsApi', () => {
     });
   });
 
+  it('restores a version with its number in the path, CSRF, key and expected version', async () => {
+    const fetchMock = sessionThen(json({ id: 'a1', currentRevision: 3 }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await new AuraArtifactsApi().restore('a/1', 1, 4, 'key-2');
+
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('/api/v1/artifacts/a%2F1/revisions/1/restorations');
+    expect(init).toMatchObject({
+      method: 'POST',
+      body: '{"expectedVersion":4}',
+      headers: { 'X-CSRF-Token': 'csrf-1', 'Idempotency-Key': 'key-2' },
+    });
+    expect(result).toMatchObject({ currentRevision: 3 });
+  });
+
   it('sanitizes and truncates previews', async () => {
     const text = `<script>x</script><b>bold</b>${'a'.repeat(60000)}`;
     const fetchMock = sessionThen(json({ text, truncated: false }));

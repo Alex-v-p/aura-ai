@@ -168,11 +168,15 @@ test.describe('Library › Made by Aura', () => {
     await expect(drawer.getByRole('heading', { name: 'Short answer' })).toBeVisible();
     await expect(drawer.getByText('Downloads as a Markdown file', { exact: false })).toBeVisible();
 
+    // Versions tab
+    await drawer.getByRole('tab', { name: /Versions/ }).click();
+    const versionsPanel = drawer.getByRole('tabpanel');
+    await expect(versionsPanel.getByText('Version 2', { exact: true })).toBeVisible();
+    await expect(versionsPanel.getByRole('button', { name: 'View version 1' })).toBeVisible();
+    await drawer.getByRole('tab', { name: 'Details' }).click();
+
     // Advanced
     await drawer.locator('summary', { hasText: 'Advanced' }).click();
-    await expect(drawer.getByRole('heading', { name: 'Version history' })).toBeVisible();
-    await expect(drawer.getByText('Version 2', { exact: true })).toBeVisible();
-    await expect(drawer.getByRole('button', { name: 'View version 1' })).toBeVisible();
 
     // Download: the saved bytes are exactly the revision Aura recorded.
     const downloadEvent = page.waitForEvent('download');
