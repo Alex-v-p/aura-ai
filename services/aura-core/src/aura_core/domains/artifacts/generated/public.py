@@ -591,9 +591,24 @@ class GeneratedArtifactService:
             self._metric("artifact.revision_write", outcome, (monotonic() - started) * 1000, operation="restore", error_class=error_class, dependency=dependency, **_trace_kwargs(trace_context))
 
         try:
-            _owner(issuer, subject)
+            owner = _owner(issuer, subject)
             if revision < 1 or expected_version < 1 or not idempotency_key:
                 raise GeneratedArtifactValidationError("restore revision, expected version and idempotency key are required")
+            current = await self.get(issuer, subject, artifact_id)
+            if current.version != expected_version:
+                # Replay a settled restore from metadata alone, so a retry never depends on reading content.
+                stored = cast(GeneratedArtifactStoredRevision | None, await self.repository.get_revision(owner, artifact_id, revision))
+                if stored is not None:
+                    fingerprint = _command_fingerprint(
+                        artifact_id=artifact_id, owner=owner, kind=current.kind, title=current.title,
+                        media_type=stored.media_type, creator_component=RESTORE_COMPONENT,
+                        lineage=current.lineage, expected_version=expected_version,
+                        digest=stored.sha256, byte_count=stored.byte_count,
+                    )
+                    replay = await self.repository.replay_append(owner, artifact_id, idempotency_key=idempotency_key, idempotency_fingerprint=fingerprint)
+                    if replay is not None:
+                        self._metric("artifact.revision_write", "success", (monotonic() - started) * 1000, operation="replay", dependency="core_postgresql", **_trace_kwargs(trace_context))
+                        return cast(GeneratedArtifact, replay)
             item, source, content = await self._verified_content(issuer, subject, artifact_id, revision)
             if revision == item.current_revision and item.version == expected_version:
                 raise GeneratedArtifactConflict("revision is already current")

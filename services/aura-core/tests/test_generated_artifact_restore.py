@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from aura_core.bootstrap.artifact_uow import artifact_service
+from aura_core.domains.artifacts.generated.ports import GeneratedArtifactObjectStoreError
 from aura_core.domains.artifacts.generated.public import (
     RESTORE_COMPONENT,
     GeneratedArtifact,
@@ -117,6 +118,27 @@ async def test_restore_replay_with_same_key_returns_stored_result() -> None:
         await service.restore_revision(
             ISSUER, SUBJECT, item.id, revision=1, expected_version=item.version, idempotency_key=key
         )
+
+
+@pytest.mark.asyncio
+async def test_restore_replay_does_not_read_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = artifact_service(testing=True)
+    item = await _three_versions(service)
+    key = str(uuid4())
+    first = await service.restore_revision(
+        ISSUER, SUBJECT, item.id, revision=1, expected_version=item.version, idempotency_key=key
+    )
+
+    async def unavailable(_key: str) -> bytes:
+        raise GeneratedArtifactObjectStoreError("storage down")
+
+    monkeypatch.setattr(service, "_read", unavailable)
+    replay = await service.restore_revision(
+        ISSUER, SUBJECT, item.id, revision=1, expected_version=item.version, idempotency_key=key
+    )
+    assert replay.current_revision == first.current_revision == 4
+    assert replay.version == first.version
+    assert len(await service.revisions(ISSUER, SUBJECT, item.id)) == 4
 
 
 @pytest.mark.asyncio
