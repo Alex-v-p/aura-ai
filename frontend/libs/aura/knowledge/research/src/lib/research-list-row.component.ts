@@ -30,8 +30,8 @@ export function researchRowTitle(item: ResearchSummary, detail: ActiveResearchDe
 /** Row meta line, as on the boards. */
 export function researchRowMeta(item: ResearchSummary, detail: ActiveResearchDetail | null | undefined, now: Date = new Date()): string {
   const status = researchStatus(item);
-  if (TOMBSTONES.has(status.kind)) {
-    const line = deletionView(item).rowLine;
+  if (TOMBSTONES.has(status.kind) && item.contentState !== 'active') {
+    const line = deletionView({ id: item.id, version: item.version, contentState: item.contentState }).rowLine;
     if (status.kind !== 'deleted') return line;
     const day = formatDay(item.updatedAt, now).replace(/^\p{L}+ (?=\d)/u, '');
     return day ? `${line} ${day}` : line;

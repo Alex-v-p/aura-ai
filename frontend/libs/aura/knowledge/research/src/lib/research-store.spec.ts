@@ -488,3 +488,61 @@ describe('ResearchStore review fixes', () => {
     expect(get).not.toHaveBeenCalled();
   });
 });
+
+describe('ResearchStore 403 on single-research actions', () => {
+  afterEach(() => { TestBed.resetTestingModule(); vi.useRealTimers(); });
+
+  function openHarness(overrides: Partial<ResearchApi>) {
+    return apiHarness(vi.fn(async () => admission), {
+      list: vi.fn(async () => ({ items: [summary('a'), summary('row-1', { outcome: null })], nextCursor: null })),
+      get: vi.fn(async (id: string) => activeDetail(id, { outcome: id === 'a' ? 'budget_exhausted' : null })),
+      evidence: vi.fn(async () => ({ items: [], nextCursor: null })),
+      ...overrides,
+    });
+  }
+
+  it.each([
+    ['Keep going', (store: ResearchStore) => store.extend(budget)],
+    ['Delete', (store: ResearchStore) => store.delete(false)],
+    ['Stop a list row', (store: ResearchStore) => store.cancelResearch({ id: 'row-1', version: 1, capabilities: { canCancel: true } })],
+  ] as const)('%s: a 403 shows an inline no-access error and keeps the session', async (_name, run) => {
+    const denied = vi.fn(async () => { throw failure(403, 'denied'); });
+    const { store, api } = openHarness({ extend: denied, delete: denied, cancel: denied });
+    await store.load();
+    await store.loadDetail('a');
+    await expect(run(store)).resolves.toBe(false);
+    expect(store.errorFor('action')).toBe("You don't have access to this research.");
+    expect(store.signedOut()).toBe(false);
+    expect(store.lastAuthStatus()).toBeNull();
+    expect(store.page().items).toHaveLength(2);
+    expect(api.clearSession).not.toHaveBeenCalled();
+  });
+
+  it('a 401 on an action still signs out', async () => {
+    const { store, api } = openHarness({ extend: vi.fn(async () => { throw failure(401, 'expired'); }) });
+    await store.load();
+    await store.loadDetail('a');
+    await expect(store.extend(budget)).resolves.toBe(false);
+    expect(store.signedOut()).toBe(true);
+    expect(store.lastAuthStatus()).toBe(401);
+    expect(api.clearSession).toHaveBeenCalled();
+  });
+
+  it('does not poll the research open in the drawer, and polls it again once closed', async () => {
+    vi.useFakeTimers();
+    const get = vi.fn(async (id: string) => activeDetail(id, { outcome: null }));
+    const { store } = apiHarness(vi.fn(async () => admission), {
+      list: vi.fn(async () => ({ items: [summary('open', { outcome: null }), summary('other', { outcome: null })], nextCursor: null })),
+      get, evidence: vi.fn(async () => ({ items: [], nextCursor: null })),
+    });
+    await store.load();
+    await store.loadDetail('open');
+    get.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(get.mock.calls.map(([id]) => id)).toEqual(['other']);
+    store.clearSelection();
+    get.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(get.mock.calls.map(([id]) => id).sort()).toEqual(['open', 'other']);
+  });
+});
