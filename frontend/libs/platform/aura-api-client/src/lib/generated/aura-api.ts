@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 6ca4f75e1f9ea9697de544236f3bef409c10299d79d5973d26632706c3f0fb55
+// Contract SHA-256: a0015636d5405adf9ad2ca929d9fd6ee448de6a66af5c5de21d887eb22050ab7
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
@@ -634,6 +634,16 @@ export type DocumentPreview = { readonly "documentId": string; readonly "text": 
 
 export type DocumentPassage = { readonly "documentId": string; readonly "filename": string; readonly "locator": string; readonly "before": string; readonly "text": string; readonly "after": string; };
 
+export type DocumentCollection = { readonly "id": string; readonly "name": string; readonly "documentCount": number; readonly "readyDocumentCount": number; readonly "createdAt": string; readonly "updatedAt": string; };
+
+export type DocumentCollectionList = { readonly "items": ReadonlyArray<DocumentCollection>; };
+
+export type CreateDocumentCollectionRequest = { readonly "name": string; };
+
+export type RenameDocumentCollectionRequest = { readonly "name": string; };
+
+export type DocumentCollectionMembershipRequest = { readonly "documentIds": ReadonlyArray<string>; };
+
 export type DocumentUploadReceipt = { readonly "document": DocumentDetail; readonly "duplicate": boolean; };
 
 export type SearchDocumentsRequest = { readonly "query": string; readonly "cursor"?: string; readonly "limit"?: number; readonly "mediaType"?: DocumentMediaType; };
@@ -953,7 +963,13 @@ export interface AuraApiOperations {
   readonly getAttachmentPreview: { readonly response: AuraBinaryResponse; readonly body: never; readonly path: { readonly "attachment_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly createDocumentUpload: { readonly response: DocumentUploadSession; readonly body: CreateDocumentUploadRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly uploadDocumentContent: { readonly response: DocumentUploadReceipt; readonly body: AuraBinaryRequestBody; readonly path: { readonly "upload_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; readonly "X-Expected-Version": string; readonly "Content-Length": string; readonly "Content-Type": string; }; };
-  readonly listDocuments: { readonly response: DocumentPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "status"?: DocumentStatus; readonly "mediaType"?: DocumentMediaType; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listDocuments: { readonly response: DocumentPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "status"?: DocumentStatus; readonly "mediaType"?: DocumentMediaType; readonly "collectionId"?: string; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listDocumentCollections: { readonly response: DocumentCollectionList; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly createDocumentCollection: { readonly response: DocumentCollection; readonly body: CreateDocumentCollectionRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
+  readonly renameDocumentCollection: { readonly response: DocumentCollection; readonly body: RenameDocumentCollectionRequest; readonly path: { readonly "collection_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
+  readonly deleteDocumentCollection: { readonly response: void; readonly body: never; readonly path: { readonly "collection_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
+  readonly addDocumentCollectionMembers: { readonly response: DocumentCollection; readonly body: DocumentCollectionMembershipRequest; readonly path: { readonly "collection_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
+  readonly removeDocumentCollectionMember: { readonly response: DocumentCollection; readonly body: never; readonly path: { readonly "collection_id": string; readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
   readonly searchDocuments: { readonly response: DocumentSearchResultPage; readonly body: SearchDocumentsRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
   readonly getDocument: { readonly response: DocumentDetail; readonly body: never; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly deleteDocument: { readonly response: DocumentDeletionReceipt; readonly body: DocumentTransitionRequest; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -1144,6 +1160,12 @@ export const AURA_API_OPERATIONS = {
   createDocumentUpload: { method: 'POST', pathTemplate: '/api/v1/documents/uploads', requestMode: 'json', responseMode: 'json' },
   uploadDocumentContent: { method: 'PUT', pathTemplate: '/api/v1/documents/uploads/{upload_id}/content', requestMode: 'binary', responseMode: 'json' },
   listDocuments: { method: 'GET', pathTemplate: '/api/v1/documents', requestMode: 'none', responseMode: 'json' },
+  listDocumentCollections: { method: 'GET', pathTemplate: '/api/v1/document-collections', requestMode: 'none', responseMode: 'json' },
+  createDocumentCollection: { method: 'POST', pathTemplate: '/api/v1/document-collections', requestMode: 'json', responseMode: 'json' },
+  renameDocumentCollection: { method: 'PATCH', pathTemplate: '/api/v1/document-collections/{collection_id}', requestMode: 'json', responseMode: 'json' },
+  deleteDocumentCollection: { method: 'DELETE', pathTemplate: '/api/v1/document-collections/{collection_id}', requestMode: 'none', responseMode: 'json' },
+  addDocumentCollectionMembers: { method: 'POST', pathTemplate: '/api/v1/document-collections/{collection_id}/documents', requestMode: 'json', responseMode: 'json' },
+  removeDocumentCollectionMember: { method: 'DELETE', pathTemplate: '/api/v1/document-collections/{collection_id}/documents/{document_id}', requestMode: 'none', responseMode: 'json' },
   searchDocuments: { method: 'POST', pathTemplate: '/api/v1/documents/search', requestMode: 'json', responseMode: 'json' },
   getDocument: { method: 'GET', pathTemplate: '/api/v1/documents/{document_id}', requestMode: 'none', responseMode: 'json' },
   deleteDocument: { method: 'DELETE', pathTemplate: '/api/v1/documents/{document_id}', requestMode: 'json', responseMode: 'json' },

@@ -1719,14 +1719,116 @@
           { "name": "cursor", "in": "query", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 1024 }, "description": "Opaque owner- and filter-bound pagination cursor." },
           { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 } },
           { "name": "status", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/DocumentStatus" } },
-          { "name": "mediaType", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/DocumentMediaType" } }
+          { "name": "mediaType", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/DocumentMediaType" } },
+          { "name": "collectionId", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" }, "description": "Optional owner-scoped document collection filter; combines with status, mediaType, and cursor (the cursor is bound to it). An unknown collection or one owned by another principal returns 404. Additive (document collections)." }
         ],
         "responses": {
           "200": { "description": "Owner-scoped documents ordered by most recent update with document ID as a deterministic tie-breaker", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentPage" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/document-collections": {
+      "get": {
+        "operationId": "listDocumentCollections",
+        "tags": ["Documents"],
+        "description": "Lists the authenticated principal's document collections with member counts. Additive (document collections).",
+        "responses": {
+          "200": { "description": "Owner-scoped document collections ordered by case-insensitive name with collection ID as a deterministic tie-breaker", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollectionList" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "post": {
+        "operationId": "createDocumentCollection",
+        "tags": ["Documents"],
+        "description": "Creates an empty owner-scoped document collection. The name is trimmed and must be unique per owner ignoring case (409 collection name already used); an owner may hold at most 100 collections (409 collection limit reached). Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateDocumentCollectionRequest" } } } },
+        "responses": {
+          "201": { "description": "Owner-scoped document collection created", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollection" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/document-collections/{collection_id}": {
+      "parameters": [{ "$ref": "#/components/parameters/DocumentCollectionId" }],
+      "patch": {
+        "operationId": "renameDocumentCollection",
+        "tags": ["Documents"],
+        "description": "Renames an owner-scoped document collection. The name is trimmed and must be unique per owner ignoring case (409 collection name already used). Collections owned by another principal are indistinguishable from missing ones (404). Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RenameDocumentCollectionRequest" } } } },
+        "responses": {
+          "200": { "description": "Owner-scoped document collection renamed", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollection" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDocumentCollection",
+        "tags": ["Documents"],
+        "description": "Deletes an owner-scoped document collection and its memberships. Deleting a collection never deletes, moves, or changes its documents. Collections owned by another principal are indistinguishable from missing ones (404). Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "responses": {
+          "204": { "description": "Collection and its memberships deleted; member documents are untouched", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/document-collections/{collection_id}/documents": {
+      "parameters": [{ "$ref": "#/components/parameters/DocumentCollectionId" }],
+      "post": {
+        "operationId": "addDocumentCollectionMembers",
+        "tags": ["Documents"],
+        "description": "Adds owner-scoped documents to a collection. Idempotent: documents that are already members are ignored. Atomic: if any ID is not a document owned by the caller (or is being deleted), the request returns 404 document not found and nothing is added. A document may belong to several collections. Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollectionMembershipRequest" } } } },
+        "responses": {
+          "200": { "description": "Collection with updated member counts", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollection" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/document-collections/{collection_id}/documents/{document_id}": {
+      "parameters": [{ "$ref": "#/components/parameters/DocumentCollectionId" }, { "$ref": "#/components/parameters/DocumentId" }],
+      "delete": {
+        "operationId": "removeDocumentCollectionMember",
+        "tags": ["Documents"],
+        "description": "Removes one document from an owner-scoped collection without changing the document. Removing a document that is not a member is a no-op that still returns the collection. Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "responses": {
+          "200": { "description": "Collection with updated member counts", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollection" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -2127,6 +2229,7 @@
       "ApprovalId": { "name": "approval_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
       "DocumentId": { "name": "document_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
       "DocumentUploadId": { "name": "upload_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "DocumentCollectionId": { "name": "collection_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Opaque owner-scoped document collection identifier." },
       "AttachmentId": { "name": "attachment_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Opaque owner-scoped image attachment identifier." },
       "AttachmentUploadId": { "name": "upload_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Opaque owner-scoped image upload-session identifier." },
       "ResearchId": { "name": "research_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Opaque owner-scoped research identifier." },
@@ -4564,6 +4667,47 @@
           "before": { "type": "string", "maxLength": 800, "description": "Text just before the passage; empty at the start of the document." },
           "text": { "type": "string", "maxLength": 4000, "description": "The cited passage." },
           "after": { "type": "string", "maxLength": 800, "description": "Text just after the passage; empty at the end of the document." }
+        }
+      },
+      "DocumentCollection": {
+        "type": "object", "additionalProperties": false,
+        "description": "Owner-scoped named group of documents. Membership never changes the documents themselves.",
+        "required": ["id", "name", "documentCount", "readyDocumentCount", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "documentCount": { "type": "integer", "minimum": 0, "description": "Member documents that are not being deleted." },
+          "readyDocumentCount": { "type": "integer", "minimum": 0, "description": "Member documents in status ready." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "DocumentCollectionList": {
+        "type": "object", "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/DocumentCollection" }, "description": "Ordered by case-insensitive name, then collection ID." }
+        }
+      },
+      "CreateDocumentCollectionRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Trimmed by the server; blank after trimming is rejected with 422." }
+        }
+      },
+      "RenameDocumentCollectionRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Trimmed by the server; blank after trimming is rejected with 422." }
+        }
+      },
+      "DocumentCollectionMembershipRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["documentIds"],
+        "properties": {
+          "documentIds": { "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } }
         }
       },
       "DocumentUploadReceipt": {
