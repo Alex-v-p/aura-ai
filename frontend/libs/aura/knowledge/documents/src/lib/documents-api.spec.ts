@@ -89,6 +89,19 @@ describe('AuraDocumentsApi', () => {
     });
   });
 
+  it('limits the list to one collection with the collectionId query', async () => {
+    const fetchMock = stubFetch(() => json({ items: [], nextCursor: null }));
+    const api = new AuraDocumentsApi();
+
+    await api.list(undefined, 'col-1');
+    await api.list('c2', 'col-1');
+
+    expect(fetchMock.mock.calls.slice(1).map(([url]) => url)).toEqual([
+      '/api/v1/documents?limit=50&collectionId=col-1',
+      '/api/v1/documents?limit=50&cursor=c2&collectionId=col-1',
+    ]);
+  });
+
   it('sends CSRF and idempotency headers on mutations', async () => {
     const fetchMock = stubFetch(() => json({ id: 'd1' }));
 

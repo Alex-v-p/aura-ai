@@ -3,8 +3,10 @@ import { TestBed, getTestBed, type ComponentFixture } from '@angular/core/testin
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { Location } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink, convertToParamMap, provideRouter, type Navigation } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { DocumentsStore } from '@aura/aura/knowledge/documents';
 import {
-  AuraInputDirective, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, FieldComponent, IconButtonComponent,
+  AuraInputDirective, AuraToastService, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, FieldComponent, IconButtonComponent,
   LoadingStateComponent, MenuComponent, MenuItemComponent, MenuSeparatorComponent, MenuTriggerDirective, NotOwnerPageComponent,
   PillComponent, StatePanelComponent, StatusMessageComponent, TruncateComponent,
 } from '@aura/shared/ui';
@@ -13,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHAT_NOT_FOUND_ROUTE_NOTICE, ConversationPanelComponent, chatPageState, chatRenameError, resetChatPanelTabState, visibleFocusTarget,
 } from './conversation-panel.component';
+import { ConversationAttachmentStore, type AttachmentSelection } from './conversation-attachments';
 import { ConversationStore } from './conversation-store';
 
 try { getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting()); } catch { /* already set up */ }
@@ -399,5 +402,148 @@ describe('ConversationPanelComponent', () => {
     thread.openRunDetails.emit('run-9');
     await flush(fixture);
     expect(text(fixture)).toContain('Run details for run-9');
+  });
+});
+
+describe('ConversationPanelComponent: "Ask about this collection" handoff', () => {
+  const fileA = '11111111-1111-4111-8111-111111111111';
+  const fileB = '22222222-2222-4222-8222-222222222222';
+  let store: ReturnType<typeof handoffStore>;
+  let documents: ReturnType<typeof fakeDocuments>;
+  let picker: { setSelected: ReturnType<typeof vi.fn> };
+  let toastShow: ReturnType<typeof vi.spyOn>;
+
+  function handoffStore() {
+    const base = fakeStore();
+    const attachments = signal<Record<string, ReadonlyArray<AttachmentSelection>>>({});
+    return {
+      ...base,
+      attachments,
+      create: vi.fn(() => {
+        base.selectedId.set('draft-1');
+        base.selectedConversation.set(conversation({ id: 'draft-1', title: 'New conversation', turns: [], runs: [] }));
+      }),
+      setDraftAttachmentsFor: vi.fn((id: string, items: ReadonlyArray<AttachmentSelection>) => attachments.update((all) => ({ ...all, [id]: [...items] }))),
+      attachmentsFor: (id: string): ReadonlyArray<AttachmentSelection> => attachments()[id] ?? [],
+    };
+  }
+
+  function fakeDocuments() {
+    return {
+      documents: signal<{ items: ReadonlyArray<{ id: string }>; nextCursor: string | null }>({ items: [], nextCursor: null }),
+      loading: signal(false),
+      loadMoreError: signal(false),
+      loadMore: vi.fn(async () => undefined),
+    };
+  }
+
+  beforeEach(() => {
+    resetChatPanelTabState();
+    store = handoffStore();
+    documents = fakeDocuments();
+    picker = { setSelected: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [ConversationPanelComponent],
+      providers: [
+        provideRouter([{ path: 'conversation', component: ConversationPanelComponent }, { path: '**', children: [] }]),
+        { provide: ConversationStore, useValue: store },
+        { provide: DocumentsStore, useValue: documents },
+        { provide: ConversationAttachmentStore, useValue: picker },
+      ],
+    });
+    TestBed.overrideComponent(ConversationPanelComponent, {
+      set: {
+        imports: [
+          RouterLink, AllChatsStub, ThreadStub, ComposerStub, WelcomeStub, DetailsStub, RunDetailsStub, ButtonComponent, IconButtonComponent,
+          MenuTriggerDirective, MenuComponent, MenuItemComponent, MenuSeparatorComponent, PillComponent, BadgeComponent, TruncateComponent,
+          FieldComponent, AuraInputDirective, StatusMessageComponent, LoadingStateComponent, ErrorStateComponent, EmptyStateComponent,
+          StatePanelComponent, NotOwnerPageComponent,
+        ],
+      },
+    });
+    toastShow = vi.spyOn(TestBed.inject(AuraToastService), 'show');
+  });
+
+  afterEach(() => { TestBed.resetTestingModule(); document.body.innerHTML = ''; window.history.replaceState(null, ''); });
+
+  async function navigate(state?: Record<string, unknown>, url = '/conversation'): Promise<RouterTestingHarness> {
+    const harness = await RouterTestingHarness.create();
+    await TestBed.inject(Router).navigateByUrl(url, state ? { state } : {});
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    return harness;
+  }
+
+  const expectNothingApplied = (): void => {
+    expect(store.create).not.toHaveBeenCalled();
+    expect(store.setDraftAttachmentsFor).not.toHaveBeenCalled();
+    expect(picker.setSelected).not.toHaveBeenCalled();
+    expect(toastShow).not.toHaveBeenCalled();
+  };
+
+  it('opens a draft with the files attached, says so, and drops the state from history', async () => {
+    const harness = await navigate({ auraAskAbout: { documentIds: [fileA, fileB], label: 'Garden plans' } });
+    const selection = [{ kind: 'document', documentId: fileA }, { kind: 'document', documentId: fileB }];
+    expect(store.create).toHaveBeenCalledTimes(1);
+    expect(store.setDraftAttachmentsFor).toHaveBeenCalledWith('draft-1', selection);
+    expect(picker.setSelected).toHaveBeenCalledWith(selection);
+    expect(toastShow).toHaveBeenCalledWith({ message: 'Asking about "Garden plans". Write your question.' });
+    expect(window.history.state?.auraAskAbout).toBeUndefined();
+    expect(window.location.href).not.toContain(fileA);
+    expect((harness.routeNativeElement as HTMLElement).querySelector('aura-new-chat-welcome aura-chat-composer')).not.toBeNull();
+  });
+
+  it('applies the handoff once: a later navigation that reuses the page does not repeat it', async () => {
+    const harness = await navigate({ auraAskAbout: { documentIds: [fileA], label: 'Trip notes' } });
+    await TestBed.inject(Router).navigateByUrl('/conversation?branch=b1');
+    harness.detectChanges();
+    expect(store.create).toHaveBeenCalledTimes(1);
+    expect(toastShow).toHaveBeenCalledTimes(1);
+  });
+
+  it('pages the file list until the attached files are listed, so the composer can name and send them', async () => {
+    documents.documents.set({ items: [{ id: 'other' }], nextCursor: 'page-2' });
+    await navigate({ auraAskAbout: { documentIds: [fileA], label: 'Trip notes' } });
+    expect(documents.loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops files the list cannot show and says so, so Send is never silently blocked', async () => {
+    documents.documents.set({ items: [{ id: fileA }], nextCursor: 'page-2' });
+    documents.loadMoreError.set(true);
+    const harness = await navigate({ auraAskAbout: { documentIds: [fileA, fileB], label: 'Trip notes' } });
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    const kept = [{ kind: 'document', documentId: fileA }];
+    expect(store.setDraftAttachmentsFor).toHaveBeenLastCalledWith('draft-1', kept);
+    expect(picker.setSelected).toHaveBeenLastCalledWith(kept);
+    expect(toastShow).toHaveBeenCalledWith({ message: 'Aura attached 1 of the 2 files. Some older files couldn\'t be attached; add them with Add files.' });
+  });
+
+  it('reads the handoff from history when no navigation is running', async () => {
+    window.history.replaceState({ navigationId: 3, auraAskAbout: { documentIds: [fileA], label: 'Trip notes' } }, '');
+    const fixture = TestBed.createComponent(ConversationPanelComponent);
+    fixture.detectChanges();
+    await flush(fixture);
+    expect(store.setDraftAttachmentsFor).toHaveBeenCalledWith('draft-1', [{ kind: 'document', documentId: fileA }]);
+    expect(window.history.state).toEqual({ navigationId: 3 });
+  });
+
+  it.each([
+    ['more than 8 files', { documentIds: Array.from({ length: 9 }, (_, index) => `00000000-0000-4000-8000-00000000000${index}`), label: 'Big' }],
+    ['ids that are not UUIDs', { documentIds: ['not-a-file'], label: 'x' }],
+    ['a label that is too long', { documentIds: [fileA], label: 'x'.repeat(201) }],
+    ['the wrong shape', 'ask about everything'],
+  ])('ignores invalid state (%s) without crashing', async (_name, value) => {
+    const harness = await navigate({ auraAskAbout: value });
+    expectNothingApplied();
+    expect((harness.routeNativeElement as HTMLElement).querySelector('aura-chat-composer')).not.toBeNull();
+  });
+
+  it('changes nothing when the page opens without the state', async () => {
+    const harness = await navigate();
+    expectNothingApplied();
+    expect(documents.loadMore).not.toHaveBeenCalled();
+    expect((harness.routeNativeElement as HTMLElement).querySelector('h1#chat-title')?.textContent).toContain('Plan the garden');
   });
 });

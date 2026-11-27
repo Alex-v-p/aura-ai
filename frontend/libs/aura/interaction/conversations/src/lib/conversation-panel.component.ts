@@ -1,19 +1,22 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, ViewChild, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Location } from '@angular/common';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/router';
+import { DocumentsStore } from '@aura/aura/knowledge/documents';
 import {
   AuraInputDirective, AuraToastService, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, FieldComponent,
   IconButtonComponent, LoadingStateComponent, MenuComponent, MenuItemComponent, MenuSeparatorComponent, MenuTriggerDirective,
   NotOwnerPageComponent, PillComponent, StatePanelComponent, StatusMessageComponent, TruncateComponent,
 } from '@aura/shared/ui';
-import { map } from 'rxjs';
+import { filter, map } from 'rxjs';
 import { AllChatsPageComponent } from './chat/all-chats/all-chats-page.component';
+import { askAboutDroppedNotice, askAboutNotice, clearAskAboutHistoryState, keepAskAboutDocumentsListed, parseAskAboutState, type AskAboutHandoff } from './chat/ask-about-handoff';
 import { ChatComposerComponent } from './chat/composer/chat-composer.component';
 import { ChatDetailsDrawerComponent } from './chat/details/chat-details-drawer.component';
 import { RunDetailsDialogComponent } from './chat/details/run-details-dialog.component';
 import { NewChatWelcomeComponent } from './chat/new-chat/new-chat-welcome.component';
 import { ChatThreadComponent } from './chat/thread/chat-thread.component';
+import { ConversationAttachmentStore } from './conversation-attachments';
 import { ConversationStore } from './conversation-store';
 
 /** The notice the app shell shows after a chat link answered 404 (app.component.ts `syncConversationRoute`). */
@@ -71,9 +74,11 @@ export const SHELL_NAVIGATION_TRIGGER = '[aria-label="Open menu"]';
 let ownerSessionSeen = false;
 /** The last run-inspector request this tab has answered, so re-creating the page never reopens it. */
 let handledInspectorRequest = 0;
+/** The last navigation whose "Ask about this collection" handoff was applied, so it is applied once. */
+let handledAskAboutNavigation = -1;
 
 /** Test seam: forget the tab-wide flags above. */
-export function resetChatPanelTabState(): void { ownerSessionSeen = false; handledInspectorRequest = 0; }
+export function resetChatPanelTabState(): void { ownerSessionSeen = false; handledInspectorRequest = 0; handledAskAboutNavigation = -1; }
 
 /**
  * The chat route (`/conversation`, `/conversation/:id`, and the All chats view at `?view=all`).
@@ -319,6 +324,7 @@ export class ConversationPanelComponent {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly toasts = inject(AuraToastService);
+  private readonly injector = inject(Injector);
 
   @ViewChild(ChatComposerComponent) private composer?: ChatComposerComponent;
   @ViewChild('renameInput') private renameInput?: ElementRef<HTMLInputElement>;
@@ -381,6 +387,7 @@ export class ConversationPanelComponent {
     this.watchConnection();
     this.keepBranchInUrl();
     this.recoverOrphanedEdits();
+    this.watchAskAboutHandoff();
   }
 
   latestRunId(): string | null { return this.selected().currentRun?.id ?? this.selected().runs.at(-1)?.id ?? null; }
@@ -562,6 +569,53 @@ export class ConversationPanelComponent {
     if (branchId && /^[A-Za-z0-9_-]{1,128}$/u.test(branchId)) url.searchParams.set('branch', branchId);
     else url.searchParams.delete('branch');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  /**
+   * "Ask about this collection" (Files): router state `auraAskAbout` opens a draft with those files attached.
+   * Read once per navigation (the one that built this page, or a later one that reuses it), then dropped
+   * from history so a reload or Back never applies it again. Without the state nothing changes.
+   */
+  private watchAskAboutHandoff(): void {
+    const current = untracked(() => this.router.currentNavigation());
+    if (current) this.takeAskAbout(current.id, current.extras.state);
+    else this.takeAskAbout(null, typeof window === 'undefined' ? undefined : window.history.state);
+    this.router.events.pipe(filter((event) => event instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => {
+      const navigation = untracked(() => this.router.lastSuccessfulNavigation());
+      if (navigation) this.takeAskAbout(navigation.id, navigation.extras.state);
+      clearAskAboutHistoryState();
+    });
+  }
+
+  private takeAskAbout(navigationId: number | null, state: unknown): void {
+    if (navigationId !== null && navigationId <= handledAskAboutNavigation) return;
+    const handoff = parseAskAboutState(state);
+    if (!handoff) return;
+    if (navigationId !== null) handledAskAboutNavigation = navigationId;
+    clearAskAboutHistoryState();
+    this.openAskAboutDraft(handoff);
+  }
+
+  private openAskAboutDraft(handoff: AskAboutHandoff): void {
+    this.store.create();
+    const draftId = this.store.selectedId();
+    const selection = handoff.documentIds.map((documentId) => ({ kind: 'document' as const, documentId }));
+    this.store.setDraftAttachmentsFor(draftId, selection);
+    // A composer already on the page keeps its own picks; hand it the new ones too.
+    const picker = this.injector.get(ConversationAttachmentStore);
+    picker.setSelected(selection);
+    keepAskAboutDocumentsListed(this.injector.get(DocumentsStore), () => {
+      const attached = this.store.attachmentsFor(draftId);
+      return handoff.documentIds.filter((id) => attached.some((item) => item.kind === 'document' && item.documentId === id));
+    }, this.injector, (unlisted) => {
+      // Files the list can't show would keep Send blocked: take them off and say so.
+      const kept = this.store.attachmentsFor(draftId).filter((item) => item.kind !== 'document' || !unlisted.includes(item.documentId));
+      this.store.setDraftAttachmentsFor(draftId, kept);
+      if (this.store.selectedId() === draftId) picker.setSelected(kept);
+      this.toasts.show({ message: askAboutDroppedNotice(handoff.documentIds.length - unlisted.length, handoff.documentIds.length) });
+    });
+    this.toasts.show({ message: askAboutNotice(handoff.label) });
+    afterNextRender(() => this.composer?.focus(), { injector: this.injector });
   }
 
   /** An edit whose message disappeared (for example after a version could not load) is kept aside, never lost. */
