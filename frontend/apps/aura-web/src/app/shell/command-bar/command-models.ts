@@ -26,6 +26,8 @@ export interface CommandResultGroup {
   hasMore: boolean;
   /** Plain-English reason shown with an error ("Sign in again to search"). Only set when status is 'error'. */
   message?: string;
+  /** False when Try again can't help (signed out, or no access); the error row is then plain text. Default true. */
+  retryable?: boolean;
   /** Search this group again with the current query. */
   retry(): void;
 }

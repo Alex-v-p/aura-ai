@@ -68,7 +68,7 @@ describe('CommandSearchService', () => {
     expect(conversations.listConversations).toHaveBeenCalledTimes(1);
     expect(conversations.listConversations).toHaveBeenCalledWith(undefined, { q: 'tri' });
     expect(documents.search).toHaveBeenCalledWith('tri');
-    expect(memories.listMemories).toHaveBeenCalledWith(undefined, { q: 'tri' });
+    expect(memories.listMemories).toHaveBeenCalledWith(undefined, { q: 'tri', scopeType: 'all' });
     expect(artifacts.list).toHaveBeenCalledTimes(1);
   });
 
@@ -150,15 +150,31 @@ describe('CommandSearchService', () => {
     expect(group('files')?.items).toHaveLength(1);
   });
 
-  it('asks to sign in again on 401 and hides a group on 403', async () => {
+  it('asks to sign in again on 401 and says there is no access on 403, neither retryable', async () => {
     memories.listMemories.mockRejectedValue({ status: 401 });
     artifacts.list.mockRejectedValue({ status: 403 });
+    documents.search.mockRejectedValue({ status: 403 });
+    conversations.listConversations.mockRejectedValue({ status: 403 });
     service.search('trip');
     await vi.advanceTimersByTimeAsync(250);
 
-    expect(group('memories')).toMatchObject({ status: 'error', message: 'Sign in again to search' });
-    expect(group('made')).toBeUndefined();
-    expect(service.groups().map((g) => g.id)).toEqual(['chats', 'files', 'memories']);
+    expect(group('memories')).toMatchObject({ status: 'error', message: 'Sign in again to search', retryable: false });
+    expect(group('made')).toMatchObject({ status: 'error', message: "You don't have access to search your things Aura made.", retryable: false });
+    expect(group('files')).toMatchObject({ status: 'error', message: "You don't have access to search your files.", retryable: false });
+    expect(group('chats')).toMatchObject({ status: 'error', message: "You don't have access to search your chats.", retryable: false });
+    expect(service.groups().map((g) => g.id)).toEqual(['chats', 'files', 'made', 'memories']);
+    expect(service.state()).toBe('ready');
+  });
+
+  it('says there is no access to memories on 403 and keeps other errors retryable', async () => {
+    memories.listMemories.mockRejectedValue({ status: 403 });
+    documents.search.mockRejectedValue({ status: 500 });
+    service.search('trip');
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(group('memories')?.message).toBe("You don't have access to search your memories.");
+    expect(group('files')).toMatchObject({ status: 'error', message: "We couldn't search your files." });
+    expect(group('files')?.retryable).toBeUndefined();
   });
 
   it('clear() resets to idle and ignores answers still in flight', async () => {

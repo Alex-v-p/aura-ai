@@ -25,10 +25,12 @@ interface GroupSource {
   readonly label: string;
   /** The error line shown in place of the group's results. */
   readonly failure: string;
+  /** The error line for a 403 (SHELL-31): "You don't have access to search your …". */
+  readonly forbidden: string;
   readonly run: (query: string, signal: AbortSignal) => Promise<GroupMatches>;
 }
 
-type GroupResult = Omit<CommandResultGroup, 'retry'> | 'hidden';
+type GroupResult = Omit<CommandResultGroup, 'retry'>;
 
 const SUBTITLE_MAX = 90;
 
@@ -36,7 +38,9 @@ const SUBTITLE_MAX = 90;
  * Searches chats, files, things Aura made and memories at once for the command bar.
  *
  * `search()` waits 250ms after the last call, needs 2+ characters and cancels the previous search.
- * Each group loads, fails and retries on its own. A 401 shows "Sign in again to search"; a 403 hides the group.
+ * Each group loads, fails and retries on its own. A 401 shows "Sign in again to search" and a 403 says the
+ * user has no access (SHELL-31); neither can be retried. Chats, files and memories can't be cancelled
+ * mid-request (their API methods take no AbortSignal), so their stale answers are dropped instead.
  * Made by Aura has no text search in the API, so it lists the 50 most recent and matches titles here.
  */
 @Injectable({ providedIn: 'root' })
@@ -51,10 +55,10 @@ export class CommandSearchService {
     inject(MEMORY_API, { optional: true }) ?? inject(AuraMemoryApi);
 
   private readonly sources: readonly GroupSource[] = [
-    { id: 'chats', label: 'Chats', failure: "We couldn't search your chats.", run: (q) => this.searchChats(q) },
-    { id: 'files', label: 'Files', failure: "We couldn't search your files.", run: (q) => this.searchFiles(q) },
-    { id: 'made', label: 'Made by Aura', failure: "We couldn't search what Aura made.", run: (q, s) => this.searchMade(q, s) },
-    { id: 'memories', label: 'Memories', failure: "We couldn't search your memories.", run: (q) => this.searchMemories(q) },
+    { id: 'chats', label: 'Chats', failure: "We couldn't search your chats.", forbidden: forbidden('chats'), run: (q) => this.searchChats(q) },
+    { id: 'files', label: 'Files', failure: "We couldn't search your files.", forbidden: forbidden('files'), run: (q) => this.searchFiles(q) },
+    { id: 'made', label: 'Made by Aura', failure: "We couldn't search what Aura made.", forbidden: forbidden('things Aura made'), run: (q, s) => this.searchMade(q, s) },
+    { id: 'memories', label: 'Memories', failure: "We couldn't search your memories.", forbidden: forbidden('memories'), run: (q) => this.searchMemories(q) },
   ];
 
   private readonly results = signal<ReadonlyMap<CommandResultGroupId, GroupResult>>(new Map());
@@ -64,13 +68,13 @@ export class CommandSearchService {
   private activeQuery: string | null = null;
   private scheduledQuery: string | null = null;
 
-  /** The visible groups in fixed order; hidden (forbidden) groups are left out. */
+  /** Every group in fixed order. */
   readonly groups = computed<CommandResultGroup[]>(() => {
     const results = this.results();
     const groups: CommandResultGroup[] = [];
     for (const source of this.sources) {
       const result = results.get(source.id);
-      if (!result || result === 'hidden') continue;
+      if (!result) continue;
       groups.push({ ...result, retry: () => this.retry(source.id) });
     }
     return groups;
@@ -80,7 +84,7 @@ export class CommandSearchService {
     if (this.pending()) return 'searching';
     const results = [...this.results().values()];
     if (results.length === 0) return 'idle';
-    return results.some((r) => r !== 'hidden' && r.status === 'loading') ? 'searching' : 'ready';
+    return results.some((r) => r.status === 'loading') ? 'searching' : 'ready';
   });
 
   search(query: string): void {
@@ -142,16 +146,16 @@ export class CommandSearchService {
       };
     } catch (error) {
       const status = errorStatus(error);
-      if (status === 403) result = 'hidden';
-      else
-        result = {
-          id: source.id,
-          label: source.label,
-          status: 'error',
-          items: [],
-          hasMore: false,
-          message: status === 401 ? 'Sign in again to search' : source.failure,
-        };
+      const blocked = status === 401 || status === 403;
+      result = {
+        id: source.id,
+        label: source.label,
+        status: 'error',
+        items: [],
+        hasMore: false,
+        message: status === 401 ? 'Sign in again to search' : status === 403 ? source.forbidden : source.failure,
+        ...(blocked ? { retryable: false } : {}),
+      };
     }
     // A newer search (or clear) owns the results now: drop this stale answer.
     if (controller !== this.controller || controller.signal.aborted) return;
@@ -239,7 +243,7 @@ export class CommandSearchService {
   }
 
   private async searchMemories(query: string): Promise<GroupMatches> {
-    const page = await this.memories.listMemories(undefined, { q: query });
+    const page = await this.memories.listMemories(undefined, { q: query, scopeType: 'all' });
     return {
       items: page.items.map((memory): CommandResultItem => ({
         id: `memory-${memory.id}`,
@@ -255,6 +259,10 @@ export class CommandSearchService {
       more: page.nextCursor !== null,
     };
   }
+}
+
+function forbidden(area: string): string {
+  return `You don't have access to search your ${area}.`;
 }
 
 function loadingGroup(source: GroupSource): GroupResult {
