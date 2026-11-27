@@ -98,7 +98,7 @@ def configure_logging(level: int | str | None = None) -> logging.Logger:
 
 
 class WarningRateLimiter:
-    """Allows at most one record per operation per ``interval_seconds``.
+    """Allows at most one record per key (logger and operation) per ``interval_seconds``.
 
     ``allow`` returns how many records were suppressed since the last allowed one, or
     ``None`` when this record must be dropped. The clock is injectable for tests.
@@ -158,7 +158,7 @@ def log_swallowed(
     """Record an exception an ``except`` block deliberately handles with a fallback.
 
     Logs ``message`` (must be a fixed string) with ``operation`` and the exception class
-    only, rate limited per operation. When DEBUG is enabled a separate DEBUG record
+    only, rate limited per logger and operation. When DEBUG is enabled a separate DEBUG record
     carries the bounded stack frames only. Never logs ``str(exc)``, ``exc.args`` or
     chained exception messages.
     """

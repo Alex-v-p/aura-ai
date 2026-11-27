@@ -33,7 +33,7 @@ Log a fixed message plus bounded fields only: `operation`, `error_class`
 
 ## Choosing how to handle an exception
 
-1. **Let it propagate** (default). In the API, the unhandled-exception handler logs it
+1. **Let it propagate** (default); an outer boundary records it. In the API, the unhandled-exception handler logs it
    once. In the worker, every loop (recovery, housekeeping and the memory, resume,
    workflow, document and research delivery consumers in `entrypoints/worker/`) records
    it with `log_swallowed` under a fixed `worker.<loop>.*` operation and retries.
@@ -49,7 +49,7 @@ Log a fixed message plus bounded fields only: `operation`, `error_class`
 Both helpers catch `Exception` only (`CancelledError`, `KeyboardInterrupt` and
 `SystemExit` propagate), log a WARNING with `operation` and `error_class`, add the
 stack frames only (never the exception message or chained exception messages) as a
-separate DEBUG record, and allow at most one WARNING per operation
+separate DEBUG record, and allow at most one WARNING per logger and operation
 per 60 seconds. The next WARNING after a quiet period reports `suppressed=<count>`.
 Operation names are fixed dotted strings such as `briefings.context.load`; never build
 them from user data.
