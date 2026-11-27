@@ -173,10 +173,10 @@ Not built (no backend endpoint): Edit briefing (BRF-08), workflow versions (WF-2
 - Command bar follow-up (ADR_REQUIRED): its search service and dialog live in `apps/aura-web/src/app/shell`; moving them into a library needs an ADR and would allow a Storybook story.
 - e2e config: `apps/aura-web-e2e/playwright.config.ts` `testMatch` lists only some specs, so `today.spec.ts` and `chats-redesign.spec.ts` don't run in CI yet.
 
-## Left running on purpose, and cleanup state (08:00)
+## Left running on purpose, and cleanup state (07:23)
 - **Local stack** (compose project `aura`, from `.claude/worktrees/stack`, detached at `6608f4e`) so you can click through. Stop it with `./deploy/compose/local-http.sh down` from that folder (keeps data).
 - **Ollama** (started during the run with `OLLAMA_HOST=0.0.0.0:11434`, so it listens on your LAN, because VS Code holds 127.0.0.1:11434) and the launcher's **Ollama relay** on 127.0.0.1:11435. Needed for chat on the demo. Stop Ollama from its tray icon (or `Stop-Process -Name ollama`) when you're done; the relay stops with `local-http.sh down`.
-- **Worktrees:** only `.claude/worktrees/stack` and `.claude/worktrees/integration` remain registered. The integration worktree holds `feature/overnight-redesign`; remove it before rewriting the author email from the main checkout: `git worktree remove .claude/worktrees/integration`.
+- **Worktrees:** only `.claude/worktrees/stack` and `.claude/worktrees/integration` remain registered. The integration worktree holds `feature/overnight-redesign`; it was removed at the end of the run, so the branch can be checked out in the main checkout.
 - **Leftover folders** that Windows couldn't delete (files in use, not registered with git, no tracked work): `.claude/worktrees/agent-abe40648560468d4a` and `.claude/worktrees/phase01-design-f6b3ba`. Delete them after a reboot.
 - **Branches:** every merged `slice/*`, `claude/*` and scratch `worktree-agent-*` branch is deleted; only `main` and `feature/overnight-redesign` remain locally. No extra compose projects were started. No dev servers are running.
 - **pnpm:** the broken `%LOCALAPPDATA%\pnpm\.tools\pnpm
