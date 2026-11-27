@@ -214,3 +214,4 @@
 - 09:07 Merged slice/memory-manager (head 780fdfb): sources, edit in place, pinned filter, bulk actions; resolved canvas.json (union of boards/order), regenerated client, coverage total 386. check.py 9/10 (protected-paths only). Separate reviewer approved.
 - 09:08 — weekly 72%, 5-hour 13%. Launched slice/obs-conversation-replay. Running: document-collections, obs-conversation-replay; integration type-check build in background.
 - 09:10 — weekly 72%, 5-hour 14% (watchdog; normal)
+- 09:25 — weekly 73%, 5-hour 18% (watchdog; normal). Merged-integration aura-web dev build passes (versions + citations + memory manager together).
