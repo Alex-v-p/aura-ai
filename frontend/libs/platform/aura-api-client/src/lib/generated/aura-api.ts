@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 3c7f4c6e7c713f3a504d66037d05e1f1d490b10e2c734e66cf69cac565cd1f8e
+// Contract SHA-256: 53afacdafd1d6dd16e907084aa9dce2448b53d6cf1ed27baddd9f33da470f8e0
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
@@ -556,7 +556,7 @@ export type BriefingSchedulePage = { readonly "items": ReadonlyArray<BriefingSch
 
 export type BriefingVersionCommand = { readonly "expectedVersion": number; };
 
-export type BriefingOccurrence = { readonly "id": string; readonly "scheduleId": string; readonly "sequence": number; readonly "status": BriefingOccurrenceStatus; readonly "version": number; readonly "dueAt": string; readonly "dueLocalDate": string; readonly "dueLocalTime": string; readonly "timeZone": ClientTimeZone; readonly "sourceCompleteness": BriefingSourceCompleteness; readonly "runId": string | null; readonly "resultId": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "startedAt": string | null; readonly "finishedAt": string | null; };
+export type BriefingOccurrence = { readonly "id": string; readonly "scheduleId": string; readonly "sequence": number; readonly "status": BriefingOccurrenceStatus; readonly "version": number; readonly "dueAt": string; readonly "dueLocalDate": string; readonly "dueLocalTime": string; readonly "timeZone": ClientTimeZone; readonly "sourceCompleteness": BriefingSourceCompleteness; readonly "runId": string | null; readonly "resultId": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "startedAt": string | null; readonly "finishedAt": string | null; readonly "trigger"?: "scheduled" | "manual"; };
 
 export type BriefingOccurrencePage = { readonly "items": ReadonlyArray<BriefingOccurrence>; readonly "nextCursor": string | null; };
 

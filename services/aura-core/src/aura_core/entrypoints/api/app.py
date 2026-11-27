@@ -260,6 +260,8 @@ def _reminder_operation(path: str, method: str) -> str:
         return "reminder.complete"
     if suffix.endswith("/cancel"):
         return "reminder.cancel"
+    if suffix.endswith("/update"):
+        return "reminder.update"
     return "reminder.get"
 
 

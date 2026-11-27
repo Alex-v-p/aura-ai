@@ -19,6 +19,24 @@ from typing import Protocol, cast, overload
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from aura_core.domains.automation.reminders.errors import (
+    ReminderError,
+    ReminderIdempotencyConflict,
+    ReminderNotFound,
+    ReminderSeriesError,
+    ReminderSeriesIdempotencyConflict,
+    ReminderSeriesNotFound,
+    ReminderSeriesTransitionError,
+    ReminderSeriesVersionConflict,
+    ReminderTransitionError,
+    ReminderValidationError,
+    ReminderVersionConflict,
+)
+from aura_core.domains.automation.reminders.payloads import (
+    as_series_occurrence_payload,
+    as_series_payload,
+)
+
 from .recurrence import (
     RecurrenceFrequency,
     RecurrenceRule,
@@ -31,10 +49,6 @@ REMINDER_COMPONENT = "aura.automation.reminder_management"
 REMINDER_TOPIC = "aura.automation.reminders.v1"
 REMINDER_CURSOR_VERSION = 1
 _CURSOR_SECRET = b"aura-reminder-cursor-v1"
-
-
-class ReminderError(Exception):
-    """Base class for deterministic reminder failures."""
 
 
 class ReminderStatus(StrEnum):
@@ -181,26 +195,6 @@ class ReminderDeliveryResult:
     generated_count: int = 0
     skipped_count: int = 0
     missed_count: int = 0
-
-
-class ReminderSeriesError(ReminderError):
-    pass
-
-
-class ReminderSeriesNotFound(ReminderSeriesError):
-    pass
-
-
-class ReminderSeriesVersionConflict(ReminderSeriesError):
-    pass
-
-
-class ReminderSeriesIdempotencyConflict(ReminderSeriesError):
-    pass
-
-
-class ReminderSeriesTransitionError(ReminderSeriesError):
-    pass
 
 
 class ReminderSeriesRepository(Protocol):
@@ -384,26 +378,6 @@ class ReminderProposalPort(Protocol):
     ) -> ReminderCommandProposal: ...
 
 
-class ReminderNotFound(ReminderError):
-    pass
-
-
-class ReminderValidationError(ReminderError):
-    pass
-
-
-class ReminderVersionConflict(ReminderError):
-    pass
-
-
-class ReminderIdempotencyConflict(ReminderError):
-    pass
-
-
-class ReminderTransitionError(ReminderError):
-    pass
-
-
 class ReminderDeliveryPort(Protocol):
     """Transaction-scoped public port for scheduler-owned firing."""
 
@@ -568,6 +542,14 @@ class ReminderApplicationService:
             expected_version=expected_version,
             idempotency_key=idempotency_key,
         )
+
+    async def update(
+        self, issuer: str, subject: str, reminder_id: UUID, **edit: object
+    ) -> Reminder:
+        """Edit text and/or due time of one reminder (rules in ``editing.py``)."""
+        from aura_core.domains.automation.reminders.editing import ReminderEditor
+
+        return await ReminderEditor(self.repository).update(issuer, subject, reminder_id, **edit)  # type: ignore[arg-type]
 
     async def create_series(
         self,
@@ -1291,6 +1273,8 @@ __all__ = [
     "ReminderVersionConflict",
     "ReminderView",
     "as_payload",
+    "as_series_occurrence_payload",
+    "as_series_payload",
     "command_fingerprint",
     "decode_cursor",
     "encode_cursor",

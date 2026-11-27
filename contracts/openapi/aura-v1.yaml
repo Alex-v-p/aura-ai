@@ -4143,7 +4143,8 @@
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
           "startedAt": { "type": ["string", "null"], "format": "date-time" },
-          "finishedAt": { "type": ["string", "null"], "format": "date-time" }
+          "finishedAt": { "type": ["string", "null"], "format": "date-time" },
+          "trigger": { "type": "string", "enum": ["scheduled", "manual"], "description": "Optional. 'scheduled' for the daily cadence, 'manual' for a \"Get one now\" occurrence. Absent means scheduled." }
         }
       },
       "BriefingOccurrencePage": {

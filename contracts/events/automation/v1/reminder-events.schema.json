@@ -7,7 +7,8 @@
     { "$ref": "#/$defs/ReminderCreatedEvent" },
     { "$ref": "#/$defs/ReminderFiredEvent" },
     { "$ref": "#/$defs/ReminderCompletedEvent" },
-    { "$ref": "#/$defs/ReminderCanceledEvent" }
+    { "$ref": "#/$defs/ReminderCanceledEvent" },
+    { "$ref": "#/$defs/ReminderUpdatedEvent" }
   ],
   "$defs": {
     "Uuid": { "type": "string", "format": "uuid" },
@@ -45,7 +46,8 @@
             "reminder.created",
             "reminder.fired",
             "reminder.completed",
-            "reminder.canceled"
+            "reminder.canceled",
+            "reminder.updated"
           ]
         },
         "status": { "$ref": "#/$defs/ReminderStatus" },
@@ -136,6 +138,29 @@
             "eventType": { "const": "reminder.canceled" },
             "status": { "const": "canceled" },
             "version": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    },
+    "ReminderUpdatedEvent": {
+      "description": "The owner changed the text and/or due time. A due (fired) reminder moved into the future is scheduled again, so status is scheduled or fired. Identifiers only; never the reminder text.",
+      "allOf": [
+        { "$ref": "#/$defs/EventProperties" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schemaVersion", "commandId", "aggregateType", "aggregateId", "createdAt", "correlationId", "causationId", "eventType", "status", "version"],
+          "properties": {
+            "schemaVersion": { "const": 1 },
+            "commandId": { "$ref": "#/$defs/Uuid" },
+            "aggregateType": { "const": "automation.reminder" },
+            "aggregateId": { "$ref": "#/$defs/Uuid" },
+            "createdAt": { "$ref": "#/$defs/Timestamp" },
+            "correlationId": { "$ref": "#/$defs/Uuid" },
+            "causationId": { "$ref": "#/$defs/Uuid" },
+            "eventType": { "const": "reminder.updated" },
+            "status": { "enum": ["scheduled", "fired"] },
+            "version": { "type": "integer", "minimum": 2 }
           }
         }
       ]
