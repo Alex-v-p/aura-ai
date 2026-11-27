@@ -9,7 +9,9 @@ were, and the cadence keeps its one-occurrence-per-local-date identity (see
 
 Rules: the schedule must belong to the owner (404), must not be deleted (409),
 must match ``expectedVersion`` (409), and must have no occurrence that is
-queued, running, or due and waiting for the scheduler (409).  Active and
+queued, running, or due and waiting for the scheduler (409).  An occurrence
+untouched for ``STALE_AFTER`` (15 minutes) no longer counts: it is abandoned
+and left to ``recover_stale_claims``.  Active and
 paused schedules are accepted.  Idempotency follows the other schedule
 commands: the same key and body replay the stored occurrence payload, the same
 key with another body is a 409.
@@ -25,7 +27,7 @@ case lives here and works directly against this domain's two adapters.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from time import monotonic
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -75,6 +77,11 @@ from aura_core.platform.telemetry import MetadataMetrics, new_span_id
 MANUAL_OPERATION = "schedule.manual_occurrence"
 MANUAL_ADMIT_SPAN = "briefing.occurrence.manual_admit"
 _BUSY = frozenset({BriefingOccurrenceStatus.ADMITTED, BriefingOccurrenceStatus.RUNNING})
+# An occurrence untouched for this long is abandoned, not "on its way": the same
+# window ``recover_stale_claims`` uses to settle stale claims as unknown (three
+# times the 300 s BRIEFING_EXECUTION_DEADLINE_SECONDS).  Without it one stuck run
+# would block "get one now" forever when the recovery sweep has not run yet.
+STALE_AFTER = timedelta(minutes=15)
 
 
 def _now() -> datetime:
@@ -93,8 +100,11 @@ def _check_schedule(status: BriefingScheduleStatus, version: int, expected: int)
         raise BriefingVersionConflict("briefing schedule version is stale")
 
 
-def _is_busy(status: BriefingOccurrenceStatus, due_at: datetime, now: datetime) -> bool:
-    return status in _BUSY or (status is BriefingOccurrenceStatus.SCHEDULED and due_at <= now)
+def _is_busy(item: BriefingOccurrence, now: datetime) -> bool:
+    cutoff = now - STALE_AFTER
+    if item.status in _BUSY:
+        return item.updated_at > cutoff
+    return item.status is BriefingOccurrenceStatus.SCHEDULED and cutoff < item.due_at <= now
 
 
 def _error_class(error: Exception) -> str:
@@ -188,7 +198,7 @@ class _MemoryAdmission:
         if any(
             item.schedule_id == schedule_id
             and item.id not in repo._history_deleted  # pyright: ignore[reportPrivateUsage]
-            and _is_busy(item.status, item.due_at, now)
+            and _is_busy(item, now)
             for item in repo.occurrences.values()
         ):
             raise BriefingTransitionError("a briefing for this schedule is already being made")
@@ -225,9 +235,11 @@ class _SqlAdmission:
                 BriefingOccurrenceRow.schedule_id == schedule_id,
                 BriefingOccurrenceRow.deleted_at.is_(None),
                 or_(
-                    BriefingOccurrenceRow.status.in_([status.value for status in _BUSY]),
+                    BriefingOccurrenceRow.status.in_([status.value for status in _BUSY])
+                    & (BriefingOccurrenceRow.updated_at > now - STALE_AFTER),
                     (BriefingOccurrenceRow.status == BriefingOccurrenceStatus.SCHEDULED.value)
-                    & (BriefingOccurrenceRow.due_at <= now),
+                    & (BriefingOccurrenceRow.due_at <= now)
+                    & (BriefingOccurrenceRow.due_at > now - STALE_AFTER),
                 ),
             )
             .limit(1)
@@ -378,4 +390,4 @@ class ManualBriefingAdmission:
         return occurrence
 
 
-__all__ = ["MANUAL_ADMIT_SPAN", "MANUAL_OPERATION", "ManualBriefingAdmission"]
+__all__ = ["MANUAL_ADMIT_SPAN", "MANUAL_OPERATION", "STALE_AFTER", "ManualBriefingAdmission"]
