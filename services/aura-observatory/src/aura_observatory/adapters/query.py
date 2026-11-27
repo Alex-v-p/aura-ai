@@ -54,6 +54,7 @@ from aura_observatory.adapters.query_clickhouse import observation as _observati
 from aura_observatory.adapters.query_clickhouse import parse_datetime as _parse_datetime
 from aura_observatory.adapters.query_clickhouse import raise_for_clickhouse as _raise_for_clickhouse
 from aura_observatory.adapters.query_clickhouse import sql as _sql
+from aura_observatory.adapters.query_conversations import ConversationQueries
 from aura_observatory.adapters.query_retention import (
     RetentionPersistenceAdapter as _RetentionPersistenceAdapter,
 )
@@ -402,7 +403,7 @@ def _validate_analytics_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
     return rows
 
 
-class ProductionObservatoryStore(_RetentionPersistenceAdapter):
+class ProductionObservatoryStore(_RetentionPersistenceAdapter, ConversationQueries):
     """Narrow SQL adapter used by the production query service.
 
     Retention targets are durable bounded pages keyed by action_id;
@@ -2409,7 +2410,6 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
                 )
                 await _commit_connection(connection)
         return DeletionResult(deleted, receipts, runs)
-
 
     # ------------------------------------------------------------------
     # ADR-0021 insights source port.  Each read is one bounded statement

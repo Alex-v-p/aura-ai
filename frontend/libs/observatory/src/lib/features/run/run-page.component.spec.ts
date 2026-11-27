@@ -234,4 +234,16 @@ describe('run tabs', () => {
     const steps = root.querySelector('obs-run-steps-tab') as HTMLElement;
     expect(steps.textContent).toContain("Couldn't load the steps");
   });
+
+  it('links to Replay this chat only when the run log names its chat', async () => {
+    const chatId = 'c0a1b2c3-d4e5-4f60-8a1b-2c3d4e5f6a70';
+    const withChat = await renderTabs({ getRunLog: () => runLog({ conversationId: chatId }) });
+    const link = [...withChat.root.querySelectorAll('obs-run-summary-tab a')].find((a) => a.textContent?.includes('Replay this chat'));
+    expect(link?.getAttribute('href')).toBe(`/more/replay/${chatId}?run=${RUN_ID}`);
+    withChat.fixture.destroy();
+    TestBed.resetTestingModule();
+
+    const withoutChat = await renderTabs({ getRunLog: () => runLog({ conversationId: null }) });
+    expect(withoutChat.root.querySelector('obs-run-summary-tab')?.textContent).not.toContain('Replay this chat');
+  });
 });

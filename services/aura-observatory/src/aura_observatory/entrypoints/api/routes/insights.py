@@ -13,6 +13,7 @@ from aura_observatory.entrypoints.api.validation import (
     _parse_history_limit,
     _parse_time,
     _parse_utc_z,
+    _validate_cursor,
     _validate_health_cursor,
     _validate_uuid,
 )
@@ -79,6 +80,48 @@ async def insights_failures(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="invalid request") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/v1/insights/conversations")
+async def insights_conversations(
+    request: Request,
+    from_time: str | None = Query(default=None, alias="from"),
+    to_time: str | None = Query(default=None, alias="to"),
+    limit: str | None = None,
+) -> JSONResponse:
+    await context.owner_session(request)
+    try:
+        result = await request.app.state.insights.recent_conversations(
+            _parse_utc_z(from_time),
+            _parse_utc_z(to_time),
+            limit=_parse_bounded_int(limit, default=20, minimum=1, maximum=50),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid request") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/v1/insights/conversations/{conversation_id}/replay")
+async def insights_conversation_replay(
+    conversation_id: str,
+    request: Request,
+    cursor: str | None = None,
+    limit: str | None = None,
+) -> JSONResponse:
+    await context.owner_session(request)
+    try:
+        _validate_uuid(conversation_id, "conversation identifier")
+        _validate_cursor(cursor)
+        result = await request.app.state.insights.conversation_replay(
+            conversation_id,
+            cursor=cursor,
+            limit=_parse_bounded_int(limit, default=20, minimum=1, maximum=50),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid request") from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

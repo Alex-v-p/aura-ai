@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/observatory-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 07e3d3b205f65ee7c260420981323fe6f1a41a21e08cea2cb9a229c00ce399ec
+// Contract SHA-256: 45481fc15123a34c918e40843f7d120b6424290af1bff1d5728f6a6872e23363
 
 export type InsightWindow = { readonly "from": UtcInstant; readonly "to": UtcInstant; };
 
@@ -29,7 +29,23 @@ export type RunLogLevel = "info" | "warning" | "error";
 
 export type RunLogEvent = { readonly "observationId": Uuid; readonly "at": UtcInstant; readonly "level": RunLogLevel; readonly "kind": "metric" | "span"; readonly "componentId": ComponentId; readonly "operation": string; readonly "measurement": Measurement; readonly "outcome": Outcome; readonly "errorClass": SafeLabel | null; readonly "errorSummary": string | null; readonly "dependency": SafeLabel | null; readonly "spanId": SpanId | null; readonly "parentSpanId": SpanId | null; };
 
-export type RunLog = { readonly "runId": Uuid; readonly "status": RunStatus; readonly "traceId": TraceId | null; readonly "failure": RunFailure | null; readonly "events": ReadonlyArray<RunLogEvent>; readonly "eventCount": NonNegativeCount; readonly "limit": number; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; };
+export type RunLog = { readonly "runId": Uuid; readonly "status": RunStatus; readonly "traceId": TraceId | null; readonly "failure": RunFailure | null; readonly "events": ReadonlyArray<RunLogEvent>; readonly "eventCount": NonNegativeCount; readonly "limit": number; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; readonly "conversationId"?: Uuid | null; };
+
+export type ConversationSummary = { readonly "conversationId": Uuid; readonly "firstAt": UtcInstant; readonly "lastAt": UtcInstant; readonly "runCount": NonNegativeCount; readonly "failedRunCount": NonNegativeCount; readonly "latestRunId": Uuid | null; readonly "models": ReadonlyArray<string>; };
+
+export type ConversationList = { readonly "window": InsightWindow; readonly "items": ReadonlyArray<ConversationSummary>; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; };
+
+export type ConversationReplayStepCategory = "message" | "run" | "model_call" | "tool_call" | "approval" | "policy" | "delivery" | "other";
+
+export type ConversationReplayGap = { readonly "kind": "missing_parent" | "missing_lifecycle" | "missing_steps" | "steps_truncated" | "no_run_id" | "storage_limit"; readonly "runId": Uuid | null; readonly "spanId": SpanId | null; readonly "at": UtcInstant | null; };
+
+export type ConversationReplayStep = { readonly "stepId": Uuid; readonly "at": UtcInstant; readonly "offsetMs": number | null; readonly "durationMs": number | null; readonly "category": ConversationReplayStepCategory; readonly "level": RunLogLevel; readonly "componentId": ComponentId; readonly "operation": string; readonly "model": string | null; readonly "inputTokens": NonNegativeCount | null; readonly "outputTokens": NonNegativeCount | null; readonly "outcome": Outcome; readonly "errorClass": SafeLabel | null; readonly "errorSummary": string | null; readonly "spanId": SpanId | null; readonly "parentSpanId": SpanId | null; };
+
+export type ConversationReplayRun = { readonly "runId": Uuid; readonly "turn": number; readonly "status": RunStatus; readonly "startedAt": UtcInstant | null; readonly "finishedAt": UtcInstant | null; readonly "durationMs": number | null; readonly "model": string | null; readonly "traceId": TraceId | null; readonly "inputTokens": NonNegativeCount | null; readonly "outputTokens": NonNegativeCount | null; readonly "cost": number | null; readonly "failure": RunFailure | null; readonly "steps": ReadonlyArray<ConversationReplayStep>; readonly "stepCount": NonNegativeCount; readonly "partial": boolean; readonly "gaps": ReadonlyArray<ConversationReplayGap>; };
+
+export type ConversationReplayTotals = { readonly "durationMs": number | null; readonly "inputTokens": NonNegativeCount | null; readonly "outputTokens": NonNegativeCount | null; readonly "cost": number | null; readonly "currency": string; readonly "errorCount": NonNegativeCount; readonly "firstErrorRunId": Uuid | null; };
+
+export type ConversationReplay = { readonly "conversationId": Uuid; readonly "firstAt": UtcInstant | null; readonly "lastAt": UtcInstant | null; readonly "runCount": NonNegativeCount; readonly "totals": ConversationReplayTotals; readonly "runs": ReadonlyArray<ConversationReplayRun>; readonly "nextCursor": Cursor | null; readonly "partial": boolean; readonly "gaps": ReadonlyArray<ConversationReplayGap>; readonly "capturePolicy": "metadata_only"; };
 
 export type HealthVerdict = "ok" | "needs_look" | "cannot_check";
 
@@ -762,6 +778,8 @@ export interface ObservatoryApiOperations {
   readonly getUsageReport: { readonly response: UsageReport; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getModelPriceTable: { readonly response: ModelPriceTable; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly listFailedRuns: { readonly response: FailedRunList; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listRecentConversations: { readonly response: ConversationList; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly getConversationReplay: { readonly response: ConversationReplay; readonly body: never; readonly path: { readonly "conversation_id": Uuid; }; readonly query: { readonly "cursor"?: Cursor; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getRunLog: { readonly response: RunLog; readonly body: never; readonly path: { readonly "run_id": Uuid; }; readonly query: { readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly listHealthHistory: { readonly response: HealthHistoryPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: Cursor; readonly "page_size"?: number; readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; }; readonly headers: Readonly<Record<string, never>>; };
   readonly listRuns: { readonly response: RunPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: Cursor; readonly "page_size"?: number; readonly "status"?: RunStatus; readonly "component"?: ComponentId; readonly "model"?: SafeLabel; readonly "deployment"?: SafeLabel; readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; }; readonly headers: Readonly<Record<string, never>>; };
@@ -883,6 +901,8 @@ export const OBSERVATORY_API_OPERATIONS = {
   getUsageReport: { method: 'GET', pathTemplate: '/api/v1/insights/usage', requestMode: 'none', responseMode: 'json' },
   getModelPriceTable: { method: 'GET', pathTemplate: '/api/v1/insights/model-prices', requestMode: 'none', responseMode: 'json' },
   listFailedRuns: { method: 'GET', pathTemplate: '/api/v1/insights/failures', requestMode: 'none', responseMode: 'json' },
+  listRecentConversations: { method: 'GET', pathTemplate: '/api/v1/insights/conversations', requestMode: 'none', responseMode: 'json' },
+  getConversationReplay: { method: 'GET', pathTemplate: '/api/v1/insights/conversations/{conversation_id}/replay', requestMode: 'none', responseMode: 'json' },
   getRunLog: { method: 'GET', pathTemplate: '/api/v1/runs/{run_id}/log', requestMode: 'none', responseMode: 'json' },
   listHealthHistory: { method: 'GET', pathTemplate: '/api/v1/health/history', requestMode: 'none', responseMode: 'json' },
   listRuns: { method: 'GET', pathTemplate: '/api/v1/runs', requestMode: 'none', responseMode: 'json' },
