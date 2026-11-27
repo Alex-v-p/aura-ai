@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Input, ViewChild, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ButtonComponent, PillComponent, StatePanelComponent, StatusMessageComponent, type AuraPillTone } from '@aura/shared/ui';
 import type { DeletedGeneratedArtifactTombstone } from './artifacts-models';
@@ -15,7 +15,7 @@ import { deletedStatusLabel, kindLabel, supportReference } from './artifacts-vie
   imports: [RouterLink, ButtonComponent, PillComponent, StatePanelComponent, StatusMessageComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tombstone">
+    <div #focusTarget class="tombstone" tabindex="-1" role="group" aria-label="Deleted item">
       <div class="head">
         <span class="kind">{{ kind() }}</span>
         <aura-pill [tone]="pillTone()">{{ statusLabel() }}</aura-pill>
@@ -82,6 +82,8 @@ import { deletedStatusLabel, kindLabel, supportReference } from './artifacts-vie
     .advanced-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
     .small { font: var(--text-meta); margin: 0; }
     .mono { font-family: var(--font-mono); }
+    .tombstone:focus { outline: none; }
+    .tombstone:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-sm); }
     .kv { display: grid; font: var(--text-meta); gap: 4px 12px; grid-template-columns: minmax(0, 120px) minmax(0, 1fr); margin: 0; }
     .kv dt { color: var(--text-muted); }
     .kv dd { margin: 0; }
@@ -89,10 +91,23 @@ import { deletedStatusLabel, kindLabel, supportReference } from './artifacts-vie
     @media (pointer: coarse) { .advanced summary { min-height: 44px; } }
   `],
 })
-export class MadeTombstoneComponent {
+export class MadeTombstoneComponent implements AfterViewInit {
   protected readonly store = inject(ArtifactsStore);
 
+  @ViewChild('focusTarget', { read: ElementRef }) private focusTarget?: ElementRef<HTMLElement>;
+
   @Input({ required: true }) detail!: DeletedGeneratedArtifactTombstone;
+
+  /**
+   * After a delete the dialog and the Delete button are gone, so focus would fall to the page
+   * body. Catch it here. Focus that already sits somewhere real (e.g. a deep link) is left alone.
+   */
+  ngAfterViewInit(): void {
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) this.focusTarget?.nativeElement.focus();
+    }, 0);
+  }
 
   kind(): string { return kindLabel(this.detail.kind); }
   statusLabel(): string { return deletedStatusLabel(this.detail.contentState); }

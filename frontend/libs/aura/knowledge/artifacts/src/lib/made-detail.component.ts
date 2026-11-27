@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, EventEmitter, Input, Output, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
+  AuraPreferencesService,
   AuraToastService,
   ButtonComponent,
   IconComponent,
@@ -165,9 +166,17 @@ interface VersionRow {
                 <p class="small">Don't rely on this copy. Ask Aura to make it again from {{ remakeSource() }}.</p>
                 <p class="mono">{{ mismatchLine() }}</p>
               }
+              @case ('not-checked') {
+                <p class="pill-line"><aura-pill tone="neutral">Not checked</aura-pill>This connection doesn't allow the check, so the file was saved without it.</p>
+                <p class="mono">SHA-256 {{ shortSha() }}</p>
+              }
               @default {
                 <p class="mono">SHA-256 {{ shortSha() }}</p>
-                <p class="small muted">Aura checks the file against this each time you download it.</p>
+                @if (store.integrityCheckAvailable()) {
+                  <p class="small muted">Aura checks the file against this each time you download it.</p>
+                } @else {
+                  <p class="small muted">Not checked: this connection doesn't allow it. Downloads still check the size.</p>
+                }
               }
             }
           </section>
@@ -185,9 +194,11 @@ interface VersionRow {
                   }
                 </dd>
               }
-              @if (taskId(); as id) { <dt>Task</dt><dd class="mono">{{ id }}</dd> }
-              @if (runId(); as id) { <dt>Run</dt><dd class="mono">{{ id }}</dd> }
-              @if (!from() && !taskId() && !runId()) { <dt>Source</dt><dd class="muted">Not recorded</dd> }
+              @if (preferences.showTechnicalDetails()) {
+                @if (taskId(); as id) { <dt>Task</dt><dd class="mono">{{ id }}</dd> }
+                @if (runId(); as id) { <dt>Run</dt><dd class="mono">{{ id }}</dd> }
+              }
+              @if (!from() && !(preferences.showTechnicalDetails() && (taskId() || runId()))) { <dt>Source</dt><dd class="muted">Not recorded</dd> }
             </dl>
           </section>
 
@@ -317,6 +328,8 @@ interface VersionRow {
 export class MadeDetailComponent {
   readonly store = inject(ArtifactsStore);
   private readonly toast = inject(AuraToastService);
+  /** Task and Run ids show only with Settings › Advanced › "Show technical details". */
+  readonly preferences = inject(AuraPreferencesService);
   private readonly item = signal<ActiveGeneratedArtifactDetail | null>(null);
 
   @Input({ required: true })
