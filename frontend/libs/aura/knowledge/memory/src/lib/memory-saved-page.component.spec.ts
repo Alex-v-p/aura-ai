@@ -36,11 +36,18 @@ class StubAddComponent {
 const trains = fakeMemory('m-trains', 'Prefers trains over short flights', { pinned: true });
 const rental = fakeMemory('m-rental', 'Rental contract ends in August', { scope: { type: 'agent', agentProfileId: 'home' } });
 
+/** Search status as Core returns it: no generation at all means memory isn't set up. */
+function reindexStatus(configured: boolean) {
+  const generation = configured ? { id: 'g1' } : null;
+  return { phase: 'idle', activeGeneration: generation, replacementGeneration: null, processedRevisionCount: 0, totalRevisionCount: 0, startedAt: null, updatedAt: null, completedAt: null, retryable: false };
+}
+
 function fakeApi(overrides: Partial<MemoryApi> = {}) {
   return {
     listMemories: vi.fn(async (): Promise<MemoryPage> => ({ items: [trains, rental], nextCursor: null })),
     listCandidates: vi.fn(async () => ({ items: [], nextCursor: null })),
     getModelConfiguration: vi.fn(async () => ({ version: 1 })),
+    getReindexStatus: vi.fn(async () => reindexStatus(true)),
     getMemory: vi.fn(async (id: string) => fakeMemoryDetail(id === rental.id ? rental : trains)),
     updatePin: vi.fn(async (_id: string, pinned: boolean) => fakeMemoryDetail({ ...trains, pinned, version: 2 })),
     ...overrides,
@@ -90,13 +97,27 @@ describe('MemoryPageComponent (Saved)', () => {
   });
 
   it('shows the first-use banner when memory is not set up', async () => {
-    const { el } = await render('/memory', fakeApi({ listMemories: vi.fn(async () => ({ items: [], nextCursor: null })), getModelConfiguration: vi.fn(async () => { throw { status: 404 }; }) }));
+    const { el } = await render('/memory', fakeApi({ listMemories: vi.fn(async () => ({ items: [], nextCursor: null })), getReindexStatus: vi.fn(async () => reindexStatus(false)) }));
     expect(el.textContent).toContain('Let Aura remember what matters');
     expect(el.querySelector('.first-use a[href="/memory/settings"]')?.textContent).toContain('Turn on memory');
   });
 
+  it('reads setup from the search status, never the model configuration that answers 404 before setup', async () => {
+    const api = fakeApi({ getReindexStatus: vi.fn(async () => reindexStatus(false)) });
+    const { el } = await render('/memory', api);
+    expect(api.getReindexStatus).toHaveBeenCalled();
+    expect(api.getModelConfiguration).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Automatic memory is off.');
+  });
+
+  it('shows no setup prompt when a search generation exists', async () => {
+    const { el } = await render('/memory', fakeApi());
+    expect(el.textContent).not.toContain('Automatic memory is off.');
+    expect(el.textContent).not.toContain('Let Aura remember what matters');
+  });
+
   it('keeps the slim setup line once a memory exists without setup', async () => {
-    const { el } = await render('/memory', fakeApi({ getModelConfiguration: vi.fn(async () => { throw { status: 404 }; }) }));
+    const { el } = await render('/memory', fakeApi({ getReindexStatus: vi.fn(async () => reindexStatus(false)) }));
     expect(el.textContent).toContain('Automatic memory is off.');
     expect(el.textContent).not.toContain('Let Aura remember what matters');
   });
