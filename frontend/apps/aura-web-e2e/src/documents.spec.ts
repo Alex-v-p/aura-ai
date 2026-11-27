@@ -351,7 +351,7 @@ async function openDocuments(
 ): Promise<DocumentFixture> {
   const fixture = await installDocumentFixture(page, options);
   await page.goto('/documents');
-  await expect(page.getByRole('heading', { name: /documents/i }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   return fixture;
 }
 
@@ -370,25 +370,59 @@ async function createSparseFixtureFile(
   return filePath;
 }
 
+/** A row of the "Your files" table. */
 function documentRow(page: Page, filename: string, state?: RegExp): ReturnType<Page['locator']> {
-  const rows = page.locator('.document-row').filter({ hasText: filename });
+  const rows = page.getByRole('row').filter({ hasText: filename });
   return (state ? rows.filter({ hasText: state }) : rows).first();
 }
 
+/** A row of the "Uploads" box. */
+function uploadRow(page: Page, filename: string): ReturnType<Page['locator']> {
+  return page.getByTestId('upload-row').filter({ hasText: filename });
+}
+
+/** A row of the "Couldn't add N file(s)" box. */
+function rejectedRow(page: Page, filename: string): ReturnType<Page['locator']> {
+  return page.getByTestId('rejected-row').filter({ hasText: filename });
+}
+
+/** The polite live region that announces each upload state change. */
+function uploadAnnouncer(page: Page): ReturnType<Page['locator']> {
+  return page.getByTestId('upload-announcer');
+}
+
+/** The file detail drawer, titled by the filename. */
+function fileDrawer(page: Page, filename: string): ReturnType<Page['locator']> {
+  return page.getByRole('dialog', { name: filename, exact: true });
+}
+
+const uploadPosts = (fixture: DocumentFixture): number =>
+  fixture.requests.filter(
+    (request) => request.pathname === '/api/v1/documents/uploads' && request.method === 'POST',
+  ).length;
+
 test.describe('Aura Web document library', () => {
-  test('exposes Documents under Knowledge and keeps the collection owner-private', async ({
+  test('exposes Files under Library and keeps the collection owner-private', async ({
     page,
   }, testInfo) => {
     const fixture = await openDocuments(page);
     if (testInfo.project.name === 'mobile') {
-      await page.getByRole('button', { name: 'Open navigation' }).click();
-      await expect(page.locator('#primary-navigation')).toHaveClass(/is-mobile-open/);
+      await page.getByRole('button', { name: 'Open menu' }).click();
+      await expect(page.locator('#primary-navigation')).toHaveClass(/is-open/);
     }
     const navigation = page.locator('#primary-navigation');
-    await expect(navigation.getByRole('link', { name: 'Documents', exact: true })).toHaveAttribute(
+    await expect(navigation.getByRole('link', { name: 'Library', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
     );
+    if (testInfo.project.name === 'mobile') {
+      await page.getByRole('button', { name: 'Close menu' }).click();
+    }
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Library sections' })
+        .getByRole('link', { name: 'Files', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
     await expect(page).toHaveURL(/\/documents$/);
     await expect(page.getByText('owner-handbook.md', { exact: true })).toBeVisible();
     expect(
@@ -396,8 +430,8 @@ test.describe('Aura Web document library', () => {
         (request) => request.pathname === '/api/v1/documents' && request.method === 'GET',
       ),
     ).toHaveLength(1);
-    await expect(page.getByRole('searchbox', { name: /search documents/i })).toBeVisible();
-    const a11y = await new AxeBuilder({ page }).include('.documents-page').analyze();
+    await expect(page.getByRole('searchbox', { name: 'Search your files' })).toBeVisible();
+    const a11y = await new AxeBuilder({ page }).include('aura-documents-page').analyze();
     expect(a11y.violations).toEqual([]);
   });
 
@@ -407,23 +441,27 @@ test.describe('Aura Web document library', () => {
     const fixture = await openDocuments(page, { documents: [] });
     const input = page.locator('input[type="file"]');
     await expect(input).toHaveAttribute('accept', /pdf|markdown|plain|wordprocessingml/);
-    await expect(page.getByText(/PDF|DOCX|Markdown|plain text/i).first()).toBeVisible();
+    await expect(
+      page.getByText('PDF, Word (DOCX), Markdown or plain text · up to 100 MB each'),
+    ).toBeVisible();
 
-    await input.focus();
-    const expectedBeforeBoundary = 2;
-    await input.setInputFiles({
+    // Keyboard: focus the drop zone's picker button and press Enter to open the file chooser.
+    const chooseButton = page.getByRole('button', { name: 'choose from your device' });
+    await chooseButton.focus();
+    await expect(chooseButton).toBeFocused();
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('Enter');
+    await (
+      await chooser
+    ).setFiles({
       name: 'keyboard-note.md',
       mimeType: 'text/markdown',
       buffer: Buffer.from('# Keyboard upload'),
     });
-    await expect(page.getByText(/uploading|queued|ready|keyboard-note\.md/i).first()).toBeVisible();
-    expect(
-      fixture.requests.some(
-        (request) => request.pathname === '/api/v1/documents/uploads' && request.method === 'POST',
-      ),
-    ).toBe(true);
+    await expect(uploadRow(page, 'keyboard-note.md')).toContainText('Ready');
+    expect(uploadPosts(fixture)).toBe(1);
 
-    const dropTarget = page.locator('.upload-card').first();
+    const dropTarget = page.getByRole('region', { name: /drop files here/i });
     await dropTarget.evaluate((target) => {
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File(['drop'], 'drop-note.txt', { type: 'text/plain' }));
@@ -434,46 +472,38 @@ test.describe('Aura Web document library', () => {
         new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
       );
     });
-    await expect(page.getByText(/drop-note\.txt|uploading|queued|ready/i).first()).toBeVisible();
+    await expect(uploadRow(page, 'drop-note.txt')).toContainText('Ready');
+    const expectedBeforeBoundary = 2;
+    expect(uploadPosts(fixture)).toBe(expectedBeforeBoundary);
 
     await input.setInputFiles({
       name: 'spoofed.pdf',
       mimeType: 'text/plain',
       buffer: Buffer.from('not a PDF'),
     });
-    await expect(
-      page.getByRole('alert').filter({ hasText: /supported|PDF|file type|signature/i }),
-    ).toBeVisible();
-    expect(
-      fixture.requests.filter(
-        (request) => request.pathname === '/api/v1/documents/uploads' && request.method === 'POST',
-      ),
-    ).toHaveLength(expectedBeforeBoundary);
+    await expect(page.getByRole('heading', { name: "Couldn't add 1 file" })).toBeVisible();
+    await expect(rejectedRow(page, 'spoofed.pdf')).toContainText("Type doesn't match");
+    await expect(rejectedRow(page, 'spoofed.pdf')).toContainText('Save it again as a real PDF.');
+    await expect(uploadAnnouncer(page)).toContainText("spoofed.pdf: Type doesn't match");
+    expect(uploadPosts(fixture)).toBe(expectedBeforeBoundary);
 
     if (testInfo.project.name === 'desktop') {
       const exactLimitPath = await createSparseFixtureFile(testInfo, 'exact-limit.md', 100_000_000);
       await input.setInputFiles(exactLimitPath);
-      await expect(page.getByText(/exact-limit\.md|uploading|queued|ready/i).first()).toBeVisible();
-      expect(
-        fixture.requests.filter(
-          (request) =>
-            request.pathname === '/api/v1/documents/uploads' && request.method === 'POST',
-        ),
-      ).toHaveLength(3);
+      await expect(uploadRow(page, 'exact-limit.md')).toBeVisible();
+      await expect(rejectedRow(page, 'exact-limit.md')).toHaveCount(0);
+      await expect.poll(() => uploadPosts(fixture)).toBe(3);
     }
 
     const acceptedUploads = testInfo.project.name === 'desktop' ? 3 : 2;
 
     const oversizedPath = await createSparseFixtureFile(testInfo, 'too-large.md', 100_000_001);
     await input.setInputFiles(oversizedPath);
-    await expect(
-      page.getByRole('alert').filter({ hasText: /100\s*MB|100,000,000|too large/i }),
-    ).toBeVisible();
-    expect(
-      fixture.requests.filter(
-        (request) => request.pathname === '/api/v1/documents/uploads' && request.method === 'POST',
-      ),
-    ).toHaveLength(acceptedUploads);
+    await expect(page.getByRole('heading', { name: "Couldn't add 2 files" })).toBeVisible();
+    await expect(rejectedRow(page, 'too-large.md')).toContainText('Too big');
+    await expect(rejectedRow(page, 'too-large.md')).toContainText('Files can be up to 100 MB.');
+    await expect(uploadRow(page, 'too-large.md')).toHaveCount(0);
+    expect(uploadPosts(fixture)).toBe(acceptedUploads);
   });
 
   test('streams content with CSRF, idempotency, expected version, length and media type, and can be canceled', async ({
@@ -502,12 +532,11 @@ test.describe('Aura Web document library', () => {
       }
       await fixture.route(route);
     });
-    await page
-      .getByRole('button', { name: /upload/i })
-      .first()
-      .click();
-    const input = page.locator('input[type="file"]');
-    await input.setInputFiles({
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Upload files', exact: true }).click();
+    await (
+      await chooser
+    ).setFiles({
       name: 'cancel-me.md',
       mimeType: 'text/markdown',
       buffer: Buffer.from('cancel me'),
@@ -524,9 +553,13 @@ test.describe('Aura Web document library', () => {
     ).toMatch(/1/);
     expect(contentRequest?.bodyByteLength).toBe(9);
     expect(contentRequest?.headers['content-type']).toMatch(/text\/markdown/);
-    await page.getByRole('button', { name: /cancel upload/i }).click();
-    await expect(page.getByRole('status').filter({ hasText: /cancel/i })).toBeVisible();
-    await expect(page.getByText(/cancel-me\.md/i)).toBeVisible();
+    const row = uploadRow(page, 'cancel-me.md');
+    await row.getByRole('button', { name: /cancel upload/i }).click();
+    await expect(row).toContainText('Canceled');
+    await expect(row).not.toContainText('Upload failed');
+    await expect(row).not.toContainText('Ready');
+    await expect(uploadAnnouncer(page)).toContainText('cancel-me.md: Canceled');
+    await expect(page.getByText('1 file added.')).toHaveCount(0);
   });
 
   test('reports duplicate content and polls processing until a terminal state', async ({
@@ -537,18 +570,27 @@ test.describe('Aura Web document library', () => {
       pollStatus: 'ready',
       contentResponse: 'duplicate',
     });
+    await expect(documentRow(page, 'owner-handbook.md')).toContainText('Waiting');
     await expect.poll(() => fixture.state.detailReads).toBeGreaterThan(0);
-    await expect(page.getByText(/ready/i).first()).toBeVisible();
+    await expect(documentRow(page, 'owner-handbook.md')).toContainText('Ready', {
+      timeout: 10_000,
+    });
     const input = page.locator('input[type="file"]');
     await input.setInputFiles({
       name: 'same-content.md',
       mimeType: 'text/markdown',
       buffer: Buffer.from('same'),
     });
-    await expect(
-      page.getByRole('status').filter({ hasText: /already have|duplicate|existing/i }),
-    ).toBeVisible();
+    const row = uploadRow(page, 'same-content.md');
+    await expect(row).toContainText('Already in your library');
+    await expect(row).toContainText('you already have this file, so nothing new was added');
+    await expect(row.getByRole('link', { name: 'Open it: same-content.md' })).toHaveAttribute(
+      'href',
+      `/documents/${DOCUMENT_ID}`,
+    );
+    await expect(uploadAnnouncer(page)).toContainText('same-content.md: Already in your library');
     await expect(page.getByText('owner-handbook.md', { exact: true })).toHaveCount(1);
+    await expect(page.getByRole('row').filter({ hasText: 'owner-handbook.md' })).toHaveCount(1);
   });
 
   test('shows failed processing with retry, detail metadata, bounded plain-text preview, and ephemeral download', async ({
@@ -565,16 +607,28 @@ test.describe('Aura Web document library', () => {
     const fixture = await openDocuments(page, { documents: [failed, readyDocument()] });
     const row = documentRow(page, failed.filename);
     await expect(row).toBeVisible();
-    await expect(row.locator('.state-text.failed')).toHaveText(/failed/i);
-    await row.click();
+    await expect(row).toContainText("Couldn't read this file");
+    await expect(row.getByRole('button', { name: 'Try reading again' })).toBeVisible();
+    await row.getByRole('link', { name: failed.filename }).click();
     await expect(page).toHaveURL(new RegExp(`/documents/${FAILED_DOCUMENT_ID}$`));
-    const failureAlert = page.getByRole('alert').filter({ hasText: 'Processing needs attention' });
+    const failedDrawer = fileDrawer(page, failed.filename);
+    await expect(failedDrawer).toBeVisible();
+    // parser_timeout is not a known code, so the drawer shows the generic reason.
+    const failureAlert = failedDrawer
+      .getByRole('alert')
+      .filter({ hasText: "Aura couldn't read this file" });
     await expect(failureAlert).toBeVisible();
-    await expect(failureAlert.locator('strong')).toHaveText('Processing needs attention');
-    const retryProcessing = page.getByRole('button', { name: 'Retry processing', exact: true });
+    await expect(failureAlert.locator('strong')).toHaveText("Aura couldn't read this file");
+    await expect(failedDrawer).toContainText('Type');
+    await expect(failedDrawer).toContainText('Size');
+    const retryProcessing = failedDrawer.getByRole('button', {
+      name: 'Try reading again',
+      exact: true,
+    });
     await expect(retryProcessing).toBeVisible();
     await retryProcessing.click();
-    await expect(page.getByText(/Queued for processing|queued/i).first()).toBeVisible();
+    await expect(failedDrawer.getByText('Waiting', { exact: true }).first()).toBeVisible();
+    await expect(documentRow(page, failed.filename)).toContainText('Waiting');
     expect(
       fixture.requests.some(
         (request) =>
@@ -585,10 +639,20 @@ test.describe('Aura Web document library', () => {
 
     const ready = readyDocument();
     await page.goto(`/documents/${ready.id}`);
-    await expect(page.getByText(ready.filename, { exact: true })).toBeVisible();
-    await expect(page.getByText(/bounded preview text/i)).toBeVisible();
-    await expect(page.getByRole('button', { name: /download/i })).toBeVisible();
-    await page.getByRole('button', { name: /download/i }).click();
+    const readyDrawer = fileDrawer(page, ready.filename);
+    await expect(readyDrawer).toBeVisible();
+    await expect(readyDrawer.getByRole('heading', { name: 'Text Aura read' })).toBeVisible();
+    await expect(readyDrawer.getByText(/bounded preview text/i)).toBeVisible();
+    const download = readyDrawer.getByRole('button', { name: 'Download', exact: true });
+    await expect(download).toBeVisible();
+    await download.click();
+    await expect
+      .poll(() =>
+        fixture.requests.some((request) =>
+          request.pathname.endsWith(`/documents/${ready.id}/content`),
+        ),
+      )
+      .toBe(true);
     const contentRequest = fixture.requests.find((request) =>
       request.pathname.endsWith(`/documents/${ready.id}/content`),
     );
@@ -602,12 +666,21 @@ test.describe('Aura Web document library', () => {
     const fixture = await openDocuments(page);
     const foreignId = '99999999-9999-4999-8999-999999999999';
     await page.goto(`/documents/${foreignId}`);
-    await expect(
-      page.getByRole('alert').filter({ hasText: /unavailable|not available|no longer/i }),
-    ).toBeVisible();
-    await expect(page.getByText('owner-handbook.md', { exact: true })).toHaveCount(0);
+    const drawer = page.getByRole('dialog', { name: 'File', exact: true });
+    await expect(drawer.getByRole('heading', { name: "We can't find this file" })).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Back to Files' })).toBeVisible();
+    // Same answer as a deleted file: nothing about the identifier, and no fallback to another file.
+    await expect(drawer).not.toContainText('owner-handbook.md');
+    await expect(drawer.getByRole('button', { name: /download|delete/i })).toHaveCount(0);
     const detailRequest = fixture.requests.find((request) => request.pathname.endsWith(foreignId));
     expect(detailRequest?.method).toBe('GET');
+    expect(
+      fixture.requests.some(
+        (request) =>
+          request.pathname.startsWith(`/api/v1/documents/${foreignId}/`) ||
+          (request.pathname.endsWith(foreignId) && request.method !== 'GET'),
+      ),
+    ).toBe(false);
   });
 
   test('uses a POST-body search, excludes deleting documents, and requires explicit permanent-delete confirmation', async ({
@@ -615,7 +688,7 @@ test.describe('Aura Web document library', () => {
   }) => {
     const fixture = await openDocuments(page);
     const privateQuery = 'private-sentinel-42';
-    const search = page.getByRole('searchbox', { name: /search documents/i });
+    const search = page.getByRole('searchbox', { name: 'Search your files' });
     await search.fill(privateQuery);
     await search.press('Enter');
     await expect(page.getByText(/bounded owner-private excerpt/i)).toBeVisible();
@@ -628,17 +701,21 @@ test.describe('Aura Web document library', () => {
     expect(new URL(searchRequest?.url ?? 'http://fixture').search).toBe('');
     expect(searchRequest?.headers['x-csrf-token']).toBe(CSRF);
 
-    await page
-      .getByRole('button', { name: /owner-handbook\.md/i })
+    const results = page.getByRole('list', { name: 'Search results' });
+    await results
+      .getByRole('link', { name: /owner-handbook\.md/i })
       .first()
       .click();
-    await page.getByRole('button', { name: /delete/i }).click();
-    const confirmation = page.getByRole('dialog', { name: /delete|permanently/i });
+    const drawer = fileDrawer(page, 'owner-handbook.md');
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: 'Delete', exact: true }).click();
+    const confirmation = page.getByRole('alertdialog', { name: 'Delete "owner-handbook.md"?' });
     await expect(confirmation).toBeVisible();
-    await expect(confirmation.getByRole('button', { name: /cancel/i })).toBeVisible();
+    await expect(confirmation.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+    expect(fixture.requests.some((request) => request.method === 'DELETE')).toBe(false);
     await confirmation.getByRole('button', { name: 'Delete permanently', exact: true }).click();
     await expect(
-      page.getByRole('status').filter({ hasText: /deleting|removed|cleanup/i }),
+      page.getByRole('status').filter({ hasText: 'Deleting this file' }),
     ).toBeVisible();
     expect(
       fixture.requests.some(
@@ -646,9 +723,11 @@ test.describe('Aura Web document library', () => {
           request.pathname === `/api/v1/documents/${DOCUMENT_ID}` && request.method === 'DELETE',
       ),
     ).toBe(true);
+    // A deleting file drops out of the search results at once.
+    await expect(page.getByRole('link', { name: /owner-handbook\.md/i })).toHaveCount(0);
     await page.goto('/documents');
     await expect(page.getByText('owner-handbook.md', { exact: true })).toHaveCount(0);
-    await expect(page.getByText(/empty|no documents/i).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No files yet' })).toBeVisible();
   });
 
   test('clears private document state across a session reset and never writes document traffic to browser storage or caches', async ({
@@ -663,7 +742,7 @@ test.describe('Aura Web document library', () => {
     const serviceWorkerSource = await serviceWorker.text();
     expect(serviceWorkerSource).toContain("url.pathname.startsWith('/api/')");
     expect(serviceWorkerSource).toContain("event.request.method !== 'GET'");
-    const search = page.getByRole('searchbox', { name: /search documents/i });
+    const search = page.getByRole('searchbox', { name: 'Search your files' });
     await search.fill(privateQuery);
     await search.press('Enter');
     await expect(page.getByText(/bounded owner-private excerpt/i)).toBeVisible();
@@ -694,7 +773,8 @@ test.describe('Aura Web document library', () => {
     });
     switched = true;
     await page.reload();
-    await expect(page.getByRole('searchbox', { name: /search documents/i })).toHaveValue('');
+    await expect(page.getByRole('searchbox', { name: 'Search your files' })).toHaveValue('');
+    await expect(page.getByText(/bounded owner-private excerpt/i)).toHaveCount(0);
     await assertNoPrivateResponseInBrowserState(page, privateQuery);
   });
 
@@ -715,7 +795,7 @@ test.describe('Aura Web document library', () => {
       return root.scrollWidth / zoom <= root.clientWidth + 1;
     });
     expect(overflow).toBe(true);
-    const a11y = await new AxeBuilder({ page }).include('.documents-page').analyze();
+    const a11y = await new AxeBuilder({ page }).include('aura-documents-page').analyze();
     expect(a11y.violations).toEqual([]);
     await page.evaluate(() => {
       document.documentElement.style.zoom = '';
@@ -723,10 +803,39 @@ test.describe('Aura Web document library', () => {
   });
 
   test('shows calm unavailable and canceled states with a safe next action', async ({ page }) => {
-    await openDocuments(page, { sessionStatus: 503 });
-    await expect(
-      page.getByRole('alert').filter({ hasText: /unavailable|try again|sign in/i }),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: /retry|sign in|try again/i })).toHaveCount(1);
+    // The Core session and the file service are both temporarily unavailable (503).
+    const fixture = await installDocumentFixture(page, { sessionStatus: 503 });
+    await page.route((url) => url.pathname === '/api/v1/documents', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const url = new URL(route.request().url());
+      fixture.requests.push({
+        method: 'GET',
+        pathname: url.pathname,
+        url: route.request().url(),
+        headers: route.request().headers(),
+        body: null,
+        bodyByteLength: null,
+      });
+      return route.fulfill({
+        status: 503,
+        headers: { 'cache-control': 'no-store' },
+        json: { detail: 'Document service is temporarily unavailable.', retryable: true },
+      });
+    });
+    await page.goto('/documents');
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    const filesPage = page.locator('aura-documents-page');
+    const banner = filesPage.getByRole('alert').filter({ hasText: "We couldn't load your files" });
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText('Your files are safe.');
+    await expect(filesPage.getByRole('button', { name: /retry|sign in|try again/i })).toHaveCount(1);
+    const listReads = (): number =>
+      fixture.requests.filter(
+        (request) => request.pathname === '/api/v1/documents' && request.method === 'GET',
+      ).length;
+    const before = listReads();
+    await banner.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect.poll(listReads).toBeGreaterThan(before);
+    await expect(banner).toBeVisible();
   });
 });
