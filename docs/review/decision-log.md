@@ -174,6 +174,7 @@
 - 05:23 Merged slice/p2-inbox (row focus rings, file-task labels). NEW finding: /tasks on the stack showed "We couldn't load your tasks" during that check (earlier sweep loaded it) — to recheck in the final sweep.
 - 05:23 Merged slice/p2-assistants: /memory checks setup via memory-reindex (Core's 404 on memory-model-configuration is by design until set up; still logged on Options — HANDOFF: Core could return 200 + "unconfigured"), one plain-wording map for every Core tool (technical text behind "Show technical details"), search uses shared auraInput (focus ring).
 - 05:27 check.py on integration: module-size FAILS after the late merges (Core conversation files, state.py, telemetry.py +2, Observatory adapters/query.py). Slices checked against their own base, so the combination crossed ceilings. Assigned to the P0.2 session (`slice/ratchet-after-ui`, extract helpers, no behaviour change). Lesson for HANDOFF: run check.py after every integration merge, not only per slice.
+- 05:28 Merged slice/today-snooze: Today Snooze wired to RemindersApi.snooze (Undo only while the old time is in the future); calendar network failure → offline. Design session done for the night.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
