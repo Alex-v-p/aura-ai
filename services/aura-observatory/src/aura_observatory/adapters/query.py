@@ -2564,17 +2564,28 @@ class ProductionObservatoryStore(_RetentionPersistenceAdapter):
     ) -> tuple[list[dict[str, object]], bool]:
         limit = self._insight_limit(limit, BACKGROUND_MAX + 1)
         names = ", ".join(_sql(name) for name in metrics) or "''"
+        # The aggregate alias must not be ``observed_at``: ClickHouse resolves
+        # aliases before columns, so the WHERE window and argMax would read
+        # max(observed_at) and fail with ILLEGAL_AGGREGATION (code 184).
         statement = (
             "SELECT component_id, measurement_name, "
             "argMax(measurement_value, observed_at) AS value, "
-            "max(observed_at) AS observed_at FROM observations WHERE "
+            "max(observed_at) AS latest_observed_at FROM observations WHERE "
             "observed_at >= {from_time:DateTime64(3, 'UTC')} AND "
             "observed_at < {to_time:DateTime64(3, 'UTC')} AND "
             f"measurement_name IN ({names}) GROUP BY component_id, measurement_name "
             f"ORDER BY component_id, measurement_name LIMIT {limit}"
         )
         rows, partial = await self._insight_rows(statement, self._insight_window(lower, upper))
-        return [dict(row) for row in rows], partial
+        return [
+            {
+                "component_id": row.get("component_id"),
+                "measurement_name": row.get("measurement_name"),
+                "value": row.get("value"),
+                "observed_at": row.get("latest_observed_at"),
+            }
+            for row in rows
+        ], partial
 
     async def insight_latest_observed_at(self) -> tuple[datetime | None, bool]:
         # Observatory's own component spans must not make Core data look fresh.
