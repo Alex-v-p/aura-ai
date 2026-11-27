@@ -211,3 +211,4 @@
 - 08:55 Merged slice/source-citations (head 2920a10): citations panel with supporting passages; additive document passage + research evidence reads; regenerated client on merge; check.py 9/10 (protected-paths only). Separate reviewer approved.
 - 08:55 — weekly 71%, 5-hour 11%. Launched slice/document-collections (wave B, under 75%). Running: memory-manager (in review), document-collections.
 - 08:56 — weekly 71%, 5-hour 11% (watchdog; normal)
+- 09:07 Merged slice/memory-manager (head 780fdfb): sources, edit in place, pinned filter, bulk actions; resolved canvas.json (union of boards/order), regenerated client, coverage total 386. check.py 9/10 (protected-paths only). Separate reviewer approved.
