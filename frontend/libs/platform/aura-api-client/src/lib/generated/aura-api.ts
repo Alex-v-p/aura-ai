@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: e025d278983cc73d6fe5965783051f04e1c0cbc6058f7487bb7bed11faa03e31
+// Contract SHA-256: 99a1a8e327e1f896dec7d558db9b07b593794337977038629bc5c03e93708363
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
@@ -200,7 +200,7 @@ export type CreateConversationRequest = { readonly "message": string; readonly "
 
 export type UpdateConversationRequest = { readonly "modelId"?: string; readonly "agentRevisionId"?: string; readonly "personaRevisionId"?: string; readonly "useAgentDefaultPersona"?: true; readonly "transcriptSharingConfirmed"?: boolean; readonly "version": number; };
 
-export type UpdateConversationMetadataRequest = { readonly "title"?: string; readonly "archived"?: boolean; readonly "version": number; };
+export type UpdateConversationMetadataRequest = { readonly "title"?: string; readonly "archived"?: boolean; readonly "pinned"?: boolean; readonly "version": number; };
 
 export type CreateRunRequest = { readonly "message": string; readonly "conversationVersion": number; readonly "branchId"?: string; readonly "clientTimeZone"?: ClientTimeZone; readonly "attachments"?: MessageAttachmentInput; };
 
@@ -210,7 +210,9 @@ export type RegenerateRunRequest = { readonly "conversationVersion": number; rea
 
 export type ConversationPage = { readonly "items": ReadonlyArray<ConversationSummary>; readonly "nextCursor": string | null; };
 
-export type ConversationSummary = { readonly "id": string; readonly "title": string; readonly "agentProfileId": string; readonly "agentRevisionId": string; readonly "agent"?: AgentReference; readonly "agentAssignments"?: ReadonlyArray<AgentAssignment>; readonly "persona"?: PersonaReference; readonly "personaOverride"?: boolean; readonly "personaAssignments"?: ReadonlyArray<PersonaAssignment>; readonly "modelId": string; readonly "version": number; readonly "createdAt": string; readonly "updatedAt": string; readonly "archivedAt"?: string | null; readonly "currentRun": Run | null; };
+export type ConversationSummary = { readonly "id": string; readonly "title": string; readonly "agentProfileId": string; readonly "agentRevisionId": string; readonly "agent"?: AgentReference; readonly "agentAssignments"?: ReadonlyArray<AgentAssignment>; readonly "persona"?: PersonaReference; readonly "personaOverride"?: boolean; readonly "personaAssignments"?: ReadonlyArray<PersonaAssignment>; readonly "modelId": string; readonly "version": number; readonly "createdAt": string; readonly "updatedAt": string; readonly "archivedAt"?: string | null; readonly "pinnedAt"?: string | null; readonly "pinned"?: boolean; readonly "currentRun": Run | null; };
+
+export type SavedLibraryAnswer = { readonly "artifactId": string; readonly "title": string; readonly "createdAt": string; };
 
 export type ConversationBranchOrigin = "root" | "edited_message" | "regenerated_response";
 
@@ -832,7 +834,7 @@ export interface AuraApiOperations {
   readonly getPersona: { readonly response: PersonaDetail; readonly body: never; readonly path: { readonly "persona_profile_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly updatePersonaStatus: { readonly response: PersonaDetail; readonly body: UpdatePersonaStatusRequest; readonly path: { readonly "persona_profile_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly createPersonaRevision: { readonly response: PersonaDetail; readonly body: CreatePersonaRevisionRequest; readonly path: { readonly "persona_profile_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
-  readonly listConversations: { readonly response: ConversationPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "q"?: string; readonly "agentProfileId"?: string; readonly "modelId"?: string; readonly "runStatus"?: RunStatus; readonly "archiveState"?: ConversationArchiveState; readonly "activityFrom"?: string; readonly "activityTo"?: string; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listConversations: { readonly response: ConversationPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "q"?: string; readonly "agentProfileId"?: string; readonly "modelId"?: string; readonly "runStatus"?: RunStatus; readonly "archiveState"?: ConversationArchiveState; readonly "activityFrom"?: string; readonly "activityTo"?: string; readonly "pinned"?: boolean; }; readonly headers: Readonly<Record<string, never>>; };
   readonly createConversation: { readonly response: ConversationRunAccepted; readonly body: CreateConversationRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getConversation: { readonly response: ConversationDetail; readonly body: never; readonly path: { readonly "conversation_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly updateConversation: { readonly response: ConversationSummary; readonly body: UpdateConversationRequest; readonly path: { readonly "conversation_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -841,6 +843,7 @@ export interface AuraApiOperations {
   readonly getConversationBranch: { readonly response: ConversationBranchDetail; readonly body: never; readonly path: { readonly "conversation_id": string; readonly "branch_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly createRun: { readonly response: ConversationRunAccepted; readonly body: CreateRunRequest; readonly path: { readonly "conversation_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly updateConversationMetadata: { readonly response: ConversationSummary; readonly body: UpdateConversationMetadataRequest; readonly path: { readonly "conversation_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
+  readonly saveConversationMessageToLibrary: { readonly response: SavedLibraryAnswer; readonly body: never; readonly path: { readonly "conversation_id": string; readonly "message_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly cancelRun: { readonly response: Run; readonly body: never; readonly path: { readonly "run_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly retryRun: { readonly response: ConversationRunAccepted; readonly body: never; readonly path: { readonly "run_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly regenerateRun: { readonly response: ConversationRunAccepted; readonly body: RegenerateRunRequest; readonly path: { readonly "run_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -1024,6 +1027,7 @@ export const AURA_API_OPERATIONS = {
   getConversationBranch: { method: 'GET', pathTemplate: '/api/v1/conversations/{conversation_id}/branches/{branch_id}', requestMode: 'none', responseMode: 'json' },
   createRun: { method: 'POST', pathTemplate: '/api/v1/conversations/{conversation_id}/runs', requestMode: 'json', responseMode: 'json' },
   updateConversationMetadata: { method: 'PATCH', pathTemplate: '/api/v1/conversations/{conversation_id}/metadata', requestMode: 'json', responseMode: 'json' },
+  saveConversationMessageToLibrary: { method: 'POST', pathTemplate: '/api/v1/conversations/{conversation_id}/messages/{message_id}/save-to-library', requestMode: 'none', responseMode: 'json' },
   cancelRun: { method: 'POST', pathTemplate: '/api/v1/runs/{run_id}/cancel', requestMode: 'none', responseMode: 'json' },
   retryRun: { method: 'POST', pathTemplate: '/api/v1/runs/{run_id}/retry', requestMode: 'none', responseMode: 'json' },
   regenerateRun: { method: 'POST', pathTemplate: '/api/v1/runs/{run_id}/regenerate', requestMode: 'json', responseMode: 'json' },

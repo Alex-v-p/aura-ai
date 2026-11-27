@@ -1158,6 +1158,16 @@ modules:
   python_modules:
   - aura_core.domains.execution.runs.models
   dependencies: []
+- id: aura-core.bootstrap.conversation-library
+  root: services/aura-core/src/aura_core/bootstrap/conversation_library.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/bootstrap/conversation_library.py
+  python_modules:
+  - aura_core.bootstrap.conversation_library
+  dependencies:
+  - aura-core.domains.artifacts.generated.public
+  - aura-core.domains.interaction.conversations.public
+  - aura-core.platform.telemetry
 - id: aura-core.bootstrap.conversation-uow
   root: services/aura-core/src/aura_core/bootstrap/conversation_uow.py
   kind: python
@@ -1711,6 +1721,15 @@ modules:
   - aura_core.domains.interaction.conversations.dto
   dependencies:
   - aura-core.domains.execution.runs.dto
+- id: aura-core.domains.interaction.conversations.library
+  root: services/aura-core/src/aura_core/domains/interaction/conversations/library.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/domains/interaction/conversations/library.py
+  python_modules:
+  - aura_core.domains.interaction.conversations.library
+  dependencies:
+  - aura-core.domains.execution.runs.dto
+  - aura-core.domains.interaction.conversations.dto
 - id: aura-core.domains.interaction.conversations.titles
   root: services/aura-core/src/aura_core/domains/interaction/conversations/titles.py
   kind: python
@@ -1738,6 +1757,7 @@ modules:
   - aura-core.domains.artifacts.attachments.public
   - aura-core.domains.interaction.conversations.context
   - aura-core.domains.interaction.conversations.dto
+  - aura-core.domains.interaction.conversations.library
   - aura-core.domains.interaction.conversations.repository
   - aura-core.domains.interaction.conversations.store
   - aura-core.domains.interaction.conversations.titles
@@ -1764,6 +1784,7 @@ modules:
   - aura-core.domains.interaction.agents.public
   - aura-core.domains.interaction.conversations.context
   - aura-core.domains.interaction.conversations.dto
+  - aura-core.domains.interaction.conversations.library
   - aura-core.domains.interaction.conversations.titles
   - aura-core.domains.interaction.personas.public
   - aura-core.domains.knowledge.documents.ports
@@ -1895,6 +1916,7 @@ modules:
   - aura_core.entrypoints.api.routes.conversations
   dependencies:
   - aura-core.domains.artifacts.attachments.public
+  - aura-core.domains.artifacts.generated.public
   - aura-core.domains.execution.runs.public
   - aura-core.domains.interaction.agents.public
   - aura-core.domains.interaction.conversations.public
@@ -2019,6 +2041,7 @@ modules:
   - aura-core.bootstrap.attachment-uow
   - aura-core.bootstrap.briefing-uow
   - aura-core.bootstrap.calendar-uow
+  - aura-core.bootstrap.conversation-library
   - aura-core.bootstrap.conversation-uow
   - aura-core.bootstrap.document-uow
   - aura-core.bootstrap.health
