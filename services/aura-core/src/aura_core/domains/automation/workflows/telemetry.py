@@ -7,11 +7,15 @@ without putting workflow content in telemetry.
 
 from __future__ import annotations
 
+import logging
 from time import monotonic
 
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
 
 from .public import WorkflowTraceContext
+
+LOGGER = logging.getLogger(__name__)
 
 
 def observe_duration(
@@ -52,8 +56,9 @@ def observe_duration(
                             dependency="workflow", outcome=bounded_outcome,
                             error_class=bounded_error,
                             metric_name=metric, **span_dimensions)
-    except Exception:
+    except Exception as exc:
         # Telemetry must never affect deterministic workflow state.
+        log_swallowed(LOGGER, "workflows.telemetry.observe", exc)
         return
 
 

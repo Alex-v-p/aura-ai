@@ -10,6 +10,7 @@ repository, and it never asks the memory or tool domains for ambient state.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -33,6 +34,9 @@ from aura_core.domains.automation.briefings.public import (
     briefing_phase_span_id,
 )
 from aura_core.domains.execution.runs.public import ChatMessage, RunEvidenceItem
+from aura_core.platform.logging import log_swallowed
+
+LOGGER = logging.getLogger(__name__)
 
 BRIEFING_RUN_NAMESPACE = UUID("f1c42f48-d038-44a8-91a0-a2ecb0e7ed82")
 BRIEFING_EXECUTION_POLICY_ID = uuid5(
@@ -335,7 +339,8 @@ class BriefingRunEvidenceAdapter:
                 reason=item.error_class,
             )
             return bool(record(evidence))
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "briefings.execution.evidence_record", exc)
             return False
 
     def record_phase(
@@ -359,7 +364,8 @@ class BriefingRunEvidenceAdapter:
                     run_id=self.run_id,
                 )
             )
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "briefings.execution.evidence_phase", exc)
             return False
 
 
@@ -532,7 +538,8 @@ def _record_admission_span(
             error_class=error_class,
             run_id=str(run_id),
         )
-    except Exception:
+    except Exception as exc:
+        log_swallowed(LOGGER, "briefings.admission.span", exc)
         return
 
 
@@ -556,7 +563,8 @@ def _record_admission_metrics(metrics: object, *, started: float, outcome: str) 
             "briefing_outcome_count",
             outcome=telemetry_outcome,
         )
-    except Exception:
+    except Exception as exc:
+        log_swallowed(LOGGER, "briefings.admission.metrics", exc)
         return
 
 
@@ -597,7 +605,8 @@ def _record_execution_evidence(
         )
         serialize_briefing_run_evidence(item)
         recorder.record(item)
-    except Exception:
+    except Exception as exc:
+        log_swallowed(LOGGER, "briefings.execution.evidence", exc)
         return
 
 
@@ -725,7 +734,8 @@ class BriefingExecutionService:
                 content, status, error_class = None, BriefingRunStatus.CANCELED, "cancellation"
             except BriefingExecutionDeadlineExceeded, TimeoutError:
                 content, status, error_class = None, BriefingRunStatus.FAILED, "timeout"
-            except Exception:
+            except Exception as exc:
+                log_swallowed(LOGGER, "briefings.execution.model", exc)
                 content, status, error_class = None, BriefingRunStatus.FAILED, "execution"
             result = BriefingRunResult(
                 handle.lineage,
@@ -840,8 +850,8 @@ class BriefingExecutionService:
                         "briefing_budget_exhaustion_count",
                         outcome="failed",
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_swallowed(LOGGER, "briefings.execution.budget_metric", exc)
                 raise BriefingExecutionError("briefing output budget exceeded")
             bounded = chunk[:remaining]
             chunks.append(bounded)
@@ -853,8 +863,8 @@ class BriefingExecutionService:
                         "briefing_budget_exhaustion_count",
                         outcome="failed",
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_swallowed(LOGGER, "briefings.execution.budget_metric", exc)
                 raise BriefingExecutionError("briefing output budget exceeded")
         if not chunks:
             raise BriefingExecutionError("model returned no briefing output")
