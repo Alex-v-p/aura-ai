@@ -66,6 +66,8 @@
 - 06:08 — weekly 66%, 5-hour 74% (watchdog; normal)
 - 06:23 — weekly 66%, 5-hour 74% (watchdog; normal)
 - 06:38 — weekly 66%, 5-hour 74% (watchdog; normal). Ratchet fix asked to report by 06:55; final rebuild starts by 07:00 with or without it.
+- 06:53 — weekly 66%, 5-hour 75% (watchdog; normal). Orchestrator context 88%.
+- 07:08 — weekly 66%, 5-hour 75% (watchdog; wind-down in progress)
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
@@ -186,6 +188,7 @@
 - 05:41 Merged slice/today-ask-fix: Today's Ask now passes the built-in Aura assistant's current revision (Today has no composer to set it); 3 specs fail before, pass after.
 - 06:13 PHASE 3 item 1 DONE and MERGED: global search + Ctrl+K command bar (NEW, M: one dialog searching chats/files/Made by Aura/memories via existing calls + Go to + quick actions; reviewed twice; 88 shell tests; e2e 9/9 under a temp config). Decisions: (1) search service + dialog stay in apps/aura-web/src/app/shell tonight; moving them to a new library is ADR_REQUIRED → HANDOFF follow-up (also unlocks a Storybook story); (2) two eslint-disable lines on clickable options accepted (combobox pattern keeps focus in the input). HANDOFF: e2e testMatch only includes a few specs (today.spec.ts, chats-redesign.spec.ts not in CI). No more Phase 3 items (07:45 cutoff).
 - 06:39 Merged slice/ratchet-after-ui (pure moves). Integration 6608f4e: check.py 9/10 pass (only protected-paths → Alex's label). WIND-DOWN START: nothing new starts. Final stack rebuild on 6608f4e + after-screenshots (39, matching before/) running. Observatory: migration 0015 drops a constraint without a guard (rerun test fails; pre-existing? → HANDOFF).
+- 07:09 Final stack on 6608f4e: all healthy, alembic 0035, 0 NATS violations, insights + evaluation endpoints 200, Health "needs a look" (aura.evaluation.runner 4 errors/h — HANDOFF). 42 after screenshots committed (a35f6b7). Seed rerun fails in its history step (FK briefing_run_lineage → briefing_occurrences) — seed rerun bug, HANDOFF; demo data from earlier runs is present.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
