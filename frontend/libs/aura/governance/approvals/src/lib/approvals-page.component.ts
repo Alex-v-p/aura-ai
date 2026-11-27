@@ -216,6 +216,11 @@ interface RequestRow {
     .row-link::after { content: ''; inset: 0; position: absolute; }
     .row-link:focus-visible { outline: none; }
     .row-link:focus-visible::after { border-radius: var(--r-sm); outline: 2px solid var(--focus); outline-offset: -2px; }
+    /* The whole row shows the ring (shared --focus token), so it stays visible at phone width. */
+    @supports selector(:has(*)) {
+      .row-link:focus-visible::after { outline: none; }
+      .request-row:has(.row-link:focus-visible) { background: var(--surface-subtle); outline: 2px solid var(--focus); outline-offset: -2px; z-index: 1; }
+    }
     .row-title { font: var(--text-label); font-size: .9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row-meta { color: var(--text-muted); font: var(--text-meta); overflow-wrap: anywhere; }
     .row-status-inline { align-items: center; display: none; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }

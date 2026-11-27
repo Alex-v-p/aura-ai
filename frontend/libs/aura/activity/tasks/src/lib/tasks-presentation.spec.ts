@@ -30,6 +30,11 @@ describe('task rows (TASK-01, TASK-09)', () => {
   it('names tasks without leaking ids and writes one plain line', () => {
     expect(taskTitle(task())).toBe('Web research');
     expect(taskTitle({ sourceKind: 'research', displayLabel: 'Best e-bikes under €2,000' })).toBe('Best e-bikes under €2,000');
+    const now = new Date('2026-11-26T12:00:00');
+    expect(taskTitle(task({ sourceKind: 'document_processing', createdAt: '2026-11-26T09:12:00', stage: 'queued' }), now)).toBe('File added today 09:12');
+    expect(taskTitle(task({ sourceKind: 'document_processing', stage: 'deleting' }), now)).toBe('Removing a file');
+    expect(taskTitle({ sourceKind: 'document_processing', displayLabel: '   ' })).toBe('Reading a file');
+    expect(taskTitle(task({ sourceKind: 'document_processing', displayLabel: 'garden-plan.pdf' }), now)).toBe('garden-plan.pdf');
     expect(taskLine(task())).toBe('Reading sources · step 3 of 5');
     expect(taskLine(task({ status: 'waiting', stage: 'waiting', sourceKind: 'workflow_instance' }))).toBe('Waiting for your OK in Needs you');
     expect(taskLine(task({ status: 'unknown' }))).toBe('Aura is checking on this task');

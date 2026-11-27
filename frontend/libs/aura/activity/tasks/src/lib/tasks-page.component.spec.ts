@@ -79,7 +79,7 @@ describe('TasksPageComponent (Inbox › Tasks)', () => {
     expect(text()).not.toContain(RESEARCH);
     expect(document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('60');
     expect(button(/^Stop Web research$/)).toBeTruthy();
-    expect(button(/^Try again: Reading a file$/)?.className).toContain('variant-ghost');
+    expect(button(/^Try again: File added /)?.className).toContain('variant-ghost');
     expect(document.querySelector(`a[href="/tasks/${TASK}"]`)).toBeTruthy();
   });
 
@@ -226,10 +226,10 @@ describe('TasksPageComponent (Inbox › Tasks)', () => {
     const api = fakeApi();
     vi.mocked(api.list).mockResolvedValueOnce({ items: defaultRows, nextCursor: null }).mockImplementation(() => new Promise(() => undefined));
     const { fixture, toast } = await render(api);
-    button(/^Try again: Reading a file$/)?.click();
+    button(/^Try again: File added /)?.click();
     await flush(fixture);
     expect(api.retry).toHaveBeenCalledWith(FILE_TASK, 3, expect.stringMatching(/^[0-9a-f]{32}$/));
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Trying again: Reading a file.', actionLabel: 'See task' }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/^Trying again: File added .+\.$/), actionLabel: 'See task' }));
     expect(document.querySelector('dialog[open]')).toBeNull();
   });
 
@@ -237,7 +237,7 @@ describe('TasksPageComponent (Inbox › Tasks)', () => {
     const api = fakeApi();
     vi.mocked(api.retry).mockResolvedValueOnce({ taskId: FILE_TASK, command: 'retry', state: 'rejected', sourceVersion: 3 });
     const { fixture } = await render(api);
-    button(/^Try again: Reading a file$/)?.click();
+    button(/^Try again: File added /)?.click();
     await flush(fixture);
     expect(text()).toContain("Couldn't try again");
   });
