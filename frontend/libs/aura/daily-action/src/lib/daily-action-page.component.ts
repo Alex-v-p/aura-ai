@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, type OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AgentStore, isBuiltInAuraAgent, type AgentReference } from '@aura/aura/interaction/agents';
 import { ConversationStore } from '@aura/aura/interaction/conversations';
 import { AuraToastService, ButtonComponent, ChipComponent, IconComponent, LoadingStateComponent, PageComponent } from '@aura/shared/ui';
 import { TODAY_TOAST, TODAY_UNDO_MS, formatTodayTime, type TodayAskError, type TodayAskRequest, type TodayLiveState as CardLiveState, type TodayReminderItem, type TodaySnoozeRequest } from './cards/today-card-models';
@@ -223,6 +224,7 @@ export const TODAY_CAUGHT_UP_SUGGESTIONS: ReadonlyArray<TodayCaughtUpSuggestion>
 export class DailyActionPageComponent implements OnInit {
   readonly data = inject(TodayDataService);
   private readonly conversations = inject(ConversationStore);
+  private readonly agents = inject(AgentStore);
   private readonly router = inject(Router);
   private readonly toasts = inject(AuraToastService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -333,7 +335,11 @@ export class DailyActionPageComponent implements OnInit {
     this.askBusy.set(true);
     const starting = this.toasts.show({ message: TODAY_TOAST.startingChat });
     try {
-      await this.conversations.startWithPrompt(request.text);
+      // Today has no chat composer, which is what normally supplies Aura's current revision to a new
+      // chat; without it the store refuses to send. Resolve it here and hand it over explicitly.
+      const agent = await this.defaultAgent();
+      if (!agent) throw new Error('The built-in Aura assistant is unavailable.');
+      await this.conversations.startWithPrompt(request.text, { agent });
       const id = this.conversations.selectedId();
       void this.router.navigateByUrl(id.startsWith('draft-') ? '/conversation' : `/conversation/${id}`);
     } catch {
@@ -342,6 +348,16 @@ export class DailyActionPageComponent implements OnInit {
     } finally {
       this.askBusy.set(false);
     }
+  }
+
+  /** The built-in Aura assistant's current revision, loading the assistant list when it isn't there yet. */
+  private async defaultAgent(): Promise<AgentReference | null> {
+    const current = (): AgentReference | null => {
+      const aura = this.agents.activeAgents().find(isBuiltInAuraAgent);
+      return aura?.revisions.find((revision) => revision.revisionId === aura.currentRevisionId) ?? null;
+    };
+    if (!current()) await this.agents.load();
+    return current();
   }
 
   useSuggestion(suggestion: TodayCaughtUpSuggestion, ask: TodayAskComponent): void {
