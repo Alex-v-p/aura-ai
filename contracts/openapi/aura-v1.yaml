@@ -533,7 +533,8 @@
           { "name": "confidenceMax", "in": "query", "required": false, "schema": { "type": "number", "minimum": 0, "maximum": 1 } },
           { "name": "createdFrom", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
           { "name": "createdTo", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
-          { "name": "includeHistorical", "in": "query", "required": false, "schema": { "type": "boolean", "default": false }, "description": "When true, explicitly includes non-active lifecycle states in owner inspection results." }
+          { "name": "includeHistorical", "in": "query", "required": false, "schema": { "type": "boolean", "default": false }, "description": "When true, explicitly includes non-active lifecycle states in owner inspection results." },
+          { "name": "pinned", "in": "query", "required": false, "schema": { "type": "boolean" }, "description": "Optional pin filter. True returns only pinned memories, false only unpinned ones; omission returns both." }
         ],
         "responses": {
           "200": { "description": "Owner-scoped memories ordered by most recent update with memory ID as a deterministic tie-breaker. Omitted scope returns user memory; explicit all returns user and all owner-authorized agent scopes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemoryPage" } } } },
@@ -2255,7 +2256,8 @@
           "confidenceMax": { "type": "number", "minimum": 0, "maximum": 1 },
           "createdFrom": { "type": "string", "format": "date-time" },
           "createdTo": { "type": "string", "format": "date-time" },
-          "includeHistorical": { "type": "boolean", "default": false }
+          "includeHistorical": { "type": "boolean", "default": false },
+          "pinned": { "type": "boolean", "description": "Optional pin filter. True returns only pinned memories, false only unpinned ones; omission returns both." }
         }
       },
       "MemorySummary": {
@@ -2273,7 +2275,8 @@
           "archivedAt": { "type": ["string", "null"], "format": "date-time" },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
-          "currentRelevance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Optional server-computed relevance using the revision half-life and latest reinforcement clock." }
+          "currentRelevance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Optional server-computed relevance using the revision half-life and latest reinforcement clock." },
+          "source": { "oneOf": [{ "$ref": "#/components/schemas/MemorySource" }, { "type": "null" }], "description": "Where the memory first came from (its earliest provenance). Identifiers only; null when Core has no provenance record." }
         }
       },
       "MemoryDetail": {
@@ -2292,6 +2295,7 @@
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
           "currentRelevance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Current server-computed relevance using the revision half-life and latest reinforcement clock." },
+          "source": { "oneOf": [{ "$ref": "#/components/schemas/MemorySource" }, { "type": "null" }], "description": "Where the memory first came from (its earliest provenance). Identifiers only; null when Core has no provenance record." },
           "revisions": { "type": "array", "items": { "$ref": "#/components/schemas/MemoryRevision" } },
           "provenance": { "type": "array", "items": { "$ref": "#/components/schemas/MemoryProvenance" } },
           "embeddingGenerations": { "type": "array", "items": { "$ref": "#/components/schemas/MemoryEmbeddingGeneration" } },
@@ -2329,7 +2333,22 @@
           "sourceContentDigest": { "type": ["string", "null"], "minLength": 1, "maxLength": 128 },
           "evidence": { "type": ["string", "null"], "maxLength": 32768, "description": "Immutable owner-inspectable source evidence. Memory and provenance content are never emitted to telemetry." },
           "observedAt": { "type": ["string", "null"], "format": "date-time" },
-          "createdAt": { "type": "string", "format": "date-time" }
+          "createdAt": { "type": "string", "format": "date-time" },
+          "conversationId": { "type": ["string", "null"], "format": "uuid", "description": "Owner conversation the source was observed in, when known." },
+          "messageId": { "type": ["string", "null"], "format": "uuid", "description": "Owner message the source was observed in, when known." },
+          "runId": { "type": ["string", "null"], "format": "uuid", "description": "Run that produced the source, when known." }
+        }
+      },
+      "MemorySource": {
+        "type": "object", "additionalProperties": false,
+        "description": "Identifier-only origin of a memory, derived from its earliest provenance record. Evidence text is never included here.",
+        "required": ["type", "conversationId", "messageId", "runId", "observedAt"],
+        "properties": {
+          "type": { "$ref": "#/components/schemas/MemoryProvenanceType" },
+          "conversationId": { "type": ["string", "null"], "format": "uuid", "description": "Owner conversation the memory was learned in, when known." },
+          "messageId": { "type": ["string", "null"], "format": "uuid", "description": "Owner message the memory was learned from, when known." },
+          "runId": { "type": ["string", "null"], "format": "uuid", "description": "Run that produced the memory, when known." },
+          "observedAt": { "type": "string", "format": "date-time" }
         }
       },
       "MemoryEmbeddingGeneration": {
