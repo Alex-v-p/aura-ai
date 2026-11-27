@@ -4,16 +4,20 @@ import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, HostListe
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import {
   AuraThemeService, ButtonComponent, IconButtonComponent, IconComponent, MenuComponent, MenuItemComponent, MenuLabelComponent,
-  MenuSeparatorComponent, MenuTriggerDirective, NotOwnerPageComponent, ToastOutletComponent, type ThemePreference,
+  MenuSeparatorComponent, MenuTriggerDirective, NotOwnerPageComponent, SkeletonComponent, ToastOutletComponent, type ThemePreference,
 } from '@aura/shared/ui';
 import { ApprovalStore } from '@aura/aura/governance/approvals';
 import { NotificationStore } from '@aura/aura/automation/notifications';
+import { ConversationStore } from '@aura/aura/interaction/conversations';
 import {
   RECENT_CHAT_LIMIT, SETTINGS_DESTINATION, SHELL_DESTINATIONS, destinationForUrl, hubTabForUrl, initialOf, readRememberedTabs, writeRememberedTabs,
   type ShellDestination,
 } from './shell-navigation';
 
 export interface ShellConversationSummary { readonly id: string; readonly title: string; readonly active: boolean; readonly status?: string; readonly archived?: boolean; }
+
+/** What the sidebar knows about the session: still checking, signed in, or not signed in (401, signed out or the check failed). */
+export type ShellSessionState = 'checking' | 'signedIn' | 'signedOut';
 
 /** Where focus goes once the phone drawer has closed: the menu button (dismissed) or the page (navigated). */
 type DrawerFocusTarget = 'menu' | 'main';
@@ -29,7 +33,7 @@ const MOBILE_QUERY = '(max-width: 760px)';
   standalone: true,
   imports: [
     A11yModule, CdkMenuGroup, CdkMenuItemRadio, RouterLink, ButtonComponent, IconButtonComponent, IconComponent,
-    MenuComponent, MenuItemComponent, MenuLabelComponent, MenuSeparatorComponent, MenuTriggerDirective, NotOwnerPageComponent, ToastOutletComponent,
+    MenuComponent, MenuItemComponent, MenuLabelComponent, MenuSeparatorComponent, MenuTriggerDirective, NotOwnerPageComponent, SkeletonComponent, ToastOutletComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './aura-shell.component.html',
@@ -41,10 +45,12 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
   readonly approvals = inject(ApprovalStore);
   readonly notifications = inject(NotificationStore);
   readonly theme = inject(AuraThemeService);
+  private readonly session = inject(ConversationStore);
 
   /** Most recent first; the first five non-archived are listed under Chats. */
   @Input() conversations: ReadonlyArray<ShellConversationSummary> = [];
   @Input() accountName = '';
+  /** Kept for the parent's binding; the session store's auth state decides what the sidebar shows (see sessionState). */
   @Input() signedIn = false;
   @Input() signingOut = false;
   /** Signed in with an account that may not open this Aura: show the non-owner page only. */
@@ -98,10 +104,22 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
     this.focusTimer = null;
   }
 
-  get displayName(): string { return this.accountName.trim() || 'Owner'; }
-  get initial(): string { return initialOf(this.displayName); }
+  /**
+   * From the real session (GET /api/v1/auth/session): 'loading' is checking, 'authenticated' is signed in,
+   * anything else (401, signed out, the check failed) is signed out. Checking or signed out, the sidebar
+   * shows the plain links only: no New chat, recent chats, counts or account name (SHELL-07, SHELL-08).
+   */
+  get sessionState(): ShellSessionState {
+    const state = this.session.authState();
+    if (state === 'loading') return 'checking';
+    return state === 'authenticated' ? 'signedIn' : 'signedOut';
+  }
+  get isSignedIn(): boolean { return this.sessionState === 'signedIn'; }
+  get displayName(): string { return this.isSignedIn ? this.accountName.trim() || 'Owner' : 'Not signed in'; }
+  get initial(): string { return this.isSignedIn ? initialOf(this.displayName) : '?'; }
   get drawerOpen(): boolean { return this.mobileOpen && this.isMobile(); }
   get recentChats(): ReadonlyArray<ShellConversationSummary> {
+    if (!this.isSignedIn) return [];
     return this.conversations.filter((conversation) => !conversation.archived).slice(0, RECENT_CHAT_LIMIT);
   }
 
@@ -115,7 +133,7 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
   isCurrentChat(id: string): boolean { return this.currentUrl().split(/[?#]/)[0] === `/conversation/${id}`; }
 
   /** Inbox badge: pending approvals ("Needs you"). */
-  inboxCount(): number { return this.approvals.pendingCountReconciled() ? this.approvals.pendingCount() : 0; }
+  inboxCount(): number { return this.isSignedIn && this.approvals.pendingCountReconciled() ? this.approvals.pendingCount() : 0; }
 
   inboxLabel(): string {
     const count = this.inboxCount();

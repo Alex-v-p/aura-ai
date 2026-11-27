@@ -1,12 +1,13 @@
 import '@angular/compiler';
 import { existsSync, readFileSync } from 'node:fs';
-import { ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
+import { ɵresolveComponentResources as resolveComponentResources, signal } from '@angular/core';
 import { type ComponentFixture, getTestBed, TestBed } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ApprovalStore } from '@aura/aura/governance/approvals';
 import { NotificationStore } from '@aura/aura/automation/notifications';
+import { ConversationStore, type AuthState } from '@aura/aura/interaction/conversations';
 import { AuraShellComponent, type ShellConversationSummary } from './aura-shell.component';
 
 getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
@@ -42,12 +43,14 @@ function mockPhoneViewport(): void {
 
 function flushTimers(): Promise<void> { return new Promise((resolve) => setTimeout(resolve, 0)); }
 
-function render(options: { pendingCount?: number; conversations?: ReadonlyArray<ShellConversationSummary> } = {}): ComponentFixture<AuraShellComponent> {
+function render(options: { pendingCount?: number; conversations?: ReadonlyArray<ShellConversationSummary>; authState?: AuthState } = {}): ComponentFixture<AuraShellComponent> {
   const pendingCount = options.pendingCount ?? 0;
+  const authState = signal<AuthState>(options.authState ?? 'authenticated');
   TestBed.configureTestingModule({
     imports: [AuraShellComponent],
     providers: [
       provideRouter([]),
+      { provide: ConversationStore, useValue: { authState } },
       { provide: ApprovalStore, useValue: { start: async () => undefined, stop: () => undefined, pendingCount: () => pendingCount, pendingCountReconciled: () => true, pendingCountExact: () => true } },
       { provide: NotificationStore, useValue: { start: async () => undefined, stop: () => undefined, unreadCount: () => 0 } },
     ],
@@ -155,5 +158,64 @@ describe('AuraShellComponent on a phone', () => {
     const inbox = (fixture.nativeElement as HTMLElement).querySelector('a.nav-link[aria-label^="Inbox"]');
     expect(inbox?.getAttribute('aria-label')).toBe('Inbox, 3 need you');
     expect(inbox?.querySelector('.nav-count')?.textContent?.trim()).toBe('3');
+  });
+});
+
+describe('AuraShellComponent session states (SHELL-07, SHELL-08)', () => {
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    document.body.innerHTML = '';
+  });
+
+  const conversations: ShellConversationSummary[] = [{ id: 'c1', title: 'Plan for the garden shed', active: false }];
+  const navLabels = (root: HTMLElement): string[] => Array.from(root.querySelectorAll('.nav-list > li > a.nav-link .nav-text')).map((element) => element.textContent?.trim() ?? '');
+  const newChatButtons = (root: HTMLElement): Element[] => Array.from(root.querySelectorAll('button')).filter((button) => button.textContent?.trim() === 'New chat' || button.getAttribute('aria-label') === 'New chat');
+
+  it('signed out: shows the plain links but no New chat, recent chats, counts or account name', () => {
+    const root = render({ authState: 'unauthenticated', conversations, pendingCount: 2 }).nativeElement as HTMLElement;
+    expect(navLabels(root)).toEqual(['Today', 'Chats', 'Library', 'Automations', 'Assistants', 'Inbox']);
+    expect(newChatButtons(root)).toEqual([]);
+    expect(root.querySelector('[aria-label="Recent chats"]')).toBeNull();
+    expect(root.textContent).not.toContain('Plan for the garden shed');
+    expect(root.querySelector('.nav-count')).toBeNull();
+    expect(Array.from(root.querySelectorAll('[aria-label^="Inbox"]')).map((element) => element.getAttribute('aria-label'))).toEqual(['Inbox', 'Inbox']);
+    const account = root.querySelector('button.account') as HTMLButtonElement;
+    expect(account.querySelector('.account-name')?.textContent?.trim()).toBe('Not signed in');
+    expect(account.querySelector('.avatar')?.textContent?.trim()).toBe('?');
+    expect(account.getAttribute('aria-label')).toMatch(/^Not signed in, theme /);
+    expect(root.textContent).not.toContain('Robin');
+    expect(root.textContent).not.toContain('Owner');
+    expect(root.textContent).not.toContain('Theme:');
+  });
+
+  it('session check failed: treated as signed out, never as Owner', () => {
+    const root = render({ authState: 'error', conversations }).nativeElement as HTMLElement;
+    expect(newChatButtons(root)).toEqual([]);
+    expect(root.querySelector('button.account .account-name')?.textContent?.trim()).toBe('Not signed in');
+  });
+
+  it('checking: shows a skeleton and "Checking your session…" instead of an account, with no New chat or recents', () => {
+    const root = render({ authState: 'loading', conversations, pendingCount: 2 }).nativeElement as HTMLElement;
+    expect(newChatButtons(root)).toEqual([]);
+    expect(root.querySelector('[aria-label="Recent chats"]')).toBeNull();
+    expect(root.querySelector('.nav-count')).toBeNull();
+    expect(root.querySelector('button.account')).toBeNull();
+    const status = root.querySelector('.account-checking[role="status"]');
+    expect(status?.textContent?.trim()).toBe('Checking your session…');
+    expect(status?.querySelectorAll('aura-skeleton').length).toBe(2);
+    expect(root.textContent).not.toContain('Owner');
+    expect(root.textContent).not.toContain('Robin');
+  });
+
+  it('signed in: shows New chat (sidebar and top bar), recent chats, the Inbox count and the account name', () => {
+    const root = render({ authState: 'authenticated', conversations, pendingCount: 2 }).nativeElement as HTMLElement;
+    expect(newChatButtons(root).length).toBe(2);
+    expect(root.querySelector('[aria-label="Recent chats"]')?.textContent).toContain('Plan for the garden shed');
+    expect(root.querySelector('.nav-count')?.textContent?.trim()).toBe('2');
+    const account = root.querySelector('button.account') as HTMLButtonElement;
+    expect(account.querySelector('.account-name')?.textContent?.trim()).toBe('Robin');
+    expect(account.querySelector('.avatar')?.textContent?.trim()).toBe('R');
+    expect(account.getAttribute('aria-label')).toMatch(/^Account: Robin, theme /);
+    expect(account.querySelector('.hint')?.textContent).toContain('Theme:');
   });
 });
