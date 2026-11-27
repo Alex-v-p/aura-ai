@@ -66,9 +66,8 @@ REJECTION_REASONS = frozenset(
     }
 )
 
-# Request/envelope and OTLP contract failures are malformed input, not
-# rejected-but-well-formed observations.  Keep this finite so durable
-# counters cannot be confused by arbitrary caller-controlled reason strings.
+# Request/envelope and OTLP contract failures are malformed input, not rejected-but-well-formed
+# observations.  Keep this finite so durable counters cannot be confused by arbitrary reasons.
 MALFORMED_REASONS = frozenset(REJECTION_REASONS - {"schema_validation"})
 
 
@@ -629,6 +628,8 @@ class ObservatoryMetrics:
             "usage",
             "failures",
             "run_log",
+            "conversations",
+            "conversation_replay",
             "health_summary",
             "quality",
             "model_prices",
@@ -844,9 +845,8 @@ class ObservatoryMetrics:
         self._histogram_buckets: dict[tuple[str, tuple[tuple[str, str], ...]], dict[int, int]] = (
             defaultdict(lambda: defaultdict(int))
         )
-        # File export is an explicit local/test seam only. Production
-        # cross-process health histograms come from the Observatory-owned
-        # PostgreSQL health port and are rendered as persisted series.
+        # File export is an explicit local/test seam only. Production cross-process health
+        # histograms come from the Observatory-owned PostgreSQL health port (persisted series).
         self.export_path = export_path
         self.persistence = persistence
         self._persistence_tasks: set[asyncio.Task[Any]] = set()

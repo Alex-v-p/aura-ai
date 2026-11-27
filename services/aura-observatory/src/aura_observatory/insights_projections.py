@@ -96,6 +96,28 @@ class InsightsSourcePort(Protocol):
         """Newest Core observation time, excluding Observatory self-telemetry."""
         ...
 
+    async def insight_conversation_runs(
+        self, conversation_id: str, *, limit: int
+    ) -> tuple[dict[str, Any], bool]:
+        """Return ``{"summary": row | None, "runs": rows}`` (first-seen run order)."""
+        ...
+
+    async def insight_conversation_run_observations(
+        self, run_ids: Sequence[str], *, per_run_limit: int
+    ) -> tuple[list[MetadataObservation], bool]:
+        """Earliest rows of each run plus its lifecycle rows and first error row."""
+        ...
+
+    async def insight_conversation_run_rollups(
+        self, run_ids: Sequence[str], *, limit: int
+    ) -> tuple[list[dict[str, object]], bool]:
+        """Per (run, model, provider) tokens, failures, duration and row counts."""
+        ...
+
+    async def insight_recent_conversations(
+        self, lower: datetime, upper: datetime, *, limit: int
+    ) -> tuple[list[dict[str, object]], bool]: ...
+
 
 def is_failure(item: MetadataObservation) -> bool:
     return bool(item.dimensions.get("errorClass")) or _normalize_outcome(item) == "failed"
@@ -501,6 +523,16 @@ def build_run_log(
     merged.update((item.observation_id, item) for item in header_observations if belongs(item))
     headers = project_runs(merged.values())
     header = headers[0] if headers else None
+    conversation_id = next(
+        (
+            item.correlation.conversation_id
+            for item in sorted(
+                merged.values(), key=lambda item: (item.observed_at, item.observation_id)
+            )
+            if item.correlation and item.correlation.conversation_id
+        ),
+        None,
+    )
     page = items[:limit]
     events: list[dict[str, object]] = []
     for item in page:
@@ -532,6 +564,7 @@ def build_run_log(
         )
     return {
         "runId": run_id,
+        "conversationId": conversation_id,
         "status": header.status if header else "unknown",
         "traceId": header.trace_id if header else None,
         "failure": _failure_payload(header.failure if header else None),

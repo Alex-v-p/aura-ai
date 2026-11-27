@@ -49,6 +49,14 @@ import { offsetLabel, runStory } from './run-wording';
         <div><dt>Deployment</dt><dd class="mono">{{ run.deploymentId }}</dd></div>
       </dl>
 
+      @if (replayLink(); as replay) {
+        <p class="replay-note">
+          <aura-icon name="history" [size]="16" />
+          <a [routerLink]="replay.path" [queryParams]="replay.queryParams">Replay this chat</a>
+          <span class="muted">Step through every turn of the chat this run belongs to.</span>
+        </p>
+      }
+
       @if (noGoodRun()) {
         <p class="muted compare-note">
           No recent good run with the same model and part of Aura.
@@ -81,8 +89,11 @@ import { offsetLabel, runStory } from './run-wording';
     dd { font: var(--text-label); margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
     .mono { font-family: var(--font-mono); font-weight: 500; }
     .compare-note a { margin-left: var(--space-1); }
+    .replay-note { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+    .replay-note aura-icon { color: var(--text-muted); }
+    .replay-note a { align-items: center; display: inline-flex; font: var(--text-label); min-height: 24px; }
     @media (max-width: 760px) {
-      .wrong-head a, .compare-note a { min-height: 44px; }
+      .wrong-head a, .compare-note a, .replay-note a { min-height: 44px; }
     }
   `],
 })
@@ -121,6 +132,13 @@ export class ObsRunSummaryTabComponent {
       total: stages.length,
       before: index > 0 && Number.isFinite(firstStart) && firstStart >= 0 ? formatDurationMs(firstStart) : null,
     };
+  });
+  /** "Replay this chat" when the run log names its chat; nothing otherwise. */
+  protected readonly replayLink = computed(() => {
+    const conversationId = this.ctx.log().log?.conversationId ?? null;
+    const runId = this.ctx.runId();
+    if (!conversationId) return null;
+    return { path: ['/more/replay', conversationId], queryParams: runId ? { run: runId } : {} };
   });
   protected readonly noGoodRun = computed(() => {
     const run = this.ctx.detail();

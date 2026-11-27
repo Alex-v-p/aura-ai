@@ -57,6 +57,16 @@ Query: `utc_offset_minutes` (−840…840, default 0) sets where "today" starts.
 | `failure` | `{errorClass, errorSummary, componentId, operation, at}` for the first error, or `null`. Use for "What happened". `status`, `traceId` and `failure` come from the whole run, even when `events` is cut by `limit`. |
 | `events[]` | in time order: `{observationId, at, level: info\|warning\|error, kind: metric\|span, componentId, operation, measurement: {name, value, unit}, outcome, errorClass, errorSummary, dependency, spanId, parentSpanId}` |
 | `eventCount`, `limit`, `partial` | `partial: true` means more events exist than `limit` |
+| `conversationId` | optional, `Uuid` or `null`: the chat this run belongs to, from the run's observation correlation. Not in `required`, so older producers stay valid. When set, the run page shows "Replay this chat" → `/more/replay/<conversationId>?run=<runId>`; nothing when absent or `null`. |
+
+### Replay a chat (More › Replay a chat)
+
+Metadata only: timing, sizes, models, outcomes and fixed error sentences. Message, prompt, answer and tool text are never kept, so the replay cannot show them. Conversation and run ids are opaque UUIDs.
+
+| Endpoint | Shape |
+| --- | --- |
+| `GET /api/v1/insights/conversations?from&to&limit` (`listRecentConversations`, schema `ConversationList`) | Default is the 7 days ending now (maximum 31 days); `limit` 1–50 (default 20). `{window, items[] (max 50), partial}`; `items[]`: `ConversationSummary {conversationId, firstAt, lastAt, runCount, failedRunCount, latestRunId, models[] (max 16)}`, newest `lastAt` first. Only chats with at least one observation carrying that conversation id in the window. |
+| `GET /api/v1/insights/conversations/{conversation_id}/replay?cursor&limit` (`getConversationReplay`, schema `ConversationReplay`) | `limit` = runs per page, 1–50 (default 20); `cursor` is opaque (`nextCursor` from the previous page) and only valid for the same conversation. 404 when no observation carries the id; 400 on a bad id, cursor or limit. `{conversationId, firstAt, lastAt, runCount (all pages), totals: ConversationReplayTotals {durationMs, inputTokens, outputTokens, cost, currency, errorCount, firstErrorRunId}, runs[] (max 50, this page, by start then runId), nextCursor, partial, gaps[] (max 200)}`. `ConversationReplayRun {runId, turn (1-based in the whole chat), status, startedAt, finishedAt, durationMs, model, traceId, inputTokens, outputTokens, cost, failure: RunFailure\|null, steps[] (max 200), stepCount, partial, gaps[] (max 50)}`. `ConversationReplayStep {stepId (observation id), at, offsetMs, durationMs, category: ConversationReplayStepCategory (message\|run\|model_call\|tool_call\|approval\|policy\|delivery\|other), level, componentId, operation, model, inputTokens, outputTokens, outcome, errorClass, errorSummary, spanId, parentSpanId}`. `ConversationReplayGap {kind: missing_parent\|missing_lifecycle\|missing_steps\|steps_truncated\|no_run_id\|storage_limit, runId, spanId, at}`. Cost is `null` when a model is unpriced or no tokens were seen; tokens are never invented. |
 
 ### Quality tab: `GET /api/v1/evaluation/quality?from&to&bucket` (`getQualityRollup`, schema `QualityRollup`)
 

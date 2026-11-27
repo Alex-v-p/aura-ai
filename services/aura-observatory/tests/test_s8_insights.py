@@ -39,6 +39,7 @@ OWNER = "owner-subject"
 ISSUER = "https://identity.example.invalid/application/o/aura-observatory/"
 RUN_A = "00000000-0000-4000-8000-00000000000a"
 RUN_B = "00000000-0000-4000-8000-00000000000b"
+CHAT = "00000000-0000-4000-8000-0000000000c1"
 SECRET_TEXT = "my private question about taxes"
 _counter = iter(range(1, 1_000_000))
 
@@ -54,6 +55,7 @@ def _obs(
     dimensions: dict[str, str] | None = None,
     run_id: str | None = RUN_A,
     model_id: str | None = "qwen3:8b",
+    conversation_id: str | None = None,
 ) -> MetadataObservation:
     payload: dict[str, Any] = {
         "schemaVersion": 2,
@@ -75,6 +77,8 @@ def _obs(
     }
     if run_id:
         payload["correlation"] = {"runId": run_id}
+    if conversation_id:
+        payload.setdefault("correlation", {})["conversationId"] = conversation_id
     if model_id:
         payload["execution"] = {"modelId": model_id}
     return MetadataObservation.from_payload(payload)
@@ -334,6 +338,16 @@ def _response_schema(path: str) -> dict[str, Any]:
 async def test_insight_routes_are_owner_only_bounded_and_no_store() -> None:
     now = datetime.now(UTC)
     store = await _store(_run(RUN_A, now - timedelta(minutes=3), failed=True))
+    await store.insert_observation(
+        _obs(
+            now - timedelta(minutes=3),
+            component="aura.interaction.conversation_persistence",
+            operation="conversation.persist",
+            name="persistence_duration_ms",
+            unit="milliseconds",
+            conversation_id=CHAT,
+        )
+    )
     settings = Settings(owner_subject=OWNER)
     auth = ObservatoryAuth(settings, MemorySessionBackend(), MemoryLoginStateBackend())
     session_id, _ = await auth.create_session(Principal(ISSUER, OWNER, "Owner"))
@@ -349,6 +363,11 @@ async def test_insight_routes_are_owner_only_bounded_and_no_store() -> None:
             ("/api/v1/insights/model-prices", None),
             ("/api/v1/insights/failures", None),
             (f"/api/v1/runs/{RUN_A}/log", "/api/v1/runs/{run_id}/log"),
+            ("/api/v1/insights/conversations", None),
+            (
+                f"/api/v1/insights/conversations/{CHAT}/replay",
+                "/api/v1/insights/conversations/{conversation_id}/replay",
+            ),
         ):
             response = await client.get(path)
             assert response.status_code == 200, path
@@ -366,6 +385,11 @@ async def test_insight_routes_are_owner_only_bounded_and_no_store() -> None:
         transport=httpx.ASGITransport(app=anonymous), base_url=settings.public_origin
     ) as client:
         assert (await client.get("/api/v1/insights/health")).status_code == 401
+        for path in (
+            "/api/v1/insights/conversations",
+            f"/api/v1/insights/conversations/{CHAT}/replay",
+        ):
+            assert (await client.get(path)).status_code == 401, path
 
 
 @pytest.mark.asyncio

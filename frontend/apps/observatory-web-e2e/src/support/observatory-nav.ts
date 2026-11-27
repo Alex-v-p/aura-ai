@@ -15,10 +15,11 @@ export const OBS_TAB_PATHS: Readonly<Record<ObsTab, string>> = {
   More: '/more',
 };
 
-/** The seven More cards (OBS-M-01) and where each one opens. */
+/** The eight More cards (OBS-M-01), in the hub's order (more-hub-cards.ts), and where each one opens. */
 export const MORE_CARDS = [
   { title: 'Activity charts', path: '/more/charts', heading: /Activity charts/ },
   { title: 'Compare two runs', path: '/more/compare', heading: /Compare two runs/ },
+  { title: 'Replay a chat', path: '/more/replay', heading: /Replay a chat/ },
   { title: 'Experiments and baselines', path: '/more/experiments', heading: /Experiments and baselines/ },
   { title: 'Alerts and dashboards', path: '/more/alerts', heading: /Alerts and dashboards/ },
   { title: 'Parts of Aura', path: '/more/parts', heading: /Parts of Aura/ },
@@ -62,6 +63,7 @@ const DESTINATIONS: Readonly<Record<string, { tab: ObsTab; link?: string; path: 
   'Activity charts': { tab: 'More', link: 'Activity charts', path: '/more/charts' },
   Compare: { tab: 'More', link: 'Compare two runs', path: '/more/compare' },
   'Compare two runs': { tab: 'More', link: 'Compare two runs', path: '/more/compare' },
+  'Replay a chat': { tab: 'More', link: 'Replay a chat', path: '/more/replay' },
   Experiments: { tab: 'More', link: 'Experiments and baselines', path: '/more/experiments' },
   'Experiments and baselines': { tab: 'More', link: 'Experiments and baselines', path: '/more/experiments' },
   Operations: { tab: 'More', link: 'Alerts and dashboards', path: '/more/alerts' },

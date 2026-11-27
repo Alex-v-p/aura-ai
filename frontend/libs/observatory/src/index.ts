@@ -29,3 +29,4 @@ export * from './lib/features/alerts-dashboards';
 export * from './lib/features/experiments';
 export * from './lib/features/eval-setup';
 export * from './lib/features/access';
+export * from './lib/features/replay';

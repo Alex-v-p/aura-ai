@@ -191,7 +191,7 @@ test.describe('Observatory shell and navigation', () => {
     await expect(sectionTab(page, 'Health')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('the More hub lists seven tools and each card opens its page', async ({ page }) => {
+  test('the More hub lists eight tools and each card opens its page', async ({ page }) => {
     await openFixture(page);
     await openTab(page, 'More');
     await expect(pageHeading(page)).toHaveText('More');
