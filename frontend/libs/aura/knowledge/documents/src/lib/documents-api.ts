@@ -52,11 +52,15 @@ export class AuraDocumentsApi implements DocumentApi {
     window.location.assign(`${AURA_API_OPERATIONS.startLogin.pathTemplate}?${query.toString()}`);
   }
 
-  async list(cursor?: string): Promise<DocumentPage> {
+  async list(cursor?: string, collectionId?: string): Promise<DocumentPage> {
     await this.ensureSession();
     return this.client.execute('listDocuments', {
       ...emptyInput(),
-      query: { limit: DOCUMENT_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+      query: {
+        limit: DOCUMENT_PAGE_SIZE,
+        ...(cursor ? { cursor } : {}),
+        ...(collectionId ? { collectionId } : {}),
+      },
     });
   }
 

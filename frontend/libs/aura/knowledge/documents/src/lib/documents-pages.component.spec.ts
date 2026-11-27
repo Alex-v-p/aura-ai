@@ -7,6 +7,7 @@ import { BehaviorSubject } from 'rxjs';
 import type { DocumentDetail, DocumentPage } from '@aura/aura-api-client';
 import { AuraToastService } from '@aura/shared/ui';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FakeDocumentCollectionsApi, provideFakeDocumentCollections } from './document-collections-testing';
 import { DocumentsDetailComponent } from './documents-detail.component';
 import { DocumentsListComponent } from './documents-list.component';
 import type { DocumentApi } from './documents-models';
@@ -32,8 +33,9 @@ function fakeApi(): DocumentApi {
 /** The child parts are built separately; the shell spec renders them empty so it only depends on their public interface. */
 const emptyPart = { template: '', templateUrl: undefined, styleUrl: undefined, styleUrls: undefined, styles: [], imports: [] };
 
-function setup(options: { id?: string | null; store?: (store: DocumentsStoreState) => void } = {}) {
+function setup(options: { id?: string | null; query?: Record<string, string>; store?: (store: DocumentsStoreState) => void } = {}) {
   const params = new BehaviorSubject<ParamMap>(convertToParamMap(options.id ? { id: options.id } : {}));
+  const queryParamMap = convertToParamMap(options.query ?? {});
   const store = new DocumentsStoreState(fakeApi());
   vi.spyOn(store, 'load').mockResolvedValue(undefined);
   vi.spyOn(store, 'loadDetail').mockResolvedValue(undefined);
@@ -44,7 +46,8 @@ function setup(options: { id?: string | null; store?: (store: DocumentsStoreStat
     imports: [DocumentsPageComponent],
     providers: [
       provideRouter([]),
-      { provide: ActivatedRoute, useValue: { paramMap: params.asObservable() } },
+      { provide: ActivatedRoute, useValue: { paramMap: params.asObservable(), queryParamMap: new BehaviorSubject<ParamMap>(queryParamMap).asObservable(), snapshot: { queryParamMap } } },
+      provideFakeDocumentCollections(new FakeDocumentCollectionsApi()),
       { provide: DocumentsStore, useValue: store },
       { provide: AuraToastService, useValue: toast },
     ],
@@ -122,7 +125,7 @@ describe('DocumentsPageComponent (Library › Files shell)', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(toast.show).toHaveBeenCalledWith({ message: 'File deleted.' });
-    expect(navigate).toHaveBeenCalledWith(['/documents']);
+    expect(navigate).toHaveBeenCalledWith(['/documents'], { queryParamsHandling: 'preserve' });
   });
 
   it('consumes "File deleted." once, so a rebuilt page (drawer open/close) does not toast it again', async () => {
@@ -142,6 +145,14 @@ describe('DocumentsPageComponent (Library › Files shell)', () => {
     const ensureLoaded = vi.spyOn(DocumentsStoreState.prototype, 'ensureLoaded');
     setup();
     expect(ensureLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  it('sets the collection from ?collection= before the first load, so a deep link loads only the filtered list', () => {
+    const ensureLoaded = vi.spyOn(DocumentsStoreState.prototype, 'ensureLoaded');
+    const { store } = setup({ query: { collection: 'c-trip' } });
+    expect(ensureLoaded).not.toHaveBeenCalled();
+    expect(store.collectionFilter()).toBe('c-trip');
+    expect(store.load).toHaveBeenCalledTimes(1);
   });
 
   it('loads again after an outside session reset, but not after its own 401', async () => {
