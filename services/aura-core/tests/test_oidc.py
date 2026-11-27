@@ -289,3 +289,64 @@ async def test_login_logout_and_denials_write_metadata_only_audit() -> None:
     assert "secret-code" not in serialized
     assert state not in serialized
     assert started.browser_binding not in serialized
+
+
+@pytest.mark.asyncio
+async def test_provider_error_rejection_consumes_bound_state_and_audits() -> None:
+    provider = _Provider()
+    audit = ConversationStore()
+    service = _login_service(provider, audit)
+    started = await service.start("/chat")
+    state = parse_qs(urlsplit(started.authorization_url).query)["state"][0]
+
+    await service.reject_provider_error(state, started.browser_binding, "access_denied")
+
+    assert audit.auth_audit[-1]["outcome"] == "denied"
+    assert audit.auth_audit[-1]["metadata"] == {
+        "reason": "provider_error",
+        "provider_error": "access_denied",
+    }
+    # The rejection burns the state: neither a replayed error nor a code can reuse it.
+    with pytest.raises(InvalidLoginState):
+        await service.reject_provider_error(state, started.browser_binding, "access_denied")
+    assert audit.auth_audit[-1]["metadata"] == {
+        "reason": "invalid_state",
+        "provider_error": "access_denied",
+    }
+    with pytest.raises(InvalidLoginState):
+        await service.complete("secret-code", state, None, started.browser_binding)
+    assert provider.verifiers == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("presented", [None, "", "another-browser"])
+async def test_provider_error_rejection_requires_matching_browser(
+    presented: str | None,
+) -> None:
+    audit = ConversationStore()
+    service = _login_service(_Provider(), audit)
+    started = await service.start("/chat")
+    state = parse_qs(urlsplit(started.authorization_url).query)["state"][0]
+
+    with pytest.raises(InvalidLoginState):
+        await service.reject_provider_error(state, presented, "server_error")
+    assert audit.auth_audit[-1]["metadata"] == {
+        "reason": "browser_binding_mismatch",
+        "provider_error": "server_error",
+    }
+    # The mismatched attempt consumed the state, so the real browser cannot reuse it.
+    with pytest.raises(InvalidLoginState):
+        await service.reject_provider_error(state, started.browser_binding, "server_error")
+
+
+@pytest.mark.asyncio
+async def test_provider_error_rejection_rejects_unknown_state() -> None:
+    audit = ConversationStore()
+    service = _login_service(_Provider(), audit)
+
+    with pytest.raises(InvalidLoginState):
+        await service.reject_provider_error("missing", "binding", "unrecognized")
+    assert audit.auth_audit[-1]["metadata"] == {
+        "reason": "invalid_state",
+        "provider_error": "unrecognized",
+    }

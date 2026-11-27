@@ -38,6 +38,17 @@ describe('LoadingStateComponent', () => {
     expect(el.querySelectorAll('aura-skeleton').length).toBe(1);
   });
 
+  it('never puts its status region inside an aria-busy element', () => {
+    for (const skeleton of ['none', 'row'] as const) {
+      const { fixture, el } = render({ skeleton, progress: { done: 1, total: 3 } });
+      expect(el.hasAttribute('aria-busy')).toBe(false);
+      expect(el.querySelector('[aria-busy]')).toBeNull();
+      const status = el.querySelector('[role="status"]') as HTMLElement;
+      expect(status.closest('[aria-busy]')).toBeNull();
+      fixture.destroy();
+    }
+  });
+
   it('clears its timer on destroy', () => {
     const { fixture } = render({ slowAfterMs: 1000 });
     expect(vi.getTimerCount()).toBe(1);
