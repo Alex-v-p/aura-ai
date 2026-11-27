@@ -1,0 +1,70 @@
+:host { display: contents; }
+
+.loading { display: flex; flex-direction: column; gap: var(--space-6); }
+.grow { flex: 1 1 auto; min-width: 0; }
+
+.identity { align-items: flex-start; display: flex; gap: var(--space-3); min-width: 0; }
+.identity-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.fname { font: var(--text-card-title); margin: 0; overflow-wrap: anywhere; }
+.status-row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+
+.ftype { align-items: center; border-radius: var(--r-sm); display: inline-flex; flex: 0 0 auto; font: var(--text-nav-section); height: 40px; justify-content: center; letter-spacing: .02em; width: 40px; }
+.ftype-pdf { background: var(--danger-surface); color: var(--danger-text); }
+.ftype-doc { background: var(--info-surface); color: var(--info-text); }
+.ftype-md { background: var(--accent-subtle); color: var(--accent-text); }
+.ftype-plain { background: var(--surface-sunken); color: var(--text-muted); }
+
+.meta { color: var(--text-muted); font: var(--text-meta); margin: 0; }
+.small { font: var(--text-meta); margin: 0; }
+.tiny { color: var(--text-muted); font: var(--text-meta); font-size: .75rem; margin: 0; }
+.muted { color: var(--text-muted); }
+.msg { margin: 0; }
+.row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-1); }
+.actions { margin-top: 0; }
+.status-row aura-pill, .row button { flex: 0 0 auto; }
+
+.ferr { align-items: flex-start; color: var(--danger-text); display: flex; font: var(--text-meta); gap: var(--space-2); margin: var(--space-2) 0 0; overflow-wrap: anywhere; }
+.ferr aura-icon { flex: 0 0 auto; margin-top: 1px; }
+.dialog-body { margin: 0 0 var(--space-3); }
+
+/* Indeterminate reading bar */
+.bar { background: var(--surface-sunken); border-radius: 999px; height: 6px; overflow: hidden; position: relative; }
+.bar i { background: var(--accent); border-radius: inherit; height: 100%; left: 0; position: absolute; top: 0; width: 40%; }
+@media (prefers-reduced-motion: no-preference) {
+  .bar i { animation: file-bar 1.4s ease-in-out infinite; }
+  @keyframes file-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+}
+@media (prefers-reduced-motion: reduce) { .bar i { opacity: .6; width: 100%; } }
+
+/* Key facts */
+.kv { column-gap: var(--space-4); display: grid; font: var(--text-meta); grid-template-columns: max-content minmax(0, 1fr); margin: 0; row-gap: var(--space-2); }
+.kv dt { color: var(--text-muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.mono { font-family: var(--font-mono); font-size: .75rem; }
+
+.section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.section-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); justify-content: space-between; }
+.dlabel { color: var(--text-muted); font: var(--text-nav-section); letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.steps { display: flex; flex-direction: column; font: var(--text-meta); gap: var(--space-1); margin: 0; padding-left: var(--space-6); }
+
+/* Text Aura read: scrolls inside itself */
+.preview { background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--r-md); box-sizing: border-box; font: var(--text-meta); max-height: 320px; overflow: auto; padding: var(--space-3) var(--space-4); }
+.preview.pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+.preview .plain { margin: 0; }
+.preview .plain + .plain { margin-top: var(--space-1); }
+
+/* Advanced */
+.advanced { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.advanced summary { align-items: center; border-radius: var(--r-sm); color: var(--text-muted); cursor: pointer; display: inline-flex; font: var(--text-label); gap: var(--space-1); list-style: none; min-height: 24px; }
+.advanced summary::-webkit-details-marker { display: none; }
+.advanced .chev { transition: transform .15s ease; }
+.advanced[open] .chev { transform: rotate(90deg); }
+.advanced .kv { margin-top: var(--space-3); }
+@media (prefers-reduced-motion: reduce) { .advanced .chev { transition: none; } }
+
+.deleting-box:focus { outline: none; }
+.deleting-box:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-md); }
+
+@media (max-width: 760px) {
+  .preview { max-height: 260px; }
+}

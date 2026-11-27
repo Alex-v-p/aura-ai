@@ -7,6 +7,8 @@ import {
   type AuraOperationInput,
   type AuraOperationResponse,
   type CreateResearchRequest,
+  type GeneratedArtifactDetail,
+  type GeneratedArtifactPreview,
   type ReplaceResearchSettingsRequest,
   type ResearchAdmission,
   type ResearchBudget,
@@ -108,11 +110,11 @@ export class AuraResearchApi implements ResearchApi {
     );
   }
 
-  async evidence(id: string, signal?: AbortSignal): Promise<ResearchEvidencePage> {
+  async evidence(id: string, signal?: AbortSignal, cursor?: string): Promise<ResearchEvidencePage> {
     await this.session.ensure(signal);
     return this.execute(
       'listResearchEvidence',
-      input<'listResearchEvidence'>({ research_id: id }, { limit: 50 }, {}),
+      input<'listResearchEvidence'>({ research_id: id }, { limit: 50, ...(cursor ? { cursor } : {}) }, {}),
       signal,
     );
   }
@@ -195,6 +197,26 @@ export class AuraResearchApi implements ResearchApi {
       input<'reconcileResearchCleanup'>({ research_id: id }, {}, this.headers(key), {
         expectedVersion,
       }),
+      signal,
+    );
+  }
+
+  /** The linked "Made by Aura" report (title and state). */
+  async artifact(artifactId: string, signal?: AbortSignal): Promise<GeneratedArtifactDetail> {
+    await this.session.ensure(signal);
+    return this.execute(
+      'getGeneratedArtifact',
+      input<'getGeneratedArtifact'>({ artifact_id: artifactId }, {}, {}),
+      signal,
+    );
+  }
+
+  /** The linked report's text, used for the summary and key findings in the report drawer. */
+  async artifactPreview(artifactId: string, signal?: AbortSignal): Promise<GeneratedArtifactPreview> {
+    await this.session.ensure(signal);
+    return this.execute(
+      'previewGeneratedArtifact',
+      input<'previewGeneratedArtifact'>({ artifact_id: artifactId }, {}, {}),
       signal,
     );
   }

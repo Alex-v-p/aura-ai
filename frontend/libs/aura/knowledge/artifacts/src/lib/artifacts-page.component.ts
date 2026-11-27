@@ -1,35 +1,131 @@
-import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, ViewChild, computed, inject, signal } from '@angular/core'; import { A11yModule } from '@angular/cdk/a11y'; import { DatePipe } from '@angular/common'; import { ActivatedRoute, Router, RouterLink } from '@angular/router'; import { ArtifactsStore } from './artifacts-store'; import type { ActiveGeneratedArtifactDetail, DeletedGeneratedArtifactTombstone, GeneratedArtifactDetail, GeneratedArtifactMediaType } from '@aura/aura-api-client';
-type ArtifactDeletionRecovery = { readonly heading: string; readonly message: string; readonly supportReference: string; readonly action: 'retry_cleanup' | 'reconcile_cleanup' | null; readonly tone: 'info' | 'warning' | 'danger' };
-function artifactDeletionRecovery(detail: DeletedGeneratedArtifactTombstone): ArtifactDeletionRecovery { let hash = 2166136261; for (const character of `artifact:${detail.id}:${detail.version}`) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619); const reference = `AR-${(hash >>> 0).toString(16).padStart(8, '0')}`; if (detail.contentState === 'deletion_pending') return { heading: 'Artifact deletion is in progress', message: 'The artifact bytes, preview, and download are unavailable while cleanup completes. Keep this page open or return later.', supportReference: reference, action: null, tone: 'info' }; if (detail.contentState === 'deletion_failed') return { heading: 'Artifact cleanup needs a retry', message: 'Deletion was accepted, but cleanup did not finish. The artifact bytes remain unavailable. Retry cleanup to ask Aura to finish the idempotent cleanup operation.', supportReference: reference, action: 'retry_cleanup', tone: 'danger' }; if (detail.contentState === 'cleanup_unknown') return { heading: 'Artifact cleanup is being reconciled', message: 'Aura cannot yet confirm whether cleanup completed. The artifact bytes remain unavailable. Reconcile the cleanup state before trying anything else.', supportReference: reference, action: 'reconcile_cleanup', tone: 'warning' }; return { heading: 'Artifact deleted', message: 'This artifact has been deleted. Its content, preview, and download are no longer available.', supportReference: reference, action: null, tone: 'info' }; }
-export { artifactDeletionRecovery };
-@Component({selector:'aura-artifacts-page',standalone:true,imports:[DatePipe,RouterLink,A11yModule],changeDetection:ChangeDetectionStrategy.OnPush,templateUrl:'./artifacts-page.component.html',styleUrl:'./artifacts-page.component.css'})
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import {
+  ButtonComponent,
+  DrawerComponent,
+  ErrorStateComponent,
+  PageComponent,
+  PageHeaderComponent,
+  SkeletonComponent,
+} from '@aura/shared/ui';
+import type { DeletedGeneratedArtifactTombstone } from '@aura/aura-api-client';
+import { ArtifactsStore } from './artifacts-store';
+import { LIBRARY_DESCRIPTION, LIBRARY_TABS, MADE_INTRO, isDeleted } from './artifacts-view';
+import { MadeListComponent } from './made-list.component';
+import { MadeDetailComponent } from './made-detail.component';
+import { MadeDeleteDialogComponent } from './made-delete-dialog.component';
+import { MadeTombstoneComponent } from './made-tombstone.component';
+import { MadeAccessStateComponent } from './made-access-state.component';
+
+/**
+ * Library › Made by Aura (/artifacts, /artifacts/:id). The list is the page; the `:id` route opens
+ * the item in a drawer beside it. Both routes create this component, so list state lives in the store.
+ */
+@Component({
+  selector: 'aura-artifacts-page',
+  standalone: true,
+  imports: [
+    RouterLink,
+    ButtonComponent,
+    DrawerComponent,
+    ErrorStateComponent,
+    PageComponent,
+    PageHeaderComponent,
+    SkeletonComponent,
+    MadeListComponent,
+    MadeDetailComponent,
+    MadeDeleteDialogComponent,
+    MadeTombstoneComponent,
+    MadeAccessStateComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <aura-page>
+      <aura-page-header title="Library" [description]="description" [tabs]="tabs" tabsLabel="Library sections" activeTab="made" headingId="library-heading">
+        <a auraButton [variant]="headerPrimary() ? 'primary' : 'secondary'" routerLink="/research">New research</a>
+      </aura-page-header>
+
+      @if (store.signedOut()) {
+        <aura-made-access-state kind="signed-out" />
+      } @else {
+        <p class="intro">{{ intro }}</p>
+        <aura-made-list />
+      }
+
+      <aura-drawer [open]="!!selectedId() && !store.signedOut()" [title]="drawerTitle()" headingId="made-drawer-heading" width="440px" (closed)="closeDrawer()">
+        @if (store.notFound()) {
+          <aura-made-access-state kind="not-found" />
+        } @else if (store.noAccess()) {
+          <aura-made-access-state kind="no-access" />
+        } @else if (store.detailError() && !store.selected()) {
+          <aura-error-state compact [headingLevel]="3" title="Details are unavailable" message="Aura couldn't load this item." (retry)="retryDetail()" />
+        } @else if (store.detailLoading() && !store.selected()) {
+          <div class="detail-skeleton" aria-busy="true">
+            <aura-skeleton width="20%" />
+            <aura-skeleton width="85%" height="18px" />
+            <aura-skeleton variant="block" height="120px" />
+            <span class="sr-only" role="status">Loading details</span>
+          </div>
+        } @else if (active(); as detail) {
+          <aura-made-detail [detail]="detail" (deleteRequested)="openDelete()" />
+        } @else if (tombstone(); as detail) {
+          <aura-made-tombstone [detail]="detail" />
+        }
+      </aura-drawer>
+
+      @if (active(); as detail) {
+        <aura-made-delete-dialog [open]="deleteOpen()" [detail]="detail" (closed)="closeDelete()" />
+      }
+    </aura-page>
+  `,
+  styles: [`
+    :host { display: block; min-width: 0; }
+    .intro { color: var(--text-muted); margin: 0; max-width: 65ch; }
+    .detail-skeleton { display: flex; flex-direction: column; gap: var(--space-3); }
+  `],
+})
 export class ArtifactsPageComponent implements OnDestroy {
-  readonly store=inject(ArtifactsStore); private readonly route=inject(ActivatedRoute); private readonly router=inject(Router);
-  readonly selectedId=signal<string|null>(null); readonly deleteOpen=signal(false); readonly deletionStatus=signal<string|null>(null);
-  readonly typeFilter=signal<GeneratedArtifactMediaType|''>(''); readonly timeFilter=signal<'all'|'7d'|'30d'|'90d'>('all');
-  readonly filteredItems=computed(()=>{const cutoff=this.cutoff();return this.store.items().filter((item)=>!cutoff||new Date(item.updatedAt).getTime()>=cutoff);});
-  private deleteOrigin:HTMLButtonElement|null=null; private detailHeading?:ElementRef<HTMLElement>; private deletionStatusHeading?:ElementRef<HTMLElement>;
-  @ViewChild('detailHeading') set detailHeadingView(value:ElementRef<HTMLElement>|undefined){this.detailHeading=value;if(value&&this.selectedId())this.focusDetailHeading();}
-  @ViewChild('deletionStatusHeading') set deletionStatusView(value:ElementRef<HTMLElement>|undefined){this.deletionStatusHeading=value;if(value&&this.deletionStatus())this.focusDeletionStatus();}
-  private readonly subscription=this.route.paramMap.subscribe(params=>{const id=params.get('id');this.selectedId.set(id);if(id){void this.store.loadDetail(id).then(()=>this.focusDetailHeading());}else{this.store.clearSelection();void this.store.load(this.typeFilter()||undefined);}});
-  ngOnDestroy():void{this.subscription.unsubscribe();this.store.clearRouteState();}
-  @HostListener('document:keydown.escape') onEscape():void{if(this.deleteOpen())this.closeDelete();}
-  open(id:string):void{void this.router.navigate(['/artifacts',id]);} back():void{void this.router.navigate(['/artifacts']);}
-  isActive(detail:GeneratedArtifactDetail):detail is ActiveGeneratedArtifactDetail{return detail.contentState==='active';}
-  openDelete(event:Event):void{this.deleteOrigin=event.currentTarget as HTMLButtonElement;this.deleteOpen.set(true);}
-  closeDelete():void{this.deleteOpen.set(false);queueMicrotask(()=>this.deleteOrigin?.focus());}
-  async delete():Promise<void>{await this.store.delete();const detail=this.store.selected();this.closeDelete();this.deletionStatus.set(this.store.error()?'Artifact deletion failed; retained content is unchanged.':detail&&detail.contentState!=='active'?'Artifact deletion accepted; cleanup status is visible below.':'Artifact deletion outcome is unknown; reconcile before retrying.');this.focusDeletionStatus();}
-  private focusDetailHeading(attempt=0):void{setTimeout(()=>{const heading=this.detailHeading?.nativeElement;if(heading&&document.contains(heading)){heading.focus();return;}if(attempt<5&&this.selectedId())this.focusDetailHeading(attempt+1);},attempt===0?0:16);}
-  private focusDeletionStatus(attempt=0):void{setTimeout(()=>{const heading=this.deletionStatusHeading?.nativeElement;if(heading&&document.contains(heading)){heading.focus();return;}if(attempt<5&&this.deletionStatus())this.focusDeletionStatus(attempt+1);},attempt===0?0:16);}
-  nextPage():void{const cursor=this.store.page().nextCursor;if(cursor)void this.store.load(this.typeFilter()||undefined,cursor);}
-  setTypeFilter(value:string):void{const mediaType=value as GeneratedArtifactMediaType|'';this.typeFilter.set(mediaType);void this.store.load(mediaType||undefined);}
-  setTimeFilter(value:string):void{if(value==='7d'||value==='30d'||value==='90d')this.timeFilter.set(value);else this.timeFilter.set('all');}
-  private cutoff():number|null{const value=this.timeFilter();if(value==='all')return null;const days=Number.parseInt(value,10);return Date.now()-days*24*60*60*1000;}
-  mediaLabel(media:string|null):string{return !media?'Content unavailable':media.startsWith('text/markdown')?'Markdown':media.startsWith('text/plain')?'Plain text':media==='application/json'?'JSON':'Content unavailable';}
-  deletionRecovery(detail:GeneratedArtifactDetail):ArtifactDeletionRecovery|null{return detail.contentState==='active'?null:artifactDeletionRecovery(detail);}
-  async retryCleanup():Promise<void>{if(this.store.saving())return;this.deletionStatus.set('Retrying artifact cleanup…');await this.store.retryCleanup();this.reportCleanupOutcome();}
-  async reconcileCleanup():Promise<void>{if(this.store.saving())return;this.deletionStatus.set('Reconciling artifact cleanup…');await this.store.reconcileCleanup();this.reportCleanupOutcome();}
-  private reportCleanupOutcome():void{const detail=this.store.selected();if(this.store.error()){this.deletionStatus.set('Aura could not confirm the cleanup transition. The authoritative state remains visible and no content action is available.');this.focusDeletionStatus();return;}if(!detail||detail.contentState==='active')return;const recovery=artifactDeletionRecovery(detail);this.deletionStatus.set(`${recovery.heading}. ${recovery.message}`);this.focusDeletionStatus();}
-  canRetryCleanup(detail:GeneratedArtifactDetail):boolean{const recovery=this.deletionRecovery(detail);return recovery?.action==='retry_cleanup'&&detail.capabilities.canRetryCleanup;}
-  canReconcileCleanup(detail:GeneratedArtifactDetail):boolean{const recovery=this.deletionRecovery(detail);return recovery?.action==='reconcile_cleanup'&&detail.capabilities.canReconcileCleanup;}
+  readonly store = inject(ArtifactsStore);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+
+  readonly tabs = LIBRARY_TABS;
+  readonly description = LIBRARY_DESCRIPTION;
+  readonly intro = MADE_INTRO;
+  readonly selectedId = signal<string | null>(null);
+  readonly deleteOpen = signal(false);
+
+  readonly tombstone = computed<DeletedGeneratedArtifactTombstone | null>(() => {
+    const detail = this.store.selected();
+    return detail && isDeleted(detail) ? detail : null;
+  });
+  readonly active = computed(() => {
+    const detail = this.store.selected();
+    return detail && !isDeleted(detail) ? detail : null;
+  });
+  readonly drawerTitle = computed(() => this.active()?.title ?? (this.tombstone() ? 'Deleted item' : 'Made by Aura'));
+  /** In the can't-confirm state, Check again is the only primary action (coverage MADE-07 note). */
+  readonly headerPrimary = computed(() => this.store.selected()?.contentState !== 'cleanup_unknown');
+
+  private readonly subscription = this.route.paramMap.subscribe((params) => {
+    const id = params.get('id');
+    this.selectedId.set(id);
+    this.deleteOpen.set(false);
+    void this.store.ensureList();
+    if (id) void this.store.loadDetail(id);
+    else this.store.clearSelection();
+  });
+
+  ngOnDestroy(): void {
+    this.subscription.unsubscribe();
+    this.store.clearRouteState();
+  }
+
+  closeDrawer(): void { void this.router.navigate(['/artifacts']); }
+
+  retryDetail(): void { const id = this.selectedId(); if (id) void this.store.loadDetail(id); }
+
+  openDelete(): void { this.deleteOpen.set(true); }
+
+  closeDelete(): void { this.deleteOpen.set(false); }
 }

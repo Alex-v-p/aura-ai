@@ -80,7 +80,7 @@ describe('AuraDocumentsApi', () => {
 
     expect(fetchMock.mock.calls.filter(([url]) => url === SESSION_URL)).toHaveLength(1);
     const [url, init] = fetchMock.mock.calls[1];
-    expect(url).toBe('/api/v1/documents?limit=30&cursor=c1');
+    expect(url).toBe('/api/v1/documents?limit=50&cursor=c1');
     expect(init).toMatchObject({
       method: 'GET',
       credentials: 'include',
