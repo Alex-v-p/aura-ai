@@ -437,6 +437,69 @@ async def test_clickhouse_insight_reads_are_parameterized_and_bounded(
     assert service.source is store
 
 
+_SOURCE_COLUMNS = {
+    "observed_at",
+    "component_id",
+    "measurement_name",
+    "measurement_value",
+    "model_id",
+    "run_id",
+    "dimensions",
+    "observation_id",
+}
+
+
+@pytest.mark.asyncio
+async def test_clickhouse_insight_aggregate_aliases_never_shadow_source_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # ClickHouse resolves SELECT aliases before columns, so ``max(observed_at)
+    # AS observed_at`` turns the WHERE window and argMax into aggregates and the
+    # whole Health read fails with ILLEGAL_AGGREGATION (code 184).
+    statements: list[str] = []
+
+    async def fake_rows(
+        self: ProductionObservatoryStore, statement: str, *, params: dict[str, object] | None = None
+    ) -> list[dict[str, Any]]:
+        statements.append(statement)
+        if "argMax(" in statement:
+            return [
+                {
+                    "component_id": "aura.core.worker",
+                    "measurement_name": "backlog",
+                    "value": 3.0,
+                    "latest_observed_at": "2026-11-20 10:00:00.000",
+                }
+            ]
+        return []
+
+    monkeypatch.setattr(ProductionObservatoryStore, "_rows", fake_rows)
+    store = ProductionObservatoryStore(
+        lambda: None, "http://clickhouse.test", database="db", user="u", password="p"
+    )
+    lower = datetime(2026, 11, 20, tzinfo=UTC)
+    upper = lower + timedelta(days=1)
+    await store.insight_usage_rows(lower, upper, limit=5)
+    await store.insight_component_rows(lower, upper, limit=5)
+    background, _ = await store.insight_background_rows(lower, upper, metrics=("backlog",), limit=5)
+    await store.insight_latest_observed_at()
+    for statement in statements:
+        aliases = set(re.findall(r"\bAS\s+(\w+)", statement))
+        assert not aliases & _SOURCE_COLUMNS, statement
+    background_sql = next(statement for statement in statements if "argMax(" in statement)
+    assert "max(observed_at) AS latest_observed_at" in background_sql
+    assert "argMax(measurement_value, observed_at)" in background_sql
+    # The projection contract keeps the ``observed_at`` key.
+    assert background == [
+        {
+            "component_id": "aura.core.worker",
+            "measurement_name": "backlog",
+            "value": 3.0,
+            "observed_at": "2026-11-20 10:00:00.000",
+        }
+    ]
+
+
 @pytest.mark.asyncio
 async def test_clickhouse_scan_limit_is_reported_as_partial(
     monkeypatch: pytest.MonkeyPatch,
