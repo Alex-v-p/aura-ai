@@ -22,7 +22,7 @@ import { ConversationAttachmentStore, type AttachmentSummary } from '../../conve
 import { ConversationStore, type ConversationTurn } from '../../conversation-store';
 import { stripCitationMarkers } from '../../safe-markdown';
 import { SafeMarkdownComponent } from '../../safe-markdown.component';
-import { chatCitationSources, citationKeyForMarker, citationNumbers } from './chat-citations';
+import { chatCitationSources, citationKeyForMarker, citationNumbers, type MemoryPassage } from './chat-citations';
 import { ChatConfirmationCardComponent, type ConfirmationOutcome } from './chat-confirmation-card.component';
 import { ChatMemoryLineComponent } from './chat-memory-line.component';
 import { ChatMessageEditComponent } from './chat-message-edit.component';
@@ -122,7 +122,7 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
                 }
                 @if (turn.text) {
                   <div class="answer-text" [class.has-caret]="turn.id === streamingTurnId()">
-                    <aura-safe-markdown [content]="turn.text" [citeNumbers]="citeNumbers(turn)" (cite)="openCitationMarker(turn, $event)" />
+                    <aura-safe-markdown [content]="turn.text" [citeNumbers]="citeNumbers(turn)" [activeCite]="activeCite(turn)" (cite)="openCitationMarker(turn, $event)" />
                   </div>
                 }
                 @if (outcome(turn); as result) {
@@ -141,7 +141,7 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
                 @if (turn.researchActivity) {
                   <aura-chat-research-card [activity]="turn.researchActivity" />
                 }
-                <aura-chat-sources [turn]="turn" (openSource)="openCitations(turn, $event)" />
+                <aura-chat-sources [turn]="turn" [activeKey]="activeCitationKeyFor(turn)" (openSource)="openCitations(turn, $event)" />
                 @if (turn.id !== streamingTurnId()) {
                   @if (answeredOnRetry(turn)) {
                     <p class="meta">Answered on the second try.</p>
@@ -239,7 +239,7 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
     }
 
     <aura-citations-panel [open]="citationTurn() !== null" [sources]="citationSources()" [activeKey]="citationPanel()?.key ?? null" heading="Sources"
-      (activeKeyChange)="setActiveCitation($event)" (closed)="citationPanel.set(null)" />
+      (activeKeyChange)="setActiveCitation($event)" (retryInline)="retryCitationMemory()" (closed)="citationPanel.set(null)" />
 
     <aura-dialog [open]="preview() !== null" [title]="preview()?.displayFilename ?? 'Image'" size="lg" (closed)="closePreview()">
       <!-- Only while a preview is open: a closed dialog must not hold a "Loading the image" live status. -->
@@ -410,7 +410,14 @@ export class ChatThreadComponent implements OnDestroy {
   });
   readonly citationSources = computed(() => {
     const turn = this.citationTurn();
-    return turn ? chatCitationSources(turn, (activityId) => this.memoryText(turn, activityId)) : [];
+    return turn ? chatCitationSources(turn, (activityId) => this.memoryPassage(turn, activityId)) : [];
+  });
+  /** The source the panel shows: the requested one, else the first numbered one (as the panel picks it). */
+  readonly activeCitationKey = computed(() => {
+    const sources = this.citationSources();
+    const requested = this.citationPanel()?.key ?? null;
+    if (requested && sources.some((source) => source.key === requested)) return requested;
+    return (sources.find((source) => source.number !== null) ?? sources[0])?.key ?? null;
   });
 
   private readonly approvalItems = computed<ReadonlyArray<DecidedApproval | { readonly approval: ApprovalSummary; readonly outcome: null }>>(() => {
@@ -505,19 +512,36 @@ export class ChatThreadComponent implements OnDestroy {
     if (key) this.openCitations(turn, key);
   }
 
+  /** The key of the source the panel shows for this answer, or null when it isn't open for it. */
+  activeCitationKeyFor(turn: ConversationTurn): string | null {
+    return this.citationTurn()?.id === turn.id ? this.activeCitationKey() : null;
+  }
+
+  /** The (lowercased) web source id whose marker should look "on" in this answer's text. */
+  activeCite(turn: ConversationTurn): string | null {
+    const key = this.activeCitationKeyFor(turn);
+    return key?.startsWith('web:') ? key.slice(4).toLowerCase() : null;
+  }
+
+  /** The panel's "Try again" for a memory that couldn't load. */
+  retryCitationMemory(): void {
+    const turn = this.citationTurn();
+    if (turn) void this.store.loadMemoryPopup(turn.id);
+  }
+
   setActiveCitation(key: string): void {
     this.citationPanel.update((panel) => panel ? { ...panel, key } : panel);
   }
 
-  /** What Aura remembered, as the memory line shows it; null while it is still loading. */
-  private memoryText(turn: ConversationTurn, activityId: string): string | null {
+  /** What Aura remembered, from the records the memory line loads; no text while loading, still saving or failed. */
+  private memoryPassage(turn: ConversationTurn, activityId: string): MemoryPassage {
     const record = this.store.memoryPopupRecord(activityId);
-    if (record?.kind === 'memory') return record.detail.currentRevision.content;
-    if (record?.kind === 'candidate' && record.detail.content) return record.detail.content;
+    if (record?.kind === 'memory') return { text: record.detail.currentRevision.content };
+    if (record?.kind === 'candidate' && record.detail.content) return { text: record.detail.content };
     const activity: MemoryActivity | undefined = turn.memoryActivities?.find((item) => item.id === activityId);
-    if (activity?.reconciliationStatus === 'pending') return 'Still being saved.';
-    if (this.store.memoryPopupError(activityId)) return "Couldn't load what Aura remembered. The answer itself isn't affected.";
-    return null;
+    if (activity?.reconciliationStatus === 'pending') return { text: null, state: 'pending' };
+    if (this.store.memoryPopupError(activityId) && !this.store.memoryPopupIsLoading(activityId)) return { text: null, state: 'error' };
+    return { text: null };
   }
 
   async copy(turn: ConversationTurn): Promise<void> {

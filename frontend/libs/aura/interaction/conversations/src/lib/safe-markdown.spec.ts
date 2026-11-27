@@ -226,6 +226,15 @@ describe('SafeMarkdownComponent citation markers', () => {
     expect(el.querySelector('button.cite-marker')?.textContent?.trim()).toBe('1');
   });
 
+  it('shows the marker whose sources panel is open as on, and only that one', () => {
+    const { fixture, el } = render(`Ferries [source:${SOURCE_A}] and tickets [source:${SOURCE_B}]`, new Map([[SOURCE_A, 1], [SOURCE_B, 2]]));
+    const markers = (): HTMLButtonElement[] => Array.from(el.querySelectorAll<HTMLButtonElement>('button.cite-marker'));
+    expect(markers().some((button) => button.classList.contains('is-on') || button.hasAttribute('aria-expanded'))).toBe(false);
+    fixture.componentRef.setInput('activeCite', SOURCE_B.toUpperCase());
+    fixture.detectChanges();
+    expect(markers().map((button) => [button.classList.contains('is-on'), button.getAttribute('aria-expanded')])).toEqual([[false, null], [true, 'true']]);
+  });
+
   it('keeps markers literal in code and never puts a button inside a link', () => {
     const { el } = render(`\`[source:${SOURCE_A}]\` and [the timetable [source:${SOURCE_A}]](https://ferry.example/timetable)\n\n\`\`\`\n[source:${SOURCE_B}]\n\`\`\``, new Map([[SOURCE_A, 1], [SOURCE_B, 2]]));
     expect(el.querySelector('p > code')?.textContent?.trim()).toBe(`[source:${SOURCE_A}]`);

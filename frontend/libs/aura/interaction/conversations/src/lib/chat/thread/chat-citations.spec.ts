@@ -1,7 +1,7 @@
 import type { MemoryActivity } from '@aura/aura-api-client';
 import { describe, expect, it } from 'vitest';
 import type { ConversationTurn } from '../../conversation-store';
-import { CITATION_MARKER, chatCitationSources, citationClaims, citationKeyForMarker, citationNumbers, hasCitationSources } from './chat-citations';
+import { chatCitationSources, citationClaims, citationKeyForMarker, citationNumbers, uniqueWebCitations } from './chat-citations';
 
 const A = '0a1b2c3d-0000-4000-8000-00000000000a';
 const B = '0a1b2c3d-0000-4000-8000-00000000000b';
@@ -37,11 +37,6 @@ const turn: ConversationTurn = {
 };
 
 describe('chat citations', () => {
-  it('matches markers with a fresh global pattern', () => {
-    const matches = Array.from(`a [source:${A}] b [source:not-a-uuid] [source:${B}]`.matchAll(CITATION_MARKER()), (match) => match[1]);
-    expect(matches).toEqual([A, B]);
-  });
-
   it('finds the claim each marker belongs to, without markers, bullets or emphasis', () => {
     const claims = citationClaims(turn.text);
     expect(claims.get(A)).toBe('The summer timetable starts in May');
@@ -58,7 +53,7 @@ describe('chat citations', () => {
   });
 
   it('numbers files first, then web sources, and lists recalled memories last without a number', () => {
-    const sources = chatCitationSources(turn, (id) => (id === 'act-1' ? 'You prefer morning ferries.' : null));
+    const sources = chatCitationSources(turn, (id) => ({ text: id === 'act-1' ? 'You prefer morning ferries.' : null }));
     expect(sources.map((source) => [source.key, source.number])).toEqual([
       ['file:doc-1:section:2', 1],
       ['file:doc-2:page:4', 2],
@@ -74,13 +69,15 @@ describe('chat citations', () => {
       ref: { kind: 'web', sourceId: A, url: 'https://ferry.example/timetable', researchId: null, taskId: 'task-1' },
     });
     expect(sources[4]).toMatchObject({ title: 'Source no longer available', ref: { kind: 'gone' } });
-    expect(sources[5]).toMatchObject({ title: 'Something Aura remembers', ref: { kind: 'memory', memoryId: 'mem-act-1', candidateId: null }, inlinePassage: 'You prefer morning ferries.' });
-    expect(sources[6]).toMatchObject({ ref: { kind: 'memory', memoryId: null, candidateId: 'cand-3' }, inlinePassage: null });
+    // A loaded memory is titled by what it says; one still loading by the generic title.
+    expect(sources[5]).toMatchObject({ title: 'You prefer morning ferries.', ref: { kind: 'memory', memoryId: 'mem-act-1', candidateId: null }, inlinePassage: 'You prefer morning ferries.' });
+    expect(sources[6]).toMatchObject({ title: 'Something Aura remembers', ref: { kind: 'memory', memoryId: null, candidateId: 'cand-3' }, inlinePassage: null });
+    expect(sources[6].inlineState).toBeUndefined();
   });
 
   it('never hands the panel an unsafe web link', () => {
     const unsafe: ConversationTurn = { id: 'm', role: 'assistant', text: '', webCitations: [{ kind: 'web', sourceId: A, label: 'Internal', url: 'https://user:secret@ferry.example/x', retrievedAt: '2026-11-01T10:00:00Z', locator: null }] };
-    const [source] = chatCitationSources(unsafe, () => null);
+    const [source] = chatCitationSources(unsafe, () => ({ text: null }));
     expect(source.ref).toMatchObject({ kind: 'web', url: null, taskId: null });
     expect(source.claim).toBeNull();
   });
@@ -91,8 +88,26 @@ describe('chat citations', () => {
     expect(citationKeyForMarker(turn, '0a1b2c3d-0000-4000-8000-0000000000ff')).toBeNull();
   });
 
-  it('knows when an answer has anything to show', () => {
-    expect(hasCitationSources(turn)).toBe(true);
-    expect(hasCitationSources({ id: 'm', role: 'assistant', text: 'Hi', memoryActivities: [memory('a', 'created')] })).toBe(false);
+  it('shortens a long memory for its title and passes on why a memory has no text', () => {
+    const long = 'You like to travel early in the morning, before the harbour gets busy, and you always sit on the upper deck.';
+    const sources = chatCitationSources(turn, (id) => (id === 'act-1' ? { text: long } : { text: null, state: 'error' }));
+    const title = sources.find((source) => source.key === 'memory:act-1')?.title ?? '';
+    expect(Array.from(title).length).toBeLessThanOrEqual(80);
+    expect(title.endsWith('…')).toBe(true);
+    expect(long.startsWith(title.slice(0, -1).trimEnd())).toBe(true);
+    expect(sources.find((source) => source.key === 'memory:act-3')).toMatchObject({ inlinePassage: null, inlineState: 'error' });
+    const pending = chatCitationSources(turn, () => ({ text: null, state: 'pending' }));
+    expect(pending.find((source) => source.key === 'memory:act-1')).toMatchObject({ title: 'Something Aura remembers', inlineState: 'pending' });
+  });
+
+  it('lists a repeated web source once and numbers the rest without gaps', () => {
+    const [first, ...rest] = turn.webCitations ?? [];
+    const repeated: ConversationTurn = { ...turn, webCitations: [first, { kind: 'web', sourceId: A.toUpperCase(), label: 'Copy', url: 'https://ferry.example/copy', retrievedAt: '2026-11-01T10:00:00Z', locator: null }, ...rest] };
+    expect(uniqueWebCitations(repeated).map((citation) => citation.sourceId)).toEqual([A, B, C]);
+    const web = chatCitationSources(repeated, () => ({ text: null })).filter((source) => source.key.startsWith('web:'));
+    expect(web.map((source) => [source.key, source.number, source.title])).toEqual([
+      [`web:${A}`, 3, 'Ferry timetable'], [`web:${B}`, 4, 'Ticket prices'], [`web:${C}`, 5, 'Source no longer available'],
+    ]);
+    expect([...citationNumbers(repeated)]).toEqual([[A, 3], [B, 4], [C, 5]]);
   });
 });

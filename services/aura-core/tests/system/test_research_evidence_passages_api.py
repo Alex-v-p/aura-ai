@@ -169,3 +169,31 @@ async def test_unknown_foreign_and_deleted_sources_are_not_found(api_app: FastAP
         assert bad_id.status_code == 422
     finally:
         await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_source_excerpt_dependency_failure_is_safe_503(api_app: FastAPI) -> None:
+    client, session = await owner_client(api_app)
+    try:
+        task = _store(
+            api_app,
+            session.principal.issuer,
+            session.principal.subject,
+            (("Apples ripened early.",),),
+        )
+
+        async def unavailable(*_: object, **__: object) -> list[ResearchEvidence]:
+            raise RuntimeError("private database detail")
+
+        api_app.state.aura.research_service.evidence = unavailable
+
+        response = await client.get(
+            f"/api/v1/research/{task.id}/evidence/{task.evidence[0].source_id}"
+        )
+
+        assert response.status_code == 503
+        assert response.json().get("detail") == "research operation failed"
+        assert "private database detail" not in response.text
+        assert "Apples" not in response.text
+    finally:
+        await client.aclose()

@@ -143,12 +143,12 @@ export function citationHost(url: string | null | undefined): string {
   try { return new URL(url).hostname.replace(/^www\./u, ''); } catch { return ''; }
 }
 
-/** The URL when it is a plain http(s) link, else null. The server already filters; this is a second guard. */
+/** The URL when it is an https link, else null. The server already filters; this is a second guard. */
 export function safeCitationUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+    return parsed.protocol === 'https:' ? parsed.href : null;
   } catch {
     return null;
   }
@@ -176,7 +176,7 @@ export function citationDay(iso: string | null | undefined, now: Date = new Date
 
 /**
  * Where a source came from, in plain English: "File in your Library · section 3",
- * "Web page · example.org · read Monday 23 Nov", "Something Aura remembers", "No longer available".
+ * "Web page · example.org · read Monday 23 Nov", "Saved memory" / "Suggested memory", "No longer available".
  */
 export function citationOriginLabel(source: CitationSource, now: Date = new Date()): string {
   const ref = source.ref;
@@ -194,7 +194,8 @@ export function citationOriginLabel(source: CitationSource, now: Date = new Date
       return parts.join(' · ');
     }
     case 'memory':
-      return ref.memoryId || !ref.candidateId ? 'Something Aura remembers' : 'Something Aura suggested remembering';
+      if (ref.memoryId) return 'Saved memory';
+      return ref.candidateId ? 'Suggested memory' : 'Something Aura remembers';
     case 'gone':
       return 'No longer available';
   }

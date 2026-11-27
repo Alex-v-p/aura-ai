@@ -1,7 +1,8 @@
 """Owner-scoped read of one cited document passage with bounded surrounding text.
 
 A ``DocumentCitation`` locator names the stored chunk that supported an answer.
-This use case returns that chunk plus a bounded slice of its neighbours, with
+This use case reads only that chunk and its two ordinal neighbours (see
+``passage_chunks``) and returns it plus a bounded slice of the neighbours, with
 the deterministic chunk overlap removed so no text is shown twice.  Telemetry is
 metadata-only: identifiers, outcome and dependency, never passage text,
 filenames or locators.
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from time import monotonic
 from uuid import UUID, uuid4
 
+from aura_core.domains.knowledge.documents.passage_chunks import passage_chunks
 from aura_core.domains.knowledge.documents.ports import DocumentRepositoryUnavailable
 from aura_core.domains.knowledge.documents.public import (
     DocumentChunk,
@@ -138,14 +140,13 @@ async def read_document_passage(
         record("conflict", error_class="validation", document=document.id)
         raise DocumentValidationError("document passage requires a ready document")
     try:
-        chunks = await service.repository.preview_chunks(owner, document_id)
+        ordered = await passage_chunks(service.repository, owner, document_id, locator)
     except DocumentRepositoryUnavailable:
         record("unavailable", error_class="persistence", document=document.id)
         raise
     except Exception:
         record("error", error_class="persistence", document=document.id)
         raise
-    ordered = sorted(chunks, key=lambda item: (item.ordinal, item.id))
     index = next((i for i, chunk in enumerate(ordered) if chunk.locator == locator), None)
     if index is None:
         record("not_found", error_class="not_found", document=document.id)

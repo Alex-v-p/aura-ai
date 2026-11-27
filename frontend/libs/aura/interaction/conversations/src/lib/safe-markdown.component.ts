@@ -45,7 +45,7 @@ interface MarkdownElementNode {
         @if (node.kind === 'text') {
           {{ node.text }}
         } @else if (node.kind === 'cite') {
-          @if (citeNumber(node.sourceId); as n) {<button type="button" class="cite-marker" aria-haspopup="dialog" [attr.aria-label]="'Source ' + n + ', show where this came from'" (click)="cite.emit(node.sourceId)"><span aria-hidden="true">{{ n }}</span></button>}
+          @if (citeNumber(node.sourceId); as n) {<button type="button" class="cite-marker" aria-haspopup="dialog" [class.is-on]="activeCiteValue() === node.sourceId" [attr.aria-expanded]="activeCiteValue() === node.sourceId ? 'true' : null" [attr.aria-label]="'Source ' + n + ', show where this came from'" (click)="cite.emit(node.sourceId)"><span aria-hidden="true">{{ n }}</span></button>}
         } @else if (node.kind === 'code-block') {
           <section class="code-block" aria-label="Code block">
             <div class="code-block-toolbar">
@@ -113,7 +113,7 @@ interface MarkdownElementNode {
     .code-block pre { overflow-x: auto; margin: 0; padding: .75rem; }
     .code-block code { padding: 0; background: transparent; font: .875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
     .cite-marker { position: relative; top: -.35em; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-inline: 2px; padding: 0 4px; border: 0; border-radius: 6px; background: var(--accent-subtle); color: var(--accent-text); font-size: 11px; font-weight: 700; line-height: 1; vertical-align: baseline; cursor: pointer; }
-    .cite-marker:hover { text-decoration: underline; }
+    .cite-marker:hover, .cite-marker.is-on { background: var(--accent); color: var(--on-accent); }
     .cite-marker:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     @media (pointer: coarse) { .cite-marker::after { content: ''; position: absolute; inset: -12px; } }
   `],
@@ -130,6 +130,9 @@ export class SafeMarkdownComponent {
   /** Emits the (lowercased) source id of a clicked citation marker. */
   @Output() readonly cite = new EventEmitter<string>();
   private readonly citeNumbersValue = signal<ReadonlyMap<string, number> | null>(null);
+  /** The (lowercased) source id whose sources panel is open; its markers look "on". */
+  @Input() set activeCite(value: string | null) { this.activeCiteValue.set(value?.toLowerCase() ?? null); }
+  readonly activeCiteValue = signal<string | null>(null);
   readonly copiedIndex = signal<number | null>(null);
   readonly copyFeedback = signal<'copied' | 'unavailable' | null>(null);
   /** Parsing depends on the text only; numbers are looked up at render time, so new numbers don't re-parse. */

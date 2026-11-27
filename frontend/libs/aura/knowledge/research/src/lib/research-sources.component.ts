@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, On
 import { RouterLink } from '@angular/router';
 import { AuraPreferencesService, ButtonComponent, IconComponent } from '@aura/shared/ui';
 import { hostOf, safeResearchUrl } from './research-view';
+import { researchCitationKey } from './research-citations';
 
 /** One numbered source line in the report drawer. `url` is null when the link was removed for safety. */
 export interface ResearchSourceItem {
@@ -83,7 +84,7 @@ export const RESEARCH_DRAWER_STYLES = `
               <div class="grow">
                 @if (opensPanel) {
                   <button type="button" class="title" aria-haspopup="dialog" [attr.aria-label]="'Source ' + item.number + ': ' + (item.url ? item.label : 'Source unavailable') + '. Show the passage'"
-                    (click)="openSource.emit('web:' + item.id)">{{ item.url ? item.label : 'Source unavailable' }}</button>
+                    (click)="openSource.emit(citationKey(item.id))">{{ item.url ? item.label : 'Source unavailable' }}</button>
                   @if (item.url) {
                     <p class="host"><span class="mono">{{ item.host }}</span>@if (item.justAdded) { · <span class="just">just added</span> }</p>
                   } @else {
@@ -140,6 +141,7 @@ export const RESEARCH_DRAWER_STYLES = `
 export class ResearchSourcesComponent implements OnChanges {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private static nextId = 0;
+  readonly citationKey = researchCitationKey;
 
   @Input({ required: true }) heading!: string;
   @Input() items: ReadonlyArray<ResearchSourceItem> = [];

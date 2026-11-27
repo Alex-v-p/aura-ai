@@ -414,6 +414,22 @@ describe('ChatThreadComponent', () => {
     expect(dialog.textContent).toContain('Sources');
     expect(dialog.textContent).toContain('Ticket prices');
     expect(store.loadMemoryPopup).toHaveBeenCalledWith('m2');
+    // The marker and the row under the answer for the open source look "on".
+    const on = Array.from(answer.querySelectorAll<HTMLButtonElement>('button.cite-marker')).map((button) => button.getAttribute('aria-expanded'));
+    expect(on).toEqual([null, 'true']);
+    const rows = Array.from(el.querySelectorAll<HTMLButtonElement>('aura-chat-sources button.web-row'));
+    expect(rows.map((row) => row.classList.contains('is-on'))).toEqual([false, true]);
+  });
+
+  it('gives the panel no memory text while it loads or failed, and loads it again on Try again', async () => {
+    (store as unknown as { memoryPopupError: (id: string) => string | null }).memoryPopupError = () => 'Record details are temporarily unavailable.';
+    const fixture = render([userTurn, researchTurn]);
+    fixture.componentInstance.openCitations(researchTurn, 'memory:act-1');
+    await flush(fixture);
+    expect(fixture.componentInstance.citationSources().at(-1)).toMatchObject({ key: 'memory:act-1', title: 'Something Aura remembers', inlinePassage: null, inlineState: 'error' });
+    store.loadMemoryPopup.mockClear();
+    fixture.componentInstance.retryCitationMemory();
+    expect(store.loadMemoryPopup).toHaveBeenCalledWith('m2');
   });
 
   it('opens the panel from the sources under the answer, with what Aura remembered', async () => {
