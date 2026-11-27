@@ -15,6 +15,7 @@ import { DAILY_CALENDAR_AGENDA, type DailyCalendarAgendaProjection, type DailyCa
 import { CalendarStore } from '@aura/aura/integrations/calendar';
 import { AppComponent } from './app/app.component';
 import { routes } from './app/app.routes';
+import { calendarAgendaStatus } from './app/calendar-agenda-status';
 
 bootstrapApplication(AppComponent, {
   providers: [
@@ -33,25 +34,7 @@ bootstrapApplication(AppComponent, {
           startedEpoch = epoch;
           return calendar.load().then(() => undefined);
         };
-        const status = computed<DailyCalendarAgendaStatus>(() => {
-          const error = calendar.error();
-          if (calendar.requestState() === 'loading' && !calendar.events()) return 'loading';
-          if (calendar.requestState() === 'refreshing') return 'reconnecting';
-          if (error?.recovery === 'reauthorize') return 'reauthorization-required';
-          if (error?.recovery === 'wait') return 'rate-limited';
-          if (error?.status === 403) return 'permission-denied';
-          if (calendar.connection()?.status === 'connecting') return 'connecting';
-          if (calendar.connection()?.status === 'reauthorization_required') return 'reauthorization-required';
-          if (calendar.connection()?.status === 'revocation_uncertain') return 'revocation-uncertain';
-          if (calendar.connection()?.status === 'disabled') return 'disabled';
-          if (calendar.connection()?.status === 'unavailable') return 'unavailable';
-          if (!calendar.connection() || calendar.connection()?.status === 'disconnected') return 'disconnected';
-          if (!calendar.connection()?.readsEnabled) return 'disabled';
-          if (calendar.requestState() === 'error') return calendar.events() ? 'stale' : 'unavailable';
-          if (calendar.agenda().partial) return 'partial';
-          if (!calendar.agenda().events.length) return 'empty';
-          return 'ready';
-        });
+        const status = computed<DailyCalendarAgendaStatus>(() => calendarAgendaStatus(calendar));
         const events = computed(() => calendar.agenda().events.map((event) => ({
           kind: event.kind,
           id: event.id,

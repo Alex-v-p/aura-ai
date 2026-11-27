@@ -366,10 +366,6 @@ test.describe('Today action center', () => {
 
   for (const state of ['disconnected', 'rate-limited', 'permission-denied', 'offline'] as const) {
     test(`keeps Today useful when calendar is ${state}`, async ({ page }) => {
-      // Known gap: the shell's agenda projection (apps/aura-web/src/main.ts) never reports 'offline'.
-      // A failed connection read leaves no connection, so the card says "Not connected" and offers
-      // "Connect calendar". Remove this once a network failure maps to the offline (or unavailable) copy.
-      test.fail(state === 'offline', 'A failed calendar connection read is shown as "Not connected".');
       await installTodayFixture(page, { calendarState: state });
       await page.goto('/today');
       const schedule = page.locator('aura-today-schedule');
