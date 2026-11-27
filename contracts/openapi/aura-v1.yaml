@@ -1191,7 +1191,7 @@
       "post": {
         "operationId": "acknowledgeAllNotifications",
         "tags": ["Notifications"],
-        "description": "Acknowledges the caller's delivered notifications delivered at or before deliveredUpTo (all delivered when omitted or null), oldest first, at most 500 per call. Each one changes exactly as acknowledgeNotification would and emits the same notification.acknowledged event. Repeat with a new Idempotency-Key while hasMore is true.",
+        "description": "Acknowledges the caller's delivered notifications delivered at or before deliveredUpTo (all delivered when omitted or null), oldest first, at most 500 per call. Each one changes exactly as acknowledgeNotification would and emits the same notification.acknowledged event. Repeat with a new Idempotency-Key while hasMore is true. Replaying the same Idempotency-Key with the same body returns the originally recorded result without acknowledging anything new; reusing it with a different body returns 409.",
         "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
         "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationAcknowledgeAllRequest" } } } },
         "responses": {

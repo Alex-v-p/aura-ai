@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 30206d8121a6bc7a661695cc0d8c72f80791eb449b7fcca22664a279f8de3a87
+// Contract SHA-256: 1b962cd2143085f2bea01534a9906089d8a839ec5ac198597adec1095103f219
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 

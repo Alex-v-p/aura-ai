@@ -115,6 +115,33 @@ async def test_bulk_acknowledgement_is_bounded_and_idempotent() -> None:
 
 
 @pytest.mark.asyncio
+async def test_default_limit_reports_has_more_and_cutoff_keeps_later_rows_unread() -> None:
+    clock = [START]
+    repository = MemoryNotificationRepository(clock=lambda: clock[0])
+    eligible = await _seed(repository, clock, "owner", 501)
+    cutoff = eligible[-1].delivered_at
+    clock[0] = cutoff + timedelta(minutes=1)
+    later = await repository.create_research_notification(
+        CreateResearchNotification("issuer", "owner", uuid4(), "owner-later")
+    )
+    service = NotificationApplicationService(repository)
+
+    first = await service.acknowledge_all(
+        "issuer", "owner", delivered_up_to=cutoff, idempotency_key="page-1"
+    )
+    second = await service.acknowledge_all(
+        "issuer", "owner", delivered_up_to=cutoff, idempotency_key="page-2"
+    )
+
+    assert first.payload() == {"acknowledgedCount": 500, "unacknowledgedCount": 2, "hasMore": True}
+    assert second.payload() == {"acknowledgedCount": 1, "unacknowledgedCount": 1, "hasMore": False}
+    still_unread = await repository.get("issuer", "owner", later.id)
+    assert still_unread.status is NotificationStatus.DELIVERED
+    page = await repository.list("issuer", "owner", limit=1)
+    assert page.unacknowledged_count == 1
+
+
+@pytest.mark.asyncio
 async def test_bulk_and_single_acknowledgement_keys_do_not_overlap() -> None:
     clock = [START]
     repository = MemoryNotificationRepository(clock=lambda: clock[0])

@@ -1,8 +1,9 @@
 """Notification row mapping shared by the in-memory and PostgreSQL adapters.
 
-Domain-internal: rows map to public DTOs here so every lifecycle command
-(single and bulk acknowledgement, delivery) writes the same complete
-source lineage that the ``ck_notification_events_source`` check requires.
+Domain-internal. ``lifecycle_event_row`` is used by the SQL adapter's
+``_stage_acknowledgement`` (single and bulk acknowledgement), so acknowledgement
+events carry the complete source lineage that ``ck_notification_events_source``
+requires; delivery paths still build their event rows inline.
 """
 
 # Mapping declarations are kept close to their owned schema.

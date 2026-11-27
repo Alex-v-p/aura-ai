@@ -15,8 +15,9 @@ from uuid import UUID
 
 NOTIFICATION_COMPONENT = "aura.automation.notification_delivery"
 NOTIFICATION_TOPIC = "aura.automation.notifications.v1"
-# One bulk acknowledgement transaction locks at most this many rows; callers
-# repeat while unacknowledged_count stays positive.
+# One bulk acknowledgement acknowledges at most this many notifications (the
+# SQL adapter locks limit + 1 rows to detect more); callers repeat with a new
+# idempotency key while has_more is true.
 NOTIFICATION_BULK_ACKNOWLEDGE_LIMIT = 500
 
 

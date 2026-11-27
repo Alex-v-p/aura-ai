@@ -189,6 +189,10 @@ async def acknowledge_all_notifications(
     session: Session = Depends(require_csrf),
     idempotency_key: UUID = Header(alias="Idempotency-Key"),
 ) -> dict[str, object]:
+    # Known limitation: a bulk call records one notification.acknowledge span and
+    # outcome, so acknowledgement durations mix single and bulk (up to 500 rows)
+    # commands. A separate notification.acknowledge_all span and metric would need
+    # new names in platform/telemetry.py, which sits at its size-ratchet ceiling.
     started = monotonic()
     state = _state(request)
     try:
