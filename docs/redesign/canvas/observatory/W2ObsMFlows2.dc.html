@@ -149,7 +149,7 @@ body{margin:0}
   <header>
     <p class="small muted">Observatory › More · flows, part 2</p>
     <h1>Where each action leads, continued</h1>
-    <p class="muted" style="max-width: 76ch; margin-top: 6px">OBS-M-11 to OBS-M-21. <a href="W2ObsMFlows.dc.html">Back to part 1</a> for OBS-M-01 to OBS-M-10 and how the header and bottom bar work.</p>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">OBS-M-11 to OBS-M-24. <a href="W2ObsMFlows.dc.html">Back to part 1</a> for OBS-M-01 to OBS-M-10 and how the header and bottom bar work.</p>
   </header>
   <section>
     <h2>OBS-M-11 · Alerts and dashboards hub</h2>
@@ -277,10 +277,50 @@ body{margin:0}
       <tr><td>A row in "It moved"</td><td>that page</td></tr>
     </tbody></table></div>
   </section>
+  <section>
+    <h2>OBS-M-22 · Replay a chat (recent chats)</h2>
+    <p class="sub"><code>/more/replay</code> · screen: <a href="W2ObsMStatesReplay.dc.html">W2ObsMStatesReplay</a> (OBS-M-22)</p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Replay a chat card on More</td><td>this page</td></tr>
+      <tr><td>Replay (on a chat row)</td><td><a href="W2ObsMReplay.dc.html">W2ObsMReplay</a> (/more/replay/:conversationId), player on step 1</td></tr>
+      <tr><td>Try again (error)</td><td>reloads the recent chats</td></tr>
+      <tr><td>Go to Health (empty)</td><td><a href="ObsHealth.dc.html">ObsHealth</a></td></tr>
+      <tr><td>Back "More"</td><td><a href="ObsMore.dc.html">ObsMore</a></td></tr>
+      <tr><td>Signed out</td><td><a href="W2ObsHSignIn.dc.html">W2ObsHSignIn</a> (Health area), then back here</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-23 · Chat replay</h2>
+    <p class="sub"><code>/more/replay/:conversationId</code> · screen: <a href="W2ObsMReplay.dc.html">W2ObsMReplay</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>Back "Replay a chat"</td><td>/more/replay, <a href="W2ObsMStatesReplay.dc.html">W2ObsMStatesReplay</a> (OBS-M-22)</td></tr>
+      <tr><td>Open run (on a turn)</td><td>/problems/:runId, What happened (<a href="W2ObsPRunDetails.dc.html">W2ObsPRunDetails</a>, Problems area)</td></tr>
+      <tr><td>Steps (on a step row)</td><td>/problems/:runId/steps (<a href="W2ObsPRunSteps.dc.html">W2ObsPRunSteps</a>, Problems area)</td></tr>
+      <tr><td>Logs (on an error step)</td><td>/problems/:runId/details, the run's logs (<a href="W2ObsPRunDetails.dc.html">W2ObsPRunDetails</a>, Problems area)</td></tr>
+      <tr><td>Replay this chat (run page, What happened)</td><td>/more/replay/:conversationId?run=:runId; the player starts on that turn. Not shown when the run has no chat</td></tr>
+      <tr><td>Load more turns</td><td>next 20 turns appended; the player keeps its place</td></tr>
+      <tr><td>Show N more steps (long turn)</td><td>the rest of that turn's steps appear in place</td></tr>
+      <tr><td>Try again (error)</td><td>reloads the chat; for a failed Load more, only the next page</td></tr>
+      <tr><td>Back to Replay a chat (not found, no telemetry)</td><td>/more/replay, <a href="W2ObsMStatesReplay.dc.html">W2ObsMStatesReplay</a></td></tr>
+      <tr><td>Show technical details</td><td>disclosure opens in place (chat ID, runs found, capture policy)</td></tr>
+    </tbody></table></div>
+  </section>
+  <section>
+    <h2>OBS-M-24 · Replay player</h2>
+    <p class="sub"><code>player on /more/replay/:conversationId</code> · screen: <a href="W2ObsMReplay.dc.html">W2ObsMReplay</a>, states on <a href="W2ObsMStatesReplay.dc.html">W2ObsMStatesReplay</a></p>
+    <div class="tbl-box"><table class="tbl w2m-flow"><thead><tr><th scope="col">Action</th><th scope="col">Leads to</th></tr></thead><tbody>
+      <tr><td>First / Home</td><td>first step; the timeline scrolls to it</td></tr>
+      <tr><td>Previous / Left arrow</td><td>one step back</td></tr>
+      <tr><td>Play or Pause / Space or K</td><td>plays one step every 1.2 s at 1x (faster at 2x and 4x); past the loaded turns it loads the next page; stops at the end</td></tr>
+      <tr><td>Next / Right arrow</td><td>one step forward</td></tr>
+      <tr><td>Last / End</td><td>last loaded step</td></tr>
+      <tr><td>Speed 0.5x, 1x, 2x, 4x</td><td>changes the play speed; keeps playing if it was playing</td></tr>
+      <tr><td>Jump to first error / E</td><td>the first error step, loading more turns until it finds one; off with "No errors in this chat" when there is none</td></tr>    </tbody></table></div>
+  </section>
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":4630}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":6195}}'>
 class Component extends DCLogic {
   renderVals() { return {}; }
 }
