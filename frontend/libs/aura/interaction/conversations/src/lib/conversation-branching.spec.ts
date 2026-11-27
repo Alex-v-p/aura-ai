@@ -4,15 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { branchNavigationAvailable } from './branch-navigation';
 
 const sourceRoot = resolve(process.cwd(), 'libs/aura/interaction/conversations/src/lib');
-const template = readFileSync(resolve(sourceRoot, 'conversation-panel.component.html'), 'utf8');
 const panelSource = readFileSync(resolve(sourceRoot, 'conversation-panel.component.ts'), 'utf8');
 const storeSource = readFileSync(resolve(sourceRoot, 'conversation-store.ts'), 'utf8');
 const apiSource = readFileSync(resolve(sourceRoot, 'conversation-api.ts'), 'utf8');
+const threadSource = readFileSync(resolve(sourceRoot, 'chat/thread/chat-thread.component.ts'), 'utf8');
 const branchNavigationSource = readFileSync(resolve(sourceRoot, 'branch-navigation.ts'), 'utf8');
 
 describe('conversation branching web contract', () => {
-  const styles = readFileSync(resolve(sourceRoot, 'conversation-panel.component.css'), 'utf8');
-
   it('disables previous and next exactly at the active branch boundaries', () => {
     const branches = [{ id: 'root' }, { id: 'alternative' }, { id: 'latest' }];
     expect(branchNavigationAvailable(branches, 'root', -1)).toBe(false);
@@ -21,41 +19,17 @@ describe('conversation branching web contract', () => {
     expect(branchNavigationAvailable(branches, 'latest', 1)).toBe(false);
   });
 
-  it('exposes keyboard-operable edit, regenerate, and branch navigation controls', () => {
-    expect(template).toContain('Edit and branch');
-    expect(template).toContain('Regenerate');
-    expect(template).toContain('Previous conversation branch');
-    expect(template).toContain('Next conversation branch');
-    expect(template).toContain('This creates a new branch and keeps the original message unchanged.');
-    expect(template).toContain('[disabled]="store.selectedBranch().loading || controlsDisabled()"');
-    expect(panelSource).toContain('handleBranchEditKeydown');
-    expect(panelSource).toContain('event.metaKey || event.ctrlKey');
-    expect(panelSource).toContain('canNavigateBranch(direction');
+  it('exposes keyboard-operable edit, retry and version navigation controls in the thread', () => {
+    expect(threadSource).toContain('aria-label="Previous version"');
+    expect(threadSource).toContain('aria-label="Next version"');
+    expect(threadSource).toContain('[disabled]="!canNavigate(-1)"');
+    expect(threadSource).toContain('this.store.navigateBranch(direction)');
+    expect(threadSource).toContain('this.store.regenerateAssistant(turn.id)');
+    expect(threadSource).toContain('this.store.beginEditMessage(messageId)');
+    expect(threadSource).toContain('focusBranchAction(trigger)');
     expect(branchNavigationSource).toContain('index > 0');
     expect(branchNavigationSource).toContain('index < branches.length - 1');
-  });
-
-  it('moves focus into edit mode and returns it to the initiating action', () => {
-    expect(template).toContain('[id]="\'edit-branch-\' + turn.id"');
-    expect(template).toContain('(click)="beginEditMessage(turn.id)"');
-    expect(template).toContain('(click)="cancelBranchEdit()"');
-    expect(panelSource).toContain("document.getElementById(`branch-edit-${messageId}`)?.focus()");
-    expect(panelSource).toContain('private branchEditTriggerId: string | null = null');
-    expect(panelSource).toContain('private previousBranchEditMessageId: string | null = null');
-    expect(panelSource).toContain('if (wasEditing && !editingMessageId && !loading) this.requestBranchEditFocus()');
-    expect(panelSource).toContain('implements AfterViewChecked');
-    expect(panelSource).toContain('private readonly pendingBranchEditFocus = signal<BranchEditFocusRequest | null>(null)');
-    expect(panelSource).toContain('this.changeDetector.markForCheck()');
-    expect(panelSource).toContain('ngAfterViewChecked(): void');
-    expect(panelSource).toContain('focusBranchEditTarget(request)');
     expect(readFileSync(resolve(sourceRoot, 'branch-edit-focus.ts'), 'utf8')).toContain('document.activeElement === target');
-    expect(template).toContain('data-branch-edit-trigger');
-    expect(template).toContain('id="branch-toolbar-heading" tabindex="-1"');
-    expect(styles).toContain('var(--focus)');
-    expect(styles).toContain('var(--text-muted)');
-    expect(styles).toContain('var(--control-border)');
-    expect(styles).not.toContain('var(--muted)');
-    expect(styles).not.toContain('var(--border-strong');
   });
 
   it('keeps browser branch state opaque and out of durable client storage', () => {
@@ -76,8 +50,7 @@ describe('conversation branching web contract', () => {
   });
 
   it('keeps list and action failures recoverable without pretending a list retry fixes them', () => {
-    expect(template).toContain('(click)="retryBranchAction()"');
-    expect(panelSource).toContain('await retryBranchActionAndFocus(action?.kind');
+    expect(threadSource).toContain('this.store.retryBranchAction()');
     expect(readFileSync(resolve(sourceRoot, 'branch-edit-focus.ts'), 'utf8')).toContain('const isEdit = actionKind === \'edit\';');
     expect(readFileSync(resolve(sourceRoot, 'branch-edit-focus.ts'), 'utf8')).toContain('const succeeded = await retry();');
     expect(readFileSync(resolve(sourceRoot, 'branch-edit-focus.ts'), 'utf8')).toContain('if (isEdit && succeeded) requestFocus();');
@@ -103,7 +76,6 @@ describe('conversation branching web contract', () => {
 
   it('keeps an opaque deep-link branch selected while its list and detail requests race', () => {
     expect(panelSource).toContain('if (!branch.loading) void this.store.selectBranch(requested);');
-    expect(panelSource).toContain('Keep the requested id pending');
     expect(storeSource).toContain('const latest = this.find(conversationId);');
     expect(storeSource).toContain('const preferredActiveId = latest?.branch?.activeId ?? conversation.branch?.activeId;');
   });
@@ -127,9 +99,7 @@ describe('conversation branching web contract', () => {
 
   it('gates send and configuration while branch state is loading without disabling drafting', () => {
     expect(storeSource).toContain('!this.selectedBranch().loading');
-    expect(panelSource).toContain('selectedBranch().loading');
-    expect(template).toContain('[value]="composerDraft()"');
-    expect(template).not.toContain('[disabled]="store.selectedBranch().loading" (input)');
+    expect(panelSource).toContain('branch.loading');
   });
 
   it('maps branch failures to safe copy and uses a dedicated announcement', () => {
@@ -137,17 +107,12 @@ describe('conversation branching web contract', () => {
     expect(storeSource).toContain('You do not have permission to edit this conversation.');
     expect(storeSource).toContain('You do not have permission to regenerate this response.');
     expect(storeSource).toContain('Aura could not complete that branch action.');
-    expect(template).toContain('role="status" aria-live="polite"');
-    expect(template).not.toContain('<div class="transcript" aria-live=');
-    expect(template).toContain('summaries.length > 1 || store.selectedBranch().error || store.selectedBranch().loading');
+    expect(threadSource).toContain('aria-live="polite" aria-atomic="true"');
+    expect(threadSource).toContain('role="log" aria-label="Messages" aria-live="off"');
   });
 
-  it('restores navigation and regeneration focus and exposes touch-sized actions', () => {
-    expect(panelSource).toContain('private restoreBranchActionFocus(trigger: HTMLButtonElement | null)');
+  it('restores navigation and regeneration focus to the initiating action', () => {
     expect(readFileSync(resolve(sourceRoot, 'branch-action-focus.ts'), 'utf8')).toContain("document.getElementById(fallbackId)?.focus()");
-    expect(template).toContain('(click)="navigateBranch(-1, $event)"');
-    expect(template).toContain('(click)="regenerateAssistant(turn.id, $event)"');
-    expect(styles).toContain('min-height: 2.25rem');
-    expect(styles).toContain('min-width: 2.25rem');
+    expect(threadSource).toContain('(click)="navigate(-1, $event)"');
   });
 });

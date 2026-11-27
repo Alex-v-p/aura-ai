@@ -7,7 +7,7 @@ import { AuraToastService } from '@aura/shared/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DailyActionPageComponent, TODAY_RECONNECT_GRACE_MS } from './daily-action-page.component';
 import { TodayDataService } from './data/today-data.service';
-import type { TodayAccess, TodayApproval, TodayLiveState, TodayMemorySuggestion, TodayReminder, TodaySectionState, TodayUndoable, TodayUpdate } from './data/today-models';
+import type { TodayAccess, TodayApproval, TodayLiveState, TodayMemorySuggestion, TodayReminder, TodaySectionState, TodayUpdate } from './data/today-models';
 
 // Only the store token is needed; the fake below stands in for it.
 vi.mock('@aura/aura/interaction/conversations', () => ({ ConversationStore: class ConversationStore {} }));
@@ -20,8 +20,8 @@ const at = (hours: number, days = 0): string => new Date(2026, 10, 26 + days, ho
 function section(status: TodaySectionState['status'] = 'ready'): WritableSignal<TodaySectionState> {
   return signal({ status, errorStatus: null, stale: false, retry: vi.fn() });
 }
-function undoable(): TodayUndoable & { commitNow: ReturnType<typeof vi.fn>; undo: ReturnType<typeof vi.fn> } {
-  return { undo: vi.fn(), commitNow: vi.fn(), result: Promise.resolve('done') };
+function reminderRow(key: string, dueAt: string): TodayReminder {
+  return { key, kind: 'reminder', reminderId: key, seriesId: null, title: `Reminder ${key}`, dueAt, dueNow: false, repeating: false, rule: null, href: `/reminders/${key}`, snoozedFrom: null, busy: false, error: null };
 }
 
 function fakeData() {
@@ -49,8 +49,8 @@ function fakeData() {
     inspect: vi.fn(async () => undefined), checkAgain: vi.fn(async () => undefined), dismissApproval: vi.fn(),
     approve: vi.fn(async () => undefined), decline: vi.fn(async () => undefined),
     markRead: vi.fn(async () => undefined),
-    remember: vi.fn(() => undoable()), dontRemember: vi.fn(() => undoable()),
-    complete: vi.fn(() => undoable()), snooze: vi.fn(() => undoable()),
+    remember: vi.fn(async () => undefined), dontRemember: vi.fn(async () => undefined),
+    complete: vi.fn(async () => undefined), snooze: vi.fn(async (_key: string, _until: string) => undefined),
     refreshReminder: vi.fn(async () => undefined),
   };
 }
@@ -82,7 +82,8 @@ describe('DailyActionPageComponent (Today)', () => {
     toasts = { show: vi.fn(() => ({ id: 1, dismiss: vi.fn(), dismissed: new Promise(() => undefined) })) };
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
+        // A catch-all route keeps unspied navigations (new chat, open chat) from rejecting.
+        provideRouter([{ path: '**', children: [] }]),
         { provide: TodayDataService, useValue: data },
         { provide: ConversationStore, useValue: store },
         { provide: AuraToastService, useValue: toasts },
@@ -136,27 +137,36 @@ describe('DailyActionPageComponent (Today)', () => {
     expect(data.inspect).toHaveBeenCalledWith('a1');
   });
 
-  it('saves deferred card actions at once, since the card already ran the Undo window', () => {
-    const done = undoable();
-    data.complete.mockReturnValue(done);
-    fixture.componentInstance.complete('r1');
-    expect(done.commitNow).toHaveBeenCalled();
-    const remembered = undoable();
-    data.remember.mockReturnValue(remembered);
+  it('saves card actions at once, since the card already ran the Undo window', () => {
+    data.complete.mockRejectedValueOnce(new Error('nope'));
+    expect(() => fixture.componentInstance.complete('r1')).not.toThrow();
+    expect(data.complete).toHaveBeenCalledWith('r1');
     fixture.componentInstance.remember('m1');
-    expect(remembered.commitNow).toHaveBeenCalled();
+    expect(data.remember).toHaveBeenCalledWith('m1');
+    fixture.componentInstance.dontRemember('m1');
+    expect(data.dontRemember).toHaveBeenCalledWith('m1');
   });
 
-  it('snoozes with an Undo toast that cancels the snooze', () => {
-    const snoozed = undoable();
-    data.snooze.mockReturnValue(snoozed);
-    const until = at(20);
-    fixture.componentInstance.snooze({ id: 'r1', option: 'tonight', until });
+  it('snoozes, then Undo snoozes back to the original time', async () => {
+    const original = at(16, 3650);
+    data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
+    const until = at(20, 3650);
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'tonight', until });
     expect(data.snooze).toHaveBeenCalledWith('r1', until);
-    const toast = toasts.show.mock.calls.at(-1)?.[0] as { message: string; action: () => void };
+    const toast = toasts.show.mock.calls.at(-1)?.[0] as { message: string; actionLabel?: string; action: () => void };
     expect(toast.message).toBe('Snoozed until 20:00 tonight.');
+    expect(toast.actionLabel).toBe('Undo');
     toast.action();
-    expect(snoozed.undo).toHaveBeenCalled();
+    expect(data.snooze).toHaveBeenLastCalledWith('r1', original);
+  });
+
+  it('offers no Undo when the original time has already passed, and shows a failed snooze on the row', async () => {
+    data.reminders.set({ today: [reminderRow('r1', at(9, -3650))], later: [], moreToday: 0, moreLater: 0 });
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'in-1-hour', until: at(15) });
+    expect((toasts.show.mock.calls.at(-1)?.[0] as { actionLabel?: string }).actionLabel).toBeUndefined();
+    data.snooze.mockRejectedValueOnce(new Error('nope'));
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'in-1-hour', until: at(15) });
+    expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('error');
   });
 
   it('starts a chat from the ask box and opens it', async () => {
