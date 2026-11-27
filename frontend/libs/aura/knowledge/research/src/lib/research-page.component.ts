@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuraToastService, ButtonComponent, PageComponent, PageHeaderComponent } from '@aura/shared/ui';
 import { ResearchAccessSignedOutComponent } from './research-access.component';
@@ -21,7 +21,7 @@ import { LIBRARY_TABS } from './research-view';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <aura-page>
-      <aura-page-header title="Library" description="Your files, research reports and things Aura made for you." [tabs]="tabs" tabsLabel="Library sections">
+      <aura-page-header headingId="library-research-heading" title="Library" description="Your files, research reports and things Aura made for you." [tabs]="tabs" tabsLabel="Library sections">
         <button auraButton type="button" variant="secondary" icon="plus" (click)="actions.newResearch()">New research</button>
       </aura-page-header>
       @if (store.signedOut() && !selectedId()) {
@@ -41,6 +41,7 @@ export class ResearchPageComponent implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly toast = inject(AuraToastService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly tabs = LIBRARY_TABS;
   readonly selectedId = signal<string | null>(null);
 
@@ -48,7 +49,8 @@ export class ResearchPageComponent implements OnDestroy {
     const id = params.get('id');
     this.selectedId.set(id);
     if (!this.store.listLoaded() && !this.store.loading()) void this.store.load();
-    if (!this.store.settings() && !this.store.settingsLoading()) void this.store.loadSettings();
+    // Settings have their own lifecycle in the store; concurrent calls share one request.
+    if (!this.store.settings()) void this.store.loadSettings();
     if (id) {
       if (this.store.consumeAdmissionHandoff(id)) {
         this.toast.show({ message: 'Research started.', actionLabel: 'See in Tasks', action: () => void this.router.navigate(['/tasks']) });
@@ -56,7 +58,11 @@ export class ResearchPageComponent implements OnDestroy {
       if (this.store.selectedId() !== id || !this.store.selected()) void this.store.loadDetail(id);
     } else {
       this.store.clearAdmissionHandoff();
-      if (this.store.selectedId()) this.store.clearSelection();
+      const closedId = this.store.selectedId();
+      if (closedId) {
+        this.store.clearSelection();
+        this.focusAfterClose(closedId);
+      }
     }
   });
 
@@ -73,6 +79,23 @@ export class ResearchPageComponent implements OnDestroy {
       this.store.clearRouteState();
       this.draft.reset();
     }
+  }
+
+  /**
+   * Closing the drawer rebuilds this page (/research/:id → /research), so the drawer can't return
+   * focus to its opener. Put it on the closed research's row link, else on the page heading.
+   */
+  private focusAfterClose(id: string, attempt = 0): void {
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && document.contains(active)) return;
+      const root = this.host.nativeElement;
+      const row = Array.from(root.querySelectorAll<HTMLAnchorElement>('a.t')).find((link) => link.getAttribute('href') === `/research/${id}`);
+      if (row) { row.focus(); return; }
+      if (attempt < 10) { this.focusAfterClose(id, attempt + 1); return; }
+      const heading = root.querySelector<HTMLElement>('#library-research-heading');
+      if (heading) { heading.setAttribute('tabindex', '-1'); heading.focus(); }
+    }, attempt === 0 ? 0 : 32);
   }
 
   private staysInResearch(): boolean {

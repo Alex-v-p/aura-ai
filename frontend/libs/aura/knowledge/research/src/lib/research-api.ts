@@ -110,11 +110,11 @@ export class AuraResearchApi implements ResearchApi {
     );
   }
 
-  async evidence(id: string, signal?: AbortSignal): Promise<ResearchEvidencePage> {
+  async evidence(id: string, signal?: AbortSignal, cursor?: string): Promise<ResearchEvidencePage> {
     await this.session.ensure(signal);
     return this.execute(
       'listResearchEvidence',
-      input<'listResearchEvidence'>({ research_id: id }, { limit: 50 }, {}),
+      input<'listResearchEvidence'>({ research_id: id }, { limit: 50, ...(cursor ? { cursor } : {}) }, {}),
       signal,
     );
   }

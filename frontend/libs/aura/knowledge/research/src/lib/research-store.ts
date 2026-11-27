@@ -25,6 +25,8 @@ export interface ResearchReportView {
 export type ResearchCancelTarget = Pick<ResearchSummary, 'id' | 'version'> & { readonly capabilities: Pick<ResearchCapabilities, 'canCancel'> };
 
 const PAGE_SIZE = 20;
+const ROW_POLL_MS = 10_000;
+const EVIDENCE_PAGE_LIMIT = 10;
 
 @Injectable({ providedIn: 'root' })
 export class ResearchStore {
@@ -78,6 +80,12 @@ export class ResearchStore {
   private mutationKeys = new Map<string, string>();
   private admissionHandoffTimer: ReturnType<typeof setTimeout> | null = null;
   private rowDetailVersions = new Map<string, number>();
+  /** Settings have their own lifecycle: opening or closing a report never cancels them. */
+  private settingsGeneration = 0;
+  private settingsController: AbortController | null = null;
+  private settingsRequest: Promise<void> | null = null;
+  private rowPollTimer: ReturnType<typeof setInterval> | null = null;
+  private rowPollInFlight = false;
 
   constructor() { const api = inject(RESEARCH_API, { optional: true }); this.api = api ?? inject(AuraResearchApi); }
 
@@ -101,6 +109,7 @@ export class ResearchStore {
         this.signedOut.set(false);
         this.lastAuthStatus.set(null);
         void this.loadRowDetails(response.items);
+        this.syncRowPolling();
       }
     } catch (error) {
       if (generation === this.listGeneration && this.listController === controller && !isAbort(error)) this.handleError(error, 'Research is temporarily unavailable.', 'list');
@@ -121,6 +130,7 @@ export class ResearchStore {
       const known = new Set(this.page().items.map((item) => item.id));
       this.page.set({ items: [...this.page().items, ...response.items.filter((item) => !known.has(item.id))], nextCursor: response.nextCursor });
       void this.loadRowDetails(response.items);
+      this.syncRowPolling();
     } catch (error) {
       if (generation === this.listGeneration && !isAbort(error)) this.handleError(error, 'Research is temporarily unavailable.', 'list');
     } finally {
@@ -153,43 +163,60 @@ export class ResearchStore {
   }
 
   // ----- settings ---------------------------------------------------------------------------
-  async loadSettings(): Promise<void> {
-    const generation = this.generation;
+  /** Loads the depth presets. Concurrent callers share one request. */
+  loadSettings(): Promise<void> {
+    if (this.settingsRequest) return this.settingsRequest;
+    const generation = this.settingsGeneration;
+    const controller = new AbortController();
+    this.settingsController = controller;
     this.settingsLoading.set(true);
     this.clearError('settings');
-    try {
-      const response = await this.api.getSettings(this.detailController?.signal);
-      if (generation === this.generation) this.settings.set(response);
-    } catch (error) {
-      if (generation === this.generation && !isAbort(error)) this.handleError(error, 'Research settings are unavailable.', 'settings');
-    } finally {
-      this.settingsLoading.set(false);
-    }
+    const request = (async () => {
+      try {
+        const response = await this.api.getSettings(controller.signal);
+        if (generation === this.settingsGeneration) this.settings.set(response);
+      } catch (error) {
+        if (generation === this.settingsGeneration && !isAbort(error)) this.handleError(error, 'Research settings are unavailable.', 'settings');
+      } finally {
+        if (this.settingsRequest === request) this.settingsRequest = null;
+        if (this.settingsController === controller) { this.settingsController = null; this.settingsLoading.set(false); }
+      }
+    })();
+    this.settingsRequest = request;
+    return request;
+  }
+
+  private resetSettingsState(): void {
+    this.settingsGeneration += 1;
+    this.settingsController?.abort();
+    this.settingsController = null;
+    this.settingsRequest = null;
+    this.settingsLoading.set(false);
+    this.settings.set(null);
   }
 
   async saveSettings(body: Parameters<ResearchApi['replaceSettings']>[0]): Promise<boolean> {
-    const generation = this.generation;
+    const generation = this.settingsGeneration;
     this.saving.set(true);
     this.clearError('saveSettings');
     const key = this.operationKey('settings', String(body.expectedVersion));
     try {
-      const response = await this.api.replaceSettings(body, this.detailController?.signal, key);
-      if (generation !== this.generation) return false;
+      const response = await this.api.replaceSettings(body, undefined, key);
+      if (generation !== this.settingsGeneration) return false;
       this.settings.set(response);
       this.mutationKeys.delete(`settings:${body.expectedVersion}`);
       return true;
     } catch (error) {
-      if (generation === this.generation) this.handleError(error, 'Research settings could not be saved.', 'saveSettings');
+      if (generation === this.settingsGeneration) this.handleError(error, 'Research settings could not be saved.', 'saveSettings');
       return false;
     } finally {
-      if (generation === this.generation) this.saving.set(false);
+      if (generation === this.settingsGeneration) this.saving.set(false);
     }
   }
 
   // ----- detail -----------------------------------------------------------------------------
   async loadDetail(id: string): Promise<void> {
     const controller = this.startResource(id);
-    void this.loadSettings();
     const generation = this.generation;
     try {
       const detail = await this.api.get(id, controller.signal);
@@ -200,30 +227,50 @@ export class ResearchStore {
       if (detail.contentState !== 'active') { this.evidencePage.set(null); this.stopStream(); return; }
       this.putRowDetail(detail);
       void this.loadReport(detail, generation);
-      const evidence = await this.api.evidence(id, controller.signal);
+      const evidence = await this.loadEvidence(id, controller.signal);
       if (!this.isCurrent(id, generation)) return;
       this.evidencePage.set(evidence);
       this.lastStreamVersion = detail.version;
-      this.unsubscribeStream = this.api.subscribe(detail.taskRef.taskId, this.lastEventId, (event) => {
-        if (!this.isCurrent(id, generation) || event.taskId !== detail.taskRef.taskId || event.sourceVersion <= this.lastStreamVersion) return;
-        this.lastEventId = event.eventId;
-        this.scheduleRefresh(id, generation);
-      }, (state) => {
-        if (!this.isCurrent(id, generation)) return;
-        this.streamState.set(state);
-        this.disconnected.set(state === 'disconnected');
-        if (state === 'connected') this.clearError('stale');
-        if (state === 'unauthorized') { this.resetSessionState(); this.unauthorized.set(true); this.signedOut.set(true); this.lastAuthStatus.set(401); }
-        else if (state === 'disconnected' || state === 'malformed' || state === 'gap') this.scheduleRefresh(id, generation);
-      });
+      this.subscribeTo(id, detail.taskRef.taskId, generation);
     } catch (error) {
       if (this.isCurrent(id, generation)) {
-        this.detailErrorStatus.set(statusOf(error));
-        this.handleError(error, 'Research details are unavailable.', 'detail');
+        const status = statusOf(error);
+        this.detailErrorStatus.set(status);
+        // A 403 on one research means "no access to this research", not a sign-out: keep the
+        // session, the start draft and the list.
+        if (status === 403) this.setError('detail', "You don't have access to this research.");
+        else this.handleError(error, 'Research details are unavailable.', 'detail');
       }
     } finally {
       if (this.isCurrent(id, generation)) this.loading.set(false);
     }
+  }
+
+  private subscribeTo(id: string, taskId: string, generation: number): void {
+    this.stopStream();
+    this.unsubscribeStream = this.api.subscribe(taskId, this.lastEventId, (event) => {
+      if (!this.isCurrent(id, generation) || event.taskId !== taskId || event.sourceVersion <= this.lastStreamVersion) return;
+      this.lastEventId = event.eventId;
+      this.scheduleRefresh(id, generation);
+    }, (state) => {
+      if (!this.isCurrent(id, generation)) return;
+      this.streamState.set(state);
+      this.disconnected.set(state === 'disconnected');
+      if (state === 'connected') this.clearError('stale');
+      if (state === 'unauthorized') { this.resetSessionState(); this.unauthorized.set(true); this.signedOut.set(true); this.lastAuthStatus.set(401); }
+      else if (state === 'disconnected' || state === 'malformed' || state === 'gap') this.scheduleRefresh(id, generation);
+    });
+  }
+
+  /** All evidence pages (the API pages by 50), up to a safe bound. */
+  private async loadEvidence(id: string, signal?: AbortSignal): Promise<ResearchEvidencePage> {
+    let page = await this.api.evidence(id, signal);
+    const items = [...page.items];
+    for (let count = 1; page.nextCursor && count < EVIDENCE_PAGE_LIMIT; count += 1) {
+      page = await this.api.evidence(id, signal, page.nextCursor);
+      items.push(...page.items);
+    }
+    return { items, nextCursor: page.nextCursor };
   }
 
   /** Re-reads the selected research ("Refresh" when progress may be out of date). */
@@ -324,13 +371,23 @@ export class ResearchStore {
   async delete(deleteLinkedArtifacts = false): Promise<boolean> {
     const item = this.selected();
     if (!item || !item.capabilities.canDelete) return false;
-    this.evidencePage.set(null);
-    this.report.set(null);
+    // Pause live updates while the delete is in flight so a refresh can't race it.
+    const generation = this.generation;
     this.stopStream();
-    this.detailController?.abort();
-    this.detailController = null;
-    this.generation += 1;
-    return this.mutate('delete', (key, signal) => this.api.delete(item.id, item.version, deleteLinkedArtifacts, key, signal));
+    const deleted = await this.mutate('delete', (key, signal) => this.api.delete(item.id, item.version, deleteLinkedArtifacts, key, signal));
+    if (deleted) {
+      // Content is gone: drop it and cancel any read still in flight for it.
+      this.evidencePage.set(null);
+      this.report.set(null);
+      this.newSourceIds.set(new Set());
+      this.detailController?.abort();
+      this.detailController = new AbortController();
+      this.generation += 1;
+    } else if (item.contentState === 'active' && this.isCurrent(item.id, generation)) {
+      // Nothing changed: keep the report as it was and resume live updates.
+      this.subscribeTo(item.id, item.taskRef.taskId, generation);
+    }
+    return deleted;
   }
 
   async retryCleanup(): Promise<boolean> {
@@ -383,7 +440,8 @@ export class ResearchStore {
     this.listGeneration += 1; this.listController?.abort(); this.listController = null; this.loading.set(false); this.loadingMore.set(false);
     this.page.set({ items: [], nextCursor: null }); this.listLoaded.set(false);
     this.rowDetails.set({}); this.rowDetailVersions.clear();
-    this.settings.set(null); this.errors.set({}); this.mutationKeys.clear(); this.pendingAction.set(null);
+    this.resetSettingsState(); this.errors.set({}); this.mutationKeys.clear(); this.pendingAction.set(null);
+    this.stopRowPolling();
   }
 
   resetSessionState(): void {
@@ -448,7 +506,7 @@ export class ResearchStore {
   private async refreshEvidence(id: string, generation: number): Promise<void> {
     try {
       const before = new Set((this.evidencePage()?.items ?? []).map((item) => item.sourceId));
-      const evidence = await this.api.evidence(id, this.detailController?.signal);
+      const evidence = await this.loadEvidence(id, this.detailController?.signal);
       if (!this.isCurrent(id, generation)) return;
       this.newSourceIds.set(before.size ? new Set(evidence.items.map((item) => item.sourceId).filter((sourceId) => !before.has(sourceId))) : new Set());
       this.evidencePage.set(evidence);
@@ -493,14 +551,63 @@ export class ResearchStore {
 
   private operationKey(name: string, id: string): string { const key = `${name}:${id}`; const existing = this.mutationKeys.get(key); if (existing) return existing; const bytes = new Uint8Array(16); if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(bytes); else { const seed = Date.now(); for (let index = 0; index < bytes.length; index += 1) bytes[index] = (seed + index * 17) & 255; } const value = Array.from(bytes, item => item.toString(16).padStart(2, '0')).join(''); this.mutationKeys.set(key, value); return value; }
 
+  private setError(context: ResearchErrorContext, message: string): void {
+    this.error.set(message);
+    this.errors.update((all) => ({ ...all, [context]: message }));
+  }
+
+  // ----- running rows in the list -------------------------------------------------------------
+  /** Polls running rows (only) every 10 s while any is running; live updates reach only the open research. */
+  private syncRowPolling(): void {
+    const running = this.runningRowIds().length > 0;
+    if (running && !this.rowPollTimer) this.rowPollTimer = setInterval(() => void this.pollRunningRows(), ROW_POLL_MS);
+    else if (!running) this.stopRowPolling();
+  }
+
+  private stopRowPolling(): void {
+    if (this.rowPollTimer) clearInterval(this.rowPollTimer);
+    this.rowPollTimer = null;
+  }
+
+  private runningRowIds(): string[] {
+    return this.page().items.filter((item) => item.contentState === 'active' && item.outcome === null).map((item) => item.id);
+  }
+
+  /** One poll: refresh each running row's detail and patch its summary (pill, stage). Skipped while the tab is hidden. */
+  async pollRunningRows(): Promise<void> {
+    if (this.rowPollInFlight) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const ids = this.runningRowIds();
+    if (!ids.length) { this.stopRowPolling(); return; }
+    const generation = this.listGeneration;
+    this.rowPollInFlight = true;
+    try {
+      await Promise.all(ids.map(async (id) => {
+        try {
+          const detail = await this.api.get(id);
+          if (generation !== this.listGeneration) return;
+          if (detail.contentState === 'active') this.putRowDetail(detail);
+          this.page.update((page) => ({ ...page, items: page.items.map((item) => (item.id === id && detail.version >= item.version ? toSummary(detail) : item)) }));
+        } catch {
+          // Keep the last known row; the next poll or a reload catches up.
+        }
+      }));
+    } finally {
+      this.rowPollInFlight = false;
+      if (generation === this.listGeneration) this.syncRowPolling();
+    }
+  }
+
   private handleError(error: unknown, fallback: string, context: ResearchErrorContext): void {
     const status = statusOf(error);
     if (status === 401 || status === 403) { this.resetSessionState(); this.unauthorized.set(true); this.signedOut.set(true); this.lastAuthStatus.set(status); return; }
     if (isKnownRejection(error)) this.mutationKeys.clear();
-    const message = error instanceof Error && error.message ? error.message : fallback;
-    this.error.set(message);
-    this.errors.update((all) => ({ ...all, [context]: message }));
+    this.setError(context, error instanceof Error && error.message ? error.message : fallback);
   }
+}
+function toSummary(detail: ResearchDetail): ResearchSummary {
+  const { id, taskRef, mode, stage, outcome, contentState, version, capabilities, createdAt, updatedAt, finishedAt } = detail;
+  return { id, taskRef, mode, stage, outcome, contentState, version, capabilities, createdAt, updatedAt, finishedAt };
 }
 function statusOf(error: unknown): number { return error && typeof error === 'object' && 'status' in error ? Number((error as { status?: unknown }).status) : 0; }
 function isAbort(error: unknown): boolean { return error instanceof DOMException && error.name === 'AbortError'; }

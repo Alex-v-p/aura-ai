@@ -16,7 +16,8 @@ export interface ResearchApi {
   list(query?: ResearchListQuery, signal?: AbortSignal): Promise<ResearchPage>;
   create(body: CreateResearchRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<ResearchAdmission>;
   get(id: string, signal?: AbortSignal): Promise<ResearchDetail>;
-  evidence(id: string, signal?: AbortSignal): Promise<ResearchEvidencePage>;
+  /** One page of evidence (50 per page); pass the previous page's nextCursor for the next one. */
+  evidence(id: string, signal?: AbortSignal, cursor?: string): Promise<ResearchEvidencePage>;
   cancel(id: string, expectedVersion: number, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
   extend(id: string, expectedVersion: number, cumulativeBudget: ResearchBudget, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
   delete(id: string, expectedVersion: number, deleteLinkedArtifacts: boolean, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;

@@ -62,6 +62,8 @@ async function setup(get: ResearchApi['get'], overrides: Partial<ResearchApi> = 
   TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: RESEARCH_API, useValue: api }] });
   const store = TestBed.inject(ResearchStore);
   before?.(store);
+  // The page shell loads the depth presets; loadDetail no longer does.
+  await store.loadSettings();
   await store.loadDetail(ID);
   await flush();
   const fixture = TestBed.createComponent(HostComponent);
@@ -188,5 +190,12 @@ describe('ResearchDrawerComponent', () => {
     await flush();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('aura-research-not-found')).not.toBeNull();
+  });
+
+  it('shows no access for a 403 on this research without signing out', async () => {
+    const get = vi.fn(async (): Promise<ResearchDetail> => { throw Object.assign(new Error('denied'), { status: 403 }); });
+    const { fixture } = await setup(get);
+    expect(fixture.nativeElement.querySelector('aura-research-no-access')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('aura-research-signed-out')).toBeNull();
   });
 });

@@ -387,3 +387,104 @@ describe('ResearchStore commands from the list', () => {
     expect(store.resetEpoch()).toBe(epoch + 1);
   });
 });
+
+describe('ResearchStore review fixes', () => {
+  afterEach(() => { TestBed.resetTestingModule(); vi.useRealTimers(); });
+
+  it('keeps loading settings when a report opens or closes, and never loads them from loadDetail', async () => {
+    let resolve: ((value: typeof settings) => void) | undefined;
+    const getSettings = vi.fn(() => new Promise<typeof settings>((done) => { resolve = done; }));
+    const { store } = apiHarness(vi.fn(async () => admission), { getSettings, get: vi.fn(async () => activeDetail('a')), evidence: vi.fn(async () => ({ items: [], nextCursor: null })) });
+    const pending = store.loadSettings();
+    await store.loadDetail('a');
+    store.clearSelection();
+    expect(store.loadSettings()).toBe(pending);
+    resolve?.(settings);
+    await pending;
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(store.settings()).toEqual(settings);
+    expect(store.settingsLoading()).toBe(false);
+  });
+
+  it('keeps the report and resumes live updates when a delete fails', async () => {
+    const detail = activeDetail('a', { outcome: 'completed', artifactRefs: [{ artifactId: ARTIFACT_ID }] });
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn(() => unsubscribe);
+    const remove = vi.fn(async () => { throw failure(500, 'Deleting failed'); });
+    const evidence = { items: [{ sourceId: 's1', label: 'Source', url: 'https://example.test/a', publisher: null, retrievedAt: '2026-10-30T00:00:00Z', mediaType: 'text/html' as const, extractionMethod: 'static' as const, freshnessAt: null, locators: [] }], nextCursor: null };
+    const { store } = apiHarness(vi.fn(async () => admission), {
+      get: vi.fn(async () => detail), evidence: vi.fn(async () => evidence), subscribe, delete: remove,
+      artifact: vi.fn(async () => artifact()), artifactPreview: vi.fn(async () => ({ artifactId: ARTIFACT_ID, revision: 1, mediaType: 'text/markdown; charset=utf-8', text: '- Finding [source:s1]', truncated: false }) as GeneratedArtifactPreview),
+    });
+    await store.loadDetail('a');
+    await vi.waitFor(() => expect(store.report()?.parsed).not.toBeNull());
+    await expect(store.delete(false)).resolves.toBe(false);
+    expect(store.report()?.title).toBe('Heat pumps vs gas boilers · Report');
+    expect(store.evidencePage()?.items).toHaveLength(1);
+    expect(store.selected()?.contentState).toBe('active');
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    expect(store.errorFor('action')).toBe('Deleting failed');
+  });
+
+  it('clears the report and evidence only after a delete succeeds', async () => {
+    const detail = activeDetail('a', { outcome: 'completed' });
+    const tombstone: DeletedResearchTombstone = { id: 'a', taskRef: { taskId: 'task-a' }, mode: 'auto', stage: 'terminal', outcome: 'completed', contentState: 'deletion_pending', version: 3, capabilities: { canCancel: false, canExtend: false, canDelete: false, canRetryCleanup: false, canReconcileCleanup: false }, createdAt: '2026-10-30T00:00:00Z', updatedAt: '2026-10-30T00:00:00Z', finishedAt: null, tombstoneLabel: 'Research source deleted' };
+    const { store } = apiHarness(vi.fn(async () => admission), { get: vi.fn(async () => detail), evidence: vi.fn(async () => ({ items: [], nextCursor: null })), delete: vi.fn(async () => tombstone) });
+    await store.loadDetail('a');
+    await expect(store.delete(true)).resolves.toBe(true);
+    expect(store.selected()?.contentState).toBe('deletion_pending');
+    expect(store.evidencePage()).toBeNull();
+    expect(store.report()).toBeNull();
+  });
+
+  it('treats a 403 on one research as no access, not as a sign-out', async () => {
+    const { store, api } = apiHarness(vi.fn(async () => admission), { list: vi.fn(async () => ({ items: [summary('x')], nextCursor: null })), get: vi.fn(async (id: string) => { if (id === 'a') throw failure(403, 'denied'); return activeDetail(id); }) });
+    await store.load();
+    await store.loadDetail('a');
+    expect(store.detailErrorStatus()).toBe(403);
+    expect(store.errorFor('detail')).toBe("You don't have access to this research.");
+    expect(store.signedOut()).toBe(false);
+    expect(store.page().items).toHaveLength(1);
+    expect(api.clearSession).not.toHaveBeenCalled();
+  });
+
+  it('pages through every evidence page for a running research', async () => {
+    const item = (sourceId: string) => ({ sourceId, label: sourceId, url: `https://example.test/${sourceId}`, publisher: null, retrievedAt: '2026-10-30T00:00:00Z', mediaType: 'text/html' as const, extractionMethod: 'static' as const, freshnessAt: null, locators: [] });
+    const evidence = vi.fn(async (_id: string, _signal?: AbortSignal, cursor?: string) => cursor ? { items: [item('s2')], nextCursor: null } : { items: [item('s1')], nextCursor: 'next' });
+    const { store } = apiHarness(vi.fn(async () => admission), { get: vi.fn(async () => activeDetail('a', { outcome: null, stage: 'fetching' })), evidence });
+    await store.loadDetail('a');
+    expect(store.evidencePage()?.items.map((source) => source.sourceId)).toEqual(['s1', 's2']);
+    expect(evidence.mock.calls[1]?.[2]).toBe('next');
+  });
+
+  it('polls only running rows every 10 seconds and patches their summary', async () => {
+    vi.useFakeTimers();
+    const running = summary('run', { outcome: null, stage: 'searching' });
+    const get = vi.fn(async (id: string) => id === 'run' ? activeDetail('run', { outcome: null, stage: 'fetching', version: 2 }) : activeDetail(id));
+    const { store } = apiHarness(vi.fn(async () => admission), { list: vi.fn(async () => ({ items: [running, summary('done')], nextCursor: null })), get });
+    await store.load();
+    get.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(get.mock.calls.map(([id]) => id)).toEqual(['run']);
+    expect(store.page().items[0]?.stage).toBe('fetching');
+    expect(store.rowDetails()['run']?.version).toBe(2);
+    get.mockImplementation(async (id: string) => activeDetail(id, { outcome: 'completed', version: 3 }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(store.page().items[0]?.outcome).toBe('completed');
+    get.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('stops polling running rows when leaving Research', async () => {
+    vi.useFakeTimers();
+    const get = vi.fn(async () => activeDetail('run', { outcome: null }));
+    const { store } = apiHarness(vi.fn(async () => admission), { list: vi.fn(async () => ({ items: [summary('run', { outcome: null })], nextCursor: null })), get });
+    await store.load();
+    store.clearRouteState();
+    get.mockClear();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(get).not.toHaveBeenCalled();
+  });
+});

@@ -79,7 +79,8 @@ export function budgetStep(field: BudgetField): number { return field === 'wallT
  */
 export function budgetError(field: BudgetField, value: number, maximum: number, mode: ResearchMode, admitted?: number): string | undefined {
   if (!Number.isFinite(value) || value < budgetMinimum(field)) return field === 'browserPages' ? "Can't be less than 0." : 'Needs to be at least 1.';
-  if (admitted !== undefined && value < admitted) return `Needs to be more than the ${formatDisplay(field, admitted)} already used.`;
+  // Totals can stay at what was already used (another limit can grow), so equal is allowed.
+  if (admitted !== undefined && value < admitted) return `Can't be less than the ${formatDisplay(field, admitted)} already used.`;
   if (value > maximum) return `Can't be more than ${formatDisplay(field, maximum)} for ${depthLabel(mode)}.`;
   return undefined;
 }
@@ -144,7 +145,8 @@ export function researchProgress(stage: ResearchStage, detail?: ActiveResearchDe
   if (step.id === 'reading' && detail && detail.admittedBudget.fetchedSources > 0) {
     const done = Math.min(detail.consumedBudget.fetchedSources, detail.admittedBudget.fetchedSources);
     const of = detail.admittedBudget.fetchedSources;
-    return { headline: `${step.short} · ${done} of ${of}`, label: `${step.short}, ${done} of ${of}`, percent: Math.round((done / of) * 100), stepNumber: index + 1, totalSteps: total };
+    // Reading fills its own step slot, so the bar never goes backwards between steps.
+    return { headline: `${step.short} · ${done} of ${of}`, label: `${step.short}, ${done} of ${of}`, percent: Math.round(((index + done / of) / total) * 100), stepNumber: index + 1, totalSteps: total };
   }
   return { headline: `${step.short} · step ${index + 1} of ${total}`, label: `${step.short}, step ${index + 1} of ${total}`, percent: Math.round((index / total) * 100), stepNumber: index + 1, totalSteps: total };
 }
