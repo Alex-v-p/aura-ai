@@ -2,7 +2,7 @@
 
 Branch: `feature/overnight-redesign` (cut from `origin/dev` at `fb80e48`). Nothing has been pushed. Run window: 2026-11-26 16:54 to 2026-11-27 morning (Europe/Brussels).
 
-Morning summary: <link>
+Morning summary (private page, before/after screenshots): https://claude.ai/artifact/WLiy9qWHZt1DawUNDns1dm
 
 ## 1. Push and open the PR (do this first)
 
@@ -65,7 +65,7 @@ gh pr view --json baseRefName
 - Aura Web: http://aura.localhost:4200
 - Observatory: http://observatory.localhost:4300
 - Authentik (sign-in): http://authentik.localhost:9000
-- Stack runs commit: <filled at 07:30>
+- Stack runs commit: `6608f4e` on `feature/overnight-redesign` (database: the stack's own Postgres in compose project `aura`, migrated to `0035_conversation_pinned_at`; demo data seeded; Core telemetry export switched on in the stack's gitignored `.env` for the demo).
 - Test logins (details in `CLAUDE.md`, section "Local test logins"; never copy the values anywhere):
   - `aura-owner` (admin; the only account Aura Web lets in). Password file: `C:\Users\alexa\Pictures\Personal_Projects\aura-ai\.claude\worktrees\stack\.secrets\authentik-owner-password`
   - `aura-test-user` (non-admin; shows the "not the owner" pages). Password file: `C:\Users\alexa\Pictures\Personal_Projects\aura-ai\.claude\worktrees\stack\.secrets\test-user-password`
@@ -85,11 +85,11 @@ gh pr view --json baseRefName
 | 1 docs | Getting started (PowerShell and Git Bash), READMEs, checks map, CONTRIBUTING, SECURITY, `.editorconfig`. |
 | 1 UI | UI1 foundation (tokens, icons, shell, navigation, page framing, state patterns, settings, stories). UI2 Today and Chats. UI3 Library. UI4 Automations. UI5 Assistants. UI6 Inbox and Connections. UI7 Observatory web (Health, Problems, Quality, More). Cleanup of shared e2e specs and stories. |
 | 2 | Browser sweep of the new screens, signed in, desktop and phone width, light and dark, keyboard (headless Playwright). Fixes merged for Library, Today and Chats, Automations, Assistants, Inbox, Observatory Health (ClickHouse alias bug) and Quality (history 503), Today Snooze and Today Ask. |
-| 3 | Global search and Ctrl+K command bar: in progress, may not be merged. No other Phase 3 items were started. |
+| 3 | Global search and Ctrl+K command bar: merged (reviewed twice; 88 shell tests; e2e 9/9 against mocked APIs). No other Phase 3 items were started (07:45 cutoff). |
 
 Merged slices (all): P0, P0.1 design, P0.2 review, S8, S-GOV, S-FE, B4, S0, S-BUGS, core-ratchet, B3, B2 deploy hardening, docs and onboarding, S03 Core logging and its follow-up, Ollama think fix, OIDC error callbacks, default-agent policy fix, UI1 to UI7, e2e and stories cleanup, Phase 2 fix branches (Library, Today and Chats, Automations, Assistants, Inbox, today-snooze, Observatory health fix, Observatory quality fix, today-ask-fix). Merge commits: `git log --oneline --merges origin/dev..HEAD`.
 
-Left on branches, not merged: <none expected; fill in after checking `git branch --no-merged feature/overnight-redesign`>.
+Left on branches, not merged: none. Every `slice/*` branch is merged; the only unmerged local branches are agents' empty `worktree-agent-*` scratch branches, removed with their worktrees at cleanup.
 
 Late merges crossed some size ceilings. A fix (`slice/ratchet-after-ui`) was assigned; if `check.py` still fails on `module-size`, that is why. Lesson: run `check.py` after every integration merge, not only per slice.
 
@@ -130,7 +130,7 @@ Not built (no backend endpoint): Edit briefing (BRF-08), workflow versions (WF-2
 
 ## 6. Budget and stale branches
 
-- Weekly usage: started at 98% (old week), reset at 17:20 to 1%, then 66% at the 05:38 reading (5-hour window 72%). Latest reading: <fill in at 07:30>. The 80/90/95% limits were never reached.
+- Weekly usage: started at 98% (old week), reset at 17:20 to 1%, then 66% at the 05:38 reading (5-hour window 72%). Latest reading: 66% weekly at 07:08 (65 points of the fresh week). The 80/90/95% limits were never reached.
 - Remote branches other than `main` and `dev`. All are merged into `origin/dev` (`git branch -r --merged origin/dev`) and look stale; safe to delete when you want:
   `feat/aura-0064-0067-recurring-reminders`, `feat/aura-0068-0070-document-library`, `feat/aura-0071-conversation-branching`, `feat/aura-0084-0098-observatory-expansion`, `feat/aura-daily-action-workflows`, `feat/aura-web-ui-foundation`, `feat/bounded-workflows-monitoring`, `feat/conversation-productivity`, `feat/sidebar-management-redesign`, `feat/versioned-agents-conversation-ux`, `fix/2026-10-09-repository-quality-remediation`, `fix/aura-0072-compose-network-routing`, `repo-setup`.
 
@@ -164,3 +164,11 @@ Not built (no backend endpoint): Edit briefing (BRF-08), workflow versions (WF-2
 - Linux and macOS launcher paths.
 - The browser checks were done with headless Playwright, not the in-app browser pane (it timed out).
 - Phase 3 command bar, unless it is merged and checked.
+
+## Late additions (orchestrator, 07:30)
+- Integration checks at `6608f4e`: 9 of 10 architecture checks pass; only protected-paths fails until the `protected-change-approved` label is applied.
+- Final public-repo checks on `origin/dev..HEAD` (313 commits): banned-term and Dutch/Belgian scans clean. gitleaks reports 1 finding, a false positive: an `Idempotency-Key` test header value in `services/aura-core/tests/test_briefing_api.py:167`.
+- Follow-ups found in the final rebuild: the demo seed's history step fails on rerun (foreign key from `briefing_run_lineage` to `briefing_occurrences`); Observatory Health shows "needs a look" because `aura.evaluation.runner` logged 4 errors in the last hour (not investigated); Observatory migration 0015 drops a constraint without a guard, so the "migrations are rerunnable" test fails locally.
+- Process lesson: run `tooling/architecture/check.py` after every merge into the integration branch, not only per slice. Late merges pushed several files over their size ceilings together (fixed before hand-off).
+- Command bar follow-up (ADR_REQUIRED): its search service and dialog live in `apps/aura-web/src/app/shell`; moving them into a library needs an ADR and would allow a Storybook story.
+- e2e config: `apps/aura-web-e2e/playwright.config.ts` `testMatch` lists only some specs, so `today.spec.ts` and `chats-redesign.spec.ts` don't run in CI yet.

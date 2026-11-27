@@ -1,5 +1,8 @@
 ## Summary
 
+Morning summary with before/after screenshots: https://claude.ai/artifact/WLiy9qWHZt1DawUNDns1dm (private; share it from its Share menu if reviewers need it).
+
+
 Overnight redesign of Aura Web and the Observatory, plus the governance, deploy-hardening, docs and bug-fix work the repo review called for. About 360 commits on one integration branch, built as reviewed slices and merged one by one.
 
 ## What changed, by area
@@ -12,7 +15,7 @@ Overnight redesign of Aura Web and the Observatory, plus the governance, deploy-
 - **Aura Web UI:** new shell and navigation (Today, Chats, Library, Automations, Assistants, Inbox, Settings), shared design tokens and state patterns, every area rebuilt from the design in `docs/redesign/`. Observatory web rebuilt as Health, Problems, Quality, More.
 - **Docs:** getting started, READMEs, checks map, CONTRIBUTING, SECURITY, review and redesign records.
 - **Removed:** old sidebar collapse and tablet rail, Observatory stage highlights row, per-step incident confirm, the Observatory link in Aura Web (ADR-0017), work-item validators.
-- **Phase 3 command bar (Ctrl+K):** see `docs/review/HANDOFF.md` for whether it landed.
+- **Phase 3 command bar (Ctrl+K):** global search across chats, files, Made by Aura and memories, plus Go to and quick actions (merged).
 
 ## How to review
 
