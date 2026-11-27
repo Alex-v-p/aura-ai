@@ -9,6 +9,7 @@ import copy
 import hashlib
 import inspect
 import json
+import logging
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import timedelta
 from time import perf_counter
@@ -118,11 +119,14 @@ from aura_core.domains.knowledge.research.public import (
     ResearchCitationLifecycleQueryPort,
     ResearchContentState,
 )
+from aura_core.platform.logging import best_effort, log_swallowed
 from aura_core.platform.outbox import OutboxCommand, SqlOutboxRepository
 from aura_core.platform.telemetry import new_span_id
 from aura_core.runtime.models.capacity import DEFAULT_CONTEXT_TOKENS
 from aura_core.runtime.models.ports import ModelDescriptor, ModelSelectionPort
 from aura_core.runtime.prompting.public import PromptCompilation, PromptMetricsPort
+
+LOGGER = logging.getLogger(__name__)
 
 
 class SqlConversationStore:
@@ -590,9 +594,10 @@ class SqlConversationStore:
                         )
                         await self.runs.save(session, persisted)
             return items, policy.context_budget_fraction
-        except Exception:
+        except Exception as exc:
             if purpose is MemoryRecallPurpose.TOOL_SEARCH:
                 raise
+            log_swallowed(LOGGER, "conversations.memory_recall", exc)
             if purpose is MemoryRecallPurpose.AUTOMATIC_CONTEXT:
                 run.memory_recall_metadata = serialize_memory_recall_metadata(
                     (),
@@ -603,14 +608,12 @@ class SqlConversationStore:
                     fallback_used=False,
                     degradation_reason="recall_failed",
                 )
-                try:
+                with best_effort(LOGGER, "conversations.memory_recall.degraded_metadata"):
                     async with self.sessions() as session, session.begin():
                         persisted = await self.runs.get(session, run.id, lock=True)
                         if persisted is not None:
                             persisted.memory_recall_metadata = run.memory_recall_metadata
                             await self.runs.save(session, persisted)
-                except Exception:
-                    pass
             return [], 0.2
 
     async def recall_for_tool(
@@ -796,7 +799,8 @@ class SqlConversationStore:
                 state = await query.citation_lifecycle(
                     owner[0], owner[1], research_id
                 )
-            except Exception:
+            except Exception as exc:  # Fail closed: unknown lifecycle reads as deleted.
+                log_swallowed(LOGGER, "conversations.research_citation.lifecycle", exc)
                 return True
             return state is not ResearchContentState.ACTIVE
 
@@ -2416,7 +2420,8 @@ class SqlConversationStore:
 
         if self.prompt_metrics is None:
             return
-        try:
+        # Telemetry must never alter the list result or leak persistence details.
+        with best_effort(LOGGER, "conversations.list.telemetry"):
             self.prompt_metrics.record_span(
                 "aura.interaction.conversation_persistence",
                 "conversation.list",
@@ -2450,10 +2455,6 @@ class SqlConversationStore:
                     result_count=str(result_count),
                     outcome=outcome,
                 )
-        except Exception:
-            # Telemetry must never alter the list result or surface sensitive
-            # persistence/provider details to an API caller.
-            return
 
     def _record_persona_configuration(
         self,
@@ -2467,7 +2468,7 @@ class SqlConversationStore:
     ) -> None:
         if self.prompt_metrics is None:
             return
-        try:
+        with best_effort(LOGGER, "conversations.persona_configuration.telemetry"):
             bounded_error_class = {
                 "version_conflict": "conflict",
                 "active_run": "conflict",
@@ -2480,10 +2481,9 @@ class SqlConversationStore:
                 "configuration_reason": reason.value,
             }
             if self.persona_query is not None:
-                try:
+                profile = revision = None
+                with best_effort(LOGGER, "conversations.persona_configuration.revision_lookup"):
                     profile, revision = self.persona_query.find_revision(persona_revision_id)
-                except Exception:
-                    profile = revision = None
                 if profile is not None and revision is not None:
                     attributes.update(
                         {
@@ -2513,8 +2513,6 @@ class SqlConversationStore:
                     conversation_id=str(conversation_id),
                     outcome=outcome,
                 )
-        except Exception:
-            return
 
     def _record_persona_configuration_rejection(
         self,
@@ -2532,7 +2530,8 @@ class SqlConversationStore:
         if persona_revision_id is None:
             try:
                 persona_revision_id = self._agent_default_persona_id(agent_revision_id)
-            except Exception:
+            except Exception as exc:
+                log_swallowed(LOGGER, "conversations.persona_configuration.default_persona", exc)
                 return
         self._record_persona_configuration(
             conversation_id,

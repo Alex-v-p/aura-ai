@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -15,6 +16,7 @@ from aura_core.domains.interaction.agents.public import AgentCatalog
 from aura_core.domains.interaction.conversations.public import ConversationStore
 from aura_core.platform.auth import Settings
 from aura_core.platform.database.engine import make_engine, session_factory
+from aura_core.platform.logging import best_effort
 from aura_core.platform.outbox import InMemoryOutbox
 from aura_core.platform.outbox.nats import (
     EvaluationJetStreamConsumer,
@@ -45,6 +47,8 @@ from aura_core.runtime.replay.registry import (
 from aura_core.runtime.replay.state import SqlEvaluationRunnerLedger
 from aura_core.runtime.streaming.publisher import EventPublisher
 from aura_core.runtime.tools.public import ToolRegistry
+
+LOGGER = logging.getLogger(__name__)
 
 _NATS_ERROR_CLASSES = frozenset(
     {
@@ -108,7 +112,8 @@ def _record_nats_diagnostic(
 
     if error_class not in _NATS_ERROR_CLASSES:
         error_class = "unknown"
-    try:
+    # A telemetry sink outage must not change NATS reconnect behavior.
+    with best_effort(LOGGER, "evaluation.nats_diagnostic"):
         metrics.increment(
             "aura.evaluation.runner",
             metric,
@@ -116,9 +121,6 @@ def _record_nats_diagnostic(
             outcome=outcome,
             error_class=error_class,
         )
-    except Exception:
-        # A telemetry sink outage must not change NATS reconnect behavior.
-        return
 
 
 def _evaluation_nats_callbacks(

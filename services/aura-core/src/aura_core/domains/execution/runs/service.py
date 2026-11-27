@@ -9,6 +9,7 @@
 import asyncio
 import base64
 import json
+import logging
 import re
 import secrets
 from collections import OrderedDict
@@ -70,6 +71,7 @@ from aura_core.domains.interaction.conversations.public import (
 )
 from aura_core.domains.interaction.research_delivery.public import ResearchCompletionDeliveryInput
 from aura_core.domains.knowledge.documents.ports import DocumentSearchPort
+from aura_core.platform.logging import best_effort, log_swallowed
 from aura_core.runtime.models.ports import (
     ModelStreamCompleted,
     ModelTextDelta,
@@ -97,6 +99,7 @@ from aura_core.runtime.tools import (
 )
 from aura_core.runtime.tools.public import RESEARCH_TOOL_ID, ResearchContext
 
+LOGGER = logging.getLogger(__name__)
 _RUN_EVIDENCE_ATTACHMENT_MAX_BYTES = 1_048_576
 
 
@@ -311,10 +314,11 @@ class RunCoordinator:
                     reason=reason,
                 )
             ))
-        except Exception:
+        except Exception as exc:
             # Evidence is an optional side channel.  A malformed serializer or
             # exporter must never alter the run's durable result.
-            try:
+            log_swallowed(LOGGER, "execution.run_evidence.record", exc, message="run evidence dropped")
+            with best_effort(LOGGER, "execution.run_evidence.metrics"):
                 self.metrics.increment(
                     "aura.platform.run_evidence_export",
                     "run_evidence_export_dropped_count",
@@ -322,8 +326,6 @@ class RunCoordinator:
                     outcome="failed",
                     error_class="serialization_rejected",
                 )
-            except Exception:
-                pass
             return False
 
     def _evidence_enabled(self) -> bool:
@@ -532,7 +534,7 @@ class RunCoordinator:
                 self._workflow_agent_lineages.pop(run_id, None)
                 try:
                     result = completed.result()
-                except Exception:
+                except Exception:  # the shielded awaiter observes and handles the failure
                     return
                 self._workflow_agent_results[run_id] = result
                 self._workflow_agent_results.move_to_end(run_id)
@@ -751,7 +753,8 @@ class RunCoordinator:
             )
             outcome = "error"
         finally:
-            try:
+            # Telemetry is non-blocking and cannot change the workflow result.
+            with best_effort(LOGGER, "execution.workflow_agent.telemetry"):
                 telemetry_error_class = _workflow_agent_telemetry_error_class(
                     outcome, result.error_code
                 )
@@ -783,13 +786,10 @@ class RunCoordinator:
                     run_id=str(run.id),
                     **self._workflow_metadata(run),
                 )
-            except Exception:
-                # Telemetry is non-blocking and cannot change the workflow
-                # result or cause a second provider invocation.
-                pass
         try:
             await recovery.settle_workflow_agent_run(request, result)
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "execution.workflow_agent.settle", exc, message="settlement failed; outcome unknown")
             result = WorkflowAgentRunResult(
                 lineage=request.lineage,
                 outcome=WorkflowAgentRunOutcome.UNKNOWN,
@@ -975,7 +975,7 @@ class RunCoordinator:
                 outcome, error_class = "error", "execution"
                 raise
             finally:
-                try:
+                with best_effort(LOGGER, "execution.briefing_run.telemetry"):
                     self.metrics.record_span(
                         "aura.execution.run_coordinator",
                         "run.execute",
@@ -988,8 +988,6 @@ class RunCoordinator:
                         error_class=error_class,
                         run_id=str(run_id),
                     )
-                except Exception:
-                    pass
                 if self._briefing_cancellations.get(run_id) is cancellation:
                     self._briefing_cancellations.pop(run_id, None)
 
@@ -1688,10 +1686,10 @@ class RunCoordinator:
                     (item for item in conversation.messages if item.id == run.assistant_message_id),
                     None,
                 )
-            except Exception:
+            except Exception as exc:
                 # The terminal row and error event were already persisted;
                 # retain the local snapshot only if a reload is unavailable.
-                pass
+                log_swallowed(LOGGER, "execution.run.terminal_reload", exc)
             if error_class in {"provider", "timeout"}:
                 self.metrics.increment(
                     "aura.runtime.model_inference",
@@ -1740,9 +1738,10 @@ class RunCoordinator:
                 try:
                     _, authoritative_run = await self.store.find_run_any(run.id)
                     authoritative_status = authoritative_run.status
-                except Exception:
+                except Exception as exc:
                     # Failing closed avoids retaining unbounded stale state
                     # when the authoritative status cannot be read.
+                    log_swallowed(LOGGER, "execution.run.status_reload", exc)
                     authoritative_status = run.status
             if authoritative_status is not RunStatus.WAITING_FOR_CONFIRMATION:
                 self._clear_thinking_stream(run.id)
@@ -2518,10 +2517,10 @@ class RunCoordinator:
                         getattr(getattr(detail, "proposal", None), "normalized_arguments", None),
                         Mapping,
                     )
-                except Exception:
+                except Exception as exc:
                     # Failure settlement must remain terminal even if the
                     # optional approval read is temporarily unavailable.
-                    pass
+                    log_swallowed(LOGGER, "execution.run.approval_read", exc)
         await self._update_approval_execution(run.approval_id, "failed")
         self.metrics.increment(
             "aura.governance.approval_workflow",
@@ -2643,7 +2642,8 @@ class RunCoordinator:
             return True
         try:
             models = await listed()
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "execution.provider.list_models", exc, message="model listing failed; tools disabled")
             return False
         descriptor = next((item for item in models if getattr(item, "id", None) == model_id), None)
         if descriptor is None:
@@ -3618,7 +3618,7 @@ class RunCoordinator:
             if close is not None:
                 try:
                     await close()
-                except Exception:
+                except Exception:  # closing an abandoned provider stream is cleanup only
                     pass
 
     async def _synthesize_tool_failure(
@@ -3991,10 +3991,10 @@ class RunCoordinator:
             # released the claim, but the owner-scoped store still owns this
             # run and can atomically remove untrusted protocol markers.
             await setter(run.id, (), content=sanitized_content)
-        except Exception:
+        except Exception as exc:
             # Sanitization is fail-closed for citations; a persistence outage
             # must not turn a terminal run into a retry loop.
-            return
+            log_swallowed(LOGGER, "execution.run.citation_sanitize", exc)
 
     async def _claim_tool_call(self, run: Run, attempt_id: UUID) -> int:
         increment = getattr(self.store, "increment_tool_calls", None)

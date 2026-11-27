@@ -58,14 +58,11 @@ from aura_core.domains.automation.reminders.public import (
 )
 from aura_core.domains.governance.audit.public import SqlAuditRepository
 from aura_core.domains.governance.identity.public import SqlIdentityRepository
+from aura_core.platform.clock import utc_now
 from aura_core.platform.outbox import SqlOutboxRepository, make_aggregate_command
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
 
 SCHEDULER_COMPONENT = "aura.automation.reminder_scheduler"
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _owner(issuer: str, subject: str) -> tuple[str, str]:
@@ -115,7 +112,7 @@ def _notification(row: NotificationRow | dict[str, object]) -> Notification:
 
     def stamp(name: str) -> datetime:
         item = value(name)
-        return item.astimezone(UTC) if isinstance(item, datetime) else _now()
+        return item.astimezone(UTC) if isinstance(item, datetime) else utc_now()
 
     acknowledged = value("acknowledged_at")
     source_kind = str(value("source_kind"))
@@ -209,7 +206,7 @@ def _replay(row: NotificationEventRow | dict[str, object]) -> NotificationReplay
         source,
         NotificationStatus(str(value("status"))),
         int(str(value("version"))),
-        occurred.astimezone(UTC) if isinstance(occurred, datetime) else _now(),
+        occurred.astimezone(UTC) if isinstance(occurred, datetime) else utc_now(),
     )
 
 
@@ -327,7 +324,7 @@ class MemoryNotificationRepository:
         metrics: MetadataMetrics | None = None,
     ) -> None:
         self.reminder_repository = reminder_repository
-        self._clock = clock or _now
+        self._clock = clock or utc_now
         self.metrics = metrics
         self._items: dict[UUID, Notification] = {}
         self._events: list[NotificationReplayEvent] = []
@@ -733,7 +730,7 @@ class SqlNotificationRepository:
     ) -> None:
         self.sessions = sessions
         self.metrics = metrics
-        self._clock = clock or _now
+        self._clock = clock or utc_now
         self._outbox = SqlOutboxRepository()
         self._audit = SqlAuditRepository()
         self._identities = SqlIdentityRepository()

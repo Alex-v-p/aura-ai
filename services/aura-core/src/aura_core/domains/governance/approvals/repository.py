@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -65,7 +66,6 @@ from aura_core.domains.governance.approvals.repository_support import (
     owner,
     record_expiry_metrics,
     span,
-    utc_now,
     validate_workflow_timing,
     wait_metric,
     workflow_fingerprint,
@@ -75,12 +75,15 @@ from aura_core.domains.governance.approvals.repository_support import (
 )
 from aura_core.domains.governance.audit.public import SqlAuditRepository
 from aura_core.domains.governance.identity.public import SqlIdentityRepository
+from aura_core.platform.clock import utc_now
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.outbox import (
     SqlOutboxRepository,
     make_approval_resume_command,
 )
 from aura_core.platform.telemetry import MetadataMetrics
 
+LOGGER = logging.getLogger(__name__)
 
 class MemoryApprovalRepository(ApprovalRepositoryBase):
     def __init__(self, proposal_repository: ReminderProposalPort, *, clock: Callable[[], datetime] | None = None, metrics: MetadataMetrics | None = None, execution_port: object | None = None) -> None:
@@ -435,7 +438,9 @@ class SqlApprovalRepository(ApprovalRepositoryBase):
                 return await session.scalar(
                     select(ApprovalRow.tool_id).where(ApprovalRow.id == approval_id)
                 )
-        except Exception:
+        except Exception as exc:
+            # The tool id only enriches failure telemetry; the original error still propagates.
+            log_swallowed(LOGGER, "governance.approvals.tool_id_lookup", exc)
             return None
 
     async def _failure_telemetry(self, started: float, approval_id: UUID, error: Exception) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -27,7 +28,11 @@ from aura_core.domains.execution.tasks.contracts import (
 )
 from aura_core.domains.execution.tasks.ports import TaskSourcePort
 from aura_core.domains.execution.tasks.repository import TaskProjectionRepository
+from aura_core.platform.clock import utc_now
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.telemetry import new_span_id
+
+LOGGER = logging.getLogger(__name__)
 
 _OUTCOMES = frozenset(
     {"success", "rejected", "partial", "canceled", "timeout", "failed", "unknown"}
@@ -100,7 +105,7 @@ class TaskProjectionService:
             source.kind: source for source in sources
         }
         self.metrics = metrics
-        self.clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
+        self.clock: Callable[[], datetime] = clock or utc_now
         self.monotonic_clock = monotonic_clock or monotonic
         self._capability = capability if capability is not None else object()
         # Trace lineage is admitted by composition.  A provider is evaluated
@@ -182,8 +187,11 @@ class TaskProjectionService:
                     outcome=outcome,
                     error_class=error_class,
                 )
-        except Exception:
-            return
+        except Exception as exc:
+            # Telemetry is advisory: a failing recorder never changes projection truth.
+            log_swallowed(
+                LOGGER, "execution.task_projection.telemetry", exc, message="telemetry dropped"
+            )
 
     def _span_context(self) -> tuple[str, str, str | None]:
         """Return unique telemetry lineage for one bounded operation.
@@ -380,7 +388,8 @@ class TaskProjectionService:
                 source_kind=invalidation.source_kind,
             )
             return unknown
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "execution.task_projection.snapshot_fetch", exc)
             unknown = await self._mark_reconciliation(
                 invalidation.source_kind, invalidation.source_id
             )
