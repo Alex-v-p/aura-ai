@@ -24,6 +24,11 @@
 .row-link::after { content: ''; inset: 0; position: absolute; }
 .row-link:focus-visible { outline: none; }
 .row-link:focus-visible::after { border-radius: var(--r-sm); outline: 2px solid var(--focus); outline-offset: -2px; }
+/* The whole row shows the ring (shared --focus token), so it stays visible at phone width. */
+@supports selector(:has(*)) {
+  .row-link:focus-visible::after { outline: none; }
+  .task-row:has(.row-link:focus-visible) { background: var(--surface-subtle); outline: 2px solid var(--focus); outline-offset: -2px; z-index: 1; }
+}
 .row-title { display: block; font: var(--text-label); font-size: .9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-line { -webkit-box-orient: vertical; color: var(--text-muted); display: -webkit-box; font: var(--text-meta); -webkit-line-clamp: 2; margin: 0; overflow: hidden; overflow-wrap: anywhere; }
 .row-line.bad { color: var(--danger-text); }
