@@ -9,14 +9,8 @@ from uuid import uuid4
 
 import pytest
 from aura_core.entrypoints.worker import documents, research_delivery
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 
 SECRET = "private-document-text"
-
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limiter() -> None:
-    DEFAULT_RATE_LIMITER.reset()
 
 
 class _FailingThenCancelledConsumer:

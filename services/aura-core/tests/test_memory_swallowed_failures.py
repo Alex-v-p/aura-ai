@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from time import monotonic
 from typing import cast
@@ -26,19 +25,11 @@ from aura_core.domains.knowledge.memory.recall import (
     MemoryRecallService,
     MemoryRecallTelemetryEvent,
 )
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 
 ISSUER = "https://swallowed-tests.example"
 SUBJECT = f"owner-{uuid4()}"
 AGENT = UUID("11111111-1111-4111-8111-111111111111")
 SECRET = "private memory text sk-secret-token alice@example.com"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 def _records(caplog: pytest.LogCaptureFixture, operation: str) -> list[logging.LogRecord]:
