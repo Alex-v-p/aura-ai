@@ -27,6 +27,7 @@ from aura_core.domains.automation.briefings.scheduler import (
 )
 from aura_core.platform.auth import Settings
 from aura_core.platform.database.engine import make_engine, session_factory
+from aura_core.platform.logging import configure_logging
 from aura_core.platform.outbox import SqlOutboxRepository
 from aura_core.platform.telemetry import (
     MetadataMetrics,
@@ -269,6 +270,7 @@ def make_scheduler_telemetry(
 
 
 def main() -> None:
+    configure_logging()
     asyncio.run(run_scheduler())
 
 

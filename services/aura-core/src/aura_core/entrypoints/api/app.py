@@ -32,6 +32,7 @@ from aura_core.entrypoints.api.routes import (
 )
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Settings
+from aura_core.platform.logging import configure_logging
 from aura_core.platform.telemetry import new_span_id
 
 
@@ -343,6 +344,7 @@ def _record_memory_boundary(
     )
 
 
+configure_logging()
 app = create_app()
 
 
