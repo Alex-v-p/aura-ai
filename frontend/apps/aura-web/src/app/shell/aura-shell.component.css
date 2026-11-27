@@ -9,6 +9,8 @@
 .brand-mark { align-items: center; background: var(--accent); border-radius: 8px; color: var(--on-accent); display: inline-flex; flex: 0 0 28px; font-size: 15px; height: 28px; justify-content: center; width: 28px; }
 .brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .new-chat { margin: 0 2px 8px; }
+.search-button { margin-bottom: 8px; }
+.search-button .kbd { background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--text-muted); font: inherit; font-size: .75rem; font-weight: 500; margin-left: auto; padding: 1px 6px; white-space: nowrap; }
 
 .nav-list, .recent { list-style: none; margin: 0; padding: 0; }
 .nav-list { display: flex; flex-direction: column; gap: 2px; }

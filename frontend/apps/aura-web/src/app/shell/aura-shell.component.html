@@ -8,6 +8,7 @@
       <button #menuButton auraIconButton icon="menu" aria-label="Open menu" aria-controls="primary-navigation" [attr.aria-expanded]="drawerOpen" (click)="openDrawer()"></button>
       <a class="brand brand-compact" routerLink="/today" aria-label="Aura, go to Today"><span class="brand-mark" aria-hidden="true">✦</span><span aria-hidden="true">Aura</span></a>
       <span class="spacer" aria-hidden="true"></span>
+      @if (isSignedIn) { <button auraIconButton icon="search" class="search-icon-button" aria-label="Search" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" (click)="openCommandBar($event)"></button> }
       <a auraIconButton icon="inbox" routerLink="/approvals" [attr.aria-label]="inboxLabel()" [badge]="inboxCount() ? inboxBadge() : null"></a>
       @if (isSignedIn) { <button auraIconButton icon="plus" aria-label="New chat" (click)="startNewChat()"></button> }
     </header>
@@ -25,7 +26,11 @@
           @if (drawerOpen) { <button auraIconButton icon="x" aria-label="Close menu" (click)="closeDrawer()"></button> }
         </div>
 
-        @if (isSignedIn) { <button auraButton variant="primary" icon="plus" class="new-chat" (click)="startNewChat()">New chat</button> }
+        @if (isSignedIn) { <button auraButton variant="primary" icon="plus" class="new-chat" (click)="startNewChat()">New chat</button>
+          <button type="button" class="nav-link search-button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" (click)="openCommandBar($event)">
+            <aura-icon name="search" [size]="18" /><span class="nav-text">Search</span><kbd class="kbd" aria-hidden="true">{{ shortcutHint }}</kbd>
+          </button>
+        }
 
         <ul class="nav-list" role="list">
           @for (destination of primaryDestinations; track destination.id) {
@@ -78,6 +83,8 @@
 }
 
 <aura-toast-outlet />
+
+@if (!accessDenied && isSignedIn) { <aura-command-bar [open]="commandBarOpen()" (closed)="closeCommandBar()" (newChat)="startNewChat()" /> }
 
 <ng-template #accountMenu>
   <aura-menu class="account-menu" aria-label="Account">

@@ -13,6 +13,14 @@ import {
   RECENT_CHAT_LIMIT, SETTINGS_DESTINATION, SHELL_DESTINATIONS, destinationForUrl, hubTabForUrl, initialOf, readRememberedTabs, writeRememberedTabs,
   type ShellDestination,
 } from './shell-navigation';
+import { CommandBarComponent } from './command-bar/command-bar.component';
+
+/** Apple keyboards use Command (⌘) for the search shortcut; everything else uses Ctrl. */
+function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent || '';
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
 
 export interface ShellConversationSummary { readonly id: string; readonly title: string; readonly active: boolean; readonly status?: string; readonly archived?: boolean; }
 
@@ -33,7 +41,7 @@ const MOBILE_QUERY = '(max-width: 760px)';
   standalone: true,
   imports: [
     A11yModule, CdkMenuGroup, CdkMenuItemRadio, RouterLink, ButtonComponent, IconButtonComponent, IconComponent,
-    MenuComponent, MenuItemComponent, MenuLabelComponent, MenuSeparatorComponent, MenuTriggerDirective, NotOwnerPageComponent, SkeletonComponent, ToastOutletComponent,
+    MenuComponent, MenuItemComponent, MenuLabelComponent, MenuSeparatorComponent, MenuTriggerDirective, NotOwnerPageComponent, SkeletonComponent, ToastOutletComponent, CommandBarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './aura-shell.component.html',
@@ -74,6 +82,11 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
     { value: 'dark', label: 'Dark', icon: 'moon' },
   ];
 
+  /** The search and command bar (Ctrl+K / ⌘K, the sidebar Search button or the phone top bar's search button). */
+  readonly commandBarOpen = signal(false);
+  readonly shortcutHint = isApplePlatform() ? '⌘K' : 'Ctrl K';
+
+  private commandBarOpener: HTMLElement | null = null;
   private focusTargetOnClose: DrawerFocusTarget | null = null;
   private focusTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly mediaQuery = typeof window === 'undefined' || !window.matchMedia ? null : window.matchMedia(MOBILE_QUERY);
@@ -175,6 +188,45 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
   }
 
   setTheme(preference: ThemePreference): void { this.theme.setPreference(preference); }
+
+  /**
+   * Opens the command bar and remembers what had focus, so closing it returns there. From inside the
+   * phone drawer the drawer closes first (without moving focus) and focus comes back to the menu button.
+   */
+  openCommandBar(event?: Event): void {
+    if (this.commandBarOpen()) return;
+    const source = (event?.currentTarget as HTMLElement | null) ?? (document.activeElement as HTMLElement | null);
+    if (this.drawerOpen) {
+      this.focusTargetOnClose = null;
+      this.mobileOpenChange.emit(false);
+      this.commandBarOpener = this.menuButton?.nativeElement ?? source;
+    } else {
+      this.commandBarOpener = source && source !== document.body ? source : null;
+    }
+    this.commandBarOpen.set(true);
+  }
+
+  closeCommandBar(): void {
+    if (!this.commandBarOpen()) return;
+    this.commandBarOpen.set(false);
+    const opener = this.commandBarOpener;
+    this.commandBarOpener = null;
+    // aura-dialog restores focus itself; this covers the shortcut and the drawer case, where focus would fall to <body>.
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (opener?.isConnected && (!active || active === document.body)) opener.focus();
+    }, 0);
+  }
+
+  /** Ctrl+K (Windows, Linux) or ⌘K (Mac) opens search from anywhere, even over another dialog; pressed again it closes. */
+  @HostListener('document:keydown', ['$event'])
+  handleShortcut(event: KeyboardEvent): void {
+    if (event.key?.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    if (this.accessDenied || !this.isSignedIn) return;
+    event.preventDefault();
+    if (this.commandBarOpen()) this.closeCommandBar();
+    else this.openCommandBar();
+  }
 
   /** Escape closes the drawer, unless something inside it (the account menu) already handled the key. */
   @HostListener('document:keydown.escape', ['$event'])
