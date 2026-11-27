@@ -181,4 +181,25 @@ describe('AssistantPickerComponent', () => {
     expect(assistantOptions([custom, aura]).map((item) => [item.name, item.description])).toEqual([['Aura', 'The default assistant'], ['Garden planner', 'Your assistant']]);
     expect(AssistantPickerComponent).toBeDefined();
   });
+
+  it('lists each assistant once: no turned-off copy next to an active one with the same id or name', () => {
+    const oldHelper = profile('home-helper', 'Home helper', 'Old copy', 'disabled');
+    const replacedHelper = profile('home-helper-old', 'Home helper', 'Old demo copy', 'disabled');
+    const options = assistantOptions([aura, oldHelper, helper, replacedHelper, coach, aura]);
+    expect(options.map((item) => [item.profileId, item.name, item.turnedOff])).toEqual([
+      [BUILT_IN_AURA_AGENT_PROFILE_ID, 'Aura', false],
+      ['home-helper', 'Home helper', false],
+      ['writing-coach', 'Writing coach', true],
+    ]);
+    expect(options[1].description).toBe('Everyday questions, bills, planning');
+  });
+
+  it('shows the picker menu without duplicate demo assistants', () => {
+    const replacedHelper = profile('home-helper-old', 'Home helper', 'Old demo copy', 'disabled');
+    const { fixture } = render({ agents: [aura, replacedHelper, helper, coach] });
+    const menu = openPicker(fixture);
+    const names = Array.from(menu.querySelectorAll('button.option .option-name')).map((item) => item.textContent?.replace('(selected)', '').trim());
+    expect(names).toEqual(['Aura', 'Home helper', 'Writing coach']);
+    expect(menu.querySelectorAll('button.option[aria-disabled="true"]')).toHaveLength(1);
+  });
 });
