@@ -9,7 +9,7 @@
       <a class="brand brand-compact" routerLink="/today" aria-label="Aura, go to Today"><span class="brand-mark" aria-hidden="true">✦</span><span aria-hidden="true">Aura</span></a>
       <span class="spacer" aria-hidden="true"></span>
       <a auraIconButton icon="inbox" routerLink="/approvals" [attr.aria-label]="inboxLabel()" [badge]="inboxCount() ? inboxBadge() : null"></a>
-      <button auraIconButton icon="plus" aria-label="New chat" (click)="startNewChat()"></button>
+      @if (isSignedIn) { <button auraIconButton icon="plus" aria-label="New chat" (click)="startNewChat()"></button> }
     </header>
 
     @if (drawerOpen) { <div class="scrim" aria-hidden="true" (click)="closeDrawer()"></div> }
@@ -25,7 +25,7 @@
           @if (drawerOpen) { <button auraIconButton icon="x" aria-label="Close menu" (click)="closeDrawer()"></button> }
         </div>
 
-        <button auraButton variant="primary" icon="plus" class="new-chat" (click)="startNewChat()">New chat</button>
+        @if (isSignedIn) { <button auraButton variant="primary" icon="plus" class="new-chat" (click)="startNewChat()">New chat</button> }
 
         <ul class="nav-list" role="list">
           @for (destination of primaryDestinations; track destination.id) {
@@ -40,7 +40,7 @@
                   <aura-icon [name]="destination.icon" [size]="18" /><span class="nav-text">{{ destination.label }}</span>
                 </a>
               }
-              @if (destination.id === 'chats') {
+              @if (destination.id === 'chats' && isSignedIn) {
                 <ul class="recent" role="list" aria-label="Recent chats">
                   @for (chat of recentChats; track chat.id) {
                     <li><a class="recent-link" [routerLink]="['/conversation', chat.id]" [class.is-current]="isCurrentChat(chat.id)" [attr.aria-current]="isCurrentChat(chat.id) ? 'page' : null" [attr.title]="chat.title"><span class="recent-title">{{ chat.title }}</span>@if (chat.status) { <span class="recent-status">{{ chat.status }}</span> }</a></li>
@@ -56,11 +56,19 @@
           <a class="nav-link" [routerLink]="settingsDestination.routes[0]" [class.is-current]="isCurrent(settingsDestination)" [attr.aria-current]="isCurrent(settingsDestination) ? 'page' : null">
             <aura-icon name="settings" [size]="18" /><span class="nav-text">Settings</span>
           </a>
-          <button type="button" class="nav-link account" [auraMenuTriggerFor]="accountMenu" [auraMenuPosition]="[{ originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -4 }]" [attr.aria-label]="'Account: ' + displayName + ', theme ' + theme.label()">
-            <span class="avatar" aria-hidden="true">{{ initial }}</span>
-            <span class="nav-text account-name">{{ displayName }}</span>
-            <span class="hint" aria-hidden="true">Theme: {{ theme.label() }}</span>
-          </button>
+          @if (sessionState === 'checking') {
+            <div class="nav-link account account-checking" role="status">
+              <aura-skeleton variant="circle" width="24px" />
+              <aura-skeleton class="account-skeleton" width="96px" />
+              <span class="sr-only">Checking your session…</span>
+            </div>
+          } @else {
+            <button type="button" class="nav-link account" [auraMenuTriggerFor]="accountMenu" [auraMenuPosition]="[{ originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -4 }]" [attr.aria-label]="(isSignedIn ? 'Account: ' + displayName : 'Not signed in') + ', theme ' + theme.label()">
+              <span class="avatar" aria-hidden="true">{{ initial }}</span>
+              <span class="nav-text account-name">{{ displayName }}</span>
+              @if (isSignedIn) { <span class="hint" aria-hidden="true">Theme: {{ theme.label() }}</span> }
+            </button>
+          }
         </div>
       </nav>
     </div>
@@ -75,7 +83,7 @@
   <aura-menu class="account-menu" aria-label="Account">
     <div class="account-head" role="presentation">
       <span class="avatar avatar-lg" aria-hidden="true">{{ initial }}</span>
-      <span class="account-head-text"><span class="account-head-name">{{ displayName }}</span>@if (signedIn) { <span class="account-head-meta">Signed in on this device</span> }</span>
+      <span class="account-head-text"><span class="account-head-name">{{ displayName }}</span>@if (isSignedIn) { <span class="account-head-meta">Signed in on this device</span> }</span>
     </div>
     <aura-menu-separator />
     <aura-menu-label>Theme</aura-menu-label>
@@ -88,6 +96,6 @@
     </div>
     <aura-menu-separator />
     <a auraMenuItem icon="settings" routerLink="/settings">Settings</a>
-    @if (signedIn) { <button auraMenuItem icon="log-out" (triggered)="signOut.emit()">Sign out</button> }
+    @if (isSignedIn) { <button auraMenuItem icon="log-out" (triggered)="signOut.emit()">Sign out</button> }
   </aura-menu>
 </ng-template>
