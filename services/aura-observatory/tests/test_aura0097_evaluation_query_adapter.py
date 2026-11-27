@@ -46,6 +46,40 @@ class _Connection:
         return _Result(self.rows)
 
 
+class _PsycopgPlaceholderConnection(_Connection):
+    """Applies psycopg's client-side placeholder rule to parameterized SQL."""
+
+    async def execute(self, sql: str, params: tuple[object, ...]) -> _Result:
+        markers = re.findall(r"%(.)", sql.replace("%%", ""))
+        if any(marker not in "sbt" for marker in markers):
+            raise AssertionError(f"psycopg would reject a literal '%' placeholder: {markers}")
+        assert len(markers) == len(params)
+        return await super().execute(sql, params)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resource_type", [None, "evaluation_job"])
+async def test_history_page_sql_escapes_literal_percent_for_psycopg(
+    resource_type: str | None,
+) -> None:
+    # An unescaped LIKE '%cancellation%' made psycopg raise ProgrammingError
+    # ('%c' placeholder), which the provider boundary mapped to a 503 on the
+    # Quality page's /api/v1/evaluation/history read.
+    connection = _PsycopgPlaceholderConnection([])
+
+    @asynccontextmanager
+    async def connection_factory() -> AsyncGenerator[Any]:
+        yield connection
+
+    backend = PostgresEvaluationQueryBackend(connection_factory)
+    page = await backend.history_page(
+        cursor=None, limit=50, resource_type=resource_type, resource_id=None
+    )
+    assert page["items"] == []
+    sql, _params = connection.calls[0]
+    assert "LIKE '%%cancellation%%'" in sql
+
+
 def _resource(experiment_id: str, experiment_version: str) -> dict[str, object]:
     return {
         "regressionId": str(uuid4()),

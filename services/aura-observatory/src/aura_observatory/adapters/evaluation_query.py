@@ -620,7 +620,9 @@ class PostgresEvaluationQueryBackend:
             " resource_version, CASE WHEN operation = 'create' THEN 'created' ELSE 'updated' END AS change, "
             " outcome AS state, occurred_at FROM observatory_evaluation_definition_audits"
             " UNION ALL SELECT audit_id, 'job', job_id::text, NULL, "
-            " CASE WHEN event_type LIKE '%cancellation%' THEN 'cancel_requested' ELSE 'state_changed' END, "
+            # Literal '%' must be doubled: this statement carries bound
+            # parameters, so psycopg would read '%c' as a placeholder.
+            " CASE WHEN event_type LIKE '%%cancellation%%' THEN 'cancel_requested' ELSE 'state_changed' END, "
             " outcome, occurred_at FROM observatory_evaluation_lifecycle_audits"
             " UNION ALL SELECT result_id, 'result', result_id::text, NULL, 'state_changed', "
             " status, received_at FROM observatory_evaluation_result_receipts"
