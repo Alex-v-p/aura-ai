@@ -209,3 +209,4 @@
 - 08:25 — weekly 70%, 5-hour 4% (watchdog; normal). Running: slice/source-citations, slice/memory-manager. Merged in Phase 3 continuation: fix-seed-evalrunner, artifact-versions.
 - 08:41 — weekly 70%, 5-hour 7% (watchdog; normal). Waiting on slice/source-citations (backend worker) and slice/memory-manager.
 - 08:55 Merged slice/source-citations (head 2920a10): citations panel with supporting passages; additive document passage + research evidence reads; regenerated client on merge; check.py 9/10 (protected-paths only). Separate reviewer approved.
+- 08:55 — weekly 71%, 5-hour 11%. Launched slice/document-collections (wave B, under 75%). Running: memory-manager (in review), document-collections.
