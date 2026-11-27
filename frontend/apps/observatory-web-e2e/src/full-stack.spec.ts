@@ -917,7 +917,7 @@ async function collectEvaluationSuiteCheckpoint(
         banner: {
           role: banner?.getAttribute('role') ?? 'none',
           state: stateClasses.join(',') || 'normal',
-          textLength: Math.min(text(banner, 160).length, 160),
+          textLength: Math.min(text(banner ?? null, 160).length, 160),
         },
         authSession: {
           shellAuthState: shellLayout
@@ -1240,7 +1240,7 @@ async function scanBrowserPrivacySinks(
         return new TextDecoder().decode(bytes);
       };
       const readSseBounded = async (
-        response: Response,
+        response: globalThis.Response,
       ): Promise<{ text: string; valid: boolean; markerObserved: boolean }> => {
         const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
         if (!response.ok || !contentType.includes('text/event-stream') || !response.body) {
@@ -1970,13 +1970,13 @@ function observeRetentionActions(page: Page): RetentionDiagnostics {
         const value = payload as Record<string, unknown>;
         observation.actionId = boundedRetentionActionId(value['actionId']);
         observation.actionKind = boundedRetentionKind(value['action']);
-        observation.status = boundedRetentionStatus(value.status);
+        observation.status = boundedRetentionStatus(value['status']);
         observation.deletedObservationCount = boundedRetentionCount(
           value['deletedObservationCount'],
         );
         observation.deletedReceiptCount = boundedRetentionCount(value['deletedReceiptCount']);
         observation.deletedRunCount = boundedRetentionCount(value['deletedRunCount']);
-        observation.failureCode = boundedRetentionFailureCode(value.failureCode);
+        observation.failureCode = boundedRetentionFailureCode(value['failureCode']);
       })
       .catch(() => undefined);
     diagnostics.pendingBodies.push(bodyTask);
@@ -2890,12 +2890,12 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
             const body = recordValue(await response.json());
             const bodyRecord = recordValue(body);
             const items = Array.isArray(body) ? body : bodyRecord?.['items'];
-            diagnostic.responseKeys = bodyRecord
+            diagnostic['responseKeys'] = bodyRecord
               ? Object.keys(bodyRecord).sort().slice(0, 32)
               : null;
-            diagnostic.itemCount = Array.isArray(items) ? items.length : null;
+            diagnostic['itemCount'] = Array.isArray(items) ? items.length : null;
             if (Array.isArray(items)) {
-              diagnostic.itemShapes = items.slice(0, 8).map((item) => {
+              diagnostic['itemShapes'] = items.slice(0, 8).map((item) => {
                 const value = recordValue(item);
                 const provenance = recordValue(value?.['provenance']);
                 return {
@@ -2917,24 +2917,24 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
                     ? 'jobId'
                     : null;
             const targetId = resourceKey ? evaluationTargetIds[resourceKey] : undefined;
-            diagnostic.targetPresent =
+            diagnostic['targetPresent'] =
               resourceKey && targetId && Array.isArray(items)
                 ? items.some((item) => resourceIdentifier(item, resourceKey) === targetId)
                 : null;
             if (resourceKey === 'jobId' && Array.isArray(items)) {
               const target = items.find((item) => resourceIdentifier(item, 'jobId') === targetId);
               const targetRecord = recordValue(target);
-              diagnostic.targetStatus = targetRecord?.['status'] ?? null;
-              diagnostic.targetKeys = targetRecord
+              diagnostic['targetStatus'] = targetRecord?.['status'] ?? null;
+              diagnostic['targetKeys'] = targetRecord
                 ? Object.keys(targetRecord).sort().slice(0, 32)
                 : null;
               const provenance = recordValue(targetRecord?.['provenance']);
-              diagnostic.targetProvenanceKeys = provenance
+              diagnostic['targetProvenanceKeys'] = provenance
                 ? Object.keys(provenance).sort().slice(0, 32)
                 : null;
             }
           } catch {
-            diagnostic.jsonBody = false;
+            diagnostic['jsonBody'] = false;
           }
           if (evaluationUiDiagnostics.length < 64) evaluationUiDiagnostics.push(diagnostic);
         })();
@@ -3224,7 +3224,7 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     const submittedJob = recordValue(await submittedResponse.json());
     const submittedJobId = resourceIdentifier(submittedJob, 'jobId');
     expect(submittedJobId).toBeTruthy();
-    if (!submittedJobId)
+    if (!submittedJob || !submittedJobId)
       throw new Error('AURA-0098 evaluation submission omitted its job identifier');
     evaluationTargetIds.jobId = submittedJobId;
     evaluationUiDiagnostics.push({

@@ -279,7 +279,7 @@ test.describe('Observatory workflow monitoring', () => {
     const fixture = await openWorkflowDashboard(page);
     const initialRequests = fixture.workflowRequests.length;
     await page.evaluate(() => {
-      const emit = (window as Window & { __emitWorkflowInvalidations?: () => void }).__emitWorkflowInvalidations;
+      const emit = (window as Window & { __emitWorkflowInvalidations?: (count?: number) => void }).__emitWorkflowInvalidations;
       emit?.(3);
     });
     await expect.poll(() => fixture.workflowRequests.length, { timeout: 5000 }).toBe(initialRequests + 1);

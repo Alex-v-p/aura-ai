@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Input, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 
@@ -16,13 +16,13 @@ export type ObsStatTone = 'neutral' | 'success' | 'warning' | 'danger';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ng-template #body>
-      <span class="label">{{ label() }}</span>
-      <span class="value num" [class]="'tone-' + tone()">{{ value() }}</span>
-      @if (note()) { <span class="note">{{ note() }}</span> }
+      <span class="label">{{ labelText() }}</span>
+      <span class="value num" [class]="'tone-' + toneName()">{{ valueText() }}</span>
+      @if (noteText()) { <span class="note">{{ noteText() }}</span> }
       <ng-content />
     </ng-template>
-    @if (link(); as target) {
-      <a class="tile interactive" [routerLink]="target" [queryParams]="queryParams()">
+    @if (target(); as href) {
+      <a class="tile interactive" [routerLink]="href" [queryParams]="query()">
         <ng-container [ngTemplateOutlet]="body" />
       </a>
     } @else {
@@ -42,10 +42,25 @@ export type ObsStatTone = 'neutral' | 'success' | 'warning' | 'danger';
   `],
 })
 export class ObsStatTileComponent {
-  readonly label = input.required<string>();
-  readonly value = input.required<string>();
-  readonly note = input<string | null>(null);
-  readonly tone = input<ObsStatTone>('neutral');
-  readonly link = input<string | readonly unknown[] | null>(null);
-  readonly queryParams = input<Record<string, string> | null>(null);
+  // Decorator inputs backed by signals: the vitest JIT setup cannot bind signal input().
+  @Input({ required: true }) set label(value: string) { this.labelState.set(value); }
+  @Input({ required: true }) set value(value: string) { this.valueState.set(value); }
+  @Input() set note(value: string | null | undefined) { this.noteState.set(value ?? null); }
+  @Input() set tone(value: ObsStatTone | null | undefined) { this.toneState.set(value ?? 'neutral'); }
+  @Input() set link(value: string | readonly unknown[] | null | undefined) { this.linkState.set(value ?? null); }
+  @Input() set queryParams(value: Record<string, string> | null | undefined) { this.queryState.set(value ?? null); }
+
+  private readonly labelState = signal('');
+  private readonly valueState = signal('');
+  private readonly noteState = signal<string | null>(null);
+  private readonly toneState = signal<ObsStatTone>('neutral');
+  private readonly linkState = signal<string | readonly unknown[] | null>(null);
+  private readonly queryState = signal<Record<string, string> | null>(null);
+
+  readonly labelText = this.labelState.asReadonly();
+  readonly valueText = this.valueState.asReadonly();
+  readonly noteText = this.noteState.asReadonly();
+  readonly toneName = this.toneState.asReadonly();
+  readonly target = this.linkState.asReadonly();
+  readonly query = this.queryState.asReadonly();
 }
