@@ -24,6 +24,7 @@ function fakeStore(outcome: ArtifactDeleteOutcome = 'pending') {
   return {
     saving,
     signedOut: signal(false),
+    noAccess: signal(false),
     revisions: signal<ReadonlyArray<GeneratedArtifactRevision>>([]),
     delete: vi.fn(async (): Promise<ArtifactDeleteOutcome> => outcome),
   };
@@ -99,15 +100,30 @@ describe('MadeDeleteDialogComponent', () => {
     expect(closes()).toBe(0);
   });
 
-  it.each(['failed', 'unknown'] as const)('stays open with Try again when the delete is %s', async (outcome) => {
+  it.each([
+    ['failed', 'Deleting failed. Nothing changed.'],
+    ['unknown', "Aura couldn't confirm the delete. Try again; it won't delete twice."],
+  ] as const)('stays open with Try again when the delete is %s', async (outcome, copy) => {
     const { fixture, root, button, show, closes } = setup(fakeStore(outcome));
     button('delete').click();
     await flush();
     fixture.detectChanges();
     expect(closes()).toBe(0);
     expect(show).not.toHaveBeenCalled();
-    expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe('Deleting failed. Nothing changed.');
+    expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(copy);
     expect(button('delete').textContent?.trim()).toBe('Try again');
+  });
+
+  it('closes without an error when the item answers 403 (the drawer shows no access)', async () => {
+    const store = fakeStore('failed');
+    store.delete.mockImplementation(async () => { store.noAccess.set(true); return 'failed'; });
+    const { fixture, root, button, show, closes } = setup(store);
+    button('delete').click();
+    await flush();
+    fixture.detectChanges();
+    expect(closes()).toBe(1);
+    expect(show).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('closes with "Deleting the report…" when the delete is pending', async () => {

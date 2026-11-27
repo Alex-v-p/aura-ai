@@ -354,6 +354,7 @@ function artifactStore(
     downloading: signal(false),
     downloadError: signal<ArtifactDownloadError | null>(null),
     integrity: signal<ArtifactIntegrity>({ status: 'unchecked' }),
+    integrityCheckAvailable: signal(true),
     reader: signal<ArtifactReaderState | null>(null),
     signedOut: signal(false),
     resetEpoch: signal(0),

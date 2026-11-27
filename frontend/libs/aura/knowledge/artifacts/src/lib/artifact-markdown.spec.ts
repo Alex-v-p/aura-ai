@@ -60,7 +60,8 @@ describe('renderArtifactMarkdown', () => {
       const host = render(source);
       const attributes = Array.from(host.querySelectorAll('*')).flatMap((element) => Array.from(element.attributes, (attribute) => attribute.value));
       expect(attributes.some((value) => /javascript:|data:/i.test(value))).toBe(false);
-      for (const anchor of Array.from(host.querySelectorAll('a'))) expect(anchor.getAttribute('href')).toBeNull();
+      expect(host.querySelector('a')).toBeNull();
+      expect(host.textContent).toContain('click');
     }
   });
 
@@ -71,16 +72,37 @@ describe('renderArtifactMarkdown', () => {
     expect(anchor?.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
-  it('overrides a target or rel the source set on an external link', () => {
-    const anchor = render('<a href="http://example.com" target="_self" rel="opener">x</a>').querySelector('a');
+  it('overrides a target or rel the source set on a live link', () => {
+    const anchor = render('<a href="https://example.com" target="_self" rel="opener">x</a>').querySelector('a');
     expect(anchor?.getAttribute('target')).toBe('_blank');
     expect(anchor?.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
-  it('keeps mailto links in the same tab', () => {
-    const anchor = render('[Mail](mailto:help@example.com)').querySelector('a');
-    expect(anchor?.getAttribute('href')).toBe('mailto:help@example.com');
-    expect(anchor?.getAttribute('target')).toBeNull();
+  it('renders non-public or non-https links as plain text', () => {
+    for (const href of [
+      'http://example.com/page',
+      'mailto:help@example.com',
+      'https://user:pw@example.com/',
+      'https://example.com:8443/',
+      'https://localhost/admin',
+      'https://127.0.0.1/',
+      'https://10.0.0.5/',
+      'https://192.168.1.1/',
+      'https://169.254.169.254/latest/meta-data',
+      'https://[::1]/',
+      'https://[fe80::1]/',
+      'https://metadata.google.internal/',
+      'https://intranet/',
+    ]) {
+      const host = render(`[the link](${href})`);
+      expect(host.querySelector('a'), href).toBeNull();
+      expect(host.textContent).toContain('the link');
+    }
+  });
+
+  it('keeps public https links with a query or fragment', () => {
+    const anchor = render('[Grants](https://example.org/grants?year=2027#heat-pumps)').querySelector('a');
+    expect(anchor?.getAttribute('href')).toBe('https://example.org/grants?year=2027#heat-pumps');
   });
 
   it('renders an empty string for empty input', () => {

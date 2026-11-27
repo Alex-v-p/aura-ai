@@ -128,6 +128,33 @@ describe('ArtifactsStore list', () => {
     expect(store.items().map((item) => item.id)).toEqual(['b', 'a']);
   });
 
+  it('keeps pages added with Load more when the drawer route refreshes the list', async () => {
+    const list = vi.fn()
+      .mockResolvedValueOnce({ items: [card('a'), card('b')], nextCursor: 'c1' })
+      .mockResolvedValueOnce({ items: [card('c')], nextCursor: 'c2' })
+      .mockResolvedValueOnce({ items: [card('new'), card('a'), card('b')], nextCursor: 'c1' });
+    const { store } = setup({ list });
+    await store.ensureList();
+    await store.loadMore();
+    await store.ensureList();
+    expect(store.items().map((item) => item.id)).toEqual(['new', 'a', 'b', 'c']);
+    expect(store.page().nextCursor).toBe('c2');
+  });
+
+  it("doesn't abort a Load more in flight when the list is ensured again", async () => {
+    const more = deferred<GeneratedArtifactPage>();
+    const list = vi.fn().mockResolvedValueOnce({ items: [card('a')], nextCursor: 'c1' }).mockReturnValueOnce(more.promise);
+    const { store } = setup({ list });
+    await store.ensureList();
+    const loading = store.loadMore();
+    await store.ensureList();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect((list.mock.calls[1]?.[2] as AbortSignal).aborted).toBe(false);
+    more.resolve({ items: [card('b')], nextCursor: null });
+    await loading;
+    expect(store.items().map((item) => item.id)).toEqual(['a', 'b']);
+  });
+
   it('clears the cards for a non-quiet load', async () => {
     const next = deferred<GeneratedArtifactPage>();
     const list = vi.fn().mockResolvedValueOnce({ items: [card('a')], nextCursor: null }).mockReturnValueOnce(next.promise);
@@ -418,7 +445,33 @@ describe('ArtifactsStore download', () => {
     expect(created[0]?.type).toBe('text/markdown');
     expect(created[0]?.size).toBe(BODY.length);
     expect(clicked).toEqual([{ href: 'blob:made-test', download: 'Report a.md' }]);
-    await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:made-test'));
+    expect(document.body.querySelector('a[download]')).toBeNull();
+  });
+
+  it('clicks an anchor attached to the page and revokes the blob URL only after 30 seconds', async () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    let attached = false;
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(function (this: HTMLAnchorElement) { attached = this.isConnected; });
+    const { store } = setup();
+    await store.loadDetail('a');
+    await store.download();
+    expect(attached).toBe(true);
+    expect(document.body.querySelector('a[download]')).toBeNull();
+    expect(revoke).not.toHaveBeenCalled();
+    const revokeTimer = timers.mock.calls.find(([, delay]) => delay === 30_000);
+    expect(revokeTimer).toBeDefined();
+    (revokeTimer?.[0] as () => void)();
+    expect(revoke).toHaveBeenCalledWith('blob:made-test');
+  });
+
+  it("saves without the SHA-256 check where Web Crypto is missing, and says it wasn't checked", async () => {
+    vi.stubGlobal('crypto', { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) });
+    const { store } = setup();
+    expect(store.integrityCheckAvailable()).toBe(false);
+    await store.loadDetail('a');
+    expect(await store.download()).toEqual({ ok: true, filename: 'Report a.md' });
+    expect(store.integrity()).toEqual({ status: 'not-checked', revision: 2 });
+    expect(created).toHaveLength(1);
   });
 
   it('names an older version download and checks it against that version', async () => {
@@ -624,8 +677,18 @@ describe('ArtifactsStore cleanup', () => {
     expect(retry.mock.calls[1]?.[2]).toBe(retry.mock.calls[0]?.[2]);
   });
 
-  it('signs out on 403 without a cleanup error', async () => {
-    const { store } = await failedDelete({ retryCleanup: vi.fn(async () => { throw failure(403); }) });
+  it('shows no access (not a sign-out) when cleanup answers 403', async () => {
+    const { store, api } = await failedDelete({ retryCleanup: vi.fn(async () => { throw failure(403); }) });
+    expect(await store.retryCleanup()).toBe('failed');
+    expect(store.signedOut()).toBe(false);
+    expect(store.noAccess()).toBe(true);
+    expect(store.selected()).toBeNull();
+    expect(store.cleanupError()).toBe(false);
+    expect(api.clearSession).not.toHaveBeenCalled();
+  });
+
+  it('signs out when cleanup answers 401', async () => {
+    const { store } = await failedDelete({ retryCleanup: vi.fn(async () => { throw failure(401); }) });
     expect(await store.retryCleanup()).toBe('failed');
     expect(store.signedOut()).toBe(true);
     expect(store.cleanupError()).toBe(false);
@@ -653,14 +716,39 @@ describe('ArtifactsStore session', () => {
     expect(api.clearSession).toHaveBeenCalledOnce();
   });
 
-  it('signs out when the preview returns 403', async () => {
-    const { store } = setup({ list: vi.fn(async () => ({ items: [card('a')], nextCursor: null })), preview: vi.fn(async () => { throw failure(403); }) });
+  it('shows no access for the item, keeping the session and the list, when the preview returns 403', async () => {
+    const { store, api } = setup({ list: vi.fn(async () => ({ items: [card('a')], nextCursor: null })), preview: vi.fn(async () => { throw failure(403); }) });
     await store.load();
     await store.loadDetail('a');
-    expect(store.signedOut()).toBe(true);
+    expect(store.signedOut()).toBe(false);
+    expect(store.noAccess()).toBe(true);
     expect(store.previewError()).toBe(false);
     expect(store.selected()).toBeNull();
-    expect(store.items()).toEqual([]);
+    expect(store.items().map((item) => item.id)).toEqual(['a']);
+    expect(api.clearSession).not.toHaveBeenCalled();
+  });
+
+  it.each(['revisions', 'download', 'delete'] as const)('treats a 403 from %s as no access to the item, not a sign-out', async (method) => {
+    vi.stubGlobal('crypto', webcrypto);
+    const { store, api } = setup({ [method]: vi.fn(async () => { throw failure(403); }) });
+    await store.load();
+    await store.loadDetail('a');
+    if (method === 'download') expect(await store.download()).toEqual({ ok: false, filename: null });
+    if (method === 'delete') expect(await store.delete()).toBe('failed');
+    expect(store.noAccess()).toBe(true);
+    expect(store.signedOut()).toBe(false);
+    expect(store.downloadError()).toBeNull();
+    expect(api.clearSession).not.toHaveBeenCalled();
+  });
+
+  it('opening the reader on a 403 shows no access', async () => {
+    const preview = vi.fn().mockResolvedValueOnce({ artifactId: 'a', revision: 2, mediaType: MARKDOWN, text: 'x', truncated: false }).mockRejectedValueOnce(failure(403));
+    const { store } = setup({ preview });
+    await store.loadDetail('a');
+    await store.openReader(1);
+    expect(store.noAccess()).toBe(true);
+    expect(store.reader()).toBeNull();
+    expect(store.signedOut()).toBe(false);
   });
 
   it('signs out when the download returns 401', async () => {

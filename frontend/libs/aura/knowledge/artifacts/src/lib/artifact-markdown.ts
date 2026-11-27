@@ -1,10 +1,12 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
+import { safeArtifactLink } from './artifact-links';
 
 /**
  * Safe Markdown for Made by Aura previews: marked (GFM) then DOMPurify with the same allowlist as
  * the chat renderer (libs/aura/interaction/conversations/src/lib/safe-markdown.ts). No images,
- * media, forms, styles or scripts; links only http(s)/mailto and external ones open in a new tab.
+ * media, forms, styles or scripts. A link stays live only for a public https URL
+ * (safeArtifactLink) and opens in a new tab; any other link renders as its plain text.
  * Kept local because a knowledge library must not depend on the conversation feature.
  */
 const ALLOWED_TAGS = [
@@ -39,15 +41,15 @@ function normalizeLinks(html: string): string {
   if (typeof DOMParser === 'undefined') return html;
   const document = new DOMParser().parseFromString(html, 'text/html');
   for (const anchor of Array.from(document.body.querySelectorAll('a'))) {
-    const href = anchor.getAttribute('href') ?? '';
-    if (!ALLOWED_URI_REGEXP.test(href)) {
-      anchor.removeAttribute('href');
-      anchor.removeAttribute('target');
-      anchor.removeAttribute('rel');
-    } else if (/^https?:/i.test(href)) {
-      anchor.setAttribute('target', '_blank');
-      anchor.setAttribute('rel', 'noopener noreferrer');
+    const href = safeArtifactLink(anchor.getAttribute('href'));
+    if (!href) {
+      // Not a public https link: keep the words, drop the link.
+      anchor.replaceWith(...Array.from(anchor.childNodes));
+      continue;
     }
+    anchor.setAttribute('href', href);
+    anchor.setAttribute('target', '_blank');
+    anchor.setAttribute('rel', 'noopener noreferrer');
   }
   return document.body.innerHTML;
 }

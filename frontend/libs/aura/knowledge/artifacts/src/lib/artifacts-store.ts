@@ -18,6 +18,8 @@ export type ArtifactTimeFilter = 'all' | '7d' | '30d' | '90d';
 export type ArtifactDownloadError = 'unavailable' | 'mismatch';
 export type ArtifactIntegrity =
   | { readonly status: 'unchecked' }
+  /** Saved without the SHA-256 check: this connection (not a secure origin) has no Web Crypto. */
+  | { readonly status: 'not-checked'; readonly revision: number }
   | { readonly status: 'match'; readonly revision: number }
   | { readonly status: 'mismatch'; readonly revision: number; readonly expected: string; readonly actual: string | null };
 export type ArtifactDeleteOutcome = 'deleted' | 'pending' | 'failed' | 'unknown';
@@ -86,12 +88,16 @@ export class ArtifactsStore {
   readonly downloading = signal(false);
   readonly downloadError = signal<ArtifactDownloadError | null>(null);
   readonly integrity = signal<ArtifactIntegrity>({ status: 'unchecked' });
+  /** Whether this browser context can run the SHA-256 check at all (Web Crypto needs a secure origin). */
+  readonly integrityCheckAvailable = signal(canHash());
   readonly reader = signal<ArtifactReaderState | null>(null);
 
   readonly signedOut = signal(false);
   readonly resetEpoch = signal(0);
 
   private listGeneration = 0;
+  /** Pages appended since the last first-page load; a refresh keeps them. */
+  private pagesLoaded = 0;
   private listController: AbortController | null = null;
   private detailGeneration = 0;
   private detailController: AbortController | null = null;
@@ -120,6 +126,7 @@ export class ArtifactsStore {
       const page = await this.api.list(undefined, undefined, controller.signal);
       if (generation !== this.listGeneration) return;
       this.page.set(page);
+      this.pagesLoaded = 1;
       this.listLoaded.set(true);
       this.signedOut.set(false);
     } catch (error) {
@@ -142,6 +149,7 @@ export class ArtifactsStore {
       if (generation !== this.listGeneration) return;
       const known = new Set(this.page().items.map((item) => item.id));
       this.page.set({ items: [...this.page().items, ...page.items.filter((item) => !known.has(item.id))], nextCursor: page.nextCursor });
+      this.pagesLoaded += 1;
     } catch (error) {
       if (generation === this.listGeneration && !isAbort(error)) this.handleListError(error, 'Artifacts are temporarily unavailable.');
     } finally {
@@ -149,9 +157,26 @@ export class ArtifactsStore {
     }
   }
 
-  /** Load the list when nothing is loaded yet, otherwise refresh it in place. */
-  ensureList(): Promise<void> {
-    return this.load({ quiet: this.listLoaded() && this.items().length > 0 });
+  /**
+   * Load the list when nothing is loaded yet. Otherwise refresh the first page in place: pages
+   * already appended with Load more stay, and a Load more in flight is left alone.
+   */
+  async ensureList(): Promise<void> {
+    if (!this.listLoaded() || this.items().length === 0) { await this.load({ quiet: this.listLoaded() }); return; }
+    if (this.loading() || this.loadingMore()) return;
+    const generation = ++this.listGeneration;
+    const controller = this.replace('list');
+    try {
+      const fresh = await this.api.list(undefined, undefined, controller.signal);
+      if (generation !== this.listGeneration) return;
+      this.signedOut.set(false);
+      if (this.pagesLoaded <= 1) { this.page.set(fresh); this.pagesLoaded = 1; return; }
+      const freshIds = new Set(fresh.items.map((item) => item.id));
+      const current = this.page();
+      this.page.set({ items: [...fresh.items, ...current.items.filter((item) => !freshIds.has(item.id))], nextCursor: current.nextCursor });
+    } catch (error) {
+      if (generation === this.listGeneration && !isAbort(error) && isSession(error)) this.toSignedOut();
+    }
   }
 
   setTypeFilter(value: ArtifactTypeFilter): void { this.typeFilter.set(value); }
@@ -192,9 +217,7 @@ export class ArtifactsStore {
     } catch (error) {
       if (this.current(generation, id) && !isAbort(error)) {
         if (statusOf(error) === 404) { this.notFound.set(true); this.selected.set(null); }
-        else if (statusOf(error) === 403 && !this.selected()) { this.noAccess.set(true); }
-        else if (!this.selected()) this.handleDetailError(error, 'Artifact details are unavailable.');
-        else if (isSession(error)) this.handleDetailError(error, '');
+        else if (!this.selected() || isAuthError(error)) this.handleDetailError(error, 'Artifact details are unavailable.');
       }
     } finally {
       if (this.current(generation, id)) this.detailLoading.set(false);
@@ -225,7 +248,7 @@ export class ArtifactsStore {
       if (this.readerController === controller) this.reader.set({ revision: target, current, preview, loading: false, error: false });
     } catch (error) {
       if (this.readerController !== controller || isAbort(error)) return;
-      if (isSession(error)) { this.handleDetailError(error, ''); return; }
+      if (isAuthError(error)) { this.handleDetailError(error, ''); return; }
       this.reader.set({ revision: target, current, preview: null, loading: false, error: true });
     }
   }
@@ -257,13 +280,13 @@ export class ArtifactsStore {
         this.downloadError.set('mismatch');
         return { ok: false, filename: null };
       }
-      if (actual !== null) this.integrity.set({ status: 'match', revision: target.revision });
+      this.integrity.set(actual !== null ? { status: 'match', revision: target.revision } : { status: 'not-checked', revision: target.revision });
       const name = artifactFilename(item.title, target.mediaType, target.revision === item.currentRevision ? null : target.revision);
       saveBlob(new Blob([bytes as BlobPart], { type: normalizeMediaType(target.mediaType) }), name);
       return { ok: true, filename: name };
     } catch (error) {
       if (isAbort(error) || this.activeId !== id) return { ok: false, filename: null };
-      if (isSession(error)) { this.handleDetailError(error, ''); return { ok: false, filename: null }; }
+      if (isAuthError(error)) { this.handleDetailError(error, ''); return { ok: false, filename: null }; }
       this.downloadError.set(isMismatch(error) ? 'mismatch' : 'unavailable');
       return { ok: false, filename: null };
     } finally {
@@ -325,6 +348,7 @@ export class ArtifactsStore {
     this.listController = null;
     this.api.clearSession();
     this.page.set(EMPTY_PAGE);
+    this.pagesLoaded = 0;
     this.loading.set(false);
     this.loadingMore.set(false);
     this.error.set(null);
@@ -345,7 +369,7 @@ export class ArtifactsStore {
       if (this.current(generation, detail.id)) this.preview.set(preview);
     } catch (error) {
       if (!this.current(generation, detail.id) || isAbort(error)) return;
-      if (isSession(error)) this.handleDetailError(error, '');
+      if (isAuthError(error)) this.handleDetailError(error, '');
       else this.previewError.set(true);
     } finally {
       if (this.current(generation, detail.id)) this.previewLoading.set(false);
@@ -359,7 +383,7 @@ export class ArtifactsStore {
     const result = await this.mutate(name, action);
     this.cleanupRunning.set(null);
     if (result === 'busy') return 'failed';
-    if (result === 'failed' || result === 'unknown') { if (!this.signedOut()) this.cleanupError.set(true); return 'failed'; }
+    if (result === 'failed' || result === 'unknown') { if (!this.signedOut() && !this.noAccess()) this.cleanupError.set(true); return 'failed'; }
     return 'ok';
   }
 
@@ -394,8 +418,8 @@ export class ArtifactsStore {
       return response;
     } catch (error) {
       const status = statusOf(error);
-      if (status !== null && status >= 400 && status < 500 && !isSession(error)) settled = true;
-      if (isSession(error) && this.current(generation, item.id)) { this.handleDetailError(error, ''); return 'failed'; }
+      if (status !== null && status >= 400 && status < 500 && status !== 401) settled = true;
+      if (isAuthError(error) && this.current(generation, item.id)) { this.handleDetailError(error, ''); return 'failed'; }
       return status === null || status === 0 || status >= 500 ? 'unknown' : 'failed';
     } finally {
       if (settled && this.mutationKeys.get(mapKey) === key) this.mutationKeys.delete(mapKey);
@@ -430,9 +454,25 @@ export class ArtifactsStore {
     this.error.set(message(error, fallback));
   }
 
+  /** Item errors: 401 ends the session; 403 means this account may not use this item (no sign-out). */
   private handleDetailError(error: unknown, fallback: string): void {
-    if (isSession(error)) { this.toSignedOut(); return; }
+    const status = statusOf(error);
+    if (status === 401) { this.toSignedOut(); return; }
+    if (status === 403) { this.toNoAccess(); return; }
     this.detailError.set(message(error, fallback));
+  }
+
+  private toNoAccess(): void {
+    this.closeReader();
+    this.cancelDownload();
+    this.selected.set(null);
+    this.preview.set(null);
+    this.revisions.set([]);
+    this.previewLoading.set(false);
+    this.previewError.set(false);
+    this.downloadError.set(null);
+    this.detailError.set(null);
+    this.noAccess.set(true);
   }
 
   private toSignedOut(): void { this.resetSessionState(); this.signedOut.set(true); }
@@ -459,7 +499,10 @@ function statusOf(error: unknown): number | null {
   const status = (error as { status?: unknown }).status;
   return typeof status === 'number' ? status : null;
 }
+/** List-level session loss (401 or 403 on the list). */
 function isSession(error: unknown): boolean { const status = statusOf(error); return status === 401 || status === 403; }
+/** Item-level auth answers: 401 (signed out) or 403 (no access to this item). */
+function isAuthError(error: unknown): boolean { return isSession(error); }
 function isMismatch(error: unknown): boolean { return statusOf(error) === 422 || (error instanceof Error && error.name === 'ArtifactIntegrityError'); }
 function message(error: unknown, fallback: string): string { return error instanceof Error && error.message ? error.message : fallback; }
 function isAbort(error: unknown): boolean { return error instanceof DOMException && error.name === 'AbortError'; }
@@ -499,9 +542,11 @@ async function streamBytes(stream: ReadableStream<Uint8Array>, expected: number,
   }
 }
 
+function canHash(): boolean { return typeof crypto !== 'undefined' && !!crypto.subtle; }
+
 /** SHA-256 as lowercase hex, or null where Web Crypto is unavailable (insecure context). */
 async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
-  const subtle = typeof crypto !== 'undefined' ? crypto.subtle : undefined;
+  const subtle = canHash() ? crypto.subtle : undefined;
   if (!subtle) return null;
   const digest = await subtle.digest('SHA-256', bytes as BufferSource);
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('');
@@ -512,6 +557,10 @@ function saveBlob(blob: Blob, name: string): void {
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = name;
+  anchor.hidden = true;
+  document.body.appendChild(anchor);
   anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  anchor.remove();
+  // Some browsers start reading the blob after click() returns; give them time before revoking.
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }

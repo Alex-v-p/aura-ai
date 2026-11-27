@@ -46,6 +46,26 @@ describe('MadeTombstoneComponent', () => {
   beforeAll(() => getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting()));
   afterEach(() => TestBed.resetTestingModule());
 
+  it('takes focus when focus fell to the page after the delete, and leaves real focus alone', async () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const first = setup(tombstone('deletion_pending'));
+    document.body.appendChild(first.root);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(first.root.querySelector('.tombstone'));
+    first.root.remove();
+    TestBed.resetTestingModule();
+
+    const elsewhere = document.createElement('button');
+    document.body.appendChild(elsewhere);
+    elsewhere.focus();
+    const second = setup(tombstone('deleted'));
+    document.body.appendChild(second.root);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(elsewhere);
+    second.root.remove();
+    elsewhere.remove();
+  });
+
   it('shows deleting with a way back and the support reference', () => {
     const item = tombstone('deletion_pending');
     const { root, text } = setup(item);

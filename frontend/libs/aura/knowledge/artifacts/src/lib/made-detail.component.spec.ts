@@ -1,7 +1,7 @@
 import { type ComponentFixture, getTestBed, TestBed } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { provideRouter } from '@angular/router';
-import { AuraToastService } from '@aura/shared/ui';
+import { AuraPreferencesService, AuraToastService } from '@aura/shared/ui';
 import type { ActiveGeneratedArtifactDetail, GeneratedArtifactRevision } from '@aura/aura-api-client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ARTIFACTS_API, type ArtifactsApi } from './artifacts-models';
@@ -193,7 +193,7 @@ describe('MadeDetailComponent', () => {
   });
 
   it('shows the integrity check states', () => {
-    const { root, store, render } = setup();
+    const { root, store, render } = setup(detail(), (prepared) => prepared.integrityCheckAvailable.set(true));
     const section = () => text(root.querySelector('[aria-labelledby="made-integrity-heading"]'));
     expect(section()).toContain('SHA-256 9f2c4a71e0b83d5c…');
     expect(section()).toContain('each time you download it');
@@ -207,15 +207,37 @@ describe('MadeDetailComponent', () => {
     expect(section()).toContain('The file differs from what Aura saved.');
     expect(section()).toContain("Don't rely on this copy. Ask Aura to make it again from the research.");
     expect(section()).toContain('Expected SHA-256 9f2c4a71e0b8… · got 41aa07c9d2…');
+    store.integrity.set({ status: 'not-checked', revision: 2 });
+    render();
+    expect(section()).toContain('Not checked');
+    expect(section()).toContain("This connection doesn't allow the check");
+    expect(section()).not.toContain('Matches');
   });
 
-  it('shows where it came from with ids in Advanced', () => {
-    const { root } = setup();
+  it("doesn't claim a check this connection can't run", () => {
+    const { root, store, render } = setup();
+    store.integrityCheckAvailable.set(false);
+    render();
+    const section = text(root.querySelector('[aria-labelledby="made-integrity-heading"]'));
+    expect(section).toContain("Not checked: this connection doesn't allow it.");
+    expect(section).not.toContain('each time you download it');
+  });
+
+  it('shows where it came from, with Task and Run ids only with technical details on', () => {
+    const { root, render } = setup();
+    const preferences = TestBed.inject(AuraPreferencesService);
+    preferences.showTechnicalDetails.set(false);
+    render();
     const origin = root.querySelector('[aria-labelledby="made-origin-heading"]') as HTMLElement;
     expect(origin.querySelector('a')?.getAttribute('href')).toBe('/research/task_7Hq2abcdefLm9');
     expect(text(origin.querySelector('a'))).toBe('Open the research');
+    expect(text(origin)).not.toContain('task_7Hq…fLm9');
+    expect(text(origin)).not.toContain('run_c41e…702a');
+    preferences.showTechnicalDetails.set(true);
+    render();
     expect(text(origin)).toContain('task_7Hq…fLm9');
     expect(text(origin)).toContain('run_c41e…702a');
+    preferences.showTechnicalDetails.set(false);
   });
 
   it('disables cleanup buttons when there is nothing to clean up and wires them otherwise', () => {
