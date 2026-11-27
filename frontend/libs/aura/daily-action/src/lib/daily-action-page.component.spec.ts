@@ -160,14 +160,33 @@ describe('DailyActionPageComponent (Today)', () => {
     expect(data.snooze).toHaveBeenLastCalledWith('r1', original);
   });
 
-  it('offers Undo even when the original time has passed, restoring that time', async () => {
+  it('offers no Undo when the original time has already passed', async () => {
     const original = at(9, -3650);
     data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
-    await fixture.componentInstance.snooze({ id: 'r1', option: 'in-1-hour', until: at(15) });
-    const toast = toasts.show.mock.calls.at(-1)?.[0] as { actionLabel?: string; action: () => void };
-    expect(toast.actionLabel).toBe('Undo');
-    toast.action();
-    expect(data.snooze).toHaveBeenLastCalledWith('r1', original);
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'in-1-hour', until: at(15, 3650) });
+    const toast = toasts.show.mock.calls.at(-1)?.[0] as { message: string; tone: string; actionLabel?: string; action?: () => void };
+    expect(toast.tone).toBe('success');
+    expect(toast.actionLabel).toBeUndefined();
+    expect(toast.action).toBeUndefined();
+    expect(data.snooze).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not move back when the original time passes while the Undo toast is showing', async () => {
+    const original = at(16, 3650);
+    data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'tonight', until: at(20, 3650) });
+    const undo = toasts.show.mock.calls.at(-1)?.[0] as { actionLabel?: string; action: () => void };
+    expect(undo.actionLabel).toBe('Undo');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(Date.parse(original) + 60_000));
+    undo.action();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(data.snooze).toHaveBeenCalledTimes(1);
+    const reason = toasts.show.mock.calls.at(-1)?.[0] as { message: string; tone: string; actionLabel?: string };
+    expect(reason.tone).toBe('danger');
+    expect(reason.message).toBe("It can't move back to 16:00: that time has passed.");
+    expect(reason.actionLabel).toBeUndefined();
+    expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('idle');
   });
 
   it('shows a failed snooze on the row', async () => {
