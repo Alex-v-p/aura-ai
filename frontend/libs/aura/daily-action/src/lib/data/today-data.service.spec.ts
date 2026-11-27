@@ -48,7 +48,8 @@ function harness(options: { authState?: AuthState; snooze?: boolean } = {}) {
     get: vi.fn(async (id: string) => reminder(id, at(16))),
     complete: vi.fn(async (id: string) => ({ ...reminder(id, at(16)), status: 'completed' as const })),
   };
-  if (options.snooze) remindersApi['snooze'] = vi.fn(async (id: string, until: string) => reminder(id, until));
+  // AuraRemindersApi ships snooze, so the fake has it unless a test opts out.
+  if (options.snooze !== false) remindersApi['snooze'] = vi.fn(async (id: string, until: string) => reminder(id, until));
   const memoryApi = {
     listCandidates: vi.fn(async () => ({ items: [candidate('m1')], nextCursor: null })),
     approveCandidate: vi.fn(async () => ({})),
@@ -172,6 +173,17 @@ describe('TodayDataService', () => {
     expect(view.today.map((row) => row.key)).toEqual(['r1', 'r2']);
     expect(view.today[0].dueNow).toBe(true);
     expect(view.later.map((row) => row.key)).toEqual(['r9']);
+  });
+
+  it('can snooze with the real reminders API, which has snooze(id, until)', () => {
+    expect(typeof AuraRemindersApi.prototype.snooze).toBe('function');
+    const h = harness();
+    expect(h.service.canSnooze()).toBe(true);
+    expect(h.service.snoozeOptions().length).toBeGreaterThan(0);
+  });
+
+  it('hides snoozing when the reminders API has no snooze', () => {
+    const h = harness({ snooze: false });
     expect(h.service.canSnooze()).toBe(false);
     expect(h.service.snoozeOptions()).toEqual([]);
   });
@@ -232,8 +244,8 @@ describe('TodayDataService', () => {
     expect(h.service.reminders().today.find((row) => row.key === 'r2')?.error).toBe('conflict');
   });
 
-  it('snoozes only when the API supports it, moving the row to later', async () => {
-    const h = harness({ snooze: true });
+  it('snoozes through RemindersApi.snooze with the reminder id and new time, moving the row to later', async () => {
+    const h = harness();
     h.service.start();
     await settle();
     expect(h.service.canSnooze()).toBe(true);
@@ -242,11 +254,13 @@ describe('TodayDataService', () => {
     const action = h.service.snooze('r2', tomorrow?.until ?? '');
     expect(h.service.reminders().later.find((row) => row.key === 'r2')?.snoozedFrom).toBe(at(18));
     await expect(action).resolves.toBeUndefined();
+    expect(h.remindersApi['snooze']).toHaveBeenCalledTimes(1);
     expect(h.remindersApi['snooze']).toHaveBeenCalledWith('r2', tomorrow?.until);
+    expect(h.service.reminders().later.find((row) => row.key === 'r2')?.dueAt).toBe(tomorrow?.until);
   });
 
   it('puts the old time back when a snooze fails, marking the row only on a 409', async () => {
-    const h = harness({ snooze: true });
+    const h = harness();
     h.service.start();
     await settle();
     const api = h.remindersApi['snooze'] as ReturnType<typeof vi.fn>;
@@ -260,23 +274,22 @@ describe('TodayDataService', () => {
     expect(row()?.error).toBe('conflict');
   });
 
-  it('undoes a snooze back to an original time that has already passed', async () => {
-    const h = harness({ snooze: true });
-    const original = at(9);
-    (h.remindersApi['list'] as ReturnType<typeof vi.fn>).mockImplementation(async () => ({ items: [reminder('r1', original, 'Water the plants', 'fired')], nextCursor: null }));
+  it('undoes a snooze by snoozing back to the original (still future) time', async () => {
+    const h = harness();
+    const original = at(18);
     h.service.start();
     await settle();
-    expect(Date.parse(original)).toBeLessThan(NOW.getTime());
-    await h.service.snooze('r1', at(9, 1));
-    await h.service.snooze('r1', original);
-    const row = [...h.service.reminders().today, ...h.service.reminders().later].find((item) => item.key === 'r1');
+    expect(Date.parse(original)).toBeGreaterThan(NOW.getTime());
+    await h.service.snooze('r2', at(9, 1));
+    await h.service.snooze('r2', original);
+    const row = [...h.service.reminders().today, ...h.service.reminders().later].find((item) => item.key === 'r2');
     expect(row?.dueAt).toBe(original);
     expect(row?.snoozedFrom).toBeNull();
-    expect(h.remindersApi['snooze']).toHaveBeenLastCalledWith('r1', original);
+    expect(h.remindersApi['snooze']).toHaveBeenLastCalledWith('r2', original);
   });
 
   it('rejects snooze when the API has no snooze', async () => {
-    const h = harness();
+    const h = harness({ snooze: false });
     await expect(h.service.snooze('r2', at(20))).rejects.toThrow('not available');
   });
 

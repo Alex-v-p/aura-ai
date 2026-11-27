@@ -154,7 +154,7 @@ describe('BriefingOccurrenceComponent', () => {
     expect((el.querySelector('dialog') as HTMLDialogElement).hasAttribute('open')).toBe(true);
   });
 
-  it.each([[404, "We can't find this briefing"], [403, "You can't see this briefing"], [401, 'Your session ended']])('renders the %s page state', async (status, message) => {
+  it.each([[404, "We can't find this briefing"], [422, "We can't find this briefing"], [403, "You can't see this briefing"], [401, 'Your session ended']])('renders the %s page state', async (status, message) => {
     const { el } = await setup({ api: { occurrence: vi.fn(async () => { throw statusError(status); }) } });
     expect(text(el)).toContain(message);
   });

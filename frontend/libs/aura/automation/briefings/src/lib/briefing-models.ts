@@ -92,6 +92,8 @@ const zonedParts = (iso: string, timeZone: string | undefined, options: Intl.Dat
 };
 /** "Thu 26 Nov" in the given timezone. */
 export function briefingDayLabel(iso: string, timeZone?: string): string { return zonedParts(iso, timeZone, { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', ''); }
+/** A wall-clock time as HH:mm: the API may send "07:30:00"; anything unexpected is returned as is. */
+export function briefingClock(value: string | null | undefined): string { const match = /^(\d{1,2}):(\d{2})/.exec(value ?? ''); return match ? `${match[1].padStart(2, '0')}:${match[2]}` : value ?? ''; }
 /** "07:31" (24h) in the given timezone. */
 export function briefingTimeLabel(iso: string, timeZone?: string): string { return zonedParts(iso, timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); }
 /** "2026-11-26" (calendar date) in the given timezone. */
