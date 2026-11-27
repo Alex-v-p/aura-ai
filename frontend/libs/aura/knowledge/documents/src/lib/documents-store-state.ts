@@ -106,6 +106,8 @@ export class DocumentsStoreState {
     }
     return this.load();
   }
+  /** Leaving Files: the next ensureLoaded() loads fresh (no search, all types) instead of reusing these rows. */
+  forgetLoaded(): void { this.loadedQuery = null; this.query.set(''); this.searchResults.set(null); this.typeFilter.set('all'); }
   /** Reads the pending "File deleted." event once and clears it, so a rebuilt page never re-toasts it. */
   consumeDeleted(): DocumentDeletedEvent | null { const deleted = this.lastDeleted(); if (deleted) this.lastDeleted.set(null); return deleted; }
   registerSessionResetHandler(handler: ((status?: 401 | 403) => void) | null): void { this.sessionResetHandler = handler; }
