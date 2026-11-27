@@ -41,7 +41,8 @@ function fakeStore(initial: ReadonlyArray<Conversation>) {
     setLibraryFilters: vi.fn((filters: ConversationListFilters) => libraryFilters.set(filters)),
     reloadConversationLibrary: vi.fn(async () => undefined),
     loadMoreConversations: vi.fn(async () => undefined),
-    renameConversation: vi.fn(async (id: string, title: string) => { patch(id, { title }); return true; }),
+    // Like the real store: it can only rename a chat it holds, and refuses to rename an archived one.
+    renameConversation: vi.fn(async (id: string, title: string) => { const item = find(id); if (!item || item.archivedAt) return false; patch(id, { title, version: item.version + 1 }); return true; }),
     archiveConversation: vi.fn(async (id: string) => { if (!find(id)) return false; patch(id, { archivedAt: new Date().toISOString() }); return true; }),
     restoreConversation: vi.fn(async (id: string) => { if (!find(id)) return false; patch(id, { archivedAt: null }); return true; }),
     setPinned: vi.fn(async (id: string, pinned: boolean) => { patch(id, { pinned, pinnedAt: pinned ? new Date().toISOString() : null }); }),
@@ -71,7 +72,7 @@ function setup(chats: ReadonlyArray<Conversation>, configure?: (store: ReturnTyp
   const text = () => root.textContent?.replace(/\s+/g, ' ') ?? '';
   const button = (label: string) => Array.from(root.querySelectorAll('button')).find((item) => item.textContent?.trim() === label) as HTMLButtonElement | undefined;
   const openRowMenu = (title: string) => {
-    const trigger = root.querySelector(`button[aria-label="Chat menu: ${title}"]`) as HTMLButtonElement;
+    const trigger = root.querySelector(`button[aria-label="Actions for ${title}"]`) as HTMLButtonElement;
     trigger.click();
     fixture.detectChanges();
     return Array.from(document.querySelectorAll('aura-menu [role="menuitem"]')) as HTMLButtonElement[];
@@ -98,7 +99,7 @@ describe('AllChatsPageComponent', () => {
     const links = Array.from(root.querySelectorAll('a.row-link')) as HTMLAnchorElement[];
     expect(links[0].getAttribute('href')).toBe('/conversation/c-pin');
     expect(text()).toContain('Home helper · ');
-    expect(root.querySelector('button[aria-label="Chat menu: Plan for the garden shed"]')).not.toBeNull();
+    expect(root.querySelector('button[aria-label="Actions for Plan for the garden shed"]')).not.toBeNull();
   });
 
   it('hides drafts and archived chats unless Show archived is on', () => {
@@ -223,7 +224,85 @@ describe('AllChatsPageComponent', () => {
     (document.querySelector('#rename-chat-form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
     expect(store.renameConversation).toHaveBeenLastCalledWith('c-1', 'Shed plans');
-    expect(undo).toHaveBeenCalledWith('Chat renamed.', expect.any(Function));
+    expect(undo).toHaveBeenCalledWith('Renamed to “Shed plans”.', expect.any(Function));
+  });
+
+  it('labels the rename field "Chat name" visibly', () => {
+    const { fixture, openRowMenu } = setup([chat('c-1', 'Plan for the garden shed')]);
+    openRowMenu('Plan for the garden shed')[2].click();
+    fixture.detectChanges();
+    const label = document.querySelector('label[for="rename-chat-title"]') as HTMLLabelElement;
+    expect(label.textContent?.trim()).toBe('Chat name');
+    expect(label.classList.contains('sr-only')).toBe(false);
+  });
+
+  it('Undo on the rename toast puts the old name back right away', async () => {
+    const { store, fixture, toasts, openRowMenu, settle } = setup([chat('c-1', 'Plan for the garden shed')]);
+    const undo = vi.spyOn(toasts, 'undo');
+    openRowMenu('Plan for the garden shed')[2].click();
+    fixture.detectChanges();
+    const input = document.querySelector('#rename-chat-title') as HTMLInputElement;
+    input.value = 'Shed plans';
+    input.dispatchEvent(new Event('input'));
+    (document.querySelector('#rename-chat-form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    expect(store.conversations()[0].title).toBe('Shed plans');
+    undo.mock.calls[0][1]();
+    await settle();
+    expect(store.renameConversation).toHaveBeenLastCalledWith('c-1', 'Plan for the garden shed');
+    expect(store.conversations()[0].title).toBe('Plan for the garden shed');
+  });
+
+  it('Undo on the rename toast still works after the chat was archived (rename → archive → undo rename)', async () => {
+    const { store, fixture, toasts, openRowMenu, settle } = setup([chat('c-1', 'Plan for the garden shed')]);
+    const undo = vi.spyOn(toasts, 'undo');
+    const show = vi.spyOn(toasts, 'show');
+    openRowMenu('Plan for the garden shed')[2].click();
+    fixture.detectChanges();
+    const input = document.querySelector('#rename-chat-title') as HTMLInputElement;
+    input.value = 'Shed plans';
+    input.dispatchEvent(new Event('input'));
+    (document.querySelector('#rename-chat-form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    expect(undo).toHaveBeenLastCalledWith('Renamed to “Shed plans”.', expect.any(Function));
+    const undoRename = undo.mock.calls[0][1];
+
+    openRowMenu('Shed plans')[3].click();
+    await settle();
+    expect(undo).toHaveBeenLastCalledWith('Chat archived.', expect.any(Function));
+    const versionAfterArchive = store.conversations()[0].version;
+    // The real store drops the archived chat while archived chats are hidden; it comes back on reload.
+    const archived = store.conversations()[0];
+    store.conversations.set([]);
+    store.setLibraryFilters.mockImplementationOnce((filters: ConversationListFilters) => { store.libraryFilters.set(filters); store.conversations.set([archived]); });
+
+    undoRename();
+    await settle(); await settle(); await settle();
+    expect(store.setLibraryFilters).toHaveBeenLastCalledWith({ archiveState: 'all' });
+    expect(store.renameConversation).toHaveBeenLastCalledWith('c-1', 'Plan for the garden shed');
+    const latest = store.conversations().find((item) => item.id === 'c-1');
+    expect(latest?.title).toBe('Plan for the garden shed');
+    expect(latest?.version).toBeGreaterThan(versionAfterArchive);
+    // The archive the user chose stays in place.
+    expect(latest?.archivedAt).not.toBeNull();
+    expect(show).not.toHaveBeenCalledWith(expect.objectContaining({ tone: 'danger' }));
+  });
+
+  it('says so when undoing a rename fails', async () => {
+    const { store, fixture, toasts, openRowMenu, settle } = setup([chat('c-1', 'Plan for the garden shed')]);
+    const undo = vi.spyOn(toasts, 'undo');
+    const show = vi.spyOn(toasts, 'show');
+    openRowMenu('Plan for the garden shed')[2].click();
+    fixture.detectChanges();
+    const input = document.querySelector('#rename-chat-title') as HTMLInputElement;
+    input.value = 'Shed plans';
+    input.dispatchEvent(new Event('input'));
+    (document.querySelector('#rename-chat-form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    store.renameConversation.mockResolvedValueOnce(false);
+    undo.mock.calls[0][1]();
+    await settle();
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ message: "Couldn't undo the rename. Try again from the chat menu.", tone: 'danger' }));
   });
 
   it('opens a chat and loads more through the store', async () => {

@@ -126,7 +126,7 @@ interface AssistantOption { readonly id: string; readonly label: string; readonl
                           @if (row.status === 'interrupted') { <aura-pill tone="warning">Last answer interrupted</aura-pill> }
                         </a>
                         <button auraIconButton type="button" size="sm" icon="ellipsis" class="row-menu"
-                          [attr.aria-label]="'Chat menu: ' + row.title" title="Chat menu"
+                          [attr.aria-label]="'Actions for ' + row.title" title="Chat actions"
                           [auraMenuTriggerFor]="rowMenu" [auraMenuTriggerData]="{ $implicit: row }"></button>
                       </li>
                     }
@@ -294,12 +294,36 @@ export class AllChatsPageComponent {
     if (!row || this.renameSaving()) return;
     if (title === row.title) { this.closeRename(); return; }
     this.renameSaving.set(true); this.renameError.set(null);
+    // Capture the old name before saving; the undo works from it, not from the row.
+    const previous = row.title;
     const saved = await this.store.renameConversation(row.id, title);
     this.renameSaving.set(false);
     if (!saved) { this.renameError.set("Couldn't rename. Try again."); return; }
     this.renaming.set(null);
-    const previous = row.title;
-    this.toasts.undo('Chat renamed.', () => { void this.store.renameConversation(row.id, previous); });
+    this.toasts.undo(`Renamed to “${title}”.`, () => { void this.undoRename(row.id, previous); });
+  }
+
+  /**
+   * Put the old name back. Works from the chat's latest state in the store, not the row captured at
+   * rename time: another action (for example Archive, with its own toast) may have happened since.
+   * Core refuses to rename an archived chat, so an archived chat is restored, renamed and archived again.
+   */
+  private async undoRename(id: string, previous: string): Promise<void> {
+    const fail = () => this.toasts.show({ message: "Couldn't undo the rename. Try again from the chat menu.", tone: 'danger' });
+    let latest = this.store.conversations().find((conversation) => conversation.id === id);
+    if (!latest) {
+      // Archiving drops the chat from the list while archived chats are hidden; bring it back first.
+      this.store.setLibraryFilters({ ...this.filters(), archiveState: 'all' });
+      await this.libraryReloaded();
+      latest = this.store.conversations().find((conversation) => conversation.id === id);
+      if (!latest) { fail(); return; }
+    }
+    if ((latest.title || 'Untitled chat') === previous) return;
+    const wasArchived = Boolean(latest.archivedAt);
+    if (wasArchived && !(await this.store.restoreConversation(id))) { fail(); return; }
+    const renamed = await this.store.renameConversation(id, previous);
+    if (wasArchived) await this.store.archiveConversation(id);
+    if (!renamed) fail();
   }
 
   private applyFilters(change: Partial<ConversationListFilters>): void {

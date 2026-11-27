@@ -147,8 +147,8 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
                     @if (turn.text) {
                       <button auraButton variant="ghost" size="sm" icon="copy" type="button" class="act" aria-label="Copy answer" (click)="copy(turn)">Copy</button>
                     }
-                    @if (!turn.state && turn.runId && canRunAgain()) {
-                      <button auraButton variant="ghost" size="sm" icon="refresh" type="button" class="act" [disabled]="branch().loading" (click)="startOver(turn, $event)">Try again</button>
+                    @if (!turn.state && turn.runId && (canRunAgain() || archived())) {
+                      <button auraButton variant="ghost" size="sm" icon="refresh" type="button" class="act" [disabled]="archived() || branch().loading" [attr.title]="archived() ? archivedRetryReason : null" (click)="startOver(turn, $event)">Try again</button>
                     }
                     @if (!turn.state && turn.text) {
                       <button auraButton variant="ghost" size="sm" icon="download" type="button" class="act" [busy]="saving().has(turn.id)" [disabled]="saving().has(turn.id)" (click)="saveToLibrary(turn)">
@@ -212,8 +212,8 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
             <aura-status-message [tone]="problem.kind === 'error' ? 'danger' : 'warning'" [title]="problem.title" live="off">
               <p class="notice-text">{{ problem.message }}</p>
               <div class="outcome-actions">
-                @if (canRunAgain()) {
-                  <button auraButton variant="primary" size="sm" type="button" (click)="store.retry()">Try again</button>
+                @if (canRunAgain() || archived()) {
+                  <button auraButton variant="primary" size="sm" type="button" [disabled]="archived()" [attr.title]="archived() ? archivedRetryReason : null" (click)="store.retry()">Try again</button>
                 }
                 @if (problem.kind === 'interrupted') {
                   <button auraButton variant="ghost" size="sm" type="button" (click)="dismissProblem(problem.runId)">Dismiss</button>
@@ -236,12 +236,15 @@ interface DecidedApproval { readonly approval: ApprovalSummary; readonly outcome
     }
 
     <aura-dialog [open]="preview() !== null" [title]="preview()?.displayFilename ?? 'Image'" size="lg" (closed)="closePreview()">
-      @if (previewUrl(); as url) {
-        <img class="preview-img" [src]="url" [alt]="preview()?.displayFilename ?? ''" />
-      } @else if (previewFailed()) {
-        <p class="notice-text">This image can't be shown right now. Try again later.</p>
-      } @else {
-        <aura-loading-state label="Loading the image" />
+      <!-- Only while a preview is open: a closed dialog must not hold a "Loading the image" live status. -->
+      @if (preview() !== null) {
+        @if (previewUrl(); as url) {
+          <img class="preview-img" [src]="url" [alt]="preview()?.displayFilename ?? ''" />
+        } @else if (previewFailed()) {
+          <p class="notice-text">This image can't be shown right now. Try again later.</p>
+        } @else {
+          <aura-loading-state label="Loading the image" />
+        }
       }
     </aura-dialog>
   `,
@@ -344,6 +347,8 @@ export class ChatThreadComponent implements OnDestroy {
 
   readonly canRunAgain = computed(() => !this.archived() && !this.working() && this.store.runState() !== 'waiting' && this.store.authState() === 'authenticated');
   readonly editDisabled = computed(() => this.archived() || this.working() || this.branch().loading || this.editingId() !== null);
+  /** CHAT-23: on an archived chat, Try again stays visible but off, with this tooltip. */
+  readonly archivedRetryReason = 'Restore the chat to get a new answer';
   readonly editDisabledReason = computed(() => this.archived() ? 'Restore the chat to edit messages' : this.working() ? 'Wait until Aura finishes answering' : null);
 
   readonly versions = computed(() => {
