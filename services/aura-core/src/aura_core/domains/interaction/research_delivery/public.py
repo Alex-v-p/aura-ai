@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -27,7 +28,9 @@ from aura_core.domains.knowledge.research.public import (
     ResearchContentState,
     ResearchTerminalDeliverySnapshot,
 )
+from aura_core.platform.logging import log_swallowed
 
+LOGGER = logging.getLogger(__name__)
 RESEARCH_COMPLETION_COMPONENT = "aura.interaction.research_completion_delivery@1"
 
 
@@ -518,8 +521,9 @@ class ResearchCompletionDeliveryService:
                         dependency=dependency,
                         error_class=error_class,
                     )
-            except Exception:
-                pass
+            except Exception as exc:
+                # Metadata telemetry is advisory; it must never fail delivery.
+                log_swallowed(LOGGER, "research_delivery.metric", exc)
 
 
 __all__ = [

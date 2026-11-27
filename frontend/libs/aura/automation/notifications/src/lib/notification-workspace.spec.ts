@@ -20,13 +20,14 @@ describe('notification centre contracts', () => {
   });
 
   it('keeps the inbox actions accessible and durable', () => {
-    expect(page).toContain('aria-labelledby="notifications-heading"');
-    expect(page).toContain('Activity · delivery updates');
-    expect(page).toContain('When something needs your attention, its notification will appear here.');
-    expect(page).toContain('Acknowledge');
-    expect(page).toContain('Mark reminder complete');
-    expect(page).toContain('<ul class="notification-list"');
-    expect(page).toContain('role="dialog"');
+    expect(page).toContain('headingId="notifications-heading"');
+    expect(page).toContain('[tabs]="hub.tabs()"');
+    expect(page).toContain("You're all caught up");
+    expect(page).toContain('Mark as read');
+    expect(page).toContain('(click)="markAllRead()"');
+    expect(page).toContain('Mark reminder done');
+    expect(page).toContain('<ul class="list"');
+    expect(page).toContain('<aura-drawer');
   });
 
   it('reconciles durable state after metadata-only SSE updates with bounded retry', () => {
@@ -81,15 +82,15 @@ describe('notification centre contracts', () => {
 
   it('falls back to the notifications heading when an acknowledged opener no longer exists', () => {
     const component = readFileSync('libs/aura/automation/notifications/src/lib/notifications-page.component.ts', 'utf8');
-    expect(component).toContain('if (await this.store.acknowledge(notification) && !detailOpen) this.scheduleHeadingFocus()');
+    expect(component).toContain("else if (this.store.view() === 'unread') this.scheduleHeadingFocus()");
     expect(component).toContain('focusNotificationReturnTarget(this.returnFocusState.returnFocusId)');
     expect(component).toContain('private scheduleHeadingFocus(): void');
     expect(readFileSync('libs/aura/automation/notifications/src/lib/notification-focus.ts', 'utf8')).toContain('const target = opener ??');
   });
 
   it('does not present a deferred briefing destination as busy', () => {
-    expect(page).toContain('class="secondary-button deferred-action"');
-    expect(readFileSync('libs/aura/automation/notifications/src/lib/notifications-page.component.css', 'utf8')).toContain('button.deferred-action:disabled { cursor: default; }');
+    // The briefing destination is a plain link, never a busy or disabled button.
+    expect(page).toContain('<a auraButton variant="primary" [routerLink]="briefingRoute(notification)">Open briefing</a>');
   });
 
   it('fetches a fresh unread projection without changing the active workspace view', async () => {
@@ -198,8 +199,9 @@ describe('notification centre contracts', () => {
     expect(isWorkflowNotification(workflow)).toBe(true);
     expect(notificationWorkflow(workflow)).toMatchObject({ kind: 'workflow', workflowStepOrdinal: 3 });
     expect(notificationSource(workflow)).not.toHaveProperty('content');
-    expect(page).toContain('This compact notification contains no workflow input, output, instruction, approval, or result content.');
-    expect(page).toContain('This update is recorded privately. Workflow details aren’t available in this version.');
+    expect(page).toContain("To keep things private, this update doesn't show what the workflow read or wrote.");
+    // Technical ids stay behind the "Show technical details" preference.
+    expect(page).toContain('@if (preferences.showTechnicalDetails()) {');
     expect(page).not.toContain('private workflow workspace');
     expect(page).not.toContain('Open workflow');
   });

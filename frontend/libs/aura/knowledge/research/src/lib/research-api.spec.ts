@@ -142,6 +142,59 @@ describe('AuraResearchApi requests', () => {
     });
   });
 
+  it('sends the store page size and cursor in the list query', async () => {
+    const fetchMock = sessionThen(json({ items: [] }), json({ items: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new AuraResearchApi();
+
+    await api.list({ limit: 20 });
+    await api.list({ limit: 20, cursor: 'next page' });
+
+    expect(fetchMock.mock.calls.slice(1).map(([url]) => url)).toEqual([
+      '/api/v1/research?limit=20',
+      '/api/v1/research?limit=20&cursor=next+page',
+    ]);
+  });
+
+  it('reads the linked report and its preview from the artifact endpoints', async () => {
+    const fetchMock = sessionThen(
+      json({ id: 'a/1', contentState: 'active' }),
+      json({ artifactId: 'a/1', text: '# Research report' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new AuraResearchApi();
+
+    await expect(api.artifact('a/1')).resolves.toMatchObject({ id: 'a/1' });
+    await expect(api.artifactPreview('a/1')).resolves.toMatchObject({ text: '# Research report' });
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/auth/session',
+      '/api/v1/artifacts/a%2F1',
+      '/api/v1/artifacts/a%2F1/preview',
+    ]);
+    for (const [, init] of fetchMock.mock.calls.slice(1)) {
+      expect(init).toMatchObject({ method: 'GET', credentials: 'include', cache: 'no-store' });
+      expect(init.body).toBeUndefined();
+      expect(init.headers['X-CSRF-Token']).toBeUndefined();
+    }
+  });
+
+  it('maps a missing report to a research error and clears the session on 403', async () => {
+    const fetchMock = sessionThen(json({}, 404), json({}, 403), json({ id: 'a1' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new AuraResearchApi();
+
+    await expect(api.artifactPreview('a1')).rejects.toMatchObject({
+      name: 'ResearchApiError',
+      status: 404,
+    });
+    await expect(api.artifact('a1')).rejects.toMatchObject({ status: 403 });
+    await api.artifact('a1');
+
+    const sessionCalls = fetchMock.mock.calls.filter(([url]) => url === '/api/v1/auth/session');
+    expect(sessionCalls).toHaveLength(2);
+  });
+
   it('clears the cached session after a 401 so the next call reloads it', async () => {
     const fetchMock = sessionThen(json({}, 401), json({ id: 'r1' }));
     vi.stubGlobal('fetch', fetchMock);

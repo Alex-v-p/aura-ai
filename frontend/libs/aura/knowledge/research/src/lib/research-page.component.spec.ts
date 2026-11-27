@@ -1,80 +1,224 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
+import { getTestBed, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import type { ActiveResearchDetail, ResearchAdmission } from '@aura/aura-api-client';
+import { AuraToastService, ButtonComponent, PageComponent, PageHeaderComponent } from '@aura/shared/ui';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ResearchDraftStore } from './research-draft';
+import { RESEARCH_API, type ResearchApi } from './research-models';
+import { ResearchPageComponent } from './research-page.component';
+import { ResearchStore } from './research-store';
 
-const component = readFileSync('libs/aura/knowledge/research/src/lib/research-page.component.ts', 'utf8');
+getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
+
+const view = readFileSync('libs/aura/knowledge/research/src/lib/research-view.ts', 'utf8');
 const conversation = readFileSync('libs/aura/interaction/conversations/src/lib/conversation-store.ts', 'utf8');
-const store = readFileSync('libs/aura/knowledge/research/src/lib/research-store.ts', 'utf8');
-const template = readFileSync('libs/aura/knowledge/research/src/lib/research-page.component.html', 'utf8');
-const styles = readFileSync('libs/aura/knowledge/research/src/lib/research-page.component.css', 'utf8');
+const pageSource = readFileSync('libs/aura/knowledge/research/src/lib/research-page.component.ts', 'utf8');
 
-describe('ResearchPageComponent acceptance regressions', () => {
+// The child parts are owned and tested separately; the shell is tested with stand-ins that keep
+// their selectors and inputs.
+@Component({ selector: 'aura-research-start', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '<p>start box</p>' })
+class StartStub {}
+@Component({ selector: 'aura-research-list', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '<p>list</p><a class="t" href="/research/11111111-1111-4111-8111-111111111111">row</a>' })
+class ListStub { @Input() selectedId: string | null = null; }
+@Component({ selector: 'aura-research-drawer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
+class DrawerStub { @Input() researchId: string | null = null; }
+@Component({ selector: 'aura-research-signed-out', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '<p>signed out</p>' })
+class SignedOutStub { @Input() context: 'page' | 'drawer' = 'page'; }
+@Component({ standalone: true, template: '<p>elsewhere</p>' })
+class ElsewhereComponent {}
+
+const budget = { wallTimeSeconds: 300, fetchedSources: 12, searchRequests: 16, browserPages: 2, modelCalls: 4 };
+const RESEARCH_ID = '11111111-1111-4111-8111-111111111111';
+const admission: ResearchAdmission = { researchId: RESEARCH_ID, taskRef: { taskId: 'task-1' }, mode: 'auto', admissionState: 'admitted', admittedBudget: budget, version: 1, createdAt: '2026-11-26T10:00:00Z' };
+const detail: ActiveResearchDetail = {
+  id: RESEARCH_ID, taskRef: { taskId: 'task-1' }, mode: 'auto', stage: 'fetching', outcome: null, contentState: 'active', version: 1,
+  capabilities: { canCancel: true, canExtend: false, canDelete: true, canRetryCleanup: false, canReconcileCleanup: false },
+  createdAt: '2026-11-26T10:00:00Z', updatedAt: '2026-11-26T10:00:00Z', finishedAt: null, question: 'Best e-bikes under €2,000 for a 15 km commute',
+  admittedBudget: budget, consumedBudget: budget, extensionAccepted: false, sourceCount: 0, failureClass: null, artifactRefs: [], citations: [],
+};
+
+function fakeApi(): ResearchApi {
+  return {
+    clearSession: vi.fn(), getSettings: vi.fn(async () => ({ version: 1, presets: [], updatedAt: '2026-11-26T10:00:00Z' })), replaceSettings: vi.fn(),
+    list: vi.fn(async () => ({ items: [], nextCursor: null })), create: vi.fn(async () => admission), get: vi.fn(async () => detail),
+    evidence: vi.fn(async () => ({ items: [], nextCursor: null })), cancel: vi.fn(), extend: vi.fn(), delete: vi.fn(), retryCleanup: vi.fn(), reconcileCleanup: vi.fn(),
+    subscribe: vi.fn(() => () => undefined),
+  } as unknown as ResearchApi;
+}
+
+async function setup(url = '/research') {
+  const api = fakeApi();
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([
+        { path: 'research', component: ResearchPageComponent },
+        { path: 'research/:id', component: ResearchPageComponent },
+        { path: 'documents', component: ElsewhereComponent },
+        { path: 'tasks', component: ElsewhereComponent },
+      ]),
+      { provide: RESEARCH_API, useValue: api },
+    ],
+  });
+  TestBed.overrideComponent(ResearchPageComponent, { set: { imports: [PageComponent, PageHeaderComponent, ButtonComponent, StartStub, ListStub, DrawerStub, SignedOutStub] } });
+  const store = TestBed.inject(ResearchStore);
+  const draft = TestBed.inject(ResearchDraftStore);
+  const toast = TestBed.inject(AuraToastService);
+  const harness = await RouterTestingHarness.create();
+  await harness.navigateByUrl(url);
+  harness.detectChanges();
+  return { api, store, draft, toast, harness, el: harness.routeNativeElement as HTMLElement };
+}
+
+const settle = async (harness: RouterTestingHarness) => { await new Promise((resolve) => setTimeout(resolve, 0)); harness.detectChanges(); };
+
+describe('ResearchPageComponent', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
   it('keeps the research browser boundary validator aligned with conversation policy', () => {
     for (const policy of ['length > 2048', "url.protocol !== 'https:'", "url.port !== '' && url.port !== '443'", 'url.username || url.password', 'url.search || url.hash', '0xfc00', '0xfe80', '0xfec0', '0xff00', '0x2001, 0x0db8']) {
-      expect(component, `research validator missing ${policy}`).toContain(policy);
+      expect(view, `research validator missing ${policy}`).toContain(policy);
       expect(conversation, `conversation validator missing ${policy}`).toContain(policy);
     }
-    expect(component).toContain('researchOpaqueUuidPattern');
-    expect(component).toContain('researchRetrievedAtPattern');
+    expect(view).toContain('researchOpaqueUuidPattern');
+    expect(view).toContain('researchRetrievedAtPattern');
     expect(conversation).toContain('opaqueUuidPattern');
     expect(conversation).toContain('retrievedAtPattern');
   });
 
-  it('clears bound draft signals only after authoritative admission succeeds', () => {
-    expect(store).toContain('this.resetEpoch.update(value => value + 1)');
-    expect(component).toContain('if (researchId) { this.discardDraft();');
-    expect(component).toContain('this.fieldErrors.set({})');
-    expect(component).toContain('this.store.create({ question: value');
+  it('shows the Library header with the hub tabs, Research current', async () => {
+    const { el } = await setup();
+    expect(el.querySelector('aura-page aura-page-header')).not.toBeNull();
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Library');
+    expect(el.textContent).toContain('Your files, research reports and things Aura made for you.');
+    const nav = el.querySelector('nav[aria-label="Library sections"]');
+    expect(nav).not.toBeNull();
+    const links = Array.from(nav!.querySelectorAll('a'));
+    expect(links.map((link) => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([['Files', '/documents'], ['Research', '/research'], ['Made by Aura', '/artifacts']]);
+    expect(links.find((link) => link.getAttribute('aria-current') === 'page')?.textContent?.trim()).toBe('Research');
   });
 
-  it('focuses the rendered activity and deletion status headings after settlement', () => {
-    expect(component).toContain('set activityHeadingView');
-    expect(component).toContain('this.focusActivityHeading()');
-    expect(component).toContain('set deletionStatusView');
-    expect(component).toContain('this.focusDeletionStatus()');
-    expect(template).toContain('#activityHeading tabindex="-1"');
-    expect(template).toContain('#deletionStatusHeading');
+  it('keeps the shell as the only main landmark', async () => {
+    const { el } = await setup();
+    expect(el.querySelector('main')).toBeNull();
+    expect(pageSource).not.toMatch(/<main\b/);
   });
 
-  it('consumes a one-shot id-keyed admission handoff only in the destination route', () => {
-    expect(store).toContain('readonly admissionHandoff = signal<string | null>(null)');
-    expect(store).toContain('consumeAdmissionHandoff(researchId: string)');
-    expect(store).toContain('this.setAdmissionHandoff(admission.researchId)');
-    expect(store).toContain('this.clearAdmissionHandoff(); this.api.clearSession()');
-    expect(component).toContain('this.activityStarted.set(this.store.consumeAdmissionHandoff(id))');
-    expect(component).toContain('if (this.activityStarted() && this.selectedId() === id)');
-    expect(component).toContain('this.store.clearAdmissionHandoff(); this.store.clearSelection()');
+  it('loads the list and the depth settings on entry and shows the start box and list', async () => {
+    const { api, el, harness } = await setup();
+    await settle(harness);
+    expect(api.list).toHaveBeenCalledWith({ limit: 20 }, expect.any(AbortSignal));
+    expect(api.getSettings).toHaveBeenCalled();
+    expect(api.get).not.toHaveBeenCalled();
+    expect(el.querySelector('aura-research-start')).not.toBeNull();
+    expect(el.querySelector('aura-research-list')).not.toBeNull();
+    expect(harness.fixture.debugElement.query(By.directive(DrawerStub)).componentInstance.researchId).toBeNull();
   });
 
-  it('keeps the shell as the only main landmark', () => {
-    expect(template).not.toMatch(/<main\b/);
-    expect(template).toContain('<div class="research-page" aria-labelledby="research-heading">');
-    expect(template).toContain('<h1 id="research-heading">Research</h1>');
+  it('opens the report drawer from the :id route', async () => {
+    const { api, store, harness } = await setup(`/research/${RESEARCH_ID}`);
+    await settle(harness);
+    expect(api.get).toHaveBeenCalledWith(RESEARCH_ID, expect.any(AbortSignal));
+    expect(store.selected()?.id).toBe(RESEARCH_ID);
+    expect(harness.fixture.debugElement.query(By.directive(DrawerStub)).componentInstance.researchId).toBe(RESEARCH_ID);
+    expect(harness.fixture.debugElement.query(By.directive(ListStub)).componentInstance.selectedId).toBe(RESEARCH_ID);
   });
 
-  it('uses semantic danger tokens for light and dark contrast', () => {
-    expect(styles).toContain('background: var(--danger-surface)');
-    expect(styles).toContain('color: var(--danger-text)');
-    expect(styles).not.toContain('#8b1e2d');
+  it('New research focuses the start box', async () => {
+    const { el, draft, harness } = await setup();
+    const button = Array.from(el.querySelectorAll('button')).find((candidate) => candidate.textContent?.trim() === 'New research');
+    expect(button).toBeDefined();
+    button!.click();
+    harness.detectChanges();
+    expect(draft.focusRequest()).toBe(1);
   });
 
-  it('renders direct report links and state-specific recovery actions', () => {
-    expect(template).toContain('artifactRoute(artifact.artifactId)');
-    expect(template).toContain('recovery(detail)');
-    expect(template).toContain('Retry cleanup');
-    expect(template).toContain('Reconcile cleanup');
-    expect(component).toContain('if (this.store.saving()) return');
-    expect(template).toContain('canRetryCleanup(detail)');
-    expect(template).toContain('canReconcileCleanup(detail)');
-    expect(template).toContain("detail.contentState === 'deletion_failed' || detail.contentState === 'cleanup_unknown' ? 'assertive' : 'polite'");
+  it('announces "Research started." once, only on the admitted research route', async () => {
+    const { store, toast, harness } = await setup();
+    await store.create({ question: 'Best e-bikes', mode: 'auto' });
+    expect(toast.toasts()).toEqual([]);
+    await harness.navigateByUrl(`/research/${RESEARCH_ID}`);
+    harness.detectChanges();
+    expect(toast.toasts().map((item) => [item.message, item.actionLabel])).toEqual([['Research started.', 'See in Tasks']]);
+    await harness.navigateByUrl('/research');
+    await harness.navigateByUrl(`/research/${RESEARCH_ID}`);
+    expect(toast.toasts()).toHaveLength(1);
+    toast.clear();
   });
 
-  it('keeps recovery and citation safety logic in the page ownership zone', () => {
-    expect(component).toContain('function researchRecoveryExplanation');
-    expect(component).toContain('function researchDeletionRecovery');
-    expect(component).toContain('function safeResearchUrl');
-    expect(component).toContain('safeResearchUrl');
-    expect(component).toContain('coverage remains incomplete');
-    expect(component).toContain('provider is unavailable');
-    expect(component).toContain('one-time extension has already been used');
+  it('clears the draft after a start is admitted', async () => {
+    const { store, draft, harness } = await setup();
+    draft.question.set('Typed question');
+    harness.detectChanges();
+    expect(draft.question()).toBe('Typed question');
+    await store.create({ question: 'Typed question', mode: 'auto' });
+    harness.detectChanges();
+    await settle(harness);
+    expect(draft.question()).toBe('');
+  });
+
+  it('clears the draft when the session resets', async () => {
+    const { store, draft, harness } = await setup();
+    draft.question.set('Typed question');
+    store.resetSessionState();
+    harness.detectChanges();
+    await settle(harness);
+    expect(draft.question()).toBe('');
+  });
+
+  it('keeps the draft when a start is rejected', async () => {
+    const { api, store, draft, harness } = await setup();
+    vi.mocked(api.create).mockRejectedValueOnce(Object.assign(new Error('Aura could not start research.'), { status: 503 }));
+    draft.question.set('Typed question');
+    await store.create({ question: 'Typed question', mode: 'auto' });
+    await settle(harness);
+    expect(draft.question()).toBe('Typed question');
+    expect(store.errorFor('create')).toBe('Aura could not start research.');
+  });
+
+  it('keeps the draft between /research and /research/:id and clears it when leaving Research', async () => {
+    const { store, draft, harness } = await setup();
+    await settle(harness);
+    draft.question.set('Half typed');
+    await harness.navigateByUrl(`/research/${RESEARCH_ID}`);
+    await settle(harness);
+    expect(draft.question()).toBe('Half typed');
+    expect(store.listLoaded()).toBe(true);
+    await harness.navigateByUrl('/documents');
+    expect(draft.question()).toBe('');
+    expect(store.listLoaded()).toBe(false);
+    expect(store.selectedId()).toBeNull();
+  });
+
+  it('shows the signed-out state instead of the start box and list', async () => {
+    const { store, el, harness } = await setup();
+    store.signedOut.set(true);
+    harness.detectChanges();
+    expect(el.querySelector('aura-research-signed-out')).not.toBeNull();
+    expect(el.querySelector('aura-research-start')).toBeNull();
+    expect(el.querySelector('aura-research-list')).toBeNull();
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Library');
+  });
+
+  it('moves focus to the closed research row when the drawer closes, else to the page heading', async () => {
+    const { harness } = await setup(`/research/${RESEARCH_ID}`);
+    document.body.appendChild(harness.fixture.nativeElement);
+    await settle(harness);
+    await harness.navigateByUrl('/research');
+    harness.detectChanges();
+    await vi.waitFor(() => expect((document.activeElement as HTMLElement | null)?.getAttribute('href')).toBe(`/research/${RESEARCH_ID}`));
+
+    const other = '22222222-2222-4222-8222-222222222222';
+    await harness.navigateByUrl(`/research/${other}`);
+    await settle(harness);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await harness.navigateByUrl('/research');
+    harness.detectChanges();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('library-research-heading'), { timeout: 2_000 });
+    harness.fixture.nativeElement.remove();
   });
 });

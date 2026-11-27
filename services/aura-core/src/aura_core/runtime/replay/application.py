@@ -9,12 +9,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, cast
 from uuid import UUID
 
+from aura_core.platform.clock import utc_now
 from aura_core.platform.evaluation_transport import (
     FailureCode,
     RunnerMessage,
@@ -23,6 +25,7 @@ from aura_core.platform.evaluation_transport import (
     deterministic_terminal_id,
     validate_message,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.runtime.replay.registry import (
     MissingRuntimeEvidence,
     ReplayContext,
@@ -36,6 +39,8 @@ from aura_core.runtime.replay.state import (
     AttemptRecord,
     EvaluationRunnerLedger,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 class RunnerMetrics(Protocol):
@@ -195,10 +200,6 @@ def _effective_limits(declared: Mapping[str, object], config: RunnerConfig) -> E
     )
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -292,7 +293,7 @@ class EvaluationRunner:
         if not isinstance(cases, list) or len(cases) > limits.max_cases:
             return await self._fail_before_queue(message, "RESOURCE_LIMIT_EXCEEDED")
         deadline = datetime.fromisoformat(str(data["deadlineAt"]).replace("Z", "+00:00"))
-        if deadline <= _now():
+        if deadline <= utc_now():
             return await self._fail_before_queue(message, "DEADLINE_EXCEEDED")
         record = await self.ledger.receive(
             AttemptRecord(
@@ -327,7 +328,7 @@ class EvaluationRunner:
                 return await self._fail_before_queue(message, "RESOURCE_LIMIT_EXCEEDED")
             self._queued_attempts.add(message.attempt_id)
         self._cancel_events.setdefault(message.attempt_id, asyncio.Event())
-        self._enqueued_at[message.attempt_id] = _now()
+        self._enqueued_at[message.attempt_id] = utc_now()
         self.metrics.increment(
             self.component, "evaluation_runner_queue_accepted", outcome="accepted"
         )
@@ -342,7 +343,7 @@ class EvaluationRunner:
         deadline = datetime.fromisoformat(
             str(data["deadlineAt"]).replace("Z", "+00:00")
         ).astimezone(UTC)
-        if deadline <= _now():
+        if deadline <= utc_now():
             raise AttemptConflict("expired cancellation")
         record = await self.ledger.cancel(
             message.attempt_id,
@@ -390,9 +391,9 @@ class EvaluationRunner:
                 limits.max_concurrency if limits else 1
             )
             try:
-                enqueued = self._enqueued_at.get(message.attempt_id, _now())
+                enqueued = self._enqueued_at.get(message.attempt_id, utc_now())
                 if limits is not None:
-                    queue_duration_ms = max(0.0, (_now() - enqueued).total_seconds() * 1000)
+                    queue_duration_ms = max(0.0, (utc_now() - enqueued).total_seconds() * 1000)
                     self._observe(
                         "evaluation_runner_queue_time_ms",
                         queue_duration_ms,
@@ -433,7 +434,8 @@ class EvaluationRunner:
             for task in done:
                 try:
                     task.result()
-                except Exception:
+                except Exception as exc:
+                    log_swallowed(LOGGER, "replay.attempt_task", exc)
                     continue
             await self._recover_attempts()
             await self._drain_publications()
@@ -465,7 +467,7 @@ class EvaluationRunner:
                 if not isinstance(data, dict):
                     continue
                 deadline = datetime.fromisoformat(str(data["deadlineAt"]).replace("Z", "+00:00"))
-                if deadline <= _now():
+                if deadline <= utc_now():
                     await self._publish_cancelled(message, record, "DEADLINE_EXCEEDED")
                     continue
                 self._queue.put_nowait(message)
@@ -476,7 +478,7 @@ class EvaluationRunner:
             self._queued_attempts.add(record.attempt_id)
             self._request_messages[record.attempt_id] = message
             self._cancel_events.setdefault(record.attempt_id, asyncio.Event())
-            self._enqueued_at.setdefault(record.attempt_id, record.updated_at or _now())
+            self._enqueued_at.setdefault(record.attempt_id, record.updated_at or utc_now())
             recovered += 1
         if recovered:
             self._observe(
@@ -520,14 +522,14 @@ class EvaluationRunner:
                 raise AttemptConflict("attempt disappeared before claim")
             if record.status in {"completed", "cancelled", "failed"}:
                 await self._republish_terminal(record, message)
-            elif datetime.fromisoformat(str(data["deadlineAt"]).replace("Z", "+00:00")) <= _now():
+            elif datetime.fromisoformat(
+                str(data["deadlineAt"]).replace("Z", "+00:00")
+            ) <= utc_now():
                 return await self._publish_cancelled(message, record, "DEADLINE_EXCEEDED")
             elif record.attempt_count >= limits.max_attempts:
-                return await self._publish_failed(
-                    message, record, "RESOURCE_LIMIT_EXCEEDED"
-                )
+                return await self._publish_failed(message, record, "RESOURCE_LIMIT_EXCEEDED")
             return record
-        started = _now()
+        started = utc_now()
         deadline = datetime.fromisoformat(str(data["deadlineAt"]).replace("Z", "+00:00"))
         execution_deadline = min(deadline, started + timedelta(milliseconds=limits.timeout_ms))
         cancel_event = self._cancel_events.setdefault(message.attempt_id, asyncio.Event())
@@ -544,7 +546,7 @@ class EvaluationRunner:
                 raise _RunnerFailure("REQUEST_INVALID")
             input_bytes = 0
             artifact_budget = _ArtifactBudget(limits.max_artifact_operations)
-            fixture_started = _now()
+            fixture_started = utc_now()
             fixture_outcome = "completed"
             fixture_dependency = "object_storage" if references else "application_validation"
             try:
@@ -568,7 +570,7 @@ class EvaluationRunner:
                         try:
                             if cancel_event.is_set():
                                 raise _RunnerCancelled("OWNER_REQUESTED")
-                            remaining = (execution_deadline - _now()).total_seconds()
+                            remaining = (execution_deadline - utc_now()).total_seconds()
                             if remaining <= 0:
                                 raise TimeoutError
                             content = cast(
@@ -596,7 +598,7 @@ class EvaluationRunner:
                         input_artifacts[UUID(str(raw_reference["artifactReferenceId"]))] = content
             except (_RunnerCancelled, TimeoutError) as exc:
                 fixture_outcome = "canceled" if isinstance(exc, _RunnerCancelled) else "timeout"
-                fixture_duration_ms = max(0.0, (_now() - fixture_started).total_seconds() * 1000)
+                fixture_duration_ms = max(0.0, (utc_now() - fixture_started).total_seconds() * 1000)
                 self._record_span(
                     "evaluation.fixture.load",
                     fixture_duration_ms,
@@ -617,7 +619,7 @@ class EvaluationRunner:
                 fixture_outcome = "failed"
                 self._record_span(
                     "evaluation.fixture.load",
-                    max(0.0, (_now() - fixture_started).total_seconds() * 1000),
+                    max(0.0, (utc_now() - fixture_started).total_seconds() * 1000),
                     message,
                     dependency=fixture_dependency,
                     outcome=fixture_outcome,
@@ -626,12 +628,12 @@ class EvaluationRunner:
                 )
                 self._observe(
                     "evaluation_runner_fixture_load_duration_ms",
-                    max(0.0, (_now() - fixture_started).total_seconds() * 1000),
+                    max(0.0, (utc_now() - fixture_started).total_seconds() * 1000),
                     outcome=fixture_outcome,
                     dependency=fixture_dependency,
                 )
                 raise
-            fixture_duration_ms = max(0.0, (_now() - fixture_started).total_seconds() * 1000)
+            fixture_duration_ms = max(0.0, (utc_now() - fixture_started).total_seconds() * 1000)
             self._record_span(
                 "evaluation.fixture.load",
                 fixture_duration_ms,
@@ -682,7 +684,7 @@ class EvaluationRunner:
                             ),
                             cancel_event=cancel_event,
                             lease_lost=lease_lost,
-                            timeout=max(0.001, (execution_deadline - _now()).total_seconds()),
+                            timeout=max(0.001, (execution_deadline - utc_now()).total_seconds()),
                         ),
                     )
                 except (_RunnerCancelled, _RunnerFailure, TimeoutError, ReplayError):
@@ -698,10 +700,7 @@ class EvaluationRunner:
                 )
                 total_tokens += result.tokens_used
                 total_model_calls += result.model_calls
-                if (
-                    total_tokens > limits.max_tokens
-                    or total_model_calls > limits.max_model_calls
-                ):
+                if total_tokens > limits.max_tokens or total_model_calls > limits.max_model_calls:
                     raise _RunnerFailure("RESOURCE_LIMIT_EXCEEDED")
                 results.append(result)
             return await self._publish_completed(
@@ -749,10 +748,9 @@ class EvaluationRunner:
                 started=started,
                 dependency=exc.dependency,
             )
-        except Exception:
-            return await self._publish_failed(
-                message, claimed, "INTERNAL_FAILURE", started=started
-            )
+        except Exception as exc:
+            log_swallowed(LOGGER, "replay.run_once", exc)
+            return await self._publish_failed(message, claimed, "INTERNAL_FAILURE", started=started)
         finally:
             renewal.cancel()
             await asyncio.gather(renewal, return_exceptions=True)
@@ -883,7 +881,7 @@ class EvaluationRunner:
         data.update(
             {
                 "startedAt": _iso(started),
-                "completedAt": _iso(_now()),
+                "completedAt": _iso(utc_now()),
                 "outputArtifactReferences": output_references,
             }
         )
@@ -953,7 +951,7 @@ class EvaluationRunner:
                         raise _RunnerFailure("DEPENDENCY_UNAVAILABLE", dependency="postgresql")
                     remaining = 0.0
                     if execution_deadline is not None:
-                        remaining = (execution_deadline - _now()).total_seconds()
+                        remaining = (execution_deadline - utc_now()).total_seconds()
                         if remaining <= 0:
                             raise TimeoutError
                     if not self._capture_compatible(
@@ -1072,7 +1070,7 @@ class EvaluationRunner:
             "cancelled",
         )
         data["reasonCode"] = reason
-        data["completedAt"] = _iso(_now())
+        data["completedAt"] = _iso(utc_now())
         digest = self._terminal_digest(data)
         data["resultDigest"] = digest
         payload = self._envelope(message, "evaluation.runner.cancelled", result_id, data)
@@ -1132,7 +1130,7 @@ class EvaluationRunner:
             {
                 "failureCode": code,
                 "retryable": code in {"DEPENDENCY_UNAVAILABLE", "STORAGE_FAILED"},
-                "completedAt": _iso(_now()),
+                "completedAt": _iso(utc_now()),
             }
         )
         digest = self._terminal_digest(data)
@@ -1331,8 +1329,8 @@ class EvaluationRunner:
         error_class: str | None = None,
         dependency: str = "application_validation",
     ) -> None:
-        measurement_started = started or _now()
-        duration_ms = max(0.001, (_now() - measurement_started).total_seconds() * 1000)
+        measurement_started = started or utc_now()
+        duration_ms = max(0.001, (utc_now() - measurement_started).total_seconds() * 1000)
         self._observe(
             "evaluation_runner_execution_duration_ms",
             duration_ms,
@@ -1537,7 +1535,7 @@ class EvaluationRunner:
             "schemaVersion": 1,
             "messageId": str(deterministic_message_id(result_id, data["status"])),
             "messageType": message_type,
-            "occurredAt": _iso(_now()),
+            "occurredAt": _iso(utc_now()),
             "correlationId": str(message.correlation_id),
             "causationId": str(message.message_id),
             "requestId": str(message.request_id),

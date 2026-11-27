@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from aura_core.domains.automation.notifications.public import (
     NotificationIdempotencyConflict,
@@ -45,6 +45,11 @@ router = APIRouter(prefix="/api/v1/notifications", tags=["Notifications"])
 class NotificationAcknowledgeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     expected_version: int = Field(alias="expectedVersion", ge=1)
+
+
+class NotificationAcknowledgeAllRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    delivered_up_to: AwareDatetime | None = Field(default=None, alias="deliveredUpTo")
 
 
 def _state(request: Request) -> AppState:
@@ -175,6 +180,33 @@ async def acknowledge_notification(
         raise _error(exc) from exc
     _record_acknowledgement(state, started, "ok")
     return as_payload(item)
+
+
+@router.post("/acknowledge-all")
+async def acknowledge_all_notifications(
+    request: Request,
+    body: NotificationAcknowledgeAllRequest | None = None,
+    session: Session = Depends(require_csrf),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+) -> dict[str, object]:
+    # Known limitation: a bulk call records one notification.acknowledge span and
+    # outcome, so acknowledgement durations mix single and bulk (up to 500 rows)
+    # commands. A separate notification.acknowledge_all span and metric would need
+    # new names in platform/telemetry.py, which sits at its size-ratchet ceiling.
+    started = monotonic()
+    state = _state(request)
+    try:
+        result = await state.notification_service.acknowledge_all(
+            session.principal.issuer,
+            session.principal.subject,
+            delivered_up_to=body.delivered_up_to if body else None,
+            idempotency_key=str(idempotency_key),
+        )
+    except Exception as exc:
+        _record_acknowledgement(state, started, "error", _acknowledgement_error_class(exc))
+        raise _error(exc) from exc
+    _record_acknowledgement(state, started, "ok")
+    return result.payload()
 
 
 @router.get("/stream")

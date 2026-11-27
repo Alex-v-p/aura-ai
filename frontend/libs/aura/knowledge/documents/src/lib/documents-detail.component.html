@@ -1,0 +1,166 @@
+<aura-drawer [open]="!!documentId" [title]="detail()?.filename ?? 'File'" headingId="file-detail-heading" (closed)="closed.emit()">
+  @switch (view()) {
+    @case ('denied') {
+      <aura-empty-state icon="lock" title="You don't have permission to view this file" message="Ask the owner if you need it." [headingLevel]="3">
+        <button auraButton type="button" variant="secondary" size="sm" (click)="closed.emit()">Back to Files</button>
+      </aura-empty-state>
+    }
+    @case ('not-found') {
+      <aura-empty-state icon="file-text" title="We can't find this file" message="It may have been deleted, or the link is wrong." [headingLevel]="3">
+        <button auraButton type="button" variant="secondary" size="sm" (click)="closed.emit()">Back to Files</button>
+      </aura-empty-state>
+    }
+    @case ('error') {
+      <aura-status-message tone="danger" live="assertive" title="File details are unavailable">
+        <p class="msg">Aura couldn't load this file just now.</p>
+        <div class="row"><button auraButton type="button" variant="secondary" size="sm" (click)="reloadDetail()">Try again</button></div>
+      </aura-status-message>
+    }
+    @case ('loading') {
+      <div class="loading">
+        <div class="identity">
+          <aura-skeleton variant="block" width="40px" height="40px" />
+          <aura-skeleton class="grow" variant="line" [count]="2" />
+        </div>
+        <aura-skeleton variant="text" />
+        <span class="sr-only" role="status">Loading file details</span>
+      </div>
+    }
+    @case ('loaded') {
+      @if (detail(); as file) {
+        <div class="identity">
+          @if (badge(); as b) { <span [class]="'ftype ftype-' + b.tone" aria-hidden="true">{{ b.label }}</span> }
+          <div class="identity-text">
+            <p class="fname">{{ file.filename }}</p>
+            @if (pill(); as p) {
+              <div class="status-row">
+                <aura-pill [tone]="p.tone">{{ p.label }}</aura-pill>
+                @if (statusNote()) { <span class="meta">{{ statusNote() }}</span> }
+              </div>
+            }
+          </div>
+        </div>
+
+        @if (showBar()) {
+          <div class="bar" role="progressbar" aria-label="Reading the file"><i></i></div>
+          @if (retrying()) { <p class="meta">Trying again.</p> }
+        }
+        @if (retrySucceeded()) { <p class="small" role="status">Aura read the file. It's searchable now.</p> }
+
+        @switch (file.status) {
+          @case ('deleting') {
+            <aura-status-message #deletingBox class="deleting-box" tabindex="-1" tone="info" live="polite" title="Deleting this file">
+              <p class="msg">It's no longer searchable or downloadable. Aura is removing the text it read; this usually takes a few seconds. You can leave this page.</p>
+              <div class="row"><button auraButton type="button" variant="secondary" icon="arrow-left" (click)="closed.emit()">Back to Files</button></div>
+            </aura-status-message>
+          }
+          @case ('failed') {
+            @if (reason(); as r) {
+              <aura-status-message tone="danger" live="assertive" [title]="r.title">
+                <p class="msg">{{ r.message }}</p>
+                @if (r.retryable) {
+                  <div class="row">
+                    <button auraButton type="button" variant="primary" size="sm" icon="refresh" [busy]="store.actionLoading()" [disabled]="store.actionLoading()" (click)="tryReadingAgain()">Try reading again</button>
+                  </div>
+                  @if (store.retryError(); as error) {
+                    <p class="ferr" role="alert"><aura-icon name="circle-alert" [size]="16" />{{ error }}</p>
+                  }
+                }
+              </aura-status-message>
+              @if (r.retryable) {
+                <section class="section" aria-labelledby="file-what-heading">
+                  <h3 class="dlabel" id="file-what-heading">What you can do</h3>
+                  <ul class="steps">
+                    <li>Choose Try reading again.</li>
+                    <li>If it stops again, try later, or delete the file and upload it again.</li>
+                  </ul>
+                </section>
+              }
+            }
+            <ng-container [ngTemplateOutlet]="facts" />
+            <div class="row"><button auraButton type="button" variant="ghost" icon="trash" [disabled]="store.actionLoading()" (click)="openDelete()">Delete</button></div>
+            <details class="advanced">
+              <summary><aura-icon name="chevron-right" [size]="16" class="chev" />Advanced</summary>
+              <dl class="kv">
+                <dt>Reason code</dt><dd class="mono">{{ file.failure?.code ?? 'unknown' }}</dd>
+                <dt>Can retry</dt><dd>{{ reason()?.retryable ? 'Yes' : 'No' }}</dd>
+                <dt>Last attempt</dt><dd>{{ dateTime(file.updatedAt) }}</dd>
+              </dl>
+            </details>
+          }
+          @case ('ready') {
+            <div class="row actions">
+              <button auraButton type="button" variant="secondary" icon="download" [disabled]="downloading()" (click)="download()">{{ downloading() ? 'Downloading… ' + store.downloadProgress() + '%' : 'Download' }}</button>
+              <button auraButton type="button" variant="ghost" icon="trash" (click)="openDelete()">Delete</button>
+            </div>
+            <p class="tiny">Deleting removes the file and its text from Aura for good. We'll ask you to confirm.</p>
+            @if (store.downloadError()) {
+              <aura-status-message tone="danger" live="assertive" title="The original file couldn't be downloaded">
+                <p class="msg">Nothing changed. Try again.</p>
+                <div class="row"><button auraButton type="button" variant="secondary" size="sm" (click)="download()">Try again</button></div>
+              </aura-status-message>
+            }
+            <ng-container [ngTemplateOutlet]="facts" />
+
+            <section class="section" aria-labelledby="file-read-heading">
+              <div class="section-head">
+                <h3 class="dlabel" id="file-read-heading">Text Aura read</h3>
+                @if (store.previewLoading()) { <span class="tiny" role="status">Loading preview…</span> }
+                @else if (store.preview()?.truncated && !store.previewError()) { <span class="tiny">First {{ previewLimit }} characters</span> }
+              </div>
+              @if (store.previewLoading()) {
+                <div class="preview"><aura-skeleton variant="text" /></div>
+              } @else if (store.previewError()) {
+                <div class="preview">
+                  <p class="plain">The preview couldn't be loaded.</p>
+                  <p class="plain muted">The file itself is fine.</p>
+                </div>
+              } @else if (store.preview()?.text) {
+                <div class="preview pre" tabindex="0" role="region" aria-labelledby="file-read-heading">{{ store.preview()?.text }}</div>
+                @if (store.preview()?.truncated) {
+                  <p class="tiny">The preview stops at {{ previewLimit }} characters. Download the file to read all of it.</p>
+                }
+              } @else {
+                <div class="preview"><p class="plain muted">A preview isn't available for this file. Aura can still search it.</p></div>
+              }
+            </section>
+
+            <details class="advanced">
+              <summary><aura-icon name="chevron-right" [size]="16" class="chev" />Advanced</summary>
+              <dl class="kv">
+                <dt>Characters read</dt><dd class="num">{{ count(file.extractedTextLength) }}</dd>
+                <dt>Searchable sections</dt><dd class="num">{{ count(file.chunkCount) }}</dd>
+                <dt>Last updated</dt><dd>{{ dateTime(file.updatedAt) }}</dd>
+              </dl>
+            </details>
+          }
+          @default {
+            <!-- Uploading, waiting or reading: the file can still be deleted (everything but 'deleting'). -->
+            <ng-container [ngTemplateOutlet]="facts" />
+            <div class="row"><button auraButton type="button" variant="ghost" icon="trash" [disabled]="store.actionLoading()" (click)="openDelete()">Delete</button></div>
+            <p class="tiny">Deleting removes the file and its text from Aura for good. We'll ask you to confirm.</p>
+          }
+        }
+
+        <ng-template #facts>
+          <dl class="kv">
+            <dt>Type</dt><dd>{{ typeName(file) }}</dd>
+            <dt>Size</dt><dd class="num">{{ size(file) }}</dd>
+            <dt>Added</dt><dd>{{ dateTime(file.createdAt) }}</dd>
+          </dl>
+        </ng-template>
+      }
+    }
+  }
+</aura-drawer>
+
+<aura-dialog [open]="dialogOpen() && !!detail()" role="alertdialog" size="sm" [title]="dialogTitle()" [dismissible]="!store.actionLoading()" (closed)="closeDelete()">
+  <p class="dialog-body">Aura removes the file and the text it read from it. You can't undo this.</p>
+  @if (store.deleteError(); as error) {
+    <p class="ferr" role="alert"><aura-icon name="circle-alert" [size]="16" />{{ error }}</p>
+  }
+  <div dialogActions>
+    <button auraButton type="button" variant="secondary" [disabled]="store.actionLoading()" (click)="closeDelete()">Cancel</button>
+    <button auraButton type="button" variant="danger" [disabled]="store.actionLoading()" (click)="confirmDelete()">{{ store.actionLoading() ? 'Deleting…' : 'Delete permanently' }}</button>
+  </div>
+</aura-dialog>

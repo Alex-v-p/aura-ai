@@ -7,6 +7,7 @@ identifier-only and cannot delay acknowledgement or execution of run work.
 
 import asyncio
 import inspect
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from time import monotonic
@@ -85,6 +86,7 @@ from aura_core.entrypoints.worker.research_delivery import run_research_consumer
 from aura_core.entrypoints.worker.tasks import TaskProjectionWorker
 from aura_core.platform.auth import Settings
 from aura_core.platform.database.engine import make_engine, session_factory
+from aura_core.platform.logging import configure_logging, log_swallowed
 from aura_core.platform.outbox import (
     RUN_RESUME_TOPIC,
     WORKFLOW_WAKE_TOPIC,
@@ -116,6 +118,8 @@ from aura_core.providers.embeddings.ollama.adapter import OllamaEmbeddingAdapter
 from aura_core.providers.models.ollama.adapter import OllamaAdapter
 from aura_core.runtime.tools import default_tool_registry
 
+LOGGER = logging.getLogger(__name__)
+
 
 async def run_document_housekeeping(worker: DocumentWorker) -> None:
     """Bounded recovery for upload sessions left behind by a crash."""
@@ -125,9 +129,8 @@ async def run_document_housekeeping(worker: DocumentWorker) -> None:
             await worker.service.recover_stale_uploads(limit=100)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            # The next bounded pass retries; no document metadata is logged.
-            pass
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.document_housekeeping.pass", exc)
         await asyncio.sleep(60.0)
 
 
@@ -160,8 +163,8 @@ async def run_briefing_recovery(recovery: BriefingRecovery) -> None:
             await recovery.recover_once()
         except asyncio.CancelledError:
             raise
-        except Exception:
-            pass
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.briefing_recovery.pass", exc)
         await asyncio.sleep(60.0)
 
 
@@ -173,10 +176,8 @@ async def run_task_projection_recovery(worker: TaskProjectionWorker) -> None:
             await worker.process_reconciliation(limit=100)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            # The projection remains a rebuildable read model; the next bounded
-            # pass retries without owning source state or logging its content.
-            pass
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.task_projection_recovery.pass", exc)
         await asyncio.sleep(60.0)
 
 
@@ -361,10 +362,8 @@ async def run_workflow_recovery(workflow_service: Any) -> None:
                 await _execute_workflow_identifier(workflow_service, instance_id)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            # Durable state remains authoritative; the next bounded pass
-            # retries without logging workflow content or identifiers.
-            pass
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.workflow_recovery.pass", exc)
         await asyncio.sleep(60.0)
 
 
@@ -662,9 +661,8 @@ async def run_memory_loop(
             await run_memory_once(processor, consumer, activity_emitter)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            # Leave the delivery unacknowledged.  JetStream will redeliver the
-            # identifier after the worker lease/ack timeout.
+        except Exception as exc:  # unacknowledged: JetStream redelivers after the ack timeout
+            log_swallowed(LOGGER, "worker.memory_loop.receive", exc)
             await asyncio.sleep(0.2)
 
 
@@ -679,7 +677,8 @@ async def run_resume_loop(
             await run_resume_once(consumer, handler)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.resume_loop.receive", exc)
             await asyncio.sleep(0.2)
 
 
@@ -694,7 +693,8 @@ async def run_workflow_loop(
             await run_workflow_once(consumer, handler)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.workflow_loop.receive", exc)
             await asyncio.sleep(0.2)
 
 
@@ -772,10 +772,8 @@ async def run_memory_housekeeping(
             await run_memory_reindex(processor)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            # Maintenance is independently retryable; a provider or database
-            # outage must not stop either consumer loop.
-            pass
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.memory_housekeeping.pass", exc)
         await asyncio.sleep(max(1.0, interval_seconds))
 
 
@@ -1560,6 +1558,5 @@ def make_worker_telemetry(
 
 
 def main() -> None:
-    import asyncio
-
+    configure_logging()
     asyncio.run(run_forever())

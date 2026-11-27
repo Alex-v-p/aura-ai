@@ -138,7 +138,7 @@ describe('AuraTasksApi requests', () => {
     expect(retry?.[1]).toMatchObject({ method: 'POST', body: '{"expectedSourceVersion":4}' });
   });
 
-  it('maps statuses to Task Center messages', async () => {
+  it('maps statuses to plain task messages', async () => {
     vi.stubGlobal(
       'fetch',
       vi
@@ -155,11 +155,11 @@ describe('AuraTasksApi requests', () => {
     expect(denied).toMatchObject({
       name: 'TasksApiError',
       status: 403,
-      message: 'Your session no longer has access to Task Center.',
+      message: 'Your session ended. Sign in again to see your tasks.',
     });
     await expect(api.get('task-1')).rejects.toMatchObject({
       status: 500,
-      message: 'Aura could not load Task Center.',
+      message: "Aura couldn't load your tasks.",
     });
   });
 
