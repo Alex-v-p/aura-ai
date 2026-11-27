@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import type { MemorySummary } from '@aura/aura-api-client';
+import type { MemoryDetail, MemorySummary } from '@aura/aura-api-client';
 import { AuraMemoryApi } from './memory-api';
 import { MEMORY_PURGE_PHRASE } from './memory-detail-words';
 import { MEMORY_API, type MemoryApi } from './memory-models';
@@ -23,6 +23,8 @@ export interface SavedBulkOutcome {
   /** Items the loop tried (skipped ones excluded). */
   readonly attempted: number;
   readonly succeeded: ReadonlyArray<string>;
+  /** What Core returned for each changed memory (Pin, Unpin, Turn off), so an open drawer can be patched in place. */
+  readonly changed: ReadonlyArray<MemoryDetail>;
   readonly failed: ReadonlyArray<SavedBulkFailure>;
   readonly skipped: ReadonlyArray<SavedBulkSkip>;
   readonly stopped: boolean;
@@ -85,15 +87,17 @@ function isSignedOut(error: unknown): boolean {
   return (error as { readonly status?: unknown } | null)?.status === 401;
 }
 
-async function applyOne(api: SavedBulkApi, item: MemorySummary, action: SavedBulkAction): Promise<void> {
-  if (action === 'pin' || action === 'unpin') await api.updatePin(item.id, action === 'pin', item.version, item.scope);
-  else if (action === 'disable') await api.updateStatus(item.id, 'disabled', item.version, null, item.scope);
-  else await api.purge(item.id, item.scope, MEMORY_PURGE_PHRASE, item.version);
+async function applyOne(api: SavedBulkApi, item: MemorySummary, action: SavedBulkAction): Promise<MemoryDetail | null> {
+  if (action === 'pin' || action === 'unpin') return api.updatePin(item.id, action === 'pin', item.version, item.scope);
+  if (action === 'disable') return api.updateStatus(item.id, 'disabled', item.version, null, item.scope);
+  await api.purge(item.id, item.scope, MEMORY_PURGE_PHRASE, item.version);
+  return null;
 }
 
 export async function runSavedBulk(api: SavedBulkApi, items: ReadonlyArray<MemorySummary>, action: SavedBulkAction, options: SavedBulkRunOptions = {}): Promise<SavedBulkOutcome> {
   const { actionable, skipped } = partitionSavedForBulk(items, action);
   const succeeded: string[] = [];
+  const changed: MemoryDetail[] = [];
   const failed: SavedBulkFailure[] = [];
   let stopped = false;
   let authStatus: 401 | null = null;
@@ -103,8 +107,9 @@ export async function runSavedBulk(api: SavedBulkApi, items: ReadonlyArray<Memor
     if (options.shouldStop?.()) { stopped = true; break; }
     attempted += 1;
     try {
-      await applyOne(api, item, action);
+      const detail = await applyOne(api, item, action);
       succeeded.push(item.id);
+      if (detail) changed.push(detail);
     } catch (error: unknown) {
       failed.push({ id: item.id, text: memoryText(item), message: savedBulkFailureMessage(error, action), item });
       // Only a signed-out session stops the loop; a refused (403) or changed (409) memory is listed and the rest go on.
@@ -112,7 +117,7 @@ export async function runSavedBulk(api: SavedBulkApi, items: ReadonlyArray<Memor
     }
     options.onProgress?.(succeeded.length + failed.length, actionable.length);
   }
-  return { action, selected: items.length, attempted, succeeded, failed, skipped, stopped, authStatus };
+  return { action, selected: items.length, attempted, succeeded, changed, failed, skipped, stopped, authStatus };
 }
 
 /** "Pinning 2 of 5…": the item being worked on, for the bar and screen readers. */
@@ -125,35 +130,58 @@ export function savedNeedsAttention(outcome: SavedBulkOutcome): boolean {
   return outcome.failed.length > 0 || outcome.skipped.length > 0 || outcome.stopped;
 }
 
+/** How many the run could change: the selected ones minus those skipped as already done. */
+function changeable(outcome: SavedBulkOutcome): number { return Math.max(outcome.selected - outcome.skipped.length, 0); }
+
+const skipPhrases: Record<string, string> = {
+  'Already pinned': 'already pinned', 'Not pinned': 'not pinned', 'Already off': 'already off', "Archived, so Aura doesn't use it already": 'archived',
+};
+
+/** "1 was already pinned." or "1 was already off and 2 were archived."; null without skips. */
+export function savedSkipText(outcome: SavedBulkOutcome): string | null {
+  if (outcome.skipped.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const skip of outcome.skipped) { const phrase = skipPhrases[skip.why] ?? 'skipped'; counts.set(phrase, (counts.get(phrase) ?? 0) + 1); }
+  const parts = [...counts].map(([phrase, n]) => `${n} ${n === 1 ? 'was' : 'were'} ${phrase}`);
+  return `${parts.join(' and ')}.`;
+}
+
 /**
  * Summary title as on the board (W3MemoryManager): "Pinned 5 memories.", "Turned off 3 memories.
- * Assistants won't use them.", "Forgot 3 memories."; "Pinned 4 of 5" when something needs attention;
- * "Stopped" after Stop.
+ * Assistants won't use them.", "Forgot 3 memories."; "Pinned 4 of 5" when some failed (skipped ones
+ * are not counted); "Stopped" after Stop; "Nothing was pinned." when every one was skipped.
  */
 export function savedOutcomeTitle(outcome: SavedBulkOutcome): string {
   const ok = outcome.succeeded.length;
   const w = words[outcome.action];
   if (outcome.stopped && !outcome.authStatus) return 'Stopped';
-  if (savedNeedsAttention(outcome)) return `${w.done} ${ok} of ${outcome.selected}`;
+  if (outcome.failed.length > 0) return `${w.done} ${ok} of ${changeable(outcome)}`;
+  if (ok === 0) return `Nothing was ${w.doneLower}.`;
   const extra = outcome.action === 'disable' ? ` Assistants won't use ${ok === 1 ? 'it' : 'them'}.` : '';
   return `${w.done} ${ok} ${noun(ok)}.${extra}`;
 }
 
 /**
- * The sentence under the title: "Pinned 2 of 5. The other 3 weren't changed and are still selected."
- * after Stop, or "1 memory couldn't be pinned and is still selected. Nothing else changed." after failures.
+ * The sentences under the title: "Pinned 2 of 5. The other 3 weren't changed and are still selected."
+ * after Stop, "1 memory couldn't be pinned and is still selected. Nothing else changed." after
+ * failures, then the skips ("1 was already pinned.").
  */
 export function savedOutcomeBody(outcome: SavedBulkOutcome): string | null {
   const ok = outcome.succeeded.length;
   const w = words[outcome.action];
+  const parts: string[] = [];
   if (outcome.stopped && !outcome.authStatus) {
-    const rest = Math.max(outcome.selected - ok - outcome.skipped.length, 0);
+    const total = changeable(outcome);
+    const rest = Math.max(total - ok, 0);
     const others = rest === 1 ? "The other one wasn't changed and is still selected." : `The other ${rest} weren't changed and are still selected.`;
-    return `${w.done} ${ok} of ${outcome.selected}. ${others}`;
+    parts.push(`${w.done} ${ok} of ${total}. ${others}`);
+  } else if (outcome.failed.length > 0) {
+    const failed = outcome.failed.length;
+    parts.push(`${failed} ${noun(failed)} couldn't be ${w.doneLower} and ${failed === 1 ? 'is' : 'are'} still selected. Nothing else changed.`);
   }
-  const failed = outcome.failed.length;
-  if (failed === 0) return null;
-  return `${failed} ${noun(failed)} couldn't be ${w.doneLower} and ${failed === 1 ? 'is' : 'are'} still selected. Nothing else changed.`;
+  const skips = savedSkipText(outcome);
+  if (skips) parts.push(skips);
+  return parts.length ? parts.join(' ') : null;
 }
 
 /** Plain words for the Forget dialog. */

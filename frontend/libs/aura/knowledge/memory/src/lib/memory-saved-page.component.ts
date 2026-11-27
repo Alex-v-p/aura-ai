@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink, type ParamMap } from '@angular/router';
-import type { MemoryScope, MemorySummary } from '@aura/aura-api-client';
+import type { MemoryDetail, MemoryScope, MemorySummary } from '@aura/aura-api-client';
 import { AgentStore } from '@aura/aura/interaction/agents';
 import { ASSISTANTS_HUB_DESCRIPTION, ASSISTANTS_HUB_TABS, ASSISTANTS_HUB_TITLE } from '@aura/aura/interaction/personas';
 import {
@@ -416,10 +416,21 @@ export class MemoryPageComponent {
     const open = this.selectedId();
     const openChanged = open !== null && outcome.succeeded.includes(open);
     if (openChanged && action === 'forget') this.closeDetail();
+    else if (openChanged) this.patchOpenDetail(outcome.changed.find((detail) => detail.id === open));
     await this.reload();
-    // The open memory changed under the drawer: show its new state there too.
-    if (openChanged && action !== 'forget' && this.selectedId() === open) void this.store.loadDetail(open, this.detailScope());
     this.focusRunTarget();
+  }
+
+  /**
+   * The open memory changed under the drawer: merge the changed fields into it in place. A full
+   * loadDetail would start a new detail generation, so an edit being saved there would look stale
+   * and report a failure although Core saved it. A newer copy (for example that save) is kept.
+   */
+  private patchOpenDetail(changed: MemoryDetail | undefined): void {
+    if (!changed) return;
+    this.store.selected.update((current) => (current && current.id === changed.id && current.version < changed.version
+      ? { ...current, pinned: changed.pinned, status: changed.status, version: changed.version, updatedAt: changed.updatedAt }
+      : current));
   }
 
   /** Stop while running, else the result banner; tries a few ticks so it lands after the view updates. */
