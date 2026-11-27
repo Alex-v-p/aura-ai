@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -10,12 +11,9 @@ from time import monotonic
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from .handlers import (
-    AgentRunHandler,
-    ApprovalHandler,
-    NotificationHandler,
-    WaitUntilHandler,
-)
+from aura_core.platform.logging import best_effort
+
+from .handlers import AgentRunHandler, ApprovalHandler, NotificationHandler, WaitUntilHandler
 from .public import (
     AgentRunStep,
     OwnerApprovalStep,
@@ -60,6 +58,8 @@ from .state import (
     start_step,
 )
 from .telemetry import observe_duration
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _selector_value(selector: Selector, state: WorkflowState) -> object:
@@ -1002,7 +1002,8 @@ class WorkflowApplicationService:
         if self.lifecycle is not None and isinstance(state, WorkflowState):
             await self.lifecycle.publish(_metadata_event(state, event_kind=event_kind))
         if self.evidence is not None:
-            try:
+            # Evidence is advisory: a serializer failure must never change workflow state.
+            with best_effort(LOGGER, "workflows.evidence.serialize"):
                 phase = (
                     "admission" if event_kind == "admitted" else
                     "cancellation" if event_kind == "canceled" else
@@ -1021,8 +1022,6 @@ class WorkflowApplicationService:
                     workflow_id=instance.workflow_id, revision_id=instance.revision_id,
                     instance_id=instance.id,
                 )
-            except Exception:
-                return
 
 
 __all__ = ["WorkflowApplicationService"]

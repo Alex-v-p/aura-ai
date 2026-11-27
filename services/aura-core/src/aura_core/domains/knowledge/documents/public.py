@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import math
 import re
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable
@@ -28,8 +29,11 @@ from aura_core.domains.knowledge.documents.ports import (
     DocumentRepositoryUnavailable,
     DocumentSearchResult,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.runtime.models.ports import ProviderTraceContext
 
+LOGGER = logging.getLogger(__name__)
+_REPLAY = "idempotent replay used after create failure"
 MAX_UPLOAD_BYTES = 100_000_000
 MAX_PREVIEW_CHARS = 20_000
 UPLOAD_SESSION_TTL = timedelta(minutes=15)
@@ -1024,10 +1028,8 @@ class DocumentService:
                 metrics.increment(
                     component, "document_retry_count", trace_id=trace_id, outcome=outcome
                 )
-        except Exception:
-            # Telemetry is explicitly non-blocking and must never alter a
-            # document state transition.
-            return
+        except Exception as exc:  # Telemetry never alters a document state transition.
+            log_swallowed(LOGGER, "documents.telemetry", exc)
 
     def _owner(self, issuer: str, subject: str) -> tuple[str, str]:
         if not _OWNER_RE.fullmatch(issuer) or not _OWNER_RE.fullmatch(subject):
@@ -1121,13 +1123,14 @@ class DocumentService:
                 ):
                     create_kwargs["receipt_fingerprint"] = receipt_fingerprint
                 await cast(Any, self.repository).create_upload(document, **create_kwargs)
-            except Exception:
+            except Exception as exc:  # A match can hide any create failure, so log the replay.
                 prior = await self.repository.find_idempotency(owner, idempotency_key or "")
                 if prior is None:
                     prior = await self.repository.find_duplicate(owner, content_digest)
-                if prior is not None:
-                    return replace(prior, duplicate=True)
-                raise
+                if prior is None:
+                    raise
+                log_swallowed(LOGGER, "documents.upload.replay", exc, message=_REPLAY)
+                return replace(prior, duplicate=True)
             retained = True
             if self.commands is not None and not getattr(
                 self.repository, "transactional_outbox", False
@@ -1150,16 +1153,14 @@ class DocumentService:
             if not retained:
                 try:
                     await self.object_store.delete(object_key)
-                except Exception:
-                    if document_id is not None:
-                        try:
-                            await self.repository.mark_upload_cleanup(
-                                document_id, object_key, command_sink=self.commands
-                            )
-                        except Exception:
-                            # A failed durable cleanup handoff is itself a
-                            # dependency failure and must remain visible.
-                            raise
+                except Exception as exc:
+                    if document_id is None:
+                        log_swallowed(LOGGER, "documents.upload.object_cleanup", exc)
+                    else:
+                        # A failed durable cleanup handoff stays visible to the caller.
+                        await self.repository.mark_upload_cleanup(
+                            document_id, object_key, command_sink=self.commands
+                        )
             self._record_metric(
                 "aura.knowledge.document_upload",
                 "document.upload",
@@ -1263,19 +1264,20 @@ class DocumentService:
                         session.created_at,
                     ),
                 )
-        except Exception:
+        except Exception as exc:  # A replay can hide a failed emit after the write, so log it.
             if idempotency_key:
                 existing = await self.repository.find_upload_session(
                     (issuer, subject), idempotency_key
                 )
-                if existing is not None:
-                    if (
-                        existing.filename == filename
-                        and existing.media_type == media_type
-                        and existing.byte_count == byte_count
-                    ):
-                        self.upload_sessions[existing.id] = existing
-                        return existing
+                if (
+                    existing is not None
+                    and existing.filename == filename
+                    and existing.media_type == media_type
+                    and existing.byte_count == byte_count
+                ):
+                    log_swallowed(LOGGER, "documents.upload_session.replay", exc, message=_REPLAY)
+                    self.upload_sessions[existing.id] = existing
+                    return existing
             self.upload_sessions.pop(session.id, None)
             raise
         return session
@@ -1665,9 +1667,8 @@ class DocumentService:
                 query_model_id = result.model_id
                 query_model_revision = result.model_revision
                 query_model_digest = result.model_digest
-            except Exception:
-                # Lexical retrieval remains available during embedding-provider
-                # outage; the failure is represented only by bounded telemetry.
+            except Exception as exc:  # Lexical retrieval stays available.
+                log_swallowed(LOGGER, "documents.search.query_embedding", exc)
                 effective_embedding = None
                 embedding_degraded = True
         repository = cast(Any, self.repository)
@@ -1837,8 +1838,8 @@ class DocumentService:
             # written chunk set visible to a later retry.
             try:
                 await self.repository.delete_chunks(document.id)
-            except Exception:
-                pass
+            except Exception as cleanup_exc:
+                log_swallowed(LOGGER, "documents.process.chunk_cleanup", cleanup_exc)
             try:
                 if hasattr(self.repository, "settle_failed"):
                     if getattr(self.repository, "transactional_outbox", False):
@@ -2047,6 +2048,7 @@ class DocumentService:
                 if tombstone is not None:
                     document = tombstone
         except Exception as exc:
+            log_swallowed(LOGGER, "documents.delete", exc)
             failed = await self.repository.save(
                 replace(
                     document,
@@ -2364,14 +2366,8 @@ class DocumentTaskProjectionApplication:
             raise TypeError("task projection query is invalid")
         if query.mode == "exact":
             assert query.source_id is not None
-            item = await self.get_for_task_projection(
-                query.source_id, capability=capability
-            )
-            return (
-                (item,)
-                if item.version >= query.minimum_source_version
-                else ()
-            )
+            item = await self.get_for_task_projection(query.source_id, capability=capability)
+            return (item,) if item.version >= query.minimum_source_version else ()
         values = await self.list_for_task_projection(
             cursor=query.cursor, limit=query.page_size, capability=capability
         )

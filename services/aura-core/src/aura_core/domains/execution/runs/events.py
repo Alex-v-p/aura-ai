@@ -2,13 +2,11 @@
 
 import re
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
+from aura_core.platform.clock import utc_now
 
 
 @dataclass(frozen=True, slots=True)

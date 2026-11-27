@@ -78,8 +78,63 @@ async def _failed_callback(request: Request, status_code: int, detail: str) -> R
     return response
 
 
+# Closed vocabulary of OIDC Core 3.1.2.6 and RFC 6749 4.1.2.1 authorization error codes.
+# Anything else is recorded as "unrecognized"; provider text is never echoed or stored.
+_PROVIDER_ERROR_CODES = frozenset(
+    {
+        "access_denied",
+        "account_selection_required",
+        "consent_required",
+        "interaction_required",
+        "invalid_request",
+        "invalid_request_object",
+        "invalid_request_uri",
+        "invalid_scope",
+        "login_required",
+        "registration_not_supported",
+        "request_not_supported",
+        "request_uri_not_supported",
+        "server_error",
+        "temporarily_unavailable",
+        "unauthorized_client",
+        "unsupported_response_type",
+    }
+)
+_TRANSIENT_PROVIDER_ERRORS = frozenset({"server_error", "temporarily_unavailable"})
+PROVIDER_DENIED_MESSAGE = "Sign-in was cancelled or denied by the identity provider"
+PROVIDER_UNAVAILABLE_MESSAGE = "The identity provider could not complete sign-in; try again later"
+
+
+async def _provider_error_callback(request: Request, error: str, state: str) -> Response:
+    error_code = error if error in _PROVIDER_ERROR_CODES else "unrecognized"
+    binding = app_state(request).settings.login_binding_cookie
+    try:
+        await app_state(request).login.reject_provider_error(
+            state, request.cookies.get(binding.name), error_code
+        )
+    except InvalidLoginState as exc:
+        return await _failed_callback(request, 400, str(exc))
+    if error_code in _TRANSIENT_PROVIDER_ERRORS:
+        return await _failed_callback(request, 503, PROVIDER_UNAVAILABLE_MESSAGE)
+    return await _failed_callback(request, 403, PROVIDER_DENIED_MESSAGE)
+
+
 @router.get("/callback")
-async def complete_login(request: Request, code: str, state: str) -> Response:
+async def complete_login(
+    request: Request,
+    state: str,
+    code: str | None = None,
+    error: str | None = None,
+    error_description: str | None = None,
+) -> Response:
+    # error_description is provider-controlled free text: accepted, never used.
+    del error_description
+    # Any error parameter, even an empty one, fails closed: it never falls
+    # through to the code exchange.
+    if error is not None:
+        return await _provider_error_callback(request, error, state)
+    if not code:
+        return await _failed_callback(request, 400, "authorization code or error is required")
     settings = app_state(request).settings
     cookie = settings.session_cookie
     binding = settings.login_binding_cookie

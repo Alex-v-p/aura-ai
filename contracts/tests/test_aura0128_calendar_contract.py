@@ -27,6 +27,9 @@ CALENDAR_PATHS = {
     "/api/v1/integrations/calendar/events/query",
     "/api/v1/integrations/calendar/conflicts/query",
 }
+# Owner-authorized evolution of a pre-existing path; pinned by
+# test_auth_callback_accepts_oidc_error_responses_and_stays_closed.
+EVOLVED_PATHS = {"/api/v1/auth/callback"}
 CALENDAR_OPERATIONS = {
     "getCalendarConnection",
     "startCalendarConnection",
@@ -118,7 +121,10 @@ def test_calendar_contract_is_v119_additive_and_operations_are_unique() -> None:
         assert set(paths) >= set(baseline_paths)
         for path, item in baseline_paths.items():
             # Every pre-existing path item and operation is byte-for-byte
-            # stable. Calendar additions may add new paths only.
+            # stable. Calendar additions may add new paths only. Owner-authorized
+            # evolutions are pinned by explicit tests in test_aura0132.
+            if path in EVOLVED_PATHS:
+                continue
             assert paths[path] == item, path
         assert contract["servers"] == baseline["servers"]
         assert contract["security"] == baseline["security"]

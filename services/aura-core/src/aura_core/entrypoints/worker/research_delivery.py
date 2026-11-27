@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from aura_core.domains.knowledge.research.public import ResearchCoordinator
+from aura_core.platform.logging import log_swallowed
+
+LOGGER = logging.getLogger(__name__)
 
 
 async def run_research_consumer_once(
@@ -70,10 +74,10 @@ async def run_research_consumer_loop(
             await run_research_consumer_once(coordinator, consumer, completion_delivery)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             # A consumer implementation without nack still must not terminate
             # the worker process; the next receive retries the durable command.
-            pass
+            log_swallowed(LOGGER, "worker.research_delivery.loop", exc)
         await asyncio.sleep(0)
 
 

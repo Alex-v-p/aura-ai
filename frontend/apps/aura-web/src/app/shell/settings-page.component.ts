@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import {
   AuraPreferencesService, AuraThemeService, ButtonComponent, CardComponent, PageComponent, PageHeaderComponent, SwitchComponent,
@@ -90,7 +90,7 @@ export const SETTINGS_TABS: ReadonlyArray<AuraTab> = [
     aura-card + aura-card { margin-top: 0; }
   `],
 })
-export class SettingsPageComponent {
+export class SettingsPageComponent implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly store = inject(ConversationStore);
   readonly theme = inject(AuraThemeService);
@@ -100,7 +100,7 @@ export class SettingsPageComponent {
   readonly savedNotice = signal('');
   readonly signingOut = signal(false);
   readonly signedIn = computed(() => this.store.authenticated());
-  readonly displayName = computed(() => this.store.session()?.principal.displayName?.trim() || 'Owner');
+  readonly displayName = computed(() => (this.store as { accountName?: () => string | null }).accountName?.()?.trim() || this.store.session()?.principal.displayName?.trim() || 'Owner');
   readonly initial = computed(() => this.displayName()[0]?.toUpperCase() ?? 'O');
   private savedTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -110,6 +110,8 @@ export class SettingsPageComponent {
     if (this.savedTimer) clearTimeout(this.savedTimer);
     this.savedTimer = setTimeout(() => this.savedNotice.set(''), 3000);
   }
+
+  ngOnDestroy(): void { if (this.savedTimer) clearTimeout(this.savedTimer); }
 
   async signOut(): Promise<void> {
     if (this.signingOut()) return;

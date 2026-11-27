@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Files: detail, preview and delete states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.lib{display:flex;flex:1 1 auto;min-height:0;align-items:stretch}
+.lib > .page{flex:1 1 auto;min-width:0;padding:28px 28px 48px}
+.lib .drawer{width:392px;flex:0 0 392px}
+.lib-h{display:flex;flex-direction:column;gap:16px}
+.lib-h .tabs{overflow-y:hidden}
+.drop{display:flex;align-items:center;gap:16px;padding:20px;border:2px dashed var(--control-border);border-radius:var(--r-lg);background:var(--surface)}
+.drop .ico{width:48px;height:48px;flex:0 0 48px;border-radius:14px}
+.linkbtn{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--accent-text);text-decoration:underline;cursor:pointer}
+.sbox{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface);flex:0 1 280px;color:var(--text-muted)}
+.sbox svg{width:16px;height:16px;flex:0 0 16px}
+.sbox input{border:0;background:transparent;font:inherit;font-size:14px;color:var(--text);outline:none;width:100%;min-width:0}
+.sbox.focus,.sbox:focus-within{outline:2px solid var(--focus);outline-offset:2px}
+.fname{display:flex;align-items:center;gap:10px;min-width:0}
+.fname b{font-weight:600;overflow-wrap:anywhere}
+.tbl th,.tbl td{padding:10px 10px}
+.tbl th:first-child,.tbl td:first-child{padding-left:14px}
+.tbl .nw{white-space:nowrap}
+.ftype{width:30px;height:30px;flex:0 0 30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;letter-spacing:.02em;background:var(--surface-sunken);color:var(--text-muted)}
+.ftype.pdf{background:var(--danger-surface);color:var(--danger-text)}
+.ftype.doc{background:var(--info-surface);color:var(--info-text)}
+.ftype.md{background:var(--accent-subtle);color:var(--accent-text)}
+.tbl tr.sel td{background:var(--accent-subtle)}
+.tbl tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td{vertical-align:middle}
+.tbl tr.dim td{opacity:.6}
+.bar{height:6px;border-radius:999px;background:var(--surface-sunken);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--info);border-radius:999px}
+.bar.ind i{width:35%;margin-left:30%;opacity:.8}
+.preview{background:var(--surface-subtle);border-radius:var(--r-md);padding:14px 16px;font-size:13px;line-height:1.6;display:flex;flex-direction:column;gap:8px}
+.preview.pre{white-space:pre-line;display:block;max-height:220px;overflow:hidden}
+.preview h4{font-size:15px;font-weight:700}
+.preview h5{font-size:13px;font-weight:700;margin:0}
+.preview ul{margin:0;padding-left:18px}
+.dlabel{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.02em}
+.depths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;border:0;margin:0;padding:0;min-width:0}
+.depths legend{font-size:14px;font-weight:600;margin-bottom:8px;padding:0}
+.depth{position:relative;display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--control-border);border-radius:var(--r-md);background:var(--surface);cursor:pointer;min-height:72px}
+.depth input{position:absolute;opacity:0;width:1px;height:1px}
+.depth b{font-size:14px;font-weight:650;display:flex;align-items:center;gap:6px}
+.depth span{font-size:13px;color:var(--text-muted)}
+.depth.on{border:2px solid var(--accent);background:var(--accent-subtle);padding:11px 13px}
+.depth.on span{color:var(--accent-text)}
+.depth.off{opacity:.55;cursor:not-allowed}
+.adv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.adv-grid .full{grid-column:1 / -1}
+.steps{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0;padding:0;font-size:12px}
+.steps li{display:inline-flex;align-items:center;gap:4px;color:var(--text-muted)}
+.steps li.done{color:var(--success-text)}
+.steps li.now{color:var(--info-text);font-weight:700}
+.steps svg{width:14px;height:14px}
+.steps .sep{color:var(--border)}
+.li.sel{background:var(--accent-subtle);box-shadow:inset 3px 0 0 var(--accent)}
+.li.dim{opacity:.6}
+.findings{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.srcs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.srcs li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--border);font-size:14px}
+.srcs li:first-child{border-top:0}
+.srcs .n{flex:0 0 22px;height:22px;border-radius:6px;background:var(--surface-sunken);color:var(--text-muted);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.saved{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r-md);background:var(--surface-subtle)}
+.fgrp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fgrp > span{font-size:13px;font-weight:600;color:var(--text-muted);min-width:64px}
+.acard{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);min-height:150px}
+.aura .acard{color:var(--text)}
+.acard.sel{border:2px solid var(--accent);padding:15px;background:var(--accent-subtle)}
+.acard.gone{border-style:dashed;background:var(--surface-subtle)}
+.acard .t{font-weight:650;font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.acard .meta{margin-top:auto;display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--text-muted)}
+.kind{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--text-muted)}
+.kind svg{width:14px;height:14px}
+.adv-sec{display:flex;flex-direction:column;gap:6px;padding-top:12px;border-top:1px solid var(--border)}
+.adv-sec:first-child{border-top:0;padding-top:0}
+.adv-sec h4{font-size:13px;font-weight:700;color:var(--text)}
+.vers{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.vers li{display:flex;justify-content:space-between;gap:8px}
+/* w2l: wave-2 library additions */
+.w2l-app{position:relative}
+.aura .btn:disabled{opacity:.5;cursor:not-allowed}
+.lib .drawer-b{overflow:visible}
+.w2l-scrim{position:absolute;inset:0;background:rgb(20 14 17 / .48);display:flex;align-items:center;justify-content:center;padding:24px;z-index:5}
+.aura.dark .w2l-scrim{background:rgb(0 0 0 / .62)}
+.w2l-dlg{width:480px;max-width:100%;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:16px;color:var(--text)}
+.w2l-dlg h2{font-size:19px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.w2l-dlg .acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.w2l-reader{width:860px;max-width:100%;max-height:100%;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-md);display:flex;flex-direction:column;color:var(--text);overflow:hidden}
+.w2l-reader > header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:18px 24px;border-bottom:1px solid var(--border)}
+.w2l-reader > .rb{padding:24px 40px;overflow:hidden;display:flex;flex-direction:column;gap:12px;font-size:15px;line-height:1.65;max-width:760px}
+.w2l-reader > .rb h3{font-size:22px;font-weight:700;line-height:1.3}
+.w2l-reader > .rb h4{font-size:17px;font-weight:700;margin-top:8px}
+.w2l-reader > .rb ul{margin:0;padding-left:20px}
+.w2l-reader > footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px;border-top:1px solid var(--border);background:var(--surface-subtle)}
+.w2l-toast{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:4}
+.w2l-q{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);overflow:hidden}
+.w2l-q > header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--surface-subtle)}
+.w2l-qr{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--border)}
+.w2l-qr:first-of-type{border-top:0}
+.w2l-qr .nm{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w2l-qr .sub{font-size:13px;color:var(--text-muted)}
+.w2l-qr .acts{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.drop.over{border-color:var(--accent);border-style:solid;background:var(--accent-subtle)}
+.drop.over h2{color:var(--accent-text)}
+.w2l-res{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-top:1px solid var(--border);color:var(--text)}
+.w2l-res:first-child{border-top:0}
+.w2l-res .ex{font-size:14px;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.w2l-res .loc{font-size:12px;font-weight:600;color:var(--text-muted)}
+.w2l-res b.q{background:var(--warning-surface);color:var(--warning-text);font-weight:700;border-radius:3px;padding:0 2px}
+.w2l-vsteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.w2l-vsteps li{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:6px 0;font-size:14px;align-items:start}
+.w2l-vsteps .dot{width:22px;height:22px;border-radius:999px;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:11px;font-weight:700;background:var(--surface)}
+.w2l-vsteps li.done .dot{background:var(--success-surface);border-color:var(--success);color:var(--success-text)}
+.w2l-vsteps li.now .dot{border-color:var(--info);color:var(--info-text);background:var(--info-surface)}
+.w2l-vsteps .dot svg{width:12px;height:12px}
+.w2l-vsteps li.now b{color:var(--info-text)}
+.w2l-vsteps li.todo{color:var(--text-muted)}
+.w2l-rec{border-radius:var(--r-md);padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:14px}
+.w2l-rec.warn{background:var(--warning-surface);color:var(--warning-text)}
+.w2l-rec.bad{background:var(--danger-surface);color:var(--danger-text)}
+.w2l-rec.info{background:var(--info-surface);color:var(--info-text)}
+.w2l-rec.ok{background:var(--success-surface);color:var(--success-text)}
+.w2l-rec .hd{display:flex;gap:10px;align-items:flex-start}
+.w2l-rec .hd svg{width:20px;height:20px;flex:0 0 20px;margin-top:1px}
+.w2l-rec b{display:block}
+.w2l-panel{border:1px solid var(--control-border);border-radius:var(--r-md);padding:16px;display:flex;flex-direction:column;gap:12px;background:var(--surface)}
+.w2l-opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--control-border);border-radius:var(--r-sm);font-size:14px;cursor:pointer}
+.w2l-opt.on{border:2px solid var(--accent);background:var(--accent-subtle);padding:9px 11px}
+.w2l-opt input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--accent)}
+.w2l-opt span{display:block;font-size:13px;color:var(--text-muted)}
+.input.err{border:2px solid var(--danger)}
+.ferr{font-size:13px;color:var(--danger-text);display:flex;gap:6px;align-items:flex-start;font-weight:600}
+.ferr svg{width:16px;height:16px;flex:0 0 16px;margin-top:2px}
+.w2l-def{width:100%;border-collapse:collapse;font-size:14px}
+.w2l-def th{text-align:left;font-size:12px;font-weight:600;color:var(--text-muted);padding:6px 8px;vertical-align:bottom}
+.w2l-def td{padding:6px 8px;border-top:1px solid var(--border);vertical-align:top}
+.w2l-def td .input{height:36px;width:84px}
+.w2l-def td .tiny{display:block;margin-top:2px}
+.w2l-gate{max-width:520px;margin:24px auto 0;text-align:center;align-items:center}
+.w2l-vlabel{display:flex;align-items:center;gap:10px;padding:14px 24px;background:#2A2225;color:#FCF9FA;font:700 13px/1.2 'Figtree',system-ui,sans-serif;letter-spacing:.04em}
+.w2l-vlabel span{font-weight:500;opacity:.8;letter-spacing:0}
+.w2l-count{font-size:12px;color:var(--text-muted);text-align:right}
+@container (max-width: 760px){
+ .lib > .page{padding:20px 16px 88px}
+ .drop{flex-direction:column;text-align:center}
+ .sbox{flex:1 1 100%}
+ .col-hide{display:none}
+ .depths{grid-template-columns:minmax(0,1fr)}
+ .adv-grid{grid-template-columns:minmax(0,1fr)}
+ .depth{min-height:56px}
+ .fgrp > span{min-width:0;width:100%}
+ .w2l-qr{grid-template-columns:30px minmax(0,1fr)}
+ .w2l-qr .acts{grid-column:2;justify-content:flex-start}
+ .w2l-dlg{padding:20px}
+ .w2l-scrim{align-items:flex-end;padding:0}
+ .w2l-scrim .w2l-dlg{width:100%;border-radius:var(--r-xl) var(--r-xl) 0 0;border-bottom:0}
+}
+
+.w2s{max-width:1200px;margin:0 auto;padding:48px 40px 64px;display:flex;flex-direction:column;gap:40px}
+.w2s-grp{display:flex;flex-direction:column;gap:18px}
+.w2s-grp > header{display:flex;flex-direction:column;gap:4px;padding-bottom:10px;border-bottom:2px solid var(--border)}
+.w2s-grp > header h2{font-size:22px;font-weight:700}
+.w2s-grp > header .id{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--text-muted)}
+.w2s-cell{display:flex;flex-direction:column;gap:8px}
+.w2s-cell > .lbl{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.04em;text-transform:uppercase}
+.w2s-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w2s-pair > .aura{border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--canvas);display:flex;flex-direction:column;gap:12px;position:relative;min-width:0}
+.w2s-pair > .aura > .th{position:absolute;top:8px;right:12px;font-size:11px;font-weight:700;color:var(--text-muted);letter-spacing:.04em}
+.w2s-cell > .note{font-size:13px;color:var(--text-muted);max-width:90ch}
+.w2s-dr{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:18px;display:flex;flex-direction:column;gap:14px}
+.w2s-pair .w2l-dlg{width:100%;box-shadow:var(--shadow-sm)}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="w2s">
+  <div>
+    <p class="muted small">Library · states</p>
+    <h1 style="font-size: 32px; font-weight: 700">Files: detail, preview and delete dialog states</h1>
+    <p class="muted" style="max-width: 76ch; margin-top: 6px">File detail, the text Aura read, and the delete dialog. Deleting, couldn't read, not found and signed out are on W2LibStatesFiles3. Left: light, right: dark.</p>
+  </div>
+  <section class="w2s-grp" aria-label="File detail">
+  <header><span class="id">FILE-06</span><h2>File detail</h2><p class="muted small">/documents/:id · drawer on desktop, full page on phone.</p></header>
+  <div class="w2s-cell">
+  <p class="lbl">Loading</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><div class="row" style="gap: 12px"><span class="ftype"></span><div class="grow col" style="gap: 8px"><div class="sk" style="width: 70%; height: 16px"></div><div class="sk" style="width: 30%"></div></div></div><div class="sk" style="height: 120px; border-radius: 12px"></div><div class="sk" style="width: 50%"></div><span class="sr-only" role="status">Loading file details</span></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><div class="row" style="gap: 12px"><span class="ftype"></span><div class="grow col" style="gap: 8px"><div class="sk" style="width: 70%; height: 16px"></div><div class="sk" style="width: 30%"></div></div></div><div class="sk" style="height: 120px; border-radius: 12px"></div><div class="sk" style="width: 50%"></div><span class="sr-only" role="status">Loading file details</span></div></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">Error</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="grow"><b>File details are unavailable</b>Aura couldn't load this file just now.<div class="row wrap" style="gap: 8px; margin-top: 8px"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="grow"><b>File details are unavailable</b>Aura couldn't load this file just now.<div class="row wrap" style="gap: 8px; margin-top: 8px"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">No permission</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><div class="empty" style="border-style: solid"><div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>You don't have permission to view this file</h3><p>Ask the owner if you need it.</p><div class="row wrap" style="gap: 8px; justify-content: center"><a class="btn secondary sm" href="#">Back to Files</a></div></div></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><div class="empty" style="border-style: solid"><div class="ico "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>You don't have permission to view this file</h3><p>Ask the owner if you need it.</p><div class="row wrap" style="gap: 8px; justify-content: center"><a class="btn secondary sm" href="#">Back to Files</a></div></div></div></div>
+  </div>
+  <p class="note">No retry. Files shared with you read-only never show Delete.</p>
+</div><div class="w2s-cell">
+  <p class="lbl">Long name</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><div class="row" style="gap: 12px; align-items: flex-start"><span class="ftype pdf" style="width: 40px; height: 40px; flex-basis: 40px" aria-hidden="true">PDF</span><div class="grow col" style="gap: 4px"><h3 style="font-size: 17px; font-weight: 700; overflow-wrap: anywhere">Notarial deed – purchase of 12 Example Street, apartment 3B, including parking space and storage unit (signed copy).pdf</h3><span class="pill ok" style="align-self: flex-start">Ready</span></div></div></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><div class="row" style="gap: 12px; align-items: flex-start"><span class="ftype pdf" style="width: 40px; height: 40px; flex-basis: 40px" aria-hidden="true">PDF</span><div class="grow col" style="gap: 4px"><h3 style="font-size: 17px; font-weight: 700; overflow-wrap: anywhere">Notarial deed – purchase of 12 Example Street, apartment 3B, including parking space and storage unit (signed copy).pdf</h3><span class="pill ok" style="align-self: flex-start">Ready</span></div></div></div></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">Download</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><div class="row" style="gap: 12px; align-items: flex-start"><span class="ftype pdf" style="width: 40px; height: 40px; flex-basis: 40px" aria-hidden="true">PDF</span><div class="grow col" style="gap: 4px"><h3 style="font-size: 17px; font-weight: 700">Rental contract.pdf</h3><span class="pill ok" style="align-self: flex-start">Ready</span></div></div><div class="row" style="gap: 8px"><button class="btn secondary" type="button" disabled aria-disabled="true" style="flex: 1">Downloading… 40%</button><button class="btn ghost" type="button" style="color: var(--danger-text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Delete</button></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="grow"><b>The original file couldn't be downloaded</b>Nothing changed. Try again.<div class="row wrap" style="gap: 8px; margin-top: 8px"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><div class="row" style="gap: 12px; align-items: flex-start"><span class="ftype pdf" style="width: 40px; height: 40px; flex-basis: 40px" aria-hidden="true">PDF</span><div class="grow col" style="gap: 4px"><h3 style="font-size: 17px; font-weight: 700">Rental contract.pdf</h3><span class="pill ok" style="align-self: flex-start">Ready</span></div></div><div class="row" style="gap: 8px"><button class="btn secondary" type="button" disabled aria-disabled="true" style="flex: 1">Downloading… 40%</button><button class="btn ghost" type="button" style="color: var(--danger-text)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Delete</button></div><div class="banner bad" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><div class="grow"><b>The original file couldn't be downloaded</b>Nothing changed. Try again.<div class="row wrap" style="gap: 8px; margin-top: 8px"><button class="btn secondary sm" type="button">Try again</button></div></div></div></div></div>
+  </div>
+  <p class="note">Button shows progress while saving; the error replaces it if the download fails.</p>
+</div><div class="w2s-cell">
+  <p class="lbl">Use in chat</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><div class="row" style="gap: 12px; align-items: flex-start"><span class="ftype pdf" style="width: 40px; height: 40px; flex-basis: 40px" aria-hidden="true">PDF</span><div class="grow col" style="gap: 4px"><h3 style="font-size: 17px; font-weight: 700">Rental contract.pdf</h3><span class="pill ok" style="align-self: flex-start">Ready</span></div></div><button class="btn secondary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Use in chat</button></div><div class="toast" role="status" style="align-self: flex-start">Opening a new chat with Rental contract.pdf attached…</div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><div class="row" style="gap: 12px; align-items: flex-start"><span class="ftype pdf" style="width: 40px; height: 40px; flex-basis: 40px" aria-hidden="true">PDF</span><div class="grow col" style="gap: 4px"><h3 style="font-size: 17px; font-weight: 700">Rental contract.pdf</h3><span class="pill ok" style="align-self: flex-start">Ready</span></div></div><button class="btn secondary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Use in chat</button></div><div class="toast" role="status" style="align-self: flex-start">Opening a new chat with Rental contract.pdf attached…</div></div>
+  </div>
+  <p class="note">Opens /chat/new with the file attached to the composer.</p>
+</div></section><section class="w2s-grp" aria-label="Text Aura read (preview)">
+  <header><span class="id">FILE-07</span><h2>Text Aura read (preview)</h2><p class="muted small">Section in the file detail.</p></header>
+  <div class="w2s-cell">
+  <p class="lbl">Loading</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><div class="row between"><h3 class="dlabel">TEXT AURA READ</h3><span class="tiny muted" role="status">Loading preview…</span></div><div class="preview"><div class="sk" style="width: 90%"></div><div class="sk" style="width: 80%"></div><div class="sk" style="width: 60%"></div></div></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><div class="row between"><h3 class="dlabel">TEXT AURA READ</h3><span class="tiny muted" role="status">Loading preview…</span></div><div class="preview"><div class="sk" style="width: 90%"></div><div class="sk" style="width: 80%"></div><div class="sk" style="width: 60%"></div></div></div></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">Not available</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><h3 class="dlabel">TEXT AURA READ</h3><div class="preview"><p class="muted">A preview isn't available for this file. Aura can still search it.</p></div></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><h3 class="dlabel">TEXT AURA READ</h3><div class="preview"><p class="muted">A preview isn't available for this file. Aura can still search it.</p></div></div></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">Unavailable (error)</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><h3 class="dlabel">TEXT AURA READ</h3><div class="preview"><p style="color: var(--danger-text); font-weight: 600">The preview couldn't be loaded.</p><p class="muted">The file itself is fine.</p></div></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><h3 class="dlabel">TEXT AURA READ</h3><div class="preview"><p style="color: var(--danger-text); font-weight: 600">The preview couldn't be loaded.</p><p class="muted">The file itself is fine.</p></div></div></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">Long text</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><div class="w2s-dr"><div class="row between"><h3 class="dlabel">TEXT AURA READ</h3><span class="tiny muted">First 20,000 characters</span></div><div class="preview pre" style="max-height: 150px; overflow: auto">4. Repairs. The tenant is responsible for minor repairs and maintenance as listed in annex 2. The landlord carries out major repairs, including the roof, the central heating boiler and the outer walls…
+5. Insurance. The tenant insures the property against fire and water damage…
+6. Pets. Small pets are allowed…</div><p class="tiny muted">The preview stops at 20,000 characters. Download the file to read all of it.</p></div></div>
+    <div class="aura dark"><span class="th">DARK</span><div class="w2s-dr"><div class="row between"><h3 class="dlabel">TEXT AURA READ</h3><span class="tiny muted">First 20,000 characters</span></div><div class="preview pre" style="max-height: 150px; overflow: auto">4. Repairs. The tenant is responsible for minor repairs and maintenance as listed in annex 2. The landlord carries out major repairs, including the roof, the central heating boiler and the outer walls…
+5. Insurance. The tenant insures the property against fire and water damage…
+6. Pets. Small pets are allowed…</div><p class="tiny muted">The preview stops at 20,000 characters. Download the file to read all of it.</p></div></div>
+  </div>
+  <p class="note">Box scrolls inside itself.</p>
+</div></section><section class="w2s-grp" aria-label="Delete file? confirm">
+  <header><span class="id">FILE-08</span><h2>Delete file? confirm</h2><p class="muted small">Dialog over /documents/:id (page: W2LibFileDelete).</p></header>
+  <div class="w2s-cell">
+  <p class="lbl">Default</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Rental contract.pdf"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete permanently</button></div></section></div>
+    <div class="aura dark"><span class="th">DARK</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Rental contract.pdf"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete permanently</button></div></section></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">Deleting</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Rental contract.pdf"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><div class="acts"><button class="btn secondary" type="button" disabled>Cancel</button><button class="btn danger" type="button" disabled aria-disabled="true">Deleting…</button></div></section></div>
+    <div class="aura dark"><span class="th">DARK</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Rental contract.pdf"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><div class="acts"><button class="btn secondary" type="button" disabled>Cancel</button><button class="btn danger" type="button" disabled aria-disabled="true">Deleting…</button></div></section></div>
+  </div>
+  <p class="note">Esc and Cancel are off while deleting.</p>
+</div><div class="w2s-cell">
+  <p class="lbl">Error · changed elsewhere</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Rental contract.pdf"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><p class="ferr" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>This file changed in another tab. Close this and try again.</p><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete permanently</button></div></section></div>
+    <div class="aura dark"><span class="th">DARK</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Rental contract.pdf"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><p class="ferr" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>This file changed in another tab. Close this and try again.</p><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete permanently</button></div></section></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">Error · service down</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Rental contract.pdf"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><p class="ferr" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>The file service isn't available right now. Nothing was deleted. Try again shortly.</p><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete permanently</button></div></section></div>
+    <div class="aura dark"><span class="th">DARK</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Rental contract.pdf"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><p class="ferr" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>The file service isn't available right now. Nothing was deleted. Try again shortly.</p><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete permanently</button></div></section></div>
+  </div>
+  
+</div><div class="w2s-cell">
+  <p class="lbl">Long name</p>
+  <div class="w2s-pair">
+    <div class="aura"><span class="th">LIGHT</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Minutes of the general assembly of the co-owners association, 14 November 2026 (final, approved).docx"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete permanently</button></div></section></div>
+    <div class="aura dark"><span class="th">DARK</span><section class="w2l-dlg" role="alertdialog" aria-label="Delete file"><h2>Delete "Minutes of the general assembly of the co-owners association, 14 November 2026 (final, approved).docx"?</h2><p>Aura removes the file and the text it read from it. You can't undo this.</p><div class="acts"><button class="btn secondary" type="button">Cancel</button><button class="btn danger" type="button">Delete permanently</button></div></section></div>
+  </div>
+  
+</div></section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme": {"editor": "enum", "options": ["light", "dark"], "default": "light"}, "$preview": {"width": 1280, "height": 4910}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

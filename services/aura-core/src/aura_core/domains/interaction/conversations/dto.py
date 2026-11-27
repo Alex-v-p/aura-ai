@@ -6,6 +6,7 @@ from enum import StrEnum
 from uuid import UUID, uuid4
 
 from aura_core.domains.execution.runs.dto import Run, RunStatus
+from aura_core.platform.clock import utc_now
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,7 +255,7 @@ def _utc(value: datetime | None) -> datetime | None:
 
 
 def now() -> datetime:
-    return datetime.now(UTC)
+    return utc_now()
 
 
 @dataclass(slots=True)

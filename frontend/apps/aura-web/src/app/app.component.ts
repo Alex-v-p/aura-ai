@@ -1,43 +1,46 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, signal, untracked, Injector } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
-import { AuraShellComponent } from './shell/aura-shell.component';
-import { AuraThemeService, ThemePreference } from '@aura/shared/ui';
-import { AURA_MANAGEMENT_SESSION, ConversationStore, type ConversationListFilters } from '@aura/aura/interaction/conversations';
-import { AgentStore } from '@aura/aura/interaction/agents';
-import type { ShellConversationAction, ShellConversationFilters, ShellConversationSummary } from './shell/aura-shell.component';
+import { AuraShellComponent, type ShellConversationSummary } from './shell/aura-shell.component';
+import { RECENT_CHAT_LIMIT } from './shell/shell-navigation';
+import { AURA_MANAGEMENT_SESSION, ConversationStore, type Conversation } from '@aura/aura/interaction/conversations';
+
+/**
+ * Store members the UI2 contract adds (docs/redesign/contracts.md). They may not exist yet on this
+ * branch, so the shell reads them optionally and falls back to what the store has today.
+ */
+type ShellConversationSource = ConversationStore & {
+  readonly recentConversations?: (limit: number) => ReadonlyArray<Conversation>;
+  readonly accountName?: () => string | null;
+};
 
 @Component({
   selector: 'app-root',
   standalone: true,
   imports: [AuraShellComponent, RouterOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<aura-shell [conversations]="conversationSummaries()" [accountName]="accountName()" [signedIn]="store.authenticated()" [signingOut]="signingOut()" [mobileOpen]="mobileNavigationOpen()" (newConversation)="createConversation()" (mobileOpenChange)="mobileNavigationOpen.set($event)" (signOut)="signOut()"><router-outlet /></aura-shell>`,
+  template: `<aura-shell [conversations]="conversationSummaries()" [accountName]="accountName()" [signedIn]="store.authenticated()" [signingOut]="signingOut()" [accessDenied]="accessDenied()" [mobileOpen]="mobileNavigationOpen()" (newConversation)="createConversation()" (mobileOpenChange)="mobileNavigationOpen.set($event)" (signOut)="signOut()"><router-outlet /></aura-shell>`,
 })
 export class AppComponent implements OnDestroy {
   readonly store = inject(ConversationStore);
-  readonly agentStore = inject(AgentStore);
+  private readonly shellSource: ShellConversationSource = this.store;
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly managementSession = inject(AURA_MANAGEMENT_SESSION);
   private readonly lazyResetDisposers = new Map<string, () => void>();
-  private readonly themeService = inject(AuraThemeService);
-  readonly theme = this.themeService.preference;
-  readonly navCollapsed = signal(false);
   readonly mobileNavigationOpen = signal(false);
   readonly signingOut = signal(false);
-  readonly accountName = computed(() => this.store.session()?.principal.displayName?.trim() ?? '');
-  readonly conversationSummaries = (): ReadonlyArray<ShellConversationSummary> => this.store.conversations().filter((conversation) => !conversation.id.startsWith('draft-')).map((conversation) => ({
+  readonly accountName = computed(() => this.shellSource.accountName?.()?.trim() || this.store.session()?.principal.displayName?.trim() || '');
+  /** Signed in with an account that may not open this Aura ('forbidden' arrives with the UI2 store contract). */
+  readonly accessDenied = computed(() => (this.store.authState() as string) === 'forbidden');
+  /** Pinned first, then by activity, when the store offers it; one extra slot covers the unsaved draft. */
+  private readonly shellConversations = computed(() => this.shellSource.recentConversations?.(RECENT_CHAT_LIMIT + 1) ?? this.store.conversations());
+  readonly conversationSummaries = computed((): ReadonlyArray<ShellConversationSummary> => this.shellConversations().filter((conversation) => !conversation.id.startsWith('draft-')).map((conversation) => ({
     id: conversation.id,
     title: conversation.title,
     active: conversation.id === this.store.selectedId(),
     archived: Boolean(conversation.archivedAt),
-    agentProfileId: conversation.agent?.profileId,
-    modelId: conversation.modelId,
-    latestRunStatus: conversation.currentRun?.status ?? conversation.retryableRun?.status,
     status: this.store.runStates()[conversation.id] === 'working' ? 'Working' : this.store.runStates()[conversation.id] === 'error' ? 'Needs attention' : undefined,
-  }));
-  readonly agentOptions = () => this.agentStore.activeAgents().map((agent) => ({ id: agent.id, label: agent.displayName }));
-  readonly modelOptions = () => this.store.models().map((model) => ({ id: model.id, label: model.displayName }));
+  })));
   private readonly routedConversationId = signal<string | null | undefined>(this.conversationIdFromUrl(this.router.url));
   private readonly routeSyncReady = signal(false);
   private routeSyncSequence = 0;
@@ -50,18 +53,8 @@ export class AppComponent implements OnDestroy {
       this.store.failNextLocalReply();
     }
   }
-  setTheme(preference: ThemePreference): void { this.themeService.setPreference(preference); }
   async signOut(): Promise<void> { if (this.signingOut()) return; this.signingOut.set(true); try { await this.store.logout(); } finally { this.signingOut.set(false); } }
   createConversation(): void { this.store.create(); void this.router.navigateByUrl('/conversation'); }
-  applyLibraryFilters(filters: ShellConversationFilters): void { this.store.setLibraryFilters(filters as ConversationListFilters); }
-  handleConversationAction(action: ShellConversationAction): void {
-    if (action.action === 'rename' && action.title) void this.store.renameConversation(action.id, action.title);
-    else if (action.action === 'archive') void this.store.archiveConversation(action.id);
-    else if (action.action === 'restore') void this.store.restoreConversation(action.id);
-    else if (action.action === 'inspect') {
-      void this.router.navigate(['/conversation', action.id]).then(() => this.store.openRunInspector(action.id, action.focusId ?? null));
-    }
-  }
   ngOnDestroy(): void { this.routeSubscription.unsubscribe(); this.routeEffect.destroy(); this.persistedRouteEffect.destroy(); for (const dispose of this.lazyResetDisposers.values()) dispose(); this.lazyResetDisposers.clear(); }
   private async syncConversationRoute(routeId: string | null, sequence: number): Promise<void> {
     const isCurrent = (): boolean => sequence === this.routeSyncSequence && this.routedConversationId() === routeId;
