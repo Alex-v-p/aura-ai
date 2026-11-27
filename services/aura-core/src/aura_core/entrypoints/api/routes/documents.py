@@ -31,6 +31,10 @@ from aura_core.domains.knowledge.documents.public import (
     DocumentVersionConflict,
 )
 from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.routes.document_collections import (
+    collection_service,
+    translate_collection_errors,
+)
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
 from aura_core.runtime.models.ports import ProviderTraceContext
@@ -224,17 +228,31 @@ async def list_documents(
     limit: int = Query(default=30, ge=1, le=100),
     status_filter: DocumentStatus | None = Query(default=None, alias="status"),
     media_type: DocumentMediaType | None = Query(default=None, alias="mediaType"),
+    collection_id: UUID | None = Query(default=None, alias="collectionId"),
     session: Session = Depends(require_session),
 ) -> dict[str, object]:
     _no_store(response)
-    fingerprint = _fingerprint(_owner(session), status_filter, media_type)
+    # The collection joins the fingerprint only when set, so unfiltered cursors stay valid.
+    scope = () if collection_id is None else (collection_id,)
+    fingerprint = _fingerprint(_owner(session), status_filter, media_type, *scope)
     offset = _offset(cursor, fingerprint)
-    items = await _service(request).list(
-        *_owner(session),
-        limit=offset + limit + 1,
-        status=status_filter,
-        media_type=media_type,
-    )
+    if collection_id is None:
+        items = await _service(request).list(
+            *_owner(session),
+            limit=offset + limit + 1,
+            status=status_filter,
+            media_type=media_type,
+        )
+    else:
+        items = await translate_collection_errors(
+            collection_service(request).list_documents(
+                *_owner(session),
+                collection_id,
+                limit=offset + limit + 1,
+                status=status_filter,
+                media_type=media_type,
+            )
+        )
     page = items[offset : offset + limit]
     next_cursor = (
         _cursor(offset + limit, fingerprint) if len(items) > offset + limit else None

@@ -34,6 +34,8 @@ from time import monotonic
 from typing import Protocol, cast
 from uuid import UUID, uuid4, uuid5
 
+from aura_core.platform.telemetry_documents import DOCUMENT_RETRIEVAL_SPAN_OPERATIONS
+
 # Trace, span and UUID identifier checks live in telemetry_identifiers.py.
 from aura_core.platform.telemetry_identifiers import (
     _looks_like_uuid,
@@ -991,9 +993,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
     ),
     "aura.knowledge.document_upload": frozenset({"document.upload"}),
     "aura.knowledge.document_processing": frozenset({"document.process", "document.retry"}),
-    "aura.knowledge.document_retrieval": frozenset(
-        {"document.search", "document.preview", "document.detail", "document.passage"}
-    ),
+    "aura.knowledge.document_retrieval": DOCUMENT_RETRIEVAL_SPAN_OPERATIONS,
     "aura.knowledge.document_deletion": frozenset({"document.delete"}),
     "aura.evaluation.runner": frozenset({"evaluation.execute", "evaluation.fixture.load"}),
     "aura.integration.calendar_connection": frozenset(

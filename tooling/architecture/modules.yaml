@@ -677,6 +677,37 @@ modules:
   - aura_core.domains.knowledge.documents.persistence
   dependencies:
   - aura-core.platform.database.base
+- id: aura-core.domains.knowledge.documents.collection-persistence
+  root: services/aura-core/src/aura_core/domains/knowledge/documents/collection_persistence.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/domains/knowledge/documents/collection_persistence.py
+  python_modules:
+  - aura_core.domains.knowledge.documents.collection_persistence
+  dependencies:
+  - aura-core.platform.database.base
+- id: aura-core.domains.knowledge.documents.collection-service
+  root: services/aura-core/src/aura_core/domains/knowledge/documents/collection_service.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/domains/knowledge/documents/collection_service.py
+  python_modules:
+  - aura_core.domains.knowledge.documents.collection_service
+  dependencies:
+  - aura-core.domains.knowledge.documents.ports
+  - aura-core.domains.knowledge.documents.public
+  - aura-core.runtime.models.ports
+- id: aura-core.domains.knowledge.documents.collection-repository
+  root: services/aura-core/src/aura_core/domains/knowledge/documents/collection_repository.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/domains/knowledge/documents/collection_repository.py
+  python_modules:
+  - aura_core.domains.knowledge.documents.collection_repository
+  dependencies:
+  - aura-core.domains.knowledge.documents.collection-persistence
+  - aura-core.domains.knowledge.documents.collection-service
+  - aura-core.domains.knowledge.documents.persistence
+  - aura-core.domains.knowledge.documents.ports
+  - aura-core.domains.knowledge.documents.public
+  - aura-core.domains.knowledge.documents.repository
 - id: aura-core.domains.knowledge.documents.passage-chunks
   root: services/aura-core/src/aura_core/domains/knowledge/documents/passage_chunks.py
   kind: python
@@ -1365,6 +1396,8 @@ modules:
   - aura_core.bootstrap.document_uow
   dependencies:
   - aura-core.domains.execution.tasks.transport
+  - aura-core.domains.knowledge.documents.collection-repository
+  - aura-core.domains.knowledge.documents.collection-service
   - aura-core.domains.knowledge.documents.persistence
   - aura-core.domains.knowledge.documents.public
   - aura-core.domains.knowledge.documents.repository
@@ -1930,6 +1963,7 @@ modules:
   - aura-core.entrypoints.api.routes.briefings
   - aura-core.entrypoints.api.routes.calendar
   - aura-core.entrypoints.api.routes.conversations
+  - aura-core.entrypoints.api.routes.document-collections
   - aura-core.entrypoints.api.routes.documents
   - aura-core.entrypoints.api.routes.health
   - aura-core.entrypoints.api.routes.memories
@@ -2232,6 +2266,21 @@ modules:
   - aura-core.domains.knowledge.documents.ports
   - aura-core.domains.knowledge.documents.public
   - aura-core.entrypoints.api.routes.dependencies
+  - aura-core.entrypoints.api.routes.document-collections
+  - aura-core.entrypoints.api.state
+  - aura-core.platform.auth
+  - aura-core.runtime.models.ports
+- id: aura-core.entrypoints.api.routes.document-collections
+  root: services/aura-core/src/aura_core/entrypoints/api/routes/document_collections.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/entrypoints/api/routes/document_collections.py
+  python_modules:
+  - aura_core.entrypoints.api.routes.document_collections
+  dependencies:
+  - aura-core.domains.knowledge.documents.collection-service
+  - aura-core.domains.knowledge.documents.ports
+  - aura-core.domains.knowledge.documents.public
+  - aura-core.entrypoints.api.routes.dependencies
   - aura-core.entrypoints.api.state
   - aura-core.platform.auth
   - aura-core.runtime.models.ports
@@ -2422,6 +2471,13 @@ modules:
   python_modules:
   - aura_core.platform.telemetry_research
   dependencies: []
+- id: aura-core.platform.telemetry-documents
+  root: services/aura-core/src/aura_core/platform/telemetry_documents.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/platform/telemetry_documents.py
+  python_modules:
+  - aura_core.platform.telemetry_documents
+  dependencies: []
 - id: aura-core.platform.telemetry
   root: services/aura-core/src/aura_core/platform/telemetry.py
   kind: python
@@ -2430,6 +2486,7 @@ modules:
   - aura_core.platform.telemetry
   dependencies:
   - aura-core.platform
+  - aura-core.platform.telemetry-documents
   - aura-core.platform.telemetry-research
 - id: aura-core.providers.models.ollama.adapter
   root: services/aura-core/src/aura_core/providers/models/ollama/adapter.py
