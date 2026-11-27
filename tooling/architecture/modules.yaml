@@ -458,8 +458,9 @@ modules:
   python_modules:
   - aura_core.runtime.replay.application
   dependencies:
-  - aura-core.platform
+  - aura-core.platform.clock
   - aura-core.platform.evaluation-transport
+  - aura-core.platform.logging
   - aura-core.runtime.replay.registry
   - aura-core.runtime.replay.state
 - id: aura-core.platform.evaluation-transport
@@ -489,9 +490,9 @@ modules:
   - aura-core.domains.execution.runs.public
   - aura-core.domains.interaction.agents.public
   - aura-core.domains.interaction.conversations.public
-  - aura-core.platform
   - aura-core.platform.auth
   - aura-core.platform.database.engine
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.outbox.nats
   - aura-core.platform.run-evidence
@@ -512,8 +513,8 @@ modules:
   - aura_core.entrypoints.evaluation_runner.main
   dependencies:
   - aura-core.bootstrap.evaluation-runner
-  - aura-core.platform
   - aura-core.platform.auth
+  - aura-core.platform.logging
 - id: aura-core.providers.object-storage.evaluation
   root: services/aura-core/src/aura_core/providers/object_storage/evaluation.py
   kind: python
@@ -598,7 +599,8 @@ modules:
   - aura-core.domains.integrations.calendar.internal
   - aura-core.domains.integrations.calendar.ports
   - aura-core.domains.integrations.calendar.public
-  - aura-core.platform
+  - aura-core.platform.clock
+  - aura-core.platform.logging
 - id: aura-core.domains.integrations.calendar.persistence
   root: services/aura-core/src/aura_core/domains/integrations/calendar/persistence.py
   kind: python
@@ -696,7 +698,7 @@ modules:
   - aura-core.domains.knowledge.documents.parser
   - aura-core.domains.knowledge.documents.ports
   - aura-core.domains.knowledge.documents.task-cursor
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.runtime.models.ports
 - id: aura-core.domains.knowledge.documents.repository
   root: services/aura-core/src/aura_core/domains/knowledge/documents/repository.py
@@ -718,7 +720,7 @@ modules:
   dependencies:
   - aura-core.domains.governance.audit.public
   - aura-core.domains.governance.identity.public
-  - aura-core.platform
+  - aura-core.platform.clock
   - aura-core.platform.database.base
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
@@ -737,8 +739,9 @@ modules:
   - aura-core.domains.integrations.calendar.public
   - aura-core.domains.interaction.agents.public
   - aura-core.domains.knowledge.documents.public
-  - aura-core.platform
+  - aura-core.platform.clock
   - aura-core.platform.database.base
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
 - id: aura-core.domains.automation.workflows
@@ -753,8 +756,8 @@ modules:
   - aura-core.domains.automation.workflows.task-cursor
   - aura-core.domains.execution.tasks.contracts
   - aura-core.domains.execution.tasks.source-adapter
-  - aura-core.platform
   - aura-core.platform.database.base
+  - aura-core.platform.logging
   - aura-core.platform.telemetry
 - id: aura-core.domains.automation.workflows.application
   root: services/aura-core/src/aura_core/domains/automation/workflows/application.py
@@ -765,7 +768,7 @@ modules:
   dependencies:
   - aura-core.domains.automation.workflows
   - aura-core.domains.automation.workflows.handlers
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.platform.telemetry
 - id: aura-core.domains.automation.workflows.coordinator
   root: services/aura-core/src/aura_core/domains/automation/workflows/coordinator.py
@@ -813,7 +816,7 @@ modules:
   - aura-core.domains.execution.tasks.transport
   - aura-core.domains.governance.approvals
   - aura-core.domains.interaction.agents.public
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
 - id: aura-core.domains.automation.reminders.proposals
@@ -824,7 +827,7 @@ modules:
   - aura_core.domains.automation.reminders.proposals
   dependencies:
   - aura-core.domains.automation.reminders
-  - aura-core.platform
+  - aura-core.platform.clock
   - aura-core.platform.database.base
 - id: aura-core.domains.governance.approvals
   root: services/aura-core/src/aura_core/domains/governance/approvals
@@ -836,8 +839,9 @@ modules:
   - aura-core.domains.automation.reminders
   - aura-core.domains.governance.audit.public
   - aura-core.domains.governance.identity.public
-  - aura-core.platform
+  - aura-core.platform.clock
   - aura-core.platform.database.base
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
 - id: aura-core.domains.automation.notifications
@@ -850,7 +854,7 @@ modules:
   - aura-core.domains.automation.reminders
   - aura-core.domains.governance.audit.public
   - aura-core.domains.governance.identity.public
-  - aura-core.platform
+  - aura-core.platform.clock
   - aura-core.platform.database.base
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
@@ -916,7 +920,7 @@ modules:
   - aura_core.platform.run_evidence
   dependencies:
   - aura-core.domains.execution.runs.ports
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-core.platform.calendar-oauth
   root: services/aura-core/src/aura_core/platform/calendar_oauth.py
   kind: python
@@ -959,7 +963,7 @@ modules:
   python_modules:
   - aura_core.runtime.tools
   dependencies:
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-core.bootstrap
   root: services/aura-core/src/aura_core/bootstrap
   kind: package
@@ -1013,7 +1017,7 @@ modules:
   - aura_core.domains.artifacts.attachments.public
   dependencies:
   - aura-core.domains.artifacts.attachments.ports
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-core.domains.artifacts.attachments.repository
   root: services/aura-core/src/aura_core/domains/artifacts/attachments/repository.py
   kind: python
@@ -1109,9 +1113,9 @@ modules:
   - aura-core.bootstrap.briefing-uow
   - aura-core.bootstrap.notification_uow
   - aura-core.domains.automation.briefings
-  - aura-core.platform
   - aura-core.platform.auth
   - aura-core.platform.database.engine
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
 - id: aura-core.platform.database
@@ -1197,7 +1201,7 @@ modules:
   - aura-core.domains.knowledge.documents.public
   - aura-core.domains.knowledge.memory.recall
   - aura-core.domains.knowledge.research.public
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
   - aura-core.runtime.models.capacity
@@ -1296,7 +1300,7 @@ modules:
   - aura-core.domains.knowledge.memory.public
   - aura-core.domains.knowledge.memory.recall
   - aura-core.domains.knowledge.memory.repository
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
   - aura-core.providers.embeddings.ollama.adapter
@@ -1361,7 +1365,7 @@ modules:
   dependencies:
   - aura-core.domains.knowledge.memory.contracts
   - aura-core.domains.knowledge.memory.repository-ports
-  - aura-core.platform
+  - aura-core.platform.clock
 - id: aura-core.domains.knowledge.memory.candidate-actions
   root: services/aura-core/src/aura_core/domains/knowledge/memory/candidate_actions.py
   kind: python
@@ -1384,7 +1388,8 @@ modules:
   - aura-core.domains.knowledge.memory.maintenance
   - aura-core.domains.knowledge.memory.ports
   - aura-core.domains.knowledge.memory.repository-ports
-  - aura-core.platform
+  - aura-core.platform.clock
+  - aura-core.platform.logging
   - aura-core.runtime.models.ports
 - id: aura-core.domains.knowledge.memory.embedding
   root: services/aura-core/src/aura_core/domains/knowledge/memory/embedding.py
@@ -1396,7 +1401,7 @@ modules:
   - aura-core.domains.knowledge.memory.contracts
   - aura-core.domains.knowledge.memory.ports
   - aura-core.domains.knowledge.memory.repository-ports
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.runtime.models.ports
 - id: aura-core.domains.knowledge.memory.public
   root: services/aura-core/src/aura_core/domains/knowledge/memory/public.py
@@ -1424,7 +1429,7 @@ modules:
   dependencies:
   - aura-core.domains.knowledge.memory.contracts
   - aura-core.domains.knowledge.memory.repository-ports
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.runtime.models.ports
 - id: aura-core.domains.knowledge.memory.repository
   root: services/aura-core/src/aura_core/domains/knowledge/memory/repository.py
@@ -1436,7 +1441,8 @@ modules:
   - aura-core.domains.knowledge.memory.persistence
   - aura-core.domains.knowledge.memory.public
   - aura-core.domains.knowledge.memory.task-cursor
-  - aura-core.platform
+  - aura-core.platform.clock
+  - aura-core.platform.logging
 - id: aura-core.domains.knowledge.memory.repository-ports
   root: services/aura-core/src/aura_core/domains/knowledge/memory/repository_ports.py
   kind: python
@@ -1455,7 +1461,7 @@ modules:
   - aura-core.domains.interaction.agents.public
   - aura-core.domains.knowledge.memory.public
   - aura-core.domains.knowledge.memory.repository-ports
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-core.domains.knowledge.memory.store
   root: services/aura-core/src/aura_core/domains/knowledge/memory/store.py
   kind: python
@@ -1466,7 +1472,8 @@ modules:
   - aura-core.domains.knowledge.memory.contracts
   - aura-core.domains.knowledge.memory.repository-ports
   - aura-core.domains.knowledge.memory.task-cursor
-  - aura-core.platform
+  - aura-core.platform.clock
+  - aura-core.platform.logging
 - id: aura-core.domains.execution.runs.dto
   root: services/aura-core/src/aura_core/domains/execution/runs/dto.py
   kind: python
@@ -1475,7 +1482,7 @@ modules:
   - aura_core.domains.execution.runs.dto
   dependencies:
   - aura-core.domains.interaction.conversations.dto
-  - aura-core.platform
+  - aura-core.platform.clock
 - id: aura-core.domains.execution.runs.events
   root: services/aura-core/src/aura_core/domains/execution/runs/events.py
   kind: python
@@ -1483,7 +1490,7 @@ modules:
   python_modules:
   - aura_core.domains.execution.runs.events
   dependencies:
-  - aura-core.platform
+  - aura-core.platform.clock
 - id: aura-core.domains.execution.runs.persistence
   root: services/aura-core/src/aura_core/domains/execution/runs/persistence.py
   kind: python
@@ -1553,7 +1560,7 @@ modules:
   - aura-core.domains.interaction.conversations.public
   - aura-core.domains.interaction.research-delivery.public
   - aura-core.domains.knowledge.documents.ports
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.runtime.models.ports
   - aura-core.runtime.tools
 - id: aura-core.domains.governance.audit.persistence
@@ -1731,7 +1738,7 @@ modules:
   dependencies:
   - aura-core.domains.interaction.conversations.dto
   - aura-core.domains.knowledge.documents.ports
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.runtime.models.capacity
 - id: aura-core.domains.interaction.conversations.dto
   root: services/aura-core/src/aura_core/domains/interaction/conversations/dto.py
@@ -1741,7 +1748,7 @@ modules:
   - aura_core.domains.interaction.conversations.dto
   dependencies:
   - aura-core.domains.execution.runs.dto
-  - aura-core.platform
+  - aura-core.platform.clock
 - id: aura-core.domains.interaction.conversations.titles
   root: services/aura-core/src/aura_core/domains/interaction/conversations/titles.py
   kind: python
@@ -1801,7 +1808,7 @@ modules:
   - aura-core.domains.knowledge.documents.public
   - aura-core.domains.knowledge.memory.recall
   - aura-core.domains.knowledge.research.public
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.telemetry
   - aura-core.runtime.models.capacity
@@ -1835,7 +1842,7 @@ modules:
   - aura-core.domains.interaction.conversations.dto
   - aura-core.domains.interaction.research-delivery.persistence
   - aura-core.domains.knowledge.research.public
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-core.domains.interaction.research-delivery.evaluation
   root: services/aura-core/src/aura_core/domains/interaction/research_delivery/evaluation.py
   kind: python
@@ -1873,8 +1880,8 @@ modules:
   - aura-core.entrypoints.api.routes.tools
   - aura-core.entrypoints.api.routes.workflows
   - aura-core.entrypoints.api.state
-  - aura-core.platform
   - aura-core.platform.auth
+  - aura-core.platform.logging
   - aura-core.platform.telemetry
 - id: aura-core.entrypoints.api.errors
   root: services/aura-core/src/aura_core/entrypoints/api/errors.py
@@ -2218,9 +2225,9 @@ modules:
   - aura-core.entrypoints.worker.research
   - aura-core.entrypoints.worker.research-delivery
   - aura-core.entrypoints.worker.tasks
-  - aura-core.platform
   - aura-core.platform.auth
   - aura-core.platform.database.engine
+  - aura-core.platform.logging
   - aura-core.platform.outbox
   - aura-core.platform.outbox.nats
   - aura-core.platform.run-evidence
@@ -2237,7 +2244,7 @@ modules:
   - aura_core.entrypoints.worker.documents
   dependencies:
   - aura-core.domains.knowledge.documents.public
-  - aura-core.platform
+  - aura-core.platform.logging
   - aura-core.runtime.models.ports
 - id: aura-core.entrypoints.document-parser
   root: services/aura-core/src/aura_core/entrypoints/document_parser
@@ -2290,8 +2297,8 @@ modules:
   dependencies:
   - aura-core.domains.execution.runs.events
   - aura-core.domains.execution.runs.ports
-  - aura-core.platform
   - aura-core.platform.evaluation-transport
+  - aura-core.platform.logging
   - aura-core.platform.outbox.service
   - aura-core.platform.telemetry
 - id: aura-core.platform.outbox.persistence
@@ -2327,7 +2334,21 @@ modules:
   - aura_core.platform.readiness
   dependencies:
   - aura-core.bootstrap.health
-  - aura-core.platform
+  - aura-core.platform.logging
+- id: aura-core.platform.logging
+  root: services/aura-core/src/aura_core/platform/logging.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/platform/logging.py
+  python_modules:
+  - aura_core.platform.logging
+  dependencies: []
+- id: aura-core.platform.clock
+  root: services/aura-core/src/aura_core/platform/clock.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/platform/clock.py
+  python_modules:
+  - aura_core.platform.clock
+  dependencies: []
 - id: aura-core.platform.telemetry-research
   root: services/aura-core/src/aura_core/platform/telemetry_research.py
   kind: python
@@ -2445,7 +2466,7 @@ modules:
   dependencies:
   - aura-core.domains.interaction.agents.public
   - aura-core.domains.interaction.personas.public
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-core.runtime.models.gateway
   root: services/aura-core/src/aura_core/runtime/models/gateway.py
   kind: python
@@ -2816,7 +2837,7 @@ modules:
   dependencies:
   - aura-core.domains.artifacts.generated
   - aura-core.domains.artifacts.generated.ports
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-core.domains.artifacts.generated.repository
   root: services/aura-core/src/aura_core/domains/artifacts/generated/repository.py
   kind: python
@@ -2826,7 +2847,7 @@ modules:
   dependencies:
   - aura-core.domains.artifacts.generated.persistence
   - aura-core.domains.artifacts.generated.public
-  - aura-core.platform
+  - aura-core.platform.clock
   - aura-core.platform.outbox.repository
   - aura-core.platform.outbox.service
 - id: aura-core.domains.execution.tasks
@@ -2874,7 +2895,8 @@ modules:
   - aura-core.domains.execution.tasks.contracts
   - aura-core.domains.execution.tasks.ports
   - aura-core.domains.execution.tasks.repository
-  - aura-core.platform
+  - aura-core.platform.clock
+  - aura-core.platform.logging
   - aura-core.platform.telemetry
 - id: aura-core.domains.execution.tasks.source-adapter
   root: services/aura-core/src/aura_core/domains/execution/tasks/source_adapter.py
@@ -3077,7 +3099,7 @@ modules:
   dependencies:
   - aura-core.domains.artifacts.generated.public
   - aura-core.domains.execution.tasks.contracts
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-core.domains.knowledge.research.persistence
   root: services/aura-core/src/aura_core/domains/knowledge/research/persistence.py
   kind: python
@@ -3135,7 +3157,7 @@ modules:
   - aura_core.entrypoints.worker.research_delivery
   dependencies:
   - aura-core.domains.knowledge.research.public
-  - aura-core.platform
+  - aura-core.platform.logging
 - id: aura-research-browser-fetcher.package
   root: services/aura-research-browser-fetcher/src/aura_research_browser_fetcher
   kind: package

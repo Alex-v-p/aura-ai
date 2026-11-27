@@ -8,7 +8,6 @@ operation name and the exception class, never the exception message.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
 from uuid import uuid4
@@ -19,7 +18,6 @@ from aura_core.domains.interaction.personas.public import PersonaCatalog
 from aura_core.entrypoints.evaluation_runner.runner import EvaluationRunner, NullResultPublisher
 from aura_core.entrypoints.evaluation_runner.state import InMemoryEvaluationRunnerLedger
 from aura_core.platform.evaluation_transport import validate_message
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 from aura_core.platform.outbox import nats as nats_module
 from aura_core.platform.outbox.nats import NatsOutbox
 from aura_core.platform.readiness import (
@@ -44,13 +42,6 @@ SECRET = "provider said sk-secret-token for alice@example.com"
 
 class _Boom(RuntimeError):
     pass
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 def _warnings(caplog: pytest.LogCaptureFixture, operation: str) -> list[logging.LogRecord]:

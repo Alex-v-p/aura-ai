@@ -3,22 +3,13 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from time import monotonic
 
 import pytest
 from aura_core.domains.automation.workflows.telemetry import observe_duration
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 from aura_core.platform.telemetry import MetadataMetrics
 
 SECRET = "workflow step content that must never be logged"
-
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 def test_observe_duration_failure_is_swallowed_with_warning(

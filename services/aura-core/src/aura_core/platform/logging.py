@@ -48,6 +48,22 @@ class _StderrHandler(logging.StreamHandler):  # type: ignore[type-arg]
     def stream(self, value: TextIO) -> None:
         del value
 
+    def emit(self, record: logging.LogRecord) -> None:
+        # When the process already has a root handler (basicConfig, a log config file),
+        # the record reaches it by propagation; writing it here too would print it twice.
+        if _root_outputs(record):
+            return
+        super().emit(record)
+
+
+def _root_outputs(record: logging.LogRecord) -> bool:
+    """Whether a root handler other than pytest's capture handlers will emit ``record``."""
+
+    return any(
+        record.levelno >= handler.level and not type(handler).__module__.startswith("_pytest")
+        for handler in logging.getLogger().handlers
+    )
+
 
 class _ContextFormatter(logging.Formatter):
     """Appends the allow-listed ``CONTEXT_FIELDS`` present on a record as ``key=value``."""
@@ -85,6 +101,8 @@ def configure_logging(level: int | str | None = None) -> logging.Logger:
     ``level``, else ``AURA_LOG_LEVEL``, else INFO (unknown names fall back to INFO).
     Repeat calls only update the level. Root and ``uvicorn.*`` loggers are untouched
     and records still propagate, so uvicorn logging and pytest ``caplog`` keep working.
+    When the root logger has its own handler, the Core handler stays quiet so a record
+    is printed once.
     """
 
     logger = logging.getLogger(ROOT_LOGGER_NAME)

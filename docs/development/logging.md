@@ -12,6 +12,9 @@ Telemetry and logging are separate in Aura Core:
 - Each Core process entrypoint (API, worker, scheduler, evaluation runner) calls
   `configure_logging()` once at startup. It sets one format on the `aura_core` logger
   tree and leaves root and `uvicorn.*` loggers alone. Repeat calls only update the level.
+  The API calls it in its lifespan, not at import time, so importing the app has no
+  logging side effect. When the root logger already has a handler, the Core handler
+  stays quiet and the record is printed once, by the root handler.
 - The level comes from `AURA_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`); default `INFO`.
 - Module loggers: `LOGGER = logging.getLogger(__name__)`. No `_LOGGER`, no custom names.
 

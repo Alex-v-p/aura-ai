@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any, cast
 from uuid import uuid4
@@ -23,7 +22,6 @@ from aura_core.domains.integrations.calendar.public import (
     CalendarRevocationState,
     TimedCalendarEvent,
 )
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 from test_aura0130_calendar_lifecycle import (
     NOW,
     OWNER,
@@ -34,13 +32,6 @@ from test_aura0130_calendar_lifecycle import (
 )
 
 LOGGER_NAME = "aura_core.domains.integrations.calendar.application"
-
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 def _warnings(caplog: pytest.LogCaptureFixture, operation: str) -> list[logging.LogRecord]:

@@ -47,8 +47,8 @@ def create_app(settings: Settings | None = None, *, testing: bool = False) -> Fa
     state = AppState(settings, testing=testing)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        del app
+    async def lifespan(_app: FastAPI):
+        configure_logging()
         await state.startup()
         try:
             yield
@@ -344,7 +344,6 @@ def _record_memory_boundary(
     )
 
 
-configure_logging()
 app = create_app()
 
 
