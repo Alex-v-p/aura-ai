@@ -212,3 +212,4 @@
 - 08:55 — weekly 71%, 5-hour 11%. Launched slice/document-collections (wave B, under 75%). Running: memory-manager (in review), document-collections.
 - 08:56 — weekly 71%, 5-hour 11% (watchdog; normal)
 - 09:07 Merged slice/memory-manager (head 780fdfb): sources, edit in place, pinned filter, bulk actions; resolved canvas.json (union of boards/order), regenerated client, coverage total 386. check.py 9/10 (protected-paths only). Separate reviewer approved.
+- 09:08 — weekly 72%, 5-hour 13%. Launched slice/obs-conversation-replay. Running: document-collections, obs-conversation-replay; integration type-check build in background.
