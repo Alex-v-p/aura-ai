@@ -890,8 +890,8 @@ test.describe('scheduled briefing management', () => {
   }) => {
     await installBriefingFixture(page);
     await page.goto('/notifications');
-    await expect(page.getByText(/daily briefing/i).first()).toBeVisible();
-    const opener = page.getByRole('button', { name: /daily briefing/i }).first();
+    await expect(page.getByText(/morning briefing is ready/i).first()).toBeVisible();
+    const opener = page.getByRole('link', { name: /morning briefing is ready/i }).first();
     await opener.click();
     const detail = page.getByRole('dialog');
     await expect(detail).toBeVisible();

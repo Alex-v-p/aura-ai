@@ -401,7 +401,7 @@ test.describe('Aura governed research accessibility', () => {
         opened.close();
       }
       const cacheNames = await caches.keys();
-      const cacheResponses: Array<{ cache: string; url: string; body: string; headers: string[] }> =
+      const cacheResponses: Array<{ cache: string; url: string; body: string; headers: Array<[string, string]> }> =
         [];
       for (const cacheName of cacheNames) {
         const cache = await caches.open(cacheName);

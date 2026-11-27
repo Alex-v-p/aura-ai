@@ -146,7 +146,7 @@ function researchDetail(fixture: ResearchFixture): ActiveResearchDetail {
           fixture.state.researchState.startsWith('deletion') ||
           fixture.state.researchState === 'deleted'
         ? 'completed'
-        : fixture.state.researchState;
+        : (fixture.state.researchState as ActiveResearchDetail['outcome']);
   return {
     id: RESEARCH_ID,
     taskRef: { taskId: TASK_ID },
@@ -1481,7 +1481,7 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
     const eventRequests = fixture.requests.filter(
       (request) => request.pathname === `/api/v1/tasks/${TASK_ID}/events`,
     );
-    expect(eventRequests[0]?.headers.accept).toContain('text/event-stream');
+    expect(eventRequests[0]?.headers['accept']).toContain('text/event-stream');
     expect(eventRequests[1]?.headers['last-event-id']).toBeTruthy();
   });
 
