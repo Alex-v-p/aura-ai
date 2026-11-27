@@ -16,10 +16,39 @@ export interface PlainTool {
 
 interface KnownTool { readonly name: string; readonly description: string; readonly noun: string; readonly verb: string }
 
+/**
+ * Plain wording for every tool Core registers (services/aura-core runtime/tools/public.py). The
+ * registry's own display names and descriptions are technical, so they only show under
+ * "Show technical details" (see technicalToolText).
+ */
 const KNOWN: Readonly<Record<string, KnownTool>> = {
   [MEMORY_SEARCH_TOOL_ID]: { name: 'Search your memory', description: 'Looks up things Aura saved about you, so answers can use them.', noun: 'memory', verb: 'search your memory' },
   [DOCUMENT_SEARCH_TOOL_ID]: { name: 'Search your files', description: 'Reads files in your Library that are ready to use.', noun: 'files', verb: 'search your files' },
+  'web.research': { name: 'Research the web', description: 'Starts a web research task that runs in the background and reports back.', noun: 'web research', verb: 'research the web' },
+  'reminder.create': { name: 'Set a reminder', description: 'Sets a one-time reminder for you. Asks you first.', noun: 'reminders', verb: 'set reminders' },
+  'reminder.series.create': { name: 'Set a repeating reminder', description: 'Sets a reminder that repeats. Asks you first.', noun: 'reminders', verb: 'set repeating reminders' },
+  'reminder.list': { name: 'See your reminders', description: 'Lists your upcoming reminders, up to ten at a time.', noun: 'reminders', verb: 'see your reminders' },
+  'reminder.inspect': { name: 'Look at a reminder', description: 'Opens the details of one of your reminders.', noun: 'reminders', verb: 'look at your reminders' },
+  'reminder.reschedule': { name: 'Move a reminder', description: 'Changes when one of your reminders goes off. Asks you first.', noun: 'reminders', verb: 'move reminders' },
+  'reminder.series.update': { name: 'Change a repeating reminder', description: 'Changes a reminder that repeats. Asks you first.', noun: 'reminders', verb: 'change repeating reminders' },
+  'reminder.series.pause': { name: 'Pause a repeating reminder', description: 'Pauses a reminder that repeats. Asks you first.', noun: 'reminders', verb: 'pause repeating reminders' },
+  'reminder.series.resume': { name: 'Resume a repeating reminder', description: 'Turns a paused repeating reminder back on. Asks you first.', noun: 'reminders', verb: 'resume repeating reminders' },
+  'reminder.cancel': { name: 'Cancel a reminder', description: 'Cancels one reminder, or all of a repeating one. Asks you first.', noun: 'reminders', verb: 'cancel reminders' },
 };
+
+/** Fallback for a tool Aura Web has no wording for yet: never shows the registry's technical text. */
+export const UNKNOWN_TOOL_DESCRIPTION = 'Another ability Aura can use. Turn on "Show technical details" in Settings to see exactly what it does.';
+
+/** Plain name and description for a tool id, or null when Aura Web has no wording for it. */
+export function plainToolWording(toolId: string): { readonly name: string; readonly description: string } | null {
+  const known = KNOWN[toolId];
+  return known ? { name: known.name, description: known.description } : null;
+}
+
+/** The raw registry text, for "Show technical details" only. */
+export function technicalToolText(tool: ToolDescriptorSummary): string {
+  return [tool.displayName, `${tool.id} v${tool.version}`, tool.permissionScope, tool.description].filter(Boolean).join(' · ');
+}
 
 export function toolKey(toolId: string, toolVersion: number): string { return `${toolId}:${toolVersion}`; }
 
@@ -43,7 +72,7 @@ export function plainTool(tool: ToolDescriptorSummary): PlainTool {
   return {
     key: toolKey(tool.id, tool.version),
     name: known?.name ?? tool.displayName,
-    description: known?.description ?? tool.description,
+    description: known?.description ?? UNKNOWN_TOOL_DESCRIPTION,
     noun: known?.noun ?? null,
     verb: known?.verb ?? null,
   };

@@ -55,14 +55,19 @@ export class MemoryStore {
     try { const page = await this.api.listMemories(undefined, this.filters()); if (sessionGeneration === this.requestGeneration && generation === this.loadGeneration) { this.memories.set(page); this.lastErrorStatus.set(null); } } catch (error: unknown) { if (sessionGeneration === this.requestGeneration && generation === this.loadGeneration) { this.notice.set(message(error, 'We could not load your memories.')); this.handleFailure(error); } }
     finally { if (sessionGeneration === this.requestGeneration && generation === this.loadGeneration) this.loading.set(false); }
   }
-  /** Resolve only the setup status for Records without turning provider errors into a page failure. */
+  /**
+   * Resolve only the setup status for the Saved page without turning provider errors into a page failure.
+   * Uses the search status (always 200) instead of the model configuration, which answers 404 until
+   * memory is set up and so logged a network error on every visit. Saving a configuration always
+   * creates a search generation, so "no active and no building generation" means "not set up".
+   */
   async loadConfigurationStatus(): Promise<void> {
     const sessionGeneration = this.requestGeneration;
     try {
-      const configuration = await this.api.getModelConfiguration();
+      const status = await this.api.getReindexStatus();
       if (sessionGeneration !== this.requestGeneration) return;
-      this.modelConfiguration.set(configuration);
-      this.modelConfigurationMissing.set(false);
+      this.reindex.set(status);
+      this.modelConfigurationMissing.set(!status.activeGeneration && !status.replacementGeneration);
       this.lastErrorStatus.set(null);
     } catch (error: unknown) {
       if (sessionGeneration !== this.requestGeneration) return;

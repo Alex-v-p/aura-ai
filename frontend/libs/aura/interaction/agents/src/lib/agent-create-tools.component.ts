@@ -1,14 +1,9 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, booleanAttribute, computed, inject } from '@angular/core';
 import { AuraPreferencesService, ButtonComponent, IconComponent, SkeletonComponent, SwitchComponent } from '@aura/shared/ui';
 import type { ToolDescriptorSummary, ToolGrant } from './tool-policy-models';
-import { DOCUMENT_SEARCH_TOOL_ID, MEMORY_SEARCH_TOOL_ID } from './tool-policy-models';
+import { plainToolWording, technicalToolText, UNKNOWN_TOOL_DESCRIPTION } from './tool-policy-plain';
 import { ToolPolicyStore } from './tool-policy-store';
 
-/** Plain names for the tools Aura ships today; anything else uses its registry name. */
-const FRIENDLY_TOOLS: Readonly<Record<string, { label: string; description: string }>> = {
-  [MEMORY_SEARCH_TOOL_ID]: { label: 'Search your memory', description: 'Looks up things Aura saved about you.' },
-  [DOCUMENT_SEARCH_TOOL_ID]: { label: 'Search your files', description: 'Reads ready files in Library.' },
-};
 
 export interface AgentCreateToolRow {
   readonly key: string;
@@ -21,15 +16,17 @@ export interface AgentCreateToolRow {
 }
 
 export function toToolRow(tool: ToolDescriptorSummary): AgentCreateToolRow {
-  const friendly = FRIENDLY_TOOLS[tool.id];
+  // Plain wording is shared with "What it can use"; the registry's technical text stays behind technical details.
+  const plain = plainToolWording(tool.id);
+  const description = plain?.description ?? UNKNOWN_TOOL_DESCRIPTION;
   return {
     key: `${tool.id}:${tool.version}`,
     toolId: tool.id,
     toolVersion: tool.version,
-    label: friendly?.label ?? tool.displayName,
-    description: friendly?.description ?? tool.description,
-    technical: `${tool.id} v${tool.version} · ${tool.permissionScope} · confirmation: ${tool.confirmation}`,
-    asksFirst: tool.confirmation !== 'never',
+    label: plain?.name ?? tool.displayName,
+    description,
+    technical: `${technicalToolText(tool)} · confirmation: ${tool.confirmation}`,
+    asksFirst: tool.confirmation !== 'never' && !description.includes('Asks you first'),
   };
 }
 

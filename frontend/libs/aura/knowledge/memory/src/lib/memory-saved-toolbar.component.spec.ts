@@ -46,6 +46,15 @@ describe('MemorySavedToolbarComponent', () => {
     expect(el.textContent).toContain('Searches can be up to 200 characters.');
   });
 
+  it('uses the shared input so the search gets the shared focus ring at every width', async () => {
+    const { el } = await render({ scopeType: 'all', status: 'active' });
+    const input = el.querySelector('#memory-search') as HTMLInputElement;
+    expect(input.classList).toContain('aura-input');
+    // No local rule may remove the outline (the old wrapper set `outline: none` on the input).
+    const styles = Array.from(el.ownerDocument.querySelectorAll('style')).map((style) => style.textContent ?? '').join('\n');
+    expect(styles).not.toMatch(/\.search input[^}]*outline:\s*none/);
+  });
+
   it('shows the Status menu with plain words and marks the current one', async () => {
     const { el, events } = await render({ scopeType: 'all', status: 'active' });
     const trigger = buttonByText(el, 'Status: Active');
