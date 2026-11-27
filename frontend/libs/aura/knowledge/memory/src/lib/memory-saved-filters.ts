@@ -64,21 +64,28 @@ export function defaultSavedFilters(): MemoryFilters { return { scopeType: 'all'
 
 const lifecycleStatuses: ReadonlyArray<MemoryLifecycleStatus> = ['active', 'dormant', 'archived', 'disabled', 'disputed', 'superseded'];
 
-/** Reads `?status=` (absent = Active, `all` = every status) and `?q=` from the list URL. */
+/** Reads `?status=` (absent = Active, `all` = every status), `?q=` and `?pinned=1` (only pinned) from the list URL. */
 export function savedFiltersFromQuery(current: MemoryFilters, query: { readonly get: (key: string) => string | null }): MemoryFilters {
   const rawStatus = query.get('status');
   const status: MemoryLifecycleStatus | undefined = rawStatus === 'all' ? undefined : lifecycleStatuses.find((value) => value === rawStatus) ?? 'active';
   const q = (query.get('q') ?? '').slice(0, 200);
-  return { ...current, q: q || undefined, status };
+  const pinned = query.get('pinned') === '1' ? true : undefined;
+  return { ...current, q: q || undefined, status, pinned };
 }
 
-/** The list part of the URL: search text and a non-default status. */
+/** The list part of the URL: search text, a non-default status and the Pinned filter. */
 export function savedListQuery(filters: MemoryFilters): Record<string, string> {
   const query: Record<string, string> = {};
   if (filters.q) query['q'] = filters.q;
   if (!filters.status) query['status'] = 'all';
   else if (filters.status !== 'active') query['status'] = filters.status;
+  if (filters.pinned === true) query['pinned'] = '1';
   return query;
+}
+
+/** True when the URL-backed part of the view (search, status or Pinned) differs, e.g. after back/forward. */
+export function savedQueryChanged(a: MemoryFilters, b: MemoryFilters): boolean {
+  return (a.q ?? '') !== (b.q ?? '') || a.status !== b.status || (a.pinned === true) !== (b.pinned === true);
 }
 
 export function memoryAudience(filters: MemoryFilters): MemoryCollectionScopeType {
@@ -97,9 +104,9 @@ export function moreFiltersCount(filters: MemoryFilters): number {
   ].filter(Boolean).length;
 }
 
-/** True when anything other than the default view is applied (search, status or More filters). */
+/** True when anything other than the default view is applied (search, status, Pinned or More filters). */
 export function hasSavedFilters(filters: MemoryFilters): boolean {
-  return Boolean(filters.q) || filters.status !== 'active' || moreFiltersCount(filters) > 0;
+  return Boolean(filters.q) || filters.status !== 'active' || filters.pinned === true || moreFiltersCount(filters) > 0;
 }
 
 /** One line under the toolbar when More filters is folded: "Home helper · From chats · Saved after 1 Oct". */

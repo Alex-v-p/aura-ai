@@ -53,7 +53,9 @@ export class AuraMemoryApi implements MemoryApi {
 
   async listMemories(cursor?: string, filters: MemoryFilters = {}) {
     await this.ensureSession();
-    const { q, ...queryFilters } = filters;
+    // `pinned` is sent only when set: omitted means pinned and unpinned memories.
+    const { q, pinned, ...rest } = filters;
+    const queryFilters = typeof pinned === 'boolean' ? { ...rest, pinned } : rest;
     if (q?.trim())
       return this.client.execute('searchMemories', {
         ...emptyInput(),

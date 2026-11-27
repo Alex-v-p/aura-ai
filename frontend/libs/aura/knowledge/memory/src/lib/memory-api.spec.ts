@@ -75,6 +75,26 @@ describe('AuraMemoryApi transport', () => {
     expect(JSON.parse(init.body as string).query).toHaveLength(200);
   });
 
+  it('sends the Pinned filter on list and search only when it is set', async () => {
+    const fetchMock = stubFetch(() => json({ items: [] }));
+    const api = new AuraMemoryApi();
+
+    await api.listMemories(undefined, { status: 'active', pinned: false });
+    await api.listMemories(undefined, { status: 'active', pinned: true });
+    await api.listMemories(undefined, { status: 'active', pinned: undefined });
+    await api.listMemories(undefined, { q: 'train', pinned: true });
+    await api.listMemories(undefined, { q: 'train', pinned: undefined });
+
+    const calls = fetchMock.mock.calls.filter(([url]) => url !== SESSION_URL);
+    expect(calls.map(([url]) => url).slice(0, 3)).toEqual([
+      '/api/v1/memories?limit=30&status=active&pinned=false',
+      '/api/v1/memories?limit=30&status=active&pinned=true',
+      '/api/v1/memories?limit=30&status=active',
+    ]);
+    expect(JSON.parse(calls[3][1].body as string)).toMatchObject({ query: 'train', pinned: true });
+    expect('pinned' in JSON.parse(calls[4][1].body as string)).toBe(false);
+  });
+
   it('reuses the create idempotency key after an uncertain failure', async () => {
     let attempts = 0;
     const fetchMock = stubFetch(() => (++attempts === 1 ? json({}, 503) : json({ id: 'm1' })));

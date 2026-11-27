@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  confidenceWord, fadeWord, isDeleteWord, relationWord, scopeWord, shortText, statusDialogCopy, statusWord, validWord, withCurrent,
-  CONFIDENCE_OPTIONS,
+  confidenceWord, fadeWord, isDeleteWord, provenanceIcon, provenanceNote, provenanceTitle, relationWord, scopeWord, shortText, statusDialogCopy, statusWord,
+  validWord, withCurrent, CONFIDENCE_OPTIONS,
 } from './memory-detail-words';
 
 describe('memory detail words', () => {
@@ -39,6 +39,19 @@ describe('memory detail words', () => {
     expect(relationWord(relation, { status: 'superseded' })).toBe('Replaced by');
     expect(relationWord(relation, { status: 'active' })).toBe('Replaces');
     expect(relationWord({ ...relation, type: 'disputes' }, { status: 'disputed' })).toBe('Contradicts');
+  });
+
+  it('names where a memory came from, reading approved chat suggestions (run) as a chat', () => {
+    const types = ['conversation_message', 'run', 'manual', 'import', 'system'] as const;
+    expect(types.map(provenanceTitle)).toEqual(['From a chat', 'From a chat', 'Added by you', 'Imported', 'Added by Aura']);
+    expect(types.map(provenanceIcon)).toEqual(['message-circle', 'message-circle', 'user', 'upload', 'sparkles']);
+  });
+
+  it('notes a chat it cannot link to, and nothing once the chat is known', () => {
+    expect(provenanceNote('conversation_message')).toBe("Aura can't show which chat this came from yet.");
+    expect(provenanceNote('run', null)).toBe("Aura can't show which chat this came from yet.");
+    expect(provenanceNote('conversation_message', 'chat-7')).toBeNull();
+    expect(provenanceNote('manual')).toBeNull();
   });
 
   it('shortens on a word boundary', () => {

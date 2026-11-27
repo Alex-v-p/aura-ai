@@ -72,28 +72,29 @@ export function scopeWord(scope: MemoryScope, agentName: string | null): string 
   return agentName ? `Only ${agentName}` : 'Only one assistant';
 }
 
+/** Core records a chat suggestion you approved as `run`, so both read as a chat (shared with memory-source.ts). */
 export function provenanceTitle(type: MemoryProvenanceType): string {
   switch (type) {
-    case 'conversation_message': return 'From one of your chats';
+    case 'conversation_message':
+    case 'run': return 'From a chat';
     case 'manual': return 'Added by you';
-    case 'run': return 'From work Aura did for you';
     case 'import': return 'Imported';
     default: return 'Added by Aura';
   }
 }
 export function provenanceIcon(type: MemoryProvenanceType): AuraIconName {
   switch (type) {
-    case 'conversation_message': return 'message-circle';
+    case 'conversation_message':
+    case 'run': return 'message-circle';
     case 'manual': return 'user';
-    case 'run': return 'workflow';
     case 'import': return 'upload';
     default: return 'sparkles';
   }
 }
-/** Chat titles and message links are not returned with provenance yet (backend-assumptions.md, Memory). */
-export function provenanceNote(type: MemoryProvenanceType): string | null {
-  if (type === 'conversation_message') return "Aura can't show which chat this came from yet.";
-  if (type === 'run') return "Aura can't show which task this came from yet.";
+/** An honest note for a chat source Aura can't link to; null when there is a chat to open or nothing to say. */
+export function provenanceNote(type: MemoryProvenanceType, conversationId?: string | null): string | null {
+  if (conversationId) return null;
+  if (type === 'conversation_message' || type === 'run') return "Aura can't show which chat this came from yet.";
   return null;
 }
 

@@ -5,11 +5,10 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Any, cast
+from typing import cast
 from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
@@ -27,7 +26,6 @@ from aura_core.domains.knowledge.memory.public import (
     MemoryNotFound,
     MemoryProvenance,
     MemoryPurgeConfirmationRequired,
-    MemoryRecord,
     MemoryScope,
     MemoryScopeAuthorizationRequired,
     MemoryScopeType,
@@ -39,6 +37,12 @@ from aura_core.domains.knowledge.memory.public import (
 )
 from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
 from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.routes.memory_payloads import (
+    filter_fingerprint,
+    memory_detail,
+    memory_page,
+    scope_payload,
+)
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
 
@@ -112,6 +116,7 @@ class SearchMemoriesRequest(BaseModel):
     created_from: datetime | None = Field(default=None, alias="createdFrom")
     created_to: datetime | None = Field(default=None, alias="createdTo")
     include_historical: bool = Field(default=False, alias="includeHistorical")
+    pinned: bool | None = None
 
 
 class CandidateEditRequest(BaseModel):
@@ -139,121 +144,6 @@ class CandidateRejectRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
-def _scope_payload(scope: MemoryScope) -> dict[str, object]:
-    payload: dict[str, object] = {"type": scope.type.value}
-    if scope.agent_profile_id is not None:
-        payload["agentProfileId"] = str(scope.agent_profile_id)
-    return payload
-
-
-def _revision_payload(item: MemoryRecord, revision: Any) -> dict[str, object]:
-    return {
-        "id": str(revision.id),
-        "memoryId": str(item.id),
-        "revision": revision.revision,
-        "kind": revision.kind.value,
-        "content": revision.content,
-        "confidence": revision.confidence,
-        "importance": revision.importance,
-        "halfLifeDays": revision.half_life_days,
-        "observedAt": revision.observed_at.isoformat() if revision.observed_at else None,
-        "validFrom": revision.valid_from.isoformat() if revision.valid_from else None,
-        "validTo": revision.valid_to.isoformat() if revision.valid_to else None,
-        "createdAt": revision.created_at.isoformat(),
-        "correctionReason": revision.correction_reason,
-    }
-
-
-def _summary(item: MemoryRecord) -> dict[str, object]:
-    revision = item.current_revision
-    return {
-        "id": str(item.id),
-        "scope": _scope_payload(item.scope),
-        "status": item.status.value,
-        "pinned": item.pinned,
-        "currentRevision": _revision_payload(item, revision),
-        "version": item.version,
-        "reinforcedAt": item.reinforced_at.isoformat() if item.reinforced_at else None,
-        "dormantAt": item.dormant_at.isoformat() if item.dormant_at else None,
-        "archivedAt": item.archived_at.isoformat() if item.archived_at else None,
-        "createdAt": item.created_at.isoformat(),
-        "updatedAt": item.updated_at.isoformat(),
-        # Keep idempotent mutation receipts byte-stable while exposing the
-        # bounded, current relevance value to clients.
-        "currentRelevance": round(item.relevance(datetime.now(UTC)), 6),
-    }
-
-
-def _detail(item: MemoryRecord) -> dict[str, object]:
-    payload = _summary(item)
-    payload.update(
-        {
-            "revisions": [_revision_payload(item, revision) for revision in item.revisions],
-            "provenance": [
-                {
-                    "id": str(source.id),
-                    "memoryRevisionId": str(revision.id),
-                    "type": source.source_type
-                    if source.source_type
-                    in {"manual", "conversation_message", "run", "system", "import"}
-                    else "system",
-                    "sourceId": str(source.source_id) if source.source_id else None,
-                    "sourceContentDigest": source.evidence_digest,
-                    "observedAt": source.observed_at.isoformat() if source.observed_at else None,
-                    "createdAt": source.created_at.isoformat(),
-                    "evidence": source.evidence,
-                }
-                for revision in item.revisions
-                for source in item.provenance
-                if source.id in revision.provenance_ids
-            ],
-            "embeddings": [
-                {
-                    "id": str(embedding.id),
-                    "memoryRevisionId": str(embedding.revision_id),
-                    "generationId": str(
-                        embedding.generation_id or uuid5(item.id, str(embedding.generation))
-                    ),
-                    "modelId": embedding.model_id,
-                    "modelRevision": embedding.model_revision,
-                    "digest": embedding.digest
-                    if len(embedding.digest) == 64
-                    else uuid5(item.id, embedding.digest).hex,
-                    "dimension": embedding.dimension,
-                    "modelDigest": embedding.model_digest,
-                    "generation": embedding.generation,
-                    "createdAt": embedding.created_at.isoformat(),
-                }
-                for embedding in item.embeddings
-            ],
-            "embeddingGenerations": [
-                {
-                    "id": str(generation.id),
-                    "generation": generation.generation,
-                    "modelId": generation.model_id,
-                    "modelRevision": generation.model_revision,
-                    "dimension": generation.dimension,
-                    "status": generation.status,
-                    "createdAt": generation.created_at.isoformat(),
-                    "activatedAt": generation.activated_at.isoformat()
-                    if generation.activated_at
-                    else None,
-                }
-                for generation in item.embedding_generations
-            ],
-            "relations": [
-                {
-                    "type": relation.relation,
-                    "memoryId": str(relation.memory_id),
-                    "createdAt": relation.created_at.isoformat(),
-                }
-                for relation in item.relations
-            ],
-        }
-    )
-    return payload
-
-
 async def _candidate_payload(
     request: Request, item: MemoryCandidate, *, detail: bool = False
 ) -> dict[str, object]:
@@ -275,7 +165,7 @@ async def _candidate_payload(
         "state": item.state.value,
         "content": item.content,
         "kind": item.kind.value if item.kind else None,
-        "scope": _scope_payload(item.scope) if item.scope else None,
+        "scope": scope_payload(item.scope) if item.scope else None,
         "confidence": item.confidence,
         "importance": item.importance,
         "halfLifeDays": item.half_life_days,
@@ -322,31 +212,6 @@ def _validate_collection_scope(
         raise HTTPException(422, "agentProfileId requires an agent scope")
 
 
-def _filter_fingerprint(values: Mapping[str, object]) -> str:
-    return sha256(
-        json.dumps(values, default=str, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-
-
-def _memory_page(
-    values: list[MemoryRecord],
-    *,
-    issuer: str,
-    subject: str,
-    fingerprint: str,
-    limit: int,
-) -> dict[str, object]:
-    has_more = len(values) > limit
-    page = values[:limit]
-    next_cursor = None
-    if has_more and page:
-        last = page[-1]
-        next_cursor = encode_memory_cursor(
-            issuer, subject, fingerprint, last.updated_at, last.id
-        )
-    return {"items": [_summary(item) for item in page], "nextCursor": next_cursor}
-
-
 _ERROR_RULES = (
     DomainErrorRule((MemoryNotFound,), 404, "memory not found"),
     DomainErrorRule((MemoryVersionConflict, MemoryIdempotencyConflict), 409),
@@ -374,6 +239,7 @@ async def list_memories(
     created_from: datetime | None = Query(default=None, alias="createdFrom"),
     created_to: datetime | None = Query(default=None, alias="createdTo"),
     include_historical: bool = Query(default=False, alias="includeHistorical"),
+    pinned: bool | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=100),
     session: Session = Depends(require_session),
 ) -> dict[str, object]:
@@ -399,8 +265,10 @@ async def list_memories(
         "createdFrom": created_from,
         "createdTo": created_to,
         "includeHistorical": include_historical,
+        # Only a set pin filter joins the fingerprint, so earlier cursors stay valid.
+        **({"pinned": pinned} if pinned is not None else {}),
     }
-    fingerprint = _filter_fingerprint(filters)
+    fingerprint = filter_fingerprint(filters)
     cursor_updated_at = cursor_id = None
     if cursor is not None:
         try:
@@ -426,6 +294,7 @@ async def list_memories(
                 confidence_max=confidence_max,
                 created_from=created_from,
                 created_to=created_to,
+                pinned=pinned,
                 include_all_scopes=include_all_scopes,
                 cursor_updated_at=cursor_updated_at,
                 cursor_id=cursor_id,
@@ -433,7 +302,7 @@ async def list_memories(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _memory_page(
+    return memory_page(
         values,
         issuer=session.principal.issuer,
         subject=session.principal.subject,
@@ -461,8 +330,12 @@ async def search_memories(
     }
     filters = body.model_dump(by_alias=True)
     filters.pop("query", None)
+    if filters.get("pinned") is None:
+        filters.pop("pinned", None)
     filters["scopeType"] = effective_scope.value
-    fingerprint = _filter_fingerprint({**filters, "queryDigest": sha256(body.query.encode()).hexdigest()})
+    fingerprint = filter_fingerprint(
+        {**filters, "queryDigest": sha256(body.query.encode()).hexdigest()}
+    )
     cursor_updated_at = cursor_id = None
     if body.cursor is not None:
         try:
@@ -488,6 +361,7 @@ async def search_memories(
                 confidence_max=body.confidence_max,
                 created_from=body.created_from,
                 created_to=body.created_to,
+                pinned=body.pinned,
                 include_all_scopes=include_all_scopes,
                 cursor_updated_at=cursor_updated_at,
                 cursor_id=cursor_id,
@@ -495,7 +369,7 @@ async def search_memories(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _memory_page(
+    return memory_page(
         values,
         issuer=session.principal.issuer,
         subject=session.principal.subject,
@@ -533,7 +407,7 @@ async def create_memory(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _detail(item)
+    return memory_detail(item)
 
 
 @router.get("/{memory_id}")
@@ -555,7 +429,7 @@ async def get_memory(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _detail(item)
+    return memory_detail(item)
 
 
 @router.post("/{memory_id}/revisions", status_code=status.HTTP_201_CREATED)
@@ -595,7 +469,7 @@ async def correct_memory(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _detail(item)
+    return memory_detail(item)
 
 
 @router.patch("/{memory_id}/status")
@@ -623,7 +497,7 @@ async def update_memory_status(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _detail(item)
+    return memory_detail(item)
 
 
 @router.patch("/{memory_id}/pin")
@@ -650,7 +524,7 @@ async def pin_memory(
         )
     except Exception as exc:
         raise _error(exc) from exc
-    return _detail(item)
+    return memory_detail(item)
 
 
 @router.post("/{memory_id}/purge")
@@ -698,7 +572,7 @@ async def list_memory_candidates(
     limit: int = Query(default=30, ge=1, le=100),
     session: Session = Depends(require_session),
 ) -> dict[str, object]:
-    fingerprint = _filter_fingerprint(
+    fingerprint = filter_fingerprint(
         {
             "state": state_filter.value if state_filter else None,
             "action": action.value if action else None,
@@ -741,7 +615,10 @@ async def list_memory_candidates(
             last.created_at,
             last.id,
         )
-    return {"items": [await _candidate_payload(request, item) for item in page], "nextCursor": next_cursor}
+    return {
+        "items": [await _candidate_payload(request, item) for item in page],
+        "nextCursor": next_cursor,
+    }
 
 
 @candidate_router.get("/{candidate_id}")

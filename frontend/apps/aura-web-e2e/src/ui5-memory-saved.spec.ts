@@ -136,7 +136,7 @@ test.describe('memory saved list', () => {
     await expect.poll(() => pins).toEqual([false, true]);
 
     await page.getByRole('button', { name: /More actions for "Rental contract/ }).click();
-    await page.getByRole('menuitem', { name: 'Correct…' }).click();
+    await page.getByRole('menuitem', { name: 'Edit…' }).click();
     await expect(page).toHaveURL(/\/memory\/memory-rental\?.*scopeType=agent/);
     // The action is handed to the detail once and then dropped from the URL.
     await expect(page).not.toHaveURL(/action=/);
