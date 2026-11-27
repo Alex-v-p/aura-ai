@@ -172,3 +172,14 @@ Not built (no backend endpoint): Edit briefing (BRF-08), workflow versions (WF-2
 - Process lesson: run `tooling/architecture/check.py` after every merge into the integration branch, not only per slice. Late merges pushed several files over their size ceilings together (fixed before hand-off).
 - Command bar follow-up (ADR_REQUIRED): its search service and dialog live in `apps/aura-web/src/app/shell`; moving them into a library needs an ADR and would allow a Storybook story.
 - e2e config: `apps/aura-web-e2e/playwright.config.ts` `testMatch` lists only some specs, so `today.spec.ts` and `chats-redesign.spec.ts` don't run in CI yet.
+
+## Left running on purpose, and cleanup state (08:00)
+- **Local stack** (compose project `aura`, from `.claude/worktrees/stack`, detached at `6608f4e`) so you can click through. Stop it with `./deploy/compose/local-http.sh down` from that folder (keeps data).
+- **Ollama** (started during the run with `OLLAMA_HOST=0.0.0.0:11434`, so it listens on your LAN, because VS Code holds 127.0.0.1:11434) and the launcher's **Ollama relay** on 127.0.0.1:11435. Needed for chat on the demo. Stop Ollama from its tray icon (or `Stop-Process -Name ollama`) when you're done; the relay stops with `local-http.sh down`.
+- **Worktrees:** only `.claude/worktrees/stack` and `.claude/worktrees/integration` remain registered. The integration worktree holds `feature/overnight-redesign`; remove it before rewriting the author email from the main checkout: `git worktree remove .claude/worktrees/integration`.
+- **Leftover folders** that Windows couldn't delete (files in use, not registered with git, no tracked work): `.claude/worktrees/agent-abe40648560468d4a` and `.claude/worktrees/phase01-design-f6b3ba`. Delete them after a reboot.
+- **Branches:** every merged `slice/*`, `claude/*` and scratch `worktree-agent-*` branch is deleted; only `main` and `feature/overnight-redesign` remain locally. No extra compose projects were started. No dev servers are running.
+- **pnpm:** the broken `%LOCALAPPDATA%\pnpm\.tools\pnpm
+.5.0*` folders are still there; delete them so pnpm re-downloads 12.5.0 (until then `npx --yes pnpm@12.5.0 …` works).
+- **Tools installed for the run:** `uv` (PyPI, `--user`, in `%APPDATA%\Python\Python314\Scripts`, not on PATH) and `gitleaks` (winget).
+- **Stack `.env` changes (gitignored):** `AURA_DEFAULT_MODEL=llama3.1:latest`, `AURA_LOCAL_OLLAMA_RELAY_TARGET=[::1]:11434`, `AURA_TELEMETRY_OTLP_ENABLED=true`.
