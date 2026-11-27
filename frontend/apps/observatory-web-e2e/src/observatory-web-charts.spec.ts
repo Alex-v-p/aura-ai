@@ -70,12 +70,17 @@ function chartsAlert(page: Page): Locator {
   return page.getByRole('main').getByRole('alert');
 }
 
+/** A notice on the charts page itself (the header can carry its own live-status messages). */
+function chartsNotice(page: Page, title: string): Locator {
+  return page.getByRole('main').getByRole('status').filter({ hasText: title });
+}
+
 test.describe('Observatory Web mocked browser acceptance: charts', () => {
   test('renders bounded activity charts with focus views and a semantic table beside the chart', async ({
     page,
   }) => {
     await openFixture(page);
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     await expect(page.getByRole('heading', { level: 1, name: 'Activity charts' })).toBeVisible();
     await expect(areaChip(page, 'Models')).toBeVisible();
     await expect(areaChip(page, 'Everything')).toHaveAttribute('aria-pressed', 'true');
@@ -117,7 +122,7 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
     page,
   }) => {
     await openFixture(page);
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     for (const focus of FOCUS_CHIPS) {
       await areaChip(page, focus).click();
       await expect(areaChip(page, focus)).toHaveAttribute('aria-pressed', 'true');
@@ -142,7 +147,7 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
     page,
   }) => {
     await openFixture(page, { analyticsFailure: 'multi-series' });
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     const cards = lineCards(page);
     await expect(cards).toHaveCount(2);
     await expect(decorativeChart(chartLines(page))).toHaveCount(2);
@@ -162,7 +167,7 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
 
   test('keeps a 200-point chart out of the keyboard tab sequence', async ({ page }) => {
     await openFixture(page, { analyticsFailure: 'many-points' });
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     const card = lineCards(page).first();
     const chart = decorativeChart(card);
     await expect(chart).toHaveCount(1);
@@ -177,7 +182,7 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
   }) => {
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     await openFixture(page, { analyticsFailure: 'multi-series' });
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const zoom of [2, 4]) {
       await page.evaluate((value) => {
@@ -198,7 +203,7 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
     page,
   }) => {
     const fixture = await openFixture(page, { analyticsFailure: 'malformed' });
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     const failure = chartsAlert(page);
     await expect(failure).toContainText("We couldn't load the charts");
     await expect(failure).toContainText('The answer could not be read');
@@ -213,7 +218,7 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
 
   test('rejects private chart markers without rendering them', async ({ page }) => {
     await openFixture(page, { analyticsFailure: 'private-marker' });
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     const failure = chartsAlert(page);
     await expect(failure).toContainText("We couldn't load the charts");
     await failure.getByText('Details', { exact: true }).click();
@@ -229,7 +234,7 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
       page,
     }) => {
       const fixture = await openFixture(page);
-      await openDestination(page, 'Analytics');
+      await openDestination(page, 'Activity charts');
       const sheet = await openChartOptions(page);
       await sheet.getByRole('radio', { name: 'Pick dates', exact: true }).check();
       const from = sheet.getByLabel('From', { exact: true });
@@ -289,12 +294,12 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
     });
   });
 
-  test('announces partial charts without dropping cached data and keeps them after a reload', async ({
+  test('announces partial charts and keeps the cached lines when the next refresh fails', async ({
     page,
   }) => {
-    await openFixture(page, { analyticsFailure: 'partial' });
-    await openDestination(page, 'Analytics');
-    const notice = page.getByRole('status').filter({ hasText: 'Some data is missing' });
+    const fixture = await openFixture(page, { analyticsFailure: 'partial' });
+    await openDestination(page, 'Activity charts');
+    const notice = chartsNotice(page, 'Some data is missing');
     await expect(notice).toBeVisible();
     await expect(notice).toContainText(
       'Not everything is shown, because there were too many records to read them all.',
@@ -303,22 +308,32 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
     await expect(card).toContainText('Partial');
     const table = await showAsTable(card);
     await expect(table.getByRole('cell', { name: 'Partial', exact: true })).toBeVisible();
-    await page.reload();
+    // The next chart query fails: the lines already shown must stay, still marked partial.
+    const queriesBefore = fixture.analyticsQueryUrls.length;
+    await page.route('**/api/v1/analytics/query**', (route) => route.abort('failed'));
+    const failedQuery = page.waitForEvent('requestfailed', (request) =>
+      request.url().includes('/api/v1/analytics/query'),
+    );
+    await page.getByRole('banner').getByRole('button', { name: /^Refresh/ }).click();
+    await failedQuery;
+    // The failing query never reached the fixture (the override answered it).
+    expect(fixture.analyticsQueryUrls.length).toBe(queriesBefore);
     await expect(page.getByRole('heading', { level: 1, name: 'Activity charts' })).toBeVisible();
+    await expect(lineCards(page).first()).toContainText('Partial');
     await expect(decorativeChart(lineCards(page).first())).toHaveCount(1);
-    await expect(page.getByRole('status').filter({ hasText: 'Some data is missing' })).toBeVisible();
+    await expect(chartsNotice(page, 'Some data is missing')).toBeVisible();
   });
 
   test('renders sparse charts as an honest empty state with unavailable freshness', async ({
     page,
   }) => {
     await openFixture(page, { analyticsFailure: 'sparse' });
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     await expect(
       page.getByRole('heading', { name: 'No measurements in this period', exact: true }),
     ).toBeVisible();
     await expect(page.getByText(/That isn't zero, there's just no data yet\./)).toBeVisible();
-    const notice = page.getByRole('status').filter({ hasText: 'Some data is missing' });
+    const notice = chartsNotice(page, 'Some data is missing');
     await expect(notice).toContainText("We can't tell how up to date these records are.");
     await expect(notice).toContainText('Not reported: the measurement itself.');
     await expect(lineCards(page)).toHaveCount(0);
@@ -328,20 +343,24 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
     page,
   }) => {
     await openFixture(page, { analyticsFailure: 'stale' });
-    await openDestination(page, 'Analytics');
-    await expect(
-      page.getByRole('status').filter({ hasText: 'Some data is missing' }),
-    ).toContainText('Recent records are still arriving (about 168 hours behind).');
+    await openDestination(page, 'Activity charts');
+    await expect(chartsNotice(page, 'Some data is missing')).toContainText(
+      'Recent records are still arriving (about 168 hours behind).',
+    );
     await expect(lineCards(page)).toHaveCount(1);
-    const technical = page.getByRole('group').filter({ hasText: 'Show technical details' });
-    await page.getByText('Show technical details', { exact: true }).click();
+    // The raw query and freshness stay behind the "Show technical details" disclosure (a <details> group).
+    const technical = page
+      .getByRole('main')
+      .getByRole('group')
+      .filter({ hasText: 'Show technical details' });
+    await technical.getByText('Show technical details', { exact: true }).click();
     await expect(technical.getByText(/ UTC · \d+ records looked at/)).toBeVisible();
     await expect(technical.getByText(/snapshot .* UTC$/)).toBeVisible();
   });
 
   test('renders a rejected chart request with a bounded recovery action', async ({ page }) => {
     await openFixture(page, { analyticsFailure: 'rejected' });
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     const failure = chartsAlert(page);
     await expect(failure).toContainText("We couldn't show this chart");
     await expect(failure).toContainText('Change the chart options and try again.');
@@ -352,8 +371,8 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
 
   test('marks cached charts disconnected when the metadata stream fails', async ({ page }) => {
     await openFixture(page, { sseDisconnected: true });
-    await openDestination(page, 'Analytics');
-    const paused = page.getByRole('status').filter({ hasText: 'Live updates are paused' });
+    await openDestination(page, 'Activity charts');
+    const paused = chartsNotice(page, 'Live updates are paused');
     await expect(paused).toBeVisible({ timeout: 10_000 });
     await expect(paused.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible();
     await expect(decorativeChart(lineCards(page).first())).toHaveCount(1);
@@ -363,7 +382,7 @@ test.describe('Observatory Web mocked browser acceptance: charts', () => {
     page,
   }) => {
     await openFixture(page, { unavailable: true });
-    await openDestination(page, 'Analytics');
+    await openDestination(page, 'Activity charts');
     const failure = chartsAlert(page);
     await expect(failure).toContainText("We couldn't load the charts");
     await expect(failure).toContainText("The Observatory isn't answering right now.");

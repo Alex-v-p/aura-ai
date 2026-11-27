@@ -68,7 +68,7 @@ const EMPTY_INSPECTION = {
               </div>
               <div class="step-meta">
                 <aura-pill [tone]="stepTone(step)">{{ stepWord(step) }}</aura-pill>
-                <span class="duration" [attr.aria-label]="durationAria(step.durationMs)">{{ formatDuration(step.durationMs) }}</span>
+                <span class="duration"><span aria-hidden="true">{{ formatDuration(step.durationMs) }}</span><span class="sr-only">{{ durationAria(step.durationMs) }}</span></span>
               </div>
             </div>
 

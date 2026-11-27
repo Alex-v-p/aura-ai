@@ -1,14 +1,14 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, effect, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { IncidentState } from '@aura/observatory-api-client';
-import { AuraInputDirective, ButtonComponent, CardComponent, PillComponent } from '@aura/shared/ui';
+import { AuraInputDirective, ButtonComponent, CardComponent, IconComponent, PillComponent } from '@aura/shared/ui';
 import { INCIDENT_STEPS, incidentStateLabel, type IncidentCard, type IncidentMove } from './live-alerts.view-model';
 
 /** One incident: title, status with a progress line, impact, linked alerts and "Move to". */
 @Component({
   selector: 'obs-incident-card',
   standalone: true,
-  imports: [RouterLink, AuraInputDirective, ButtonComponent, CardComponent, PillComponent],
+  imports: [RouterLink, AuraInputDirective, ButtonComponent, CardComponent, IconComponent, PillComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cardState(); as c) {
@@ -34,7 +34,10 @@ import { INCIDENT_STEPS, incidentStateLabel, type IncidentCard, type IncidentMov
         <ol class="steps" [attr.aria-label]="'Status: ' + c.state">
           @for (step of steps; track step; let i = $index) {
             <li [class.done]="i < c.stepIndex" [class.current]="i === c.stepIndex" [attr.aria-current]="i === c.stepIndex ? 'step' : null">
+              @if (i < c.stepIndex) { <aura-icon class="step-icon" name="check" [size]="14" /> }
               {{ stateLabel(step) }}
+              @if (i < c.stepIndex) { <span class="sr-only">, done</span> }
+              @if (i === c.stepIndex) { <span class="sr-only">, current step</span> }
             </li>
           }
         </ol>
@@ -84,6 +87,8 @@ import { INCIDENT_STEPS, incidentStateLabel, type IncidentCard, type IncidentMov
       overflow-wrap: anywhere; padding-top: var(--space-1);
     }
     .steps li.done { border-top-color: var(--accent); }
+    .step-icon { color: var(--accent-text); margin-right: 2px; vertical-align: -2px; }
+    .sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
     .steps li.current { border-top-color: var(--accent); color: var(--text); font-weight: 600; }
     .impact { font: var(--text-meta); margin: 0; }
     .impact .label { color: var(--text-muted); }

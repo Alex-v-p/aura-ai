@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NavigationCancel, NavigationEnd, NavigationError, NavigationSkipped, Router, RouterOutlet } from '@angular/router';
+import { NavigationEnd, NavigationStart, Router, RouterOutlet } from '@angular/router';
 import {
+  EvaluationWorkspaceStore,
   HealthSummaryStore,
   ObsAuthStatePageComponent,
   ObsBottomNavComponent,
+  ObsLiveAlertCounts,
   ObsRefreshService,
   ObsShellHeaderComponent,
   ObservatoryStore,
@@ -20,6 +22,9 @@ import { ObsTitleStrategy } from './title-strategy';
 
 const UPDATED_TICK_MS = 30_000;
 const HEADING_FOCUS_ATTEMPTS = 60;
+
+/** The path of a router URL without query or fragment: query-only changes keep scroll and focus. */
+export function obsUrlPath(url: string): string { return url.split(/[?#]/, 1)[0] || '/'; }
 
 /**
  * Observatory shell (OBS-H-01..11): top header with the four tabs, account menu, phone bottom
@@ -85,7 +90,6 @@ const HEADING_FOCUS_ATTEMPTS = 60;
       (refresh)="refreshNow()"
       (reconnect)="reconnectLive()"
       (signOut)="signOut()"
-      (tabChosen)="focusHeadingAfterNavigation()"
     />
 
     <main id="main-content" tabindex="-1" [class.signed-in]="signedIn()">
@@ -104,7 +108,7 @@ const HEADING_FOCUS_ATTEMPTS = 60;
     </main>
 
     @if (signedIn()) {
-      <obs-bottom-nav [problemsCount]="problemsCount()" (tabChosen)="focusHeadingAfterNavigation()" />
+      <obs-bottom-nav [problemsCount]="problemsCount()" />
     }
     <aura-toast-outlet />
   `,
@@ -114,6 +118,8 @@ export class AppComponent {
   readonly operationsStore = inject(OperationsWorkspaceStore);
   readonly refresh = inject(ObsRefreshService);
   private readonly healthSummary = inject(HealthSummaryStore);
+  private readonly evaluationStore = inject(EvaluationWorkspaceStore);
+  private readonly liveAlertCounts = inject(ObsLiveAlertCounts);
   private readonly router = inject(Router);
   private readonly titles = inject(ObsTitleStrategy);
   private readonly toasts = inject(AuraToastService);
@@ -148,7 +154,8 @@ export class AppComponent {
 
   private lastFocusedAuthState = 'checking';
   private focusAuthenticatedLandmark = false;
-  private focusHeadingPending = false;
+  private focusAfterNavigation = false;
+  private lastPath: string | null = null;
   private previousConnection: ObsConnectionKind | null = null;
 
   constructor() {
@@ -159,7 +166,7 @@ export class AppComponent {
     effect(() => {
       const state = this.store.authState();
       untracked(() => {
-        if (state !== 'authenticated') this.operationsStore.disconnect();
+        if (state !== 'authenticated') this.clearSessionData();
         if (state === 'authenticated') this.titles.restore();
         else this.titles.showOverride(obsAuthCopy(state).title.replace(/…$/, ''));
         if (state === 'checking') {
@@ -194,25 +201,37 @@ export class AppComponent {
       });
     });
 
+    // Scroll to the top and focus the new page's heading when the path changes. Query-only
+    // changes (filters, periods) keep both; Back/Forward (popstate) keeps focus where it is.
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
-      const finished = event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError || event instanceof NavigationSkipped;
-      if (!finished || !this.focusHeadingPending) return;
-      this.focusHeadingPending = false;
-      if (event instanceof NavigationEnd) this.focusPageHeading();
+      if (event instanceof NavigationStart) {
+        this.focusAfterNavigation = event.navigationTrigger === 'imperative';
+        return;
+      }
+      if (!(event instanceof NavigationEnd)) return;
+      const path = obsUrlPath(event.urlAfterRedirects);
+      const changed = this.lastPath !== null && path !== this.lastPath;
+      this.lastPath = path;
+      const focus = this.focusAfterNavigation;
+      this.focusAfterNavigation = false;
+      if (!changed) return;
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0, left: 0 });
+      if (focus && this.signedIn()) this.focusPageHeading();
     });
 
     void this.store.start(consumeAuthRecoveryMarker());
   }
 
+  /** Pages (and the Health summary behind the Problems count) reload on revision() and settle. */
   refreshNow(): void {
     if (this.refresh.busy()) return;
     this.refresh.request();
-    void this.store.load();
   }
 
   reconnectLive(): void {
     this.reconnecting.set(true);
     this.store.reconnectLive();
+    this.store.reconnectEvaluationLive();
   }
 
   async signOut(): Promise<void> {
@@ -234,8 +253,13 @@ export class AppComponent {
     document.getElementById('main-content')?.focus();
   }
 
-  /** A top or bottom tab was chosen: once the page renders, focus its heading. */
-  focusHeadingAfterNavigation(): void { this.focusHeadingPending = true; }
+  /** The session ended: drop everything the previous session loaded into app-wide stores. */
+  private clearSessionData(): void {
+    this.operationsStore.disconnect();
+    this.evaluationStore.clear();
+    this.healthSummary.clear();
+    this.liveAlertCounts.reset();
+  }
 
   private async runLogout(): Promise<void> {
     if (this.signingOut()) return;
@@ -248,7 +272,8 @@ export class AppComponent {
     const main = document.getElementById('main-content');
     const heading = main?.querySelector<HTMLElement>('h1');
     if (!heading && attempt < HEADING_FOCUS_ATTEMPTS) {
-      requestAnimationFrame(() => this.focusPageHeading(attempt + 1));
+      const nextFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (callback: () => void) => setTimeout(callback, 16);
+      nextFrame(() => this.focusPageHeading(attempt + 1));
       return;
     }
     const target = heading ?? main;

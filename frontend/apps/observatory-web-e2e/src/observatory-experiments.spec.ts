@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { createInsightsRequestLog, handleInsightsRequest } from './support/observatory-insights-fixture';
+import { expectPath, isPhoneLayout, openDestination, pageHeading } from './support/observatory-nav';
 
 const observedAt = '2026-10-21T09:00:00.000Z';
 const experimentId = '11111111-1111-4111-8111-111111111111';
@@ -340,9 +342,17 @@ async function installFixture(
   let identityStoreUnavailable = false;
   let experimentServiceUnavailable = false;
   let retentionCompleted = false;
+  const insightsLog = createInsightsRequestLog();
   await page.route('**/api/v1/**', async (route: Route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
+    // Header Problems count and Quality's rollup come from the shared insights fixture.
+    if (
+      (path.includes('/insights/') || path.endsWith('/evaluation/quality')) &&
+      (await handleInsightsRequest(route, path, url, request.method(), {}, insightsLog))
+    )
+      return;
     if (path.endsWith('/auth/me')) {
       if (identityStoreUnavailable) {
         await route.fulfill({ status: 503, json: { code: 'identity_unavailable' } });
@@ -613,30 +623,72 @@ async function installFixture(
   };
 }
 
-async function openExperiments(page: Page): Promise<void> {
-  const menu = page.getByRole('button', { name: 'Open Observatory navigation', exact: true });
-  if ((page.viewportSize()?.width ?? 1280) <= 832) {
-    await menu.click();
-    await page
-      .locator('#observatory-sections')
-      .getByRole('button', { name: 'Experiments', exact: true })
-      .click();
-    return;
-  }
-  await page.getByRole('button', { name: 'Experiments', exact: true }).click();
+// Experiments and baselines is More › Experiments and baselines (OBS-Q-19..28): a hub plus one
+// page per section, with the section list on the left (desktop) or a "Section" picker (phones).
+const EXPERIMENTS_HUB = '/more/experiments';
+const experimentTitle = 'control-model vs candidate-model';
+const SECTION_PATHS = {
+  Overview: EXPERIMENTS_HUB,
+  Experiments: `${EXPERIMENTS_HUB}/list`,
+  Baselines: `${EXPERIMENTS_HUB}/baselines`,
+  'Compare with baseline': `${EXPERIMENTS_HUB}/compare`,
+  Regressions: `${EXPERIMENTS_HUB}/regressions`,
+  History: `${EXPERIMENTS_HUB}/history`,
+} as const;
+type ExperimentsSection = keyof typeof SECTION_PATHS;
+
+function main(page: Page): Locator {
+  return page.getByRole('main');
 }
 
-async function openRetention(page: Page): Promise<void> {
-  const menu = page.getByRole('button', { name: 'Open Observatory navigation', exact: true });
-  if ((page.viewportSize()?.width ?? 1280) <= 832) {
-    await menu.click();
+/** A toast (the visible stack, not its screen-reader announcement). */
+function toast(page: Page, text: string | RegExp): Locator {
+  return page.getByRole('region', { name: 'Notifications' }).getByText(text);
+}
+
+/** Opens Experiments and baselines from the More tab, the way the owner gets there. */
+async function openExperiments(page: Page): Promise<void> {
+  await page.goto('/health');
+  await expect(pageHeading(page)).toBeVisible();
+  await openDestination(page, 'Experiments and baselines');
+  await expect(pageHeading(page)).toHaveText('Experiments and baselines');
+}
+
+/** One section of the list (desktop) or the "Section" picker (phones). */
+async function openExperimentsSection(page: Page, section: ExperimentsSection): Promise<void> {
+  if (isPhoneLayout(page)) {
+    await page.getByLabel('Section', { exact: true }).selectOption({ label: section });
+  } else {
     await page
-      .locator('#observatory-sections')
-      .getByRole('button', { name: 'Retention', exact: true })
+      .getByRole('navigation', { name: 'Experiments and baselines sections' })
+      .getByRole('link', { name: section, exact: true })
       .click();
-    return;
   }
-  await page.getByRole('button', { name: 'Retention', exact: true }).click();
+  await expectPath(page, SECTION_PATHS[section]);
+}
+
+/** The Experiments rows list (the side list also has a group called "Experiments", without headings). */
+function experimentRows(page: Page): Locator {
+  return main(page)
+    .getByRole('list', { name: 'Experiments', exact: true })
+    .filter({ has: page.getByRole('heading') });
+}
+
+function experimentRow(page: Page): Locator {
+  return main(page).getByRole('heading', { name: experimentTitle, exact: true });
+}
+
+/** Storage and cleanup › Delete older records (the old Retention delete-before). */
+async function deleteRecordsBefore(page: Page, cutoffLocal: string): Promise<void> {
+  await openDestination(page, 'Storage and cleanup');
+  await main(page).getByLabel('Delete records from before').fill(cutoffLocal);
+  await main(page).getByRole('button', { name: 'Delete older records…', exact: true }).click();
+  const confirmation = page.getByRole('alertdialog', { name: /^Delete records from before/ });
+  const confirm = confirmation.getByRole('button', { name: 'Delete records', exact: true });
+  await expect(confirm).toBeDisabled();
+  await confirmation.getByLabel('Type DELETE to confirm').fill('DELETE');
+  await confirm.click();
+  await expect(confirmation).toBeHidden();
 }
 
 test.describe('Observatory experiments, baselines, and regressions', () => {
@@ -644,53 +696,54 @@ test.describe('Observatory experiments, baselines, and regressions', () => {
     page,
   }) => {
     const fixture = await installFixture(page);
-    await page.goto('/');
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Operational metadata' }),
-    ).toBeVisible();
     await openExperiments(page);
-    const workspace = page.locator('observatory-experiment-workspace');
-    await expect(
-      workspace.getByRole('heading', { name: 'Compare controlled evaluation evidence' }),
-    ).toBeVisible();
-    await expect(workspace.getByRole('row', { name: new RegExp(baselineId) })).toBeVisible();
-    await workspace.getByText('Open experiment authoring', { exact: false }).click();
-    const variants = workspace.getByRole('group', { name: /Variants \(2 of 16; minimum 2\)/ });
-    await expect(variants).toBeVisible();
-    await workspace.getByRole('button', { name: 'Add variant', exact: true }).click();
-    await expect(
-      workspace.getByRole('group', { name: /Variants \(3 of 16; minimum 2\)/ }),
-    ).toBeVisible();
-    await expect(
-      workspace.getByRole('button', { name: 'Remove variant', exact: true }),
-    ).toHaveCount(3);
-    await workspace.getByRole('button', { name: 'Remove variant', exact: true }).last().click();
-    await expect(
-      workspace.getByText('Remove this variant? The selected binding can be restored.'),
-    ).toBeVisible();
-    await workspace.getByRole('button', { name: 'Confirm removal' }).click();
-    await expect(
-      workspace.getByRole('group', { name: /Variants \(2 of 16; minimum 2\)/ }),
-    ).toBeVisible();
-    await workspace.getByLabel('Experiment ID').fill(experimentId);
-    await workspace.getByLabel('Persisted suite').selectOption(`${suiteId}@1.0.0`);
-    await workspace.getByLabel('Cohort ID').fill('cohort-1');
-    await workspace
-      .getByRole('group', { name: 'Persisted suite cases' })
+    await openExperimentsSection(page, 'Baselines');
+    await expect(pageHeading(page)).toHaveText('Baselines');
+    const baselines = main(page).getByRole('list', { name: 'Baselines', exact: true });
+    const baselineRow = baselines.getByRole('listitem').filter({ hasText: 'control 1.0.0' });
+    await expect(baselineRow).toContainText('Candidate');
+
+    // New experiment (OBS-Q-20) with the inline remove confirm (OBS-Q-21).
+    await openExperimentsSection(page, 'Experiments');
+    await main(page).getByRole('link', { name: 'New experiment', exact: true }).first().click();
+    await expectPath(page, `${EXPERIMENTS_HUB}/new`);
+    await expect(pageHeading(page)).toHaveText('New experiment');
+    const versionsHeading = main(page).getByRole('heading', { name: /^2\. Versions to compare/ });
+    await expect(versionsHeading).toContainText('2 of 16, at least 2');
+    await main(page).getByRole('button', { name: 'Add version', exact: true }).click();
+    await expect(versionsHeading).toContainText('3 of 16, at least 2');
+    await expect(main(page).getByRole('button', { name: /^Remove version \d+$/ })).toHaveCount(3);
+    await main(page).getByRole('button', { name: 'Remove version 3', exact: true }).click();
+    const removal = main(page).getByRole('group', { name: /^Remove version 3\?/ });
+    await expect(removal).toContainText('Remove version 3? You can add it back with the same check run.');
+    await removal.getByRole('button', { name: 'Remove version', exact: true }).click();
+    await expect(versionsHeading).toContainText('2 of 16, at least 2');
+    await expect(main(page).getByRole('button', { name: /^Remove version \d+$/ })).toHaveCount(2);
+
+    await main(page).getByLabel('Check suite', { exact: true }).selectOption(`${suiteId}@1.0.0`);
+    await main(page).getByLabel('Question group name').fill('cohort-1');
+    await main(page)
+      .getByRole('group', { name: 'Questions to include' })
       .getByRole('checkbox')
       .check();
-    const variantIds = workspace.locator('input[name^="variant-id-"]');
-    await variantIds.nth(0).fill('control');
-    await variantIds.nth(1).fill('candidate');
-    const sourceResults = workspace.locator('select[name^="variant-result-"]');
-    await sourceResults.nth(0).selectOption(resultId);
-    await sourceResults.nth(1).selectOption(candidateResultId);
-    await workspace.getByRole('button', { name: 'Create experiment', exact: true }).click();
+    for (const [index, name, source] of [
+      [1, 'control', resultId],
+      [2, 'candidate', candidateResultId],
+    ] as const) {
+      const version = main(page).getByRole('group', { name: `Version ${index}`, exact: true });
+      await version.getByLabel('Version name').fill(name);
+      await version.getByLabel('Based on check run').selectOption(source);
+    }
+    await main(page).getByText('Advanced: experiment ID and version', { exact: true }).click();
+    await main(page).getByLabel('Experiment ID').fill(experimentId);
+    await main(page).getByRole('button', { name: 'Create experiment', exact: true }).click();
     await expect.poll(() => fixture.experimentRequests.length).toBe(1);
     const experimentBody = fixture.experimentRequests[0];
     expect(Array.isArray(experimentBody['variants'])).toBe(true);
     expect((experimentBody['variants'] as unknown[]).length).toBeGreaterThanOrEqual(2);
     expect((experimentBody['variants'] as unknown[]).length).toBeLessThanOrEqual(16);
+    expect(experimentBody['experimentId']).toBe(experimentId);
+    expect(experimentBody['cohorts']).toEqual([{ cohortId: 'cohort-1', caseIds: [caseId] }]);
     expect(experimentBody['captureAuthorization']).toEqual(
       expect.objectContaining({
         captureClassification: 'metadata_only',
@@ -714,162 +767,173 @@ test.describe('Observatory experiments, baselines, and regressions', () => {
         'variants',
       ].sort(),
     );
-    const candidatePanel = workspace.locator('section[aria-labelledby="candidate-title"]');
-    await candidatePanel.getByText('Open candidate authoring', { exact: false }).click();
-    await candidatePanel.getByLabel('Experiment').selectOption(`${experimentId}@1.0.0`);
-    await candidatePanel.getByLabel('Baseline variant').selectOption('control');
-    await candidatePanel
-      .getByRole('group', { name: 'Candidate cohorts' })
+
+    // New baseline candidate (OBS-Q-22), opened from the experiment's row.
+    await expectPath(page, SECTION_PATHS.Experiments);
+    await expect(experimentRow(page)).toBeVisible();
+    await main(page)
+      .getByRole('link', { name: `Make a baseline candidate from ${experimentTitle}`, exact: true })
+      .click();
+    await expectPath(page, `${EXPERIMENTS_HUB}/baselines/new`);
+    await expect(main(page).getByLabel('Experiment', { exact: true })).toHaveValue(`${experimentId}@1.0.0`);
+    await main(page).getByLabel('Version', { exact: true }).selectOption('control');
+    await main(page)
+      .getByRole('group', { name: 'Question groups' })
       .getByRole('checkbox', { name: /cohort-1/ })
       .check();
-    await candidatePanel
-      .getByRole('group', { name: 'Candidate source results' })
-      .getByRole('checkbox', { name: new RegExp(resultId) })
+    await main(page)
+      .getByRole('group', { name: 'Check runs to use' })
+      .getByRole('checkbox', { name: /control-model/ })
       .check();
-    await candidatePanel.getByLabel('Authoritative evaluator').selectOption(`${evaluatorId}@1.0.0`);
-    await candidatePanel.getByLabel('Threshold value').fill('0.05');
-    await candidatePanel.getByRole('button', { name: 'Create candidate', exact: true }).click();
+    await main(page).getByLabel('Judge', { exact: true }).selectOption(`${evaluatorId}@1.0.0`);
+    await main(page).getByLabel('Pass mark', { exact: true }).fill('0.05');
+    await main(page).getByRole('button', { name: 'Create candidate', exact: true }).click();
     await expect.poll(() => fixture.candidateRequests.length).toBe(1);
     expect(fixture.candidateRequests[0]['sourceResultIds']).toEqual([resultId]);
     expect(fixture.candidateRequests[0]['cohortIds']).toEqual(['cohort-1']);
+    expect(fixture.candidateRequests[0]['variantId']).toBe('control');
     expect(
       (fixture.candidateRequests[0]['thresholds'] as Array<Record<string, unknown>>)[0][
         'evaluator'
       ],
     ).toEqual({ evaluatorId, evaluatorVersion: '1.0.0', kind: 'deterministic' });
     expect(fixture.candidateRequests[0]['reproducibility']).toEqual(reproducibility);
-    const promote = workspace.getByRole('button', { name: 'Promote', exact: true });
-    const baselinesHeading = workspace.getByRole('heading', {
-      name: 'Baseline candidates and promoted baselines',
-    });
+
+    // Make baseline (OBS-Q-25): typed confirm, Escape returns focus, an unknown outcome retries
+    // with the same idempotency key.
+    await expectPath(page, SECTION_PATHS.Baselines);
+    const promote = baselineRow.getByRole('button', { name: 'Make baseline…', exact: true });
     await promote.click();
-    const dialog = page.getByRole('dialog', { name: 'Promote immutable baseline?' });
-    await expect(dialog.getByText(/quality\.pass_rate/)).toBeVisible();
-    await expect(dialog.getByText(/evaluator .* 1\.0\.0/)).toBeVisible();
-    await expect(
-      dialog.getByText(
-        /relative · higher_is_better · 0\.05 score · minimum 1 · missing inconclusive/,
-      ),
-    ).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close' }).focus();
+    const dialog = page.getByRole('alertdialog', { name: 'Make “control 1.0.0” the baseline?' });
+    await expect(dialog).toContainText("You can't undo this.");
+    await expect(dialog).toContainText(
+      /at least 0\.05 \(compared with the baseline\), averaged, at least 1 question; missing results count as not sure/,
+    );
+    await dialog.getByText('Exact details', { exact: true }).click();
+    const exactThreshold = dialog.getByRole('listitem').filter({ hasText: 'quality.pass_rate' });
+    await expect(exactThreshold).toContainText(`judge ${evaluatorId} 1.0.0`);
+    await expect(exactThreshold).toContainText(
+      'relative · higher_is_better · 0.05 score · mean · minimum 1 · missing inconclusive',
+    );
+    const close = dialog.getByRole('button', { name: 'Close', exact: true }).last();
+    await close.focus();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(promote).toBeFocused();
     await promote.click();
-    await expect(dialog.getByRole('button', { name: 'Promote baseline' })).toBeDisabled();
-    await dialog.getByLabel(/Type PROMOTE_IMMUTABLE_BASELINE/).fill('PROMOTE_IMMUTABLE_BASELINE');
-    await expect(dialog.getByRole('button', { name: 'Promote baseline' })).toBeEnabled();
-    await dialog.getByRole('button', { name: 'Close' }).focus();
+    const makeBaseline = dialog.getByRole('button', { name: 'Make baseline', exact: true });
+    await expect(makeBaseline).toBeDisabled();
+    const typed = dialog.getByLabel('Type make baseline to continue');
+    await typed.fill('make baseline');
+    await expect(makeBaseline).toBeEnabled();
+    // Keyboard order inside the dialog: the typed confirm, then Close, then Make baseline.
+    await typed.focus();
     await page.keyboard.press('Tab');
-    await expect(
-      dialog.getByRole('heading', { name: 'Promote immutable baseline?' }),
-    ).toBeFocused();
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(makeBaseline).toBeFocused();
     await page.keyboard.press('Shift+Tab');
-    await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
-    await dialog.getByRole('button', { name: 'Promote baseline' }).click();
+    await expect(close).toBeFocused();
+    await makeBaseline.click();
     await expect.poll(() => fixture.promotionRequests.length).toBe(1);
-    await expect(
-      dialog.getByRole('heading', { name: 'Promote immutable baseline?' }),
-    ).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Close' })).toBeEnabled();
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('alert')).toContainText("We're not sure it worked");
+    await expect(dialog.getByRole('button', { name: 'Retry safely', exact: true })).toBeVisible();
+    await expect(close).toBeEnabled();
+    await close.click();
     await expect(dialog).toBeHidden();
     await promote.click();
-    await dialog.getByLabel(/Type PROMOTE_IMMUTABLE_BASELINE/).fill('PROMOTE_IMMUTABLE_BASELINE');
-    await dialog.getByRole('button', { name: 'Promote baseline' }).click();
+    await typed.fill('make baseline');
+    await makeBaseline.click();
     await expect.poll(() => fixture.promotionRequests.length).toBe(2);
-    expect(fixture.promotionRequests[1].headers['x-idempotency-key']).toBe(
-      fixture.promotionRequests[0].headers['x-idempotency-key'],
+    expect(fixture.promotionRequests[0].headers['idempotency-key']).toBeTruthy();
+    expect(fixture.promotionRequests[1].headers['idempotency-key']).toBe(
+      fixture.promotionRequests[0].headers['idempotency-key'],
     );
     expect(fixture.promotionRequests[1].headers['x-observatory-confirmation']).toBe(
       'PROMOTE_IMMUTABLE_BASELINE',
     );
     expect(fixture.promotionRequests[1].body).toEqual(fixture.promotionRequests[0].body);
-    await expect(page.getByText(/now immutable and promoted/)).toBeVisible();
-    await expect(baselinesHeading).toBeFocused();
-    const comparePanel = workspace.locator('section[aria-labelledby="compare-title"]');
-    await comparePanel.getByLabel('Promoted baseline').selectOption(`${baselineId}@1.0.0`);
-    await comparePanel.getByLabel('Candidate variant').selectOption('candidate');
-    await comparePanel
-      .getByRole('group', { name: 'Candidate result IDs' })
-      .getByRole('checkbox')
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, 'control 1.0.0 is now the baseline.')).toBeVisible();
+    await expect(baselineRow).toContainText('In use');
+    await expect(baselineRow).toContainText('Locked');
+
+    // Compare with baseline (OBS-Q-26), opened from the promoted baseline.
+    await baselineRow.getByRole('link', { name: 'Compare with control 1.0.0', exact: true }).click();
+    await expectPath(page, SECTION_PATHS['Compare with baseline']);
+    await expect(main(page).getByLabel('Baseline', { exact: true })).toHaveValue(`${baselineId}@1.0.0`);
+    await main(page).getByLabel('Version to test').selectOption('candidate');
+    await expect(
+      main(page).getByRole('group', { name: 'Question groups' }).getByRole('checkbox', { name: /cohort-1/ }),
+    ).toBeChecked();
+    await main(page)
+      .getByRole('group', { name: 'Check runs of this version' })
+      .getByRole('checkbox', { name: /candidate-model/ })
       .check();
-    await comparePanel.getByRole('button', { name: 'Compare evidence', exact: true }).click();
+    await main(page).getByRole('button', { name: 'Compare', exact: true }).click();
     await expect.poll(() => fixture.regressionRequests.length).toBe(1);
     expect(fixture.regressionRequests[0]['variantId']).toBe('candidate');
     expect(fixture.regressionRequests[0]['baselineResultIds']).toEqual([resultId]);
     expect(fixture.regressionRequests[0]['candidateResultIds']).toEqual([candidateResultId]);
     expect(fixture.regressionRequests[0]['cohortIds']).toEqual(['cohort-1']);
-    await workspace.getByRole('button', { name: 'Open detail' }).click();
-    await expect(workspace.getByRole('heading', { name: /Regression c{8}-/ })).toBeVisible();
-    await expect(workspace.getByText(/Exact persisted regression bindings/)).toBeVisible();
-    const bindingDefinitions = workspace.getByRole('definition');
-    await expect(bindingDefinitions.filter({ hasText: 'aura.core.api 1.0.0' })).toBeVisible();
+    await expect(
+      main(page).getByRole('heading', { name: 'candidate is as good as the baseline' }),
+    ).toBeFocused();
+
+    // One regression (OBS-Q-27): exact versions and the likely cause.
+    await main(page).getByRole('link', { name: 'Find the likely cause' }).click();
+    await expectPath(page, `${SECTION_PATHS.Regressions}/${regression.regressionId}`);
+    const detail = main(page).getByRole('article', { name: 'candidate: no change' });
+    await expect(detail).toBeVisible();
+    await detail.getByText('Exact versions used', { exact: true }).click();
+    const bindingDefinitions = detail.getByRole('definition');
+    await expect(bindingDefinitions.filter({ hasText: 'candidate · parts aura.core.api 1.0.0' })).toBeVisible();
     await expect(bindingDefinitions.filter({ hasText: 'candidate-model · 1.0.0' })).toBeVisible();
     await expect(bindingDefinitions.filter({ hasText: 'deployment-candidate' })).toBeVisible();
     await expect(bindingDefinitions.filter({ hasText: 'config-1' })).toBeVisible();
-    await expect(bindingDefinitions.filter({ hasText: 'policy-1' })).toBeVisible();
-    await expect(bindingDefinitions.filter({ hasText: 'prompt-1' })).toBeVisible();
+    await expect(bindingDefinitions.filter({ hasText: 'prompt-1 / policy-1' })).toBeVisible();
     await expect(bindingDefinitions.filter({ hasText: `${evaluatorId} 1.0.0` })).toBeVisible();
-    await workspace.getByRole('button', { name: 'Load exact-version attribution' }).click();
-    await expect(workspace.getByRole('heading', { name: 'Attribution evidence' })).toBeVisible();
-    await expect(
-      workspace.locator('td[data-label="Affected cohorts"]', { hasText: 'cohort-1' }),
-    ).toBeVisible();
-    await expect(
-      workspace.locator('td[data-label="Unaffected cohorts"]', { hasText: 'None identified' }),
-    ).toBeVisible();
-    await expect(workspace.getByRole('heading', { name: 'Experiment history' })).toBeVisible();
-    await expect(
-      workspace.locator('td[data-label="Change"]', { hasText: 'comparison_completed' }),
-    ).toBeVisible();
+    const cause = detail.getByRole('region', { name: 'Likely cause' });
+    await expect(cause).toContainText('The deployment changed: deployment-control → deployment-candidate');
+    await expect(cause).toContainText('Affects cohort-1');
+
+    // History (OBS-Q-28).
+    await openExperimentsSection(page, 'History');
+    await expect(pageHeading(page)).toHaveText('History');
+    const history = main(page).getByRole('list', { name: 'History, newest first' });
+    await expect(history.getByRole('listitem').filter({ hasText: 'Comparison 1.0.0 recorded' })).toContainText('Not sure');
   });
 
   test('propagates an experiment endpoint 401 into shell sign-in recovery', async ({ page }) => {
     const fixture = await installFixture(page);
-    await page.goto('/');
     await openExperiments(page);
-    const workspace = page.locator('observatory-experiment-workspace');
-    await expect(
-      workspace.getByRole('heading', { name: 'Compare controlled evaluation evidence' }),
-    ).toBeVisible();
+    await openExperimentsSection(page, 'Experiments');
+    await expect(experimentRow(page)).toBeVisible();
     fixture.expireExperimentSession();
-    await workspace.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(
-      page.getByRole('heading', { name: 'Your Observatory session expired' }),
-    ).toBeVisible();
+    await page.getByRole('banner').getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Your session expired' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in as owner' })).toBeVisible();
     await expect(page.locator('body')).not.toContainText(experimentId);
+    await expect(page.locator('body')).not.toContainText(experimentTitle);
   });
 
   test('clears experiment selections and refetches after retention completion', async ({
     page,
   }) => {
     const fixture = await installFixture(page);
-    await page.goto('/');
     await openExperiments(page);
-    const workspace = page.locator('observatory-experiment-workspace');
-    await expect(workspace.getByRole('row', { name: new RegExp(experimentId) })).toBeVisible();
+    await openExperimentsSection(page, 'Experiments');
+    await expect(experimentRow(page)).toBeVisible();
     const initialReads = fixture.getExperimentRequests();
-    await openRetention(page);
-    await page
-      .getByRole('textbox', { name: 'Delete observations before (UTC)' })
-      .fill('2026-10-01T00:00');
-    await page.getByRole('button', { name: 'Delete before cutoff', exact: true }).click();
-    const confirmation = page.getByRole('dialog', { name: 'Confirm destructive retention action' });
-    await confirmation.getByRole('button', { name: 'Confirm delete-before', exact: true }).click();
-    await expect(
-      page
-        .locator('observatory-retention .result div')
-        .filter({ hasText: /Status.*succeeded/i })
-        .getByRole('definition'),
-    ).toHaveText('succeeded');
-    await openExperiments(page);
+    await deleteRecordsBefore(page, '2026-10-01T00:00');
+    await expect(main(page).getByText('Cleanup finished', { exact: true })).toBeVisible();
+    await openDestination(page, 'Experiments and baselines');
+    await openExperimentsSection(page, 'Experiments');
     await expect.poll(() => fixture.getExperimentRequests()).toBeGreaterThan(initialReads);
-    await expect(page.locator('observatory-experiment-workspace')).not.toContainText(experimentId);
-    await expect(
-      page.locator('observatory-experiment-workspace').getByRole('status').first(),
-    ).toContainText(/No experiment evidence|Live experiment snapshot|Live updates disconnected/);
+    await expect(main(page).getByText('No experiments yet', { exact: true })).toBeVisible();
+    await expect(main(page)).not.toContainText(experimentTitle);
+    await expect(main(page)).not.toContainText(experimentId);
   });
 
   test('keeps the workspace usable with metadata-only evaluation SSE and catches up with Last-Event-ID', async ({
@@ -878,16 +942,12 @@ test.describe('Observatory experiments, baselines, and regressions', () => {
     const nativeSse = await startNativeEvaluationSseFixture();
     try {
       const fixture = await installFixture(page, { evaluationEventsUrl: nativeSse.url });
-      await page.goto('/');
       await openExperiments(page);
-      const workspace = page.locator('observatory-experiment-workspace');
-      await expect(
-        workspace.getByRole('heading', { name: 'Compare controlled evaluation evidence' }),
-      ).toBeVisible();
+      await openExperimentsSection(page, 'Experiments');
       await expect
         .poll(() => fixture.getExperimentRequests(), { timeout: 10000 })
         .toBeGreaterThan(0);
-      await expect(workspace.getByRole('row', { name: new RegExp(experimentId) })).toBeVisible();
+      await expect(experimentRow(page)).toBeVisible();
       nativeSse.releaseInitialEvent();
       // The native EventSource reconnect carries the persisted cursor; the
       // loopback fixture rejects every reconnect until the exact cursor arrives.
@@ -895,10 +955,8 @@ test.describe('Observatory experiments, baselines, and regressions', () => {
         .poll(() => nativeSse.lastEventIds, { timeout: 10000 })
         .toContain(evaluationCatchupEventId);
       await expect.poll(() => nativeSse.isCatchupAccepted(), { timeout: 10000 }).toBe(true);
-      await expect(workspace.getByRole('status').first()).toContainText(
-        /Live experiment snapshot|Live updates disconnected/,
-      );
-      const renderedExperimentShell = (await page.locator('main').textContent()) ?? '';
+      await expect(experimentRow(page)).toBeVisible();
+      const renderedExperimentShell = (await main(page).textContent()) ?? '';
       expect(renderedExperimentShell).not.toContain('PRIVATE CONTENT VALUE');
       expect(renderedExperimentShell).not.toContain('PRIVATE_PROMPT_MARKER');
     } finally {
@@ -910,10 +968,9 @@ test.describe('Observatory experiments, baselines, and regressions', () => {
     page,
   }) => {
     const fixture = await installFixture(page);
-    await page.goto('/');
     await openExperiments(page);
-    const workspace = page.locator('observatory-experiment-workspace');
-    await expect(workspace.getByRole('row', { name: new RegExp(experimentId) })).toBeVisible();
+    await openExperimentsSection(page, 'Experiments');
+    await expect(experimentRow(page)).toBeVisible();
 
     fixture.triggerIdentityStoreOutage();
     const identityProbeStatus = await page.evaluate(
@@ -921,41 +978,42 @@ test.describe('Observatory experiments, baselines, and regressions', () => {
     );
     expect(identityProbeStatus).toBe(503);
     const outageRefreshes = fixture.getExperimentRequests();
-    await workspace.getByRole('button', { name: 'Refresh', exact: true }).click();
+    const refresh = page.getByRole('banner').getByRole('button', { name: 'Refresh', exact: true });
+    await refresh.click();
     await expect.poll(() => fixture.getExperimentRequests()).toBeGreaterThan(outageRefreshes);
-    await expect(workspace.locator('.state-banner')).toContainText(
-      /Partial snapshot|Live updates disconnected|Stale or late evidence/,
+    await expect(main(page)).toContainText(
+      /Some sources are unavailable|Live updates paused|Showing the last good data|Couldn't refresh/,
     );
-    await expect(workspace.getByRole('row', { name: new RegExp(experimentId) })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+    await expect(experimentRow(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible();
     expect(await page.locator('body').textContent()).not.toMatch(
-      /session expired|signed out of Observatory/i,
+      /session expired|signed out of the Observatory/i,
     );
 
     fixture.recoverIdentityStore();
     const recoveryRefreshes = fixture.getExperimentRequests();
-    await workspace.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(refresh).toBeEnabled();
+    await refresh.click();
     await expect.poll(() => fixture.getExperimentRequests()).toBeGreaterThan(recoveryRefreshes);
-    await expect(workspace.getByRole('row', { name: new RegExp(experimentId) })).toBeVisible();
+    await expect(experimentRow(page)).toBeVisible();
   });
 
   test('keeps the experiment workspace usable at narrow widths and announces empty recovery', async ({
     page,
   }) => {
     await installFixture(page);
-    await page.goto('/');
     await openExperiments(page);
-    const workspace = page.locator('observatory-experiment-workspace');
-    await expect(
-      workspace.getByRole('heading', { name: 'Experiments', exact: true }),
-    ).toBeVisible();
+    await openExperimentsSection(page, 'Experiments');
+    await expect(pageHeading(page)).toHaveText('Experiments');
+    await expect(experimentRows(page)).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(page.locator(':focus')).toBeVisible();
     await expect(
-      workspace.getByText('Protected repository golden results are not changed.'),
+      main(page).getByText('Protected repository golden results are not changed.'),
     ).toHaveCount(0);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 320, height: 844 });
+    await expect(page.getByLabel('Section', { exact: true })).toBeVisible();
     const compactLayout = await page.evaluate(() => ({
       documentWidth: document.documentElement.scrollWidth,
       viewportWidth: window.innerWidth,

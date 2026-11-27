@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { AuraInputDirective, IconComponent, PageComponent, PageHeaderComponent } from '@aura/shared/ui';
+import { AuraInputDirective, ButtonComponent, IconComponent, PageComponent, PageHeaderComponent } from '@aura/shared/ui';
 import {
   EXPERIMENTS_HUB_ROUTE,
   EXPERIMENTS_OVERVIEW,
@@ -23,7 +23,7 @@ import {
 @Component({
   selector: 'obs-experiments-layout',
   standalone: true,
-  imports: [RouterLink, PageComponent, PageHeaderComponent, IconComponent, AuraInputDirective],
+  imports: [RouterLink, PageComponent, PageHeaderComponent, IconComponent, AuraInputDirective, ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <aura-page width="wide">
@@ -75,7 +75,8 @@ import {
 
         <div class="picker">
           <label class="picker-label" for="exp-section-picker">Section</label>
-          <select auraInput id="exp-section-picker" (change)="go($event)">
+          <div class="picker-row">
+          <select #picker auraInput id="exp-section-picker">
             <option [value]="overview.route" [selected]="section === 'overview'">{{ overview.label }}</option>
             @for (group of groups; track group.id) {
               <optgroup [label]="group.label">
@@ -85,6 +86,8 @@ import {
               </optgroup>
             }
           </select>
+          <button auraButton type="button" variant="secondary" (click)="go(picker.value)">Go</button>
+          </div>
         </div>
 
         <div class="content">
@@ -128,7 +131,8 @@ import {
       .layout { gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
       .sections { display: none; }
       .picker { display: block; }
-      .picker select { width: 100%; }
+      .picker-row { display: flex; gap: var(--space-2); }
+      .picker select { flex: 1; min-width: 0; }
     }
     @media (forced-colors: active) {
       .section-link.active { outline: 2px solid CanvasText; }
@@ -153,8 +157,8 @@ export class ObsExperimentsLayoutComponent {
   isHub(): boolean { return this.section === 'overview'; }
   current() { return experimentsSection(this.section); }
 
-  go(event: Event): void {
-    const route = (event.target as HTMLSelectElement).value;
+  /** Phone "Section" picker: navigates only on Go (WCAG 3.2.2, no change of context on select). */
+  go(route: string): void {
     if (route && route !== this.current().route) void this.router.navigateByUrl(route);
   }
 }

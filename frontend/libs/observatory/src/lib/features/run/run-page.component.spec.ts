@@ -105,9 +105,10 @@ describe('ObsRunPageComponent', () => {
     await settle(fixture);
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('h1')?.textContent).toContain("We can't find this run");
-    expect(root.textContent).toContain('Old runs are removed by Storage and cleanup.');
+    expect(root.textContent).toContain('old runs are removed by');
+    expect(root.querySelector('a[href="/more/storage"]')?.textContent).toContain('Storage and cleanup');
     expect(root.querySelector('a[href="/problems"]')?.textContent).toContain('Back to Problems');
-    expect(root.querySelector('a[href="/problems/all"]')?.textContent).toContain('See all runs');
+    expect(root.querySelector('a[href="/problems/all"]')?.textContent).toContain('Browse runs');
     expect(root.querySelector('details summary')?.textContent).toContain('Technical details');
     fixture.destroy();
   });

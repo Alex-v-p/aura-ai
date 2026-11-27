@@ -50,7 +50,7 @@ test.describe('Observatory Web mocked browser acceptance: storage', () => {
     page,
   }) => {
     const fixture = await openFixture(page);
-    await openDestination(page, 'Retention');
+    await openDestination(page, 'Storage and cleanup');
     await expect(page.getByRole('heading', { level: 1, name: 'Storage and cleanup' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Delete older records', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Delete everything', exact: true })).toBeVisible();
@@ -107,8 +107,11 @@ test.describe('Observatory Web mocked browser acceptance: storage', () => {
 
     // Progress: announced, and destructive controls are locked while it runs.
     await expect(confirmation).toBeHidden();
+    // The day can be 30 Sept in a time zone west of UTC ("Sept" is four letters in en-GB).
     await expect(
-      page.getByRole('status').filter({ hasText: /Deleting records from before \d{1,2} \w{3} 2026/ }),
+      page
+        .getByRole('status')
+        .filter({ hasText: /Deleting records from before \d{1,2} [A-Z][a-z]{2,3} 2026/ }),
     ).toBeVisible();
     await expect(deleteAllButton(page)).toBeDisabled();
     await expect(deleteOlderButton(page)).toBeDisabled();
@@ -151,7 +154,7 @@ test.describe('Observatory Web mocked browser acceptance: storage', () => {
     page,
   }) => {
     const fixture = await openFixture(page, { retentionFailure: true });
-    await openDestination(page, 'Retention');
+    await openDestination(page, 'Storage and cleanup');
     await cutoffField(page).fill('2026-10-01T00:00');
     await deleteOlderButton(page).click();
     const confirmation = deleteBeforeDialog(page);
@@ -186,16 +189,21 @@ test.describe('Observatory Web mocked browser acceptance: storage', () => {
       page,
     }) => {
       const fixture = await openFixture(page);
-      await openDestination(page, 'Retention');
+      await openDestination(page, 'Storage and cleanup');
       const cutoff = cutoffField(page);
+      await expect(cutoff).toHaveAccessibleDescription(/^Your time \(America\/Los_Angeles\)\./);
       await cutoff.fill('2026-10-01T12:34');
-      // 12:34 Pacific daylight time is 19:34 UTC; the help text says so before anything starts.
-      await expect(page.getByText(/That's 1 Oct 2026, 19:34 UTC\./)).toBeVisible();
-      await expect(page.getByText(/Your time \(America\/Los_Angeles\)/)).toBeVisible();
+      // 12:34 Pacific daylight time is 19:34 UTC; the field's help says so before anything starts.
+      // (The quality data card has the same "Your time" help, so read this field's own description.)
+      await expect(cutoff).toHaveAccessibleDescription(
+        /^Your time \(America\/Los_Angeles\)\. That's 1 Oct 2026, 19:34 UTC\./,
+      );
       await deleteOlderButton(page).click();
       const confirmation = deleteBeforeDialog(page);
       await expect(confirmation).toBeVisible();
-      await expect(confirmation).toContainText('1 Oct 2026, 19:34 UTC');
+      await expect(confirmation).toContainText(
+        'Everything recorded before 1 Oct 2026, 12:34 your time (1 Oct 2026, 19:34 UTC)',
+      );
       await confirmation.getByRole('textbox', { name: 'Type DELETE to confirm' }).fill('DELETE');
       await confirmation.getByRole('button', { name: 'Delete records', exact: true }).click();
       await expect.poll(() => fixture.retentionRequests.length).toBe(1);

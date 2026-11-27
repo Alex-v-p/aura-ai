@@ -38,7 +38,7 @@ import type { PhaseItem } from './run-inspector.utils';
                     <strong>{{ item.label }}</strong>
                     <small>{{ item.component }} · <time [attr.datetime]="item.startedAt">{{ clock(item.startedAt) }}</time></small>
                   </span>
-                  <span class="record-value" [attr.aria-label]="valueAria(item)">{{ value(item) }}</span>
+                  <span class="record-value"><span aria-hidden="true">{{ value(item) }}</span><span class="sr-only">{{ valueAria(item) }}</span></span>
                   <aura-pill [tone]="tone(item)">{{ word(item) }}</aura-pill>
                 </li>
               }

@@ -16,17 +16,18 @@ import {
 import { ObsRefreshService } from '../../ui/obs-refresh';
 import { OperationsWorkspaceStore } from '../operations/operations-workspace.store';
 import { ObsSaveViewDialogComponent } from './save-view-dialog.component';
-import { savedViewRows, type SavedViewRow } from './saved-views-model';
+import { ObsCleanupConfirmDialogComponent } from '../storage/cleanup-confirm-dialog.component';
+import { deleteViewConfirm, savedViewRows, type SavedViewRow } from './saved-views-model';
 
 const DASHBOARDS_ROUTE = '/more/alerts/dashboards';
 
-/** Saved views (OBS-M-10). Was: saved queries in Operations. Rename and delete aren't supported yet. */
+/** Saved views (OBS-M-10). Was: saved queries in Operations. Delete asks first; rename isn't supported yet. */
 @Component({
   selector: 'obs-saved-views-page',
   standalone: true,
   imports: [
     RouterLink, ButtonComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, PageComponent, PageHeaderComponent,
-    StatusMessageComponent, TableBoxComponent, TruncateComponent, ObsSaveViewDialogComponent,
+    StatusMessageComponent, TableBoxComponent, TruncateComponent, ObsSaveViewDialogComponent, ObsCleanupConfirmDialogComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -59,15 +60,19 @@ const DASHBOARDS_ROUTE = '/more/alerts/dashboards';
                     <td>{{ row.period }}</td>
                     <td class="nowrap">{{ row.saved }}</td>
                     <td class="r">
-                      <a auraButton size="sm" variant="ghost" [routerLink]="dashboardsRoute" [queryParams]="dashboardQuery(row)"
-                        [attr.aria-label]="'Use ' + row.name + ' in a dashboard'">Use in a dashboard</a>
+                      <span class="actions">
+                        <a auraButton size="sm" variant="ghost" [routerLink]="dashboardsRoute" [queryParams]="dashboardQuery(row)"
+                          [attr.aria-label]="'Use in a dashboard: ' + row.name">Use in a dashboard</a>
+                        <button auraButton size="sm" variant="ghost" type="button" icon="trash" [disabled]="!!store.busyAction()"
+                          [attr.aria-label]="'Delete: ' + row.name" (click)="askDelete(row)">Delete</button>
+                      </span>
                     </td>
                   </tr>
                 }
               </tbody>
             </table>
           </aura-table-box>
-          <p class="foot">{{ countText() }} Saved views can't be renamed or deleted yet.</p>
+          <p class="foot">{{ countText() }} Saved views can't be renamed yet.</p>
         } @else {
           <aura-empty-state icon="star" title="No saved views yet" message="Save a chart in Activity charts to reuse it or put it on a dashboard.">
             <a auraButton routerLink="/more/charts">Open Activity charts</a>
@@ -83,11 +88,16 @@ const DASHBOARDS_ROUTE = '/more/alerts/dashboards';
     </aura-page>
 
     <obs-save-view-dialog [open]="dialogOpen()" (closed)="dialogOpen.set(false)" (saved)="onSaved($event)" />
+    @if (deleting(); as row) {
+      <obs-cleanup-confirm-dialog [open]="true" [config]="deleteConfig(row.name)" [busy]="deleteBusy()" [error]="deleteError()"
+        (closed)="closeDelete()" (confirmed)="confirmDelete(row)" />
+    }
   `,
   styles: [`
     :host { display: block; }
     .name { max-width: 28rem; min-width: 12rem; }
     .nowrap { white-space: nowrap; }
+    .actions { display: inline-flex; flex-wrap: nowrap; gap: var(--space-1); }
     .foot { color: var(--text-muted); font: var(--text-meta); margin: 0; }
     .advanced { border-top: 1px solid var(--border); padding-top: var(--space-4); }
     .advanced summary { border-radius: var(--r-sm); cursor: pointer; font: var(--text-label); min-height: 24px; }
@@ -104,6 +114,9 @@ export class ObsSavedViewsPageComponent {
   private readonly preferences = inject(AuraPreferencesService);
   readonly dashboardsRoute = DASHBOARDS_ROUTE;
   readonly dialogOpen = signal(false);
+  readonly deleting = signal<SavedViewRow | null>(null);
+  readonly deleteBusy = signal(false);
+  readonly deleteError = signal<string | null>(null);
 
   readonly loaded = computed(() => this.store.data().queries !== null);
   readonly rows = computed(() => savedViewRows(this.store.data().queries?.items ?? []));
@@ -140,6 +153,28 @@ export class ObsSavedViewsPageComponent {
         previous = state;
       });
     });
+  }
+
+  deleteConfig(name: string) { return deleteViewConfirm(name); }
+
+  askDelete(row: SavedViewRow): void { this.deleteError.set(null); this.deleting.set(row); }
+
+  closeDelete(): void { if (!this.deleteBusy()) { this.deleting.set(null); this.deleteError.set(null); } }
+
+  async confirmDelete(row: SavedViewRow): Promise<void> {
+    const query = this.store.data().queries?.items.find((item) => item.queryId === row.queryId && item.queryVersion === row.queryVersion);
+    if (!query || this.deleteBusy()) return;
+    this.deleteBusy.set(true);
+    this.deleteError.set(null);
+    try {
+      await this.store.deleteSavedQuery(query);
+      this.deleteBusy.set(false);
+      this.deleting.set(null);
+      this.toast.show({ message: `Deleted "${row.name}".`, tone: 'success' });
+    } catch {
+      this.deleteBusy.set(false);
+      this.deleteError.set("The Observatory didn't answer, or another change is still saving. Nothing was deleted. Try again in a moment.");
+    }
   }
 
   dashboardQuery(row: SavedViewRow): Record<string, string> { return { view: row.queryId, version: row.queryVersion }; }

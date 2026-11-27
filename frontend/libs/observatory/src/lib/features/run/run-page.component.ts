@@ -54,10 +54,15 @@ import { runHeadline, runStatusTone, runStatusWord } from './run-wording';
         <section class="not-found" aria-labelledby="run-not-found-title">
           <aura-icon name="search" [size]="28" />
           <h1 id="run-not-found-title" tabindex="-1">We can't find this run</h1>
-          <p>The link may be wrong or incomplete. Old runs are removed by Storage and cleanup.</p>
+          <p>The link may be wrong or incomplete. Runs are listed in Problems and in All runs.</p>
+          <!-- The API can't tell an unknown run from one that is no longer kept, so both cases share this page. -->
+          <p>
+            It may also be no longer kept: old runs are removed by
+            <a class="inline-link" routerLink="/more/storage">Storage and cleanup</a>.
+          </p>
           <div class="actions">
-            <a auraButton variant="primary" routerLink="/problems">Back to Problems</a>
-            <a auraButton routerLink="/problems/all">See all runs</a>
+            <a auraButton variant="primary" routerLink="/problems/all">Browse runs</a>
+            <a auraButton routerLink="/problems">Back to Problems</a>
           </div>
           <details class="tech">
             <summary>Technical details</summary>
@@ -147,6 +152,7 @@ import { runHeadline, runStatusTone, runStatusWord } from './run-wording';
     }
     .not-found h1 { color: var(--text); font: var(--text-page-title); margin: 0; }
     .not-found p { margin: 0; }
+    .inline-link { color: var(--accent-text); }
     .not-found .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; margin-top: var(--space-2); }
     .tech { font: var(--text-meta); margin-top: var(--space-4); text-align: left; }
     .tech summary { cursor: pointer; min-height: 24px; }

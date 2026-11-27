@@ -43,7 +43,13 @@ export interface ChecksView {
   readonly intro: string;
   readonly checks: readonly CheckView[];
   readonly closing: string;
+  /** Where these rules differ from the full design (data the Observatory doesn't have yet). */
+  readonly note: string;
 }
+
+/** Honest scope line under the checks: failures count since the day started; no alert rule yet. */
+export const CHECKS_SCOPE_NOTE =
+  "Failures are counted since the day started, not over the last hour. Open alerts and background check-ins aren't part of this verdict yet.";
 
 /** Words per output token, the same estimate the service uses for `outputWordsEstimate`. */
 export const WORDS_PER_TOKEN = 0.75;
@@ -145,6 +151,7 @@ export function checksView(summary: HealthLandingSummary, context: HealthContext
     return {
       intro: `We could only check these with the numbers from ${formatClockTime(lastNumbersAt(summary), context.now)}:`,
       checks,
+      note: CHECKS_SCOPE_NOTE,
       closing: freshness.status === 'met'
         ? `Without fresh numbers we can't say "Everything is working", so this says "Can't check right now" instead of showing green.`
         : `Our numbers are too far behind, so this says "Can't check right now" instead of showing green.`,
@@ -154,6 +161,7 @@ export function checksView(summary: HealthLandingSummary, context: HealthContext
     return {
       intro: `"Everything is working" needs all ${checks.length} checks. ${formatCount(notMet)} ${notMet === 1 ? 'is' : 'are'} not met right now:`,
       checks,
+      note: CHECKS_SCOPE_NOTE,
       closing: 'One check not met is enough to show "Something needs a look".',
     };
   }
@@ -161,18 +169,20 @@ export function checksView(summary: HealthLandingSummary, context: HealthContext
     return {
       intro: `"Everything is working" needs all ${checks.length} checks. ${formatCount(unknown)} can't be judged yet:`,
       checks,
+      note: CHECKS_SCOPE_NOTE,
       closing: "With no answers yet there's nothing to judge, so this isn't green.",
     };
   }
   return {
     intro: '"Everything is working" means all of these are true:',
     checks,
+    note: CHECKS_SCOPE_NOTE,
     closing: `If we can't get fresh numbers, this says "Can't check right now" instead of showing green.`,
   };
 }
 
 function failureCheck(summary: HealthLandingSummary): CheckView {
-  const rule = 'Fewer than 1 in 5 of today\'s answers failed';
+  const rule = 'Fewer than 1 in 5 answers failed today';
   const finished = finishedToday(summary);
   if (finished === 0) return { rule, value: 'No answers yet today', status: 'unknown' };
   const ratio = summary.today.failures / finished;

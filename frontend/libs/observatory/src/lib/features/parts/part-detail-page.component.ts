@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, Input, OnChanges, ViewChild, effect, inject, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Input, OnChanges, effect, inject, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IconComponent, PageComponent, PageHeaderComponent } from '@aura/shared/ui';
 import { ObservatoryStore } from '../../observatory-store';
 import { ObsRefreshService } from '../../ui/obs-refresh';
 import { ObsPartDetailPanelComponent } from './part-detail-panel.component';
+import { partName } from './part-names';
 import { ObsPartsCatalogueComponent } from './parts-catalogue.component';
 
 /**
@@ -19,12 +20,12 @@ import { ObsPartsCatalogueComponent } from './parts-catalogue.component';
   template: `
     <aura-page width="wide">
       <a class="back" routerLink="/more/parts"><aura-icon name="arrow-left" [size]="16" />Parts of Aura</a>
-      <aura-page-header title="Parts of Aura" [description]="summaryLine()" />
+      <aura-page-header eyebrow="Parts of Aura" headingId="part-detail-title" [title]="partName(componentId)" [description]="summaryLine()" />
       <div class="layout">
         <aside class="side" aria-label="All parts of Aura">
           <obs-parts-catalogue [compact]="true" [activeId]="componentId" idPrefix="parts-side" />
         </aside>
-        <obs-part-detail-panel #panel [componentId]="componentId" [componentVersion]="componentVersion" />
+        <obs-part-detail-panel [componentId]="componentId" [componentVersion]="componentVersion" />
       </div>
     </aura-page>
   `,
@@ -44,14 +45,16 @@ export class ObsPartDetailPageComponent implements OnChanges {
   /** Route params (withComponentInputBinding). Decorator inputs: the vitest JIT renderer only binds those. */
   @Input() componentId = '';
   @Input() componentVersion = '';
-  @ViewChild('panel') private panel?: ObsPartDetailPanelComponent;
-
   readonly store = inject(ObservatoryStore);
   private readonly refresh = inject(ObsRefreshService);
+  private readonly host = inject(ElementRef<HTMLElement>);
+  readonly partName = partName;
   private lastRevision: number | null = null;
   private openSequence = 0;
 
   constructor() {
+    // Load the catalogue on enter (direct links included) for the side list and version choices.
+    this.store.refreshCatalog();
     inject(DestroyRef).onDestroy(() => this.store.closeComponent());
     effect(() => {
       const revision = this.refresh.revision();
@@ -75,6 +78,14 @@ export class ObsPartDetailPageComponent implements OnChanges {
     return `${parts.length} ${parts.length === 1 ? 'part' : 'parts'} · ${trouble} having trouble`;
   }
 
+  /** The page h1 (the part's name) takes focus once the part loads. */
+  private focusHeading(): void {
+    const heading = (this.host.nativeElement as HTMLElement).querySelector<HTMLElement>('#part-detail-title');
+    if (!heading) return;
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  }
+
   private async open(focus: boolean): Promise<void> {
     const sequence = ++this.openSequence;
     const id = this.componentId;
@@ -84,7 +95,7 @@ export class ObsPartDetailPageComponent implements OnChanges {
     if (!focus || sequence !== this.openSequence) return;
     const selected = this.store.selectedComponent();
     if (selected?.componentId === id && selected.componentVersion === version && selected.state !== 'loading') {
-      setTimeout(() => this.panel?.focusHeading(), 0);
+      setTimeout(() => this.focusHeading(), 0);
     }
   }
 }

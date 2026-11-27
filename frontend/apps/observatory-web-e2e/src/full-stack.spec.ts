@@ -9,6 +9,15 @@ import {
   type Request,
   type Response,
 } from '@playwright/test';
+import {
+  contentLink,
+  expectPath,
+  isPhoneLayout,
+  openDestination,
+  openTab,
+  pageHeading,
+  sectionTabs,
+} from './support/observatory-nav';
 
 type IdentityMode = 'local-identity' | 'external-oidc';
 
@@ -276,15 +285,22 @@ function parseAnalyticsResponseMetadata(value: unknown): AnalyticsResponseMetada
 async function captureAnalyticsRenderedDiagnostics(
   analytics: Locator,
 ): Promise<AnalyticsRenderedDiagnostics> {
-  const loading = (await analytics.locator('.loading-panel').count()) > 0;
+  // Activity charts (More › Activity charts): the loading state announces itself, an error is
+  // an alert panel, earlier charts carry a "Showing earlier charts" notice, a ready chart has
+  // its "Applied chart options" summary plus at least one point table, and an empty period says
+  // "No measurements in this period".
+  const loading =
+    (await analytics.getByRole('status').filter({ hasText: 'Loading activity charts' }).count()) >
+    0;
   const alert = analytics.getByRole('alert').first();
   const errorText = await alert.innerText().catch(() => '');
   const error = (await alert.count()) > 0 && Boolean(errorText.trim());
-  const stale = (await analytics.locator('.state.notice').count()) > 0;
+  const stale = (await analytics.getByText('Showing earlier charts', { exact: true }).count()) > 0;
   const ready =
-    (await analytics.locator('.query-summary').count()) > 0 &&
+    (await analytics.getByRole('group', { name: 'Applied chart options' }).count()) > 0 &&
     (await analytics.locator('table').count()) > 0;
-  const empty = (await analytics.locator('.empty').count()) > 0;
+  const empty =
+    (await analytics.getByText('No measurements in this period', { exact: true }).count()) > 0;
   return {
     state: loading
       ? 'loading'
@@ -301,12 +317,190 @@ async function captureAnalyticsRenderedDiagnostics(
   };
 }
 
+/**
+ * A run on Problems › All runs. Each row's title links to the run page by `href`
+ * `/problems/<runId>` (the id itself is only printed with technical details on), so the run is
+ * located by that link; its Steps button links to `/problems/<runId>/steps` and is not matched.
+ */
+function runLink(page: Page, runId: string): Locator {
+  return page.getByRole('main').locator(`a[href="/problems/${encodeURIComponent(runId)}"]`);
+}
+
+/**
+ * More › Parts of Aura, searched for one component. Rows show the part's plain name; the
+ * component id is in the name's title ("Name (aura.x)") and printed only with technical details
+ * on, so the row is matched by that title.
+ */
+async function findPart(page: Page, componentId: string): Promise<Locator> {
+  await openDestination(page, 'Parts of Aura');
+  const main = page.getByRole('main');
+  await main.getByRole('searchbox', { name: 'Search', exact: true }).fill(componentId);
+  return main
+    .getByRole('list', { name: 'Parts of Aura', exact: true })
+    .getByRole('listitem')
+    .filter({ has: page.locator(`[title$="(${componentId})"]`) });
+}
+
+/**
+ * The header connection badge: Working, Connecting…, Disconnected, Numbers are old or
+ * Can't check right now.
+ */
+function connectionBadge(page: Page): Locator {
+  return page
+    .getByRole('banner')
+    .getByText(/^(Working|Connecting…|Disconnected|Numbers are old|Can't check right now)$/u)
+    .first();
+}
+
+async function connectionBadgeText(page: Page): Promise<string> {
+  return connectionBadge(page)
+    .innerText({ timeout: 2_000 })
+    .catch(() => 'unavailable');
+}
+
+/** The signed-in shell after `/`: Health opens, the four section tabs and its one h1 are shown. */
+async function expectObservatoryHome(page: Page, timeout = 20_000): Promise<void> {
+  await expect(page).toHaveURL((url) => url.pathname === '/health', { timeout });
+  await expect(sectionTabs(page)).toBeVisible({ timeout });
+  await expect(pageHeading(page)).toBeVisible({ timeout });
+}
+
+/**
+ * Opens a native `<details>` disclosure inside `scope` by its summary text (Technical details,
+ * Advanced, ...) and returns the `<details>` element. Ids and raw versions live in these.
+ */
+async function openDisclosure(scope: Locator, summary: string | RegExp): Promise<Locator> {
+  const summaryElement = scope.locator('summary').filter({ hasText: summary }).first();
+  const details = summaryElement.locator('xpath=..');
+  await expect(summaryElement).toBeVisible();
+  const open = await details.evaluate((element) => (element as HTMLDetailsElement).open);
+  if (!open) await summaryElement.click();
+  await expect(details).toHaveAttribute('open', '');
+  return details;
+}
+
+/** The `<details>` with this summary, open or not (its text is still in the DOM when closed). */
+function disclosure(scope: Locator, summary: string | RegExp): Locator {
+  return scope.locator('summary').filter({ hasText: summary }).first().locator('xpath=..');
+}
+
+const EXPERIMENTS_SECTION_PATHS = {
+  'Test question sets': '/more/experiments/datasets',
+  'Check suites': '/more/experiments/suites',
+  Judges: '/more/experiments/judges',
+  'Check files': '/more/experiments/artifacts',
+  'Check jobs': '/more/experiments/jobs',
+  'Human reviews': '/more/experiments/reviews',
+  Baselines: '/more/experiments/baselines',
+  'Compare with baseline': '/more/experiments/compare',
+} as const;
+
+type ExperimentsSectionLabel = keyof typeof EXPERIMENTS_SECTION_PATHS;
+
+/**
+ * More › Experiments and baselines, then one of its sections from the section list (on phones
+ * the same sections are a "Section" select). The setup pages themselves have no section list,
+ * so every call starts from the More tab like the owner would.
+ */
+async function openExperimentsSection(page: Page, label: ExperimentsSectionLabel): Promise<void> {
+  await openDestination(page, 'Experiments and baselines');
+  if (isPhoneLayout(page)) {
+    await page.getByRole('main').getByRole('combobox', { name: 'Section' }).selectOption({ label });
+  } else {
+    await page
+      .getByRole('navigation', { name: 'Experiments and baselines sections' })
+      .getByRole('link', { name: new RegExp(`^${escapeRegExp(label)}\\b`, 'u') })
+      .click();
+  }
+  await expectPath(page, EXPERIMENTS_SECTION_PATHS[label]);
+  await expect(pageHeading(page)).toBeVisible();
+}
+
+/**
+ * A row of a setup list (Check suites, Judges, Baselines) for one exact resource version. The
+ * rows show plain names; the ids are listed in the same order under the page's
+ * "Technical details"/"Advanced" disclosure, so the row is the one at the index whose technical
+ * line carries the id (and the version, on the line or as "version x" on the row).
+ */
+async function setupRowIndex(
+  page: Page,
+  listName: string,
+  technicalSummary: string | RegExp,
+  resourceId: string,
+  version?: string,
+): Promise<number> {
+  const main = page.getByRole('main');
+  const rowTexts = await main
+    .getByRole('list', { name: listName, exact: true })
+    .getByRole('listitem')
+    .allTextContents()
+    .catch(() => [] as string[]);
+  const technicalLines = await disclosure(main, technicalSummary)
+    .locator('li')
+    .allTextContents()
+    .catch(() => [] as string[]);
+  return technicalLines.findIndex(
+    (line, index) =>
+      line.includes(resourceId) &&
+      (version === undefined ||
+        line.includes(version) ||
+        (rowTexts[index] ?? '').includes(`version ${version}`)),
+  );
+}
+
+async function findSetupRow(
+  page: Page,
+  listName: string,
+  technicalSummary: string | RegExp,
+  resourceId: string,
+  version?: string,
+  timeout = 15_000,
+): Promise<Locator> {
+  const rows = page
+    .getByRole('main')
+    .getByRole('list', { name: listName, exact: true })
+    .getByRole('listitem');
+  let index = -1;
+  if (timeout > 0) {
+    await expect
+      .poll(
+        async () => {
+          index = await setupRowIndex(page, listName, technicalSummary, resourceId, version);
+          return index;
+        },
+        { timeout, intervals: [250, 500, 1_000] },
+      )
+      .toBeGreaterThanOrEqual(0);
+  } else {
+    index = await setupRowIndex(page, listName, technicalSummary, resourceId, version);
+  }
+  // A missing row is a locator that matches nothing, so diagnostics can still count it.
+  return index >= 0 ? rows.nth(index) : rows.locator('[data-aura-e2e-missing-row]');
+}
+
+/**
+ * A cleanup cutoff a few seconds in the past, in the browser's own time zone (the storage
+ * pages refuse a future cutoff: "Delete everything" is the only way to remove all records).
+ */
+async function pastLocalCutoff(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    let date = new Date(Date.now() - 5_000);
+    // A datetime-local value drops ":00" seconds, which `fill` would report as malformed.
+    if (date.getSeconds() === 0) date = new Date(date.getTime() - 1_000);
+    const pad = (value: number): string => String(value).padStart(2, '0');
+    return (
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+      `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    );
+  });
+}
+
 async function ensureRunVisibleWithRecovery(
   page: Page,
   runId: string,
 ): Promise<RunVisibilityRecovery> {
   const startedAtMs = monotonicMilliseconds();
-  const runButton = page.getByRole('button', { name: runId, exact: true });
+  const runButton = runLink(page, runId);
   try {
     await expect(runButton).toBeVisible({ timeout: 60_000 });
     return { result: 'rendered', durationMs: boundedDuration(startedAtMs) };
@@ -314,10 +508,11 @@ async function ensureRunVisibleWithRecovery(
     const reloadStartedAtMs = monotonicMilliseconds();
     try {
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(
-        page.getByRole('heading', { level: 1, name: 'Operational metadata' }),
-      ).toBeVisible({ timeout: 15_000 });
-      await page.getByRole('button', { name: 'Runs', exact: true }).click({ timeout: 15_000 });
+      await expect(sectionTabs(page)).toBeVisible({ timeout: 15_000 });
+      if (new URL(page.url()).pathname !== '/problems/all') {
+        await openDestination(page, 'All runs');
+      }
+      await expect(pageHeading(page)).toHaveText('All runs', { timeout: 15_000 });
       await expect(runButton).toBeVisible({ timeout: 15_000 });
       return {
         result: 'recovered',
@@ -355,16 +550,8 @@ async function captureRunVisibilityFailureDiagnostics(
   } catch {
     // Keep the bounded diagnostic content-free when the public probe cannot start.
   }
-  const connectionStatus = (
-    await page
-      .locator('.connection')
-      .innerText()
-      .catch(() => 'unavailable')
-  )
-    .replace(/\s+/gu, ' ')
-    .slice(0, 80);
-  const visibleRunButtonCount = await page
-    .getByRole('button', { name: runId, exact: true })
+  const connectionStatus = (await connectionBadgeText(page)).replace(/\s+/gu, ' ').slice(0, 80);
+  const visibleRunButtonCount = await runLink(page, runId)
     .evaluateAll(
       (buttons) =>
         buttons.filter((button) => {
@@ -405,19 +592,25 @@ async function captureTraceRenderedDiagnostics(
   targetRunId: string,
   detailTraceId: string | null,
 ): Promise<TraceRenderedDiagnostics> {
-  const traceHost = page.locator('observatory-trace');
-  const detail = traceHost.locator('.run-card');
-  const trace = traceHost.locator('.trace-card');
-  const detailPresent = (await detail.count()) > 0;
-  const tracePresent = (await trace.count()) > 0;
-  const selectedRunId = (
-    await detail
-      .locator('h3')
-      .first()
-      .textContent()
-      .catch(() => null)
-  )?.trim();
-  const errorText = await traceHost
+  // The run page (/problems/:runId): its header names the run once the detail loaded, the
+  // route says which run is open, and the step tree ("Raw step tree (spans)") lives under
+  // Details › Advanced once the trace arrived. Counts read the DOM, so a closed disclosure
+  // still counts.
+  const runPage = page.getByRole('main');
+  const detailPresent =
+    (await runPage.getByRole('navigation', { name: 'Run sections' }).count()) > 0 &&
+    (await runPage.getByRole('heading', { level: 1 }).count()) > 0;
+  const tracePresent =
+    (await runPage.locator('summary').filter({ hasText: 'Raw step tree (spans)' }).count()) > 0;
+  let selectedRunId: string | undefined;
+  try {
+    selectedRunId = decodeURIComponent(
+      new URL(page.url()).pathname.split('/').filter(Boolean)[1] ?? '',
+    );
+  } catch {
+    selectedRunId = undefined;
+  }
+  const errorText = await runPage
     .getByRole('alert')
     .first()
     .innerText()
@@ -425,26 +618,16 @@ async function captureTraceRenderedDiagnostics(
   const selectedRunState =
     detailPresent && tracePresent
       ? 'ready'
-      : (await traceHost.locator('.trace-skeleton').count()) > 0
+      : (await runPage.locator('[aria-busy="true"]').count()) > 0
         ? 'loading'
         : errorText
           ? 'error'
-          : (await traceHost.locator('.empty-state').count()) > 0
+          : (await runPage.getByText('No steps were recorded for this run').count()) > 0
             ? 'empty'
             : 'unknown';
-  const traceId = (
-    await traceHost
-      .locator('#trace-id')
-      .first()
-      .textContent()
-      .catch(() => null)
-  )?.trim();
   const traceSpanCount = Math.min(
     10_000,
-    await traceHost
-      .getByRole('list', { name: 'Ordered trace spans' })
-      .getByRole('listitem')
-      .count(),
+    await runPage.locator('ul[aria-label="Raw step tree"] > li').count(),
   );
   return {
     selectedRunIdMatch: selectedRunId === targetRunId,
@@ -704,7 +887,10 @@ function escapeRegExp(value: string): string {
 type EvaluationSuiteCheckpoint = {
   readonly captureStatus: 'captured' | 'page-closed' | 'unavailable';
   readonly currentPath: string;
-  readonly activeTab: { readonly role: 'tab' | 'combobox' | 'unknown'; readonly name: string };
+  readonly activeTab: {
+    readonly role: 'tab' | 'link' | 'combobox' | 'unknown';
+    readonly name: string;
+  };
   readonly heading: { readonly role: 'heading' | 'unknown'; readonly name: string };
   readonly workspaceState: string;
   readonly banner: { readonly role: string; readonly state: string; readonly textLength: number };
@@ -761,7 +947,10 @@ type EvaluationMilestones = Partial<Record<EvaluationMilestoneName, number>>;
 type EvaluationActionCheckpoint = {
   readonly captureStatus: 'captured' | 'page-closed' | 'unavailable';
   readonly currentPath: string;
-  readonly activeTab: { readonly role: 'tab' | 'combobox' | 'unknown'; readonly name: string };
+  readonly activeTab: {
+    readonly role: 'tab' | 'link' | 'combobox' | 'unknown';
+    readonly name: string;
+  };
   readonly heading: { readonly role: 'heading' | 'unknown'; readonly name: string };
   readonly workspaceState: string;
   readonly authSession: {
@@ -842,18 +1031,25 @@ function unavailableEvaluationSuiteCheckpoint(
   };
 }
 
+/**
+ * Content-free DOM state of the More › Experiments and baselines setup pages (Check suites,
+ * Judges, ...): which section is open, the page h1, the first notice, the signed-in shell, and
+ * the setup list rows with their buttons. Row and button names are bounded below.
+ */
 async function collectEvaluationSuiteCheckpoint(
   page: Page,
-  workspace: Locator,
-  suiteId: string,
+  targetRows: Locator,
 ): Promise<EvaluationSuiteCheckpoint> {
   let domState: Omit<EvaluationSuiteCheckpoint, 'captureStatus' | 'targetLocator'>;
   try {
     domState = await page.evaluate(() => {
-      const root = document.querySelector('observatory-evaluation-workspace');
-      const shellLayout = document.querySelector('.shell-layout');
-      const signedOutState = document.querySelector('.signed-out-state');
-      const checkingState = document.querySelector('.signed-out[aria-busy="true"]');
+      const root = document.getElementById('main-content');
+      const shellNav = document.querySelector('nav[aria-label="Observatory sections"]');
+      const authCard = document.querySelector('section[aria-labelledby="auth-title"]');
+      const checkingState = document.querySelector(
+        'section[aria-labelledby="auth-title"][aria-busy="true"]',
+      );
+      const signedOutState = authCard && !checkingState ? authCard : null;
       const visible = (element: Element | null): boolean => {
         if (!(element instanceof HTMLElement)) return false;
         const style = window.getComputedStyle(element);
@@ -867,46 +1063,53 @@ async function collectEvaluationSuiteCheckpoint(
       };
       const text = (element: Element | null, maximum = 256): string =>
         (element?.textContent ?? '').replace(/\s+/gu, ' ').trim().slice(0, maximum);
-      const activeTab = root?.querySelector('[role="tab"][aria-selected="true"]');
-      const tabSelect = root?.querySelector('select[aria-label="Evaluation workspace"]');
-      const panel = root?.querySelector('[role="tabpanel"]');
-      const heading = panel?.querySelector('h2, h3, h4');
-      const banner = root?.querySelector('.live-banner');
-      const suitesPage = root?.querySelector('section[aria-labelledby="suites-title"]');
-      const suiteItemRows = suitesPage
-        ? Array.from(suitesPage.querySelectorAll('tbody tr')).filter(
-            (row) => !row.classList.contains('empty'),
-          )
-        : null;
-      const workspaceStateValue = root?.getAttribute('data-state') ?? '';
-      const suiteRows = Array.from(
-        root?.querySelectorAll('section[aria-labelledby="suites-title"] tbody tr') ?? [],
-      )
-        .slice(0, 16)
-        .map((row) => ({
-          role: 'row' as const,
-          name: text(row),
-          visible: visible(row),
-          buttons: Array.from(row.querySelectorAll('button'))
-            .slice(0, 4)
-            .map((button) => ({
-              role: 'button' as const,
-              name: text(button, 96),
-              visible: visible(button),
-              disabled: button.hasAttribute('disabled'),
-              ariaDisabled: button.getAttribute('aria-disabled'),
-            })),
-        }));
+      const activeSection = document.querySelector(
+        'nav[aria-label="Experiments and baselines sections"] a[aria-current="page"]',
+      );
+      const sectionSelect = root?.querySelector<HTMLSelectElement>('select#exp-section-picker');
+      const heading = root?.querySelector('h1') ?? null;
+      const banner = root?.querySelector('.status, [role="alert"]') ?? null;
+      const suitesList = root?.querySelector('ul[aria-label="Check suites"]') ?? null;
+      const onSuitesPage = window.location.pathname.endsWith('/more/experiments/suites');
+      const suiteItemRows = suitesList
+        ? Array.from(suitesList.children).filter((row) => row.tagName === 'LI')
+        : onSuitesPage && /No suites yet/u.test(text(root ?? null, 4_000))
+          ? []
+          : null;
+      const workspaceStateValue = root?.querySelector('[role="alert"]')
+        ? 'error'
+        : root?.querySelector('[aria-busy="true"]')
+          ? 'loading'
+          : suitesList || root?.querySelector('ul[aria-label] > li')
+            ? 'ready'
+            : '';
+      const suiteRows = (suiteItemRows ?? []).slice(0, 16).map((row) => ({
+        role: 'row' as const,
+        name: text(row),
+        visible: visible(row),
+        buttons: Array.from(row.querySelectorAll('button'))
+          .slice(0, 4)
+          .map((button) => ({
+            role: 'button' as const,
+            name: text(button, 96),
+            visible: visible(button),
+            disabled: button.hasAttribute('disabled'),
+            ariaDisabled: button.getAttribute('aria-disabled'),
+          })),
+      }));
       const suiteButtons = suiteRows.flatMap((row) => row.buttons);
-      const stateClasses = ['partial', 'rejected', 'error', 'loading', 'ready'].filter((name) =>
-        banner?.classList.contains(name),
+      const stateClasses = ['info', 'success', 'warning', 'danger'].filter((name) =>
+        banner?.classList.contains(`status-${name}`),
       );
       return {
         currentPath: window.location.pathname.slice(0, 128),
-        activeTab: activeTab
-          ? { role: 'tab' as const, name: text(activeTab, 96) }
-          : tabSelect
-            ? { role: 'combobox' as const, name: text(tabSelect, 96) }
+        activeTab: activeSection
+          ? { role: 'link' as const, name: text(activeSection, 96) }
+          : sectionSelect && visible(sectionSelect)
+            ? {
+                role: 'combobox' as const,
+                name: text(sectionSelect.selectedOptions[0] ?? null, 96),
+              }
             : { role: 'unknown' as const, name: '' },
         heading: heading
           ? { role: 'heading' as const, name: text(heading, 128) }
@@ -917,10 +1120,10 @@ async function collectEvaluationSuiteCheckpoint(
         banner: {
           role: banner?.getAttribute('role') ?? 'none',
           state: stateClasses.join(',') || 'normal',
-          textLength: Math.min(text(banner ?? null, 160).length, 160),
+          textLength: Math.min(text(banner, 160).length, 160),
         },
         authSession: {
-          shellAuthState: shellLayout
+          shellAuthState: shellNav
             ? ('authenticated' as const)
             : checkingState
               ? ('checking' as const)
@@ -928,16 +1131,15 @@ async function collectEvaluationSuiteCheckpoint(
                 ? ('signed-out' as const)
                 : ('unknown' as const),
           sessionRequired: signedOutState !== null,
-          workspaceHasData: root?.querySelector('tbody tr:not(.empty)') !== null,
+          workspaceHasData: root?.querySelector('ul[aria-label] > li, tbody tr') !== null,
           suitesPage: {
-            present: suitesPage !== null,
+            present: onSuitesPage,
             itemCount: suiteItemRows ? Math.min(suiteItemRows.length, 256) : null,
-            empty: suitesPage ? suiteItemRows?.length === 0 : null,
+            empty: onSuitesPage ? (suiteItemRows ? suiteItemRows.length === 0 : null) : null,
           },
         },
         suiteRows,
-        suiteRowCount:
-          root?.querySelectorAll('section[aria-labelledby="suites-title"] tbody tr').length ?? 0,
+        suiteRowCount: suiteItemRows?.length ?? 0,
         suiteButtonCount: suiteButtons.length,
         suiteButtonVisibleCount: suiteButtons.filter((button) => button.visible).length,
         suiteButtonDisabledCount: suiteButtons.filter(
@@ -949,9 +1151,6 @@ async function collectEvaluationSuiteCheckpoint(
     return unavailableEvaluationSuiteCheckpoint(checkpointCaptureStatus(cause));
   }
   try {
-    const targetRows = workspace.getByRole('row', {
-      name: new RegExp(escapeRegExp(suiteId)),
-    });
     const targetRowCount = await targetRows.count();
     let buttonCount = 0;
     let buttonVisibleCount = 0;
@@ -1018,8 +1217,7 @@ async function collectEvaluationSuiteCheckpoint(
 
 async function collectEvaluationActionCheckpoint(
   page: Page,
-  workspace: Locator,
-  targetId: string,
+  targetRows: Locator,
 ): Promise<EvaluationActionCheckpoint> {
   let domState: Omit<
     EvaluationActionCheckpoint,
@@ -1031,23 +1229,33 @@ async function collectEvaluationActionCheckpoint(
   >;
   try {
     domState = await page.evaluate(() => {
-      const root = document.querySelector('observatory-evaluation-workspace');
-      const shellLayout = document.querySelector('.shell-layout');
-      const signedOutState = document.querySelector('.signed-out-state');
-      const checkingState = document.querySelector('.signed-out[aria-busy="true"]');
+      const root = document.getElementById('main-content');
+      const shellNav = document.querySelector('nav[aria-label="Observatory sections"]');
+      const authCard = document.querySelector('section[aria-labelledby="auth-title"]');
+      const checkingState = document.querySelector(
+        'section[aria-labelledby="auth-title"][aria-busy="true"]',
+      );
+      const signedOutState = authCard && !checkingState ? authCard : null;
       const text = (element: Element | null, maximum = 128): string =>
         (element?.textContent ?? '').replace(/\s+/gu, ' ').trim().slice(0, maximum);
-      const activeTab = root?.querySelector('[role="tab"][aria-selected="true"]');
-      const tabSelect = root?.querySelector('select[aria-label="Evaluation workspace"]');
-      const panel = root?.querySelector('[role="tabpanel"]');
-      const heading = panel?.querySelector('h2, h3, h4');
-      const workspaceStateValue = root?.getAttribute('data-state') ?? '';
+      const activeSection = document.querySelector(
+        'nav[aria-label="Experiments and baselines sections"] a[aria-current="page"]',
+      );
+      const sectionSelect = root?.querySelector<HTMLSelectElement>('select#exp-section-picker');
+      const heading = root?.querySelector('h1') ?? null;
+      const workspaceStateValue = root?.querySelector('[role="alert"]')
+        ? 'error'
+        : root?.querySelector('[aria-busy="true"]')
+          ? 'loading'
+          : root?.querySelector('ul[aria-label] > li')
+            ? 'ready'
+            : '';
       return {
         currentPath: window.location.pathname.slice(0, 128),
-        activeTab: activeTab
-          ? { role: 'tab' as const, name: text(activeTab) }
-          : tabSelect
-            ? { role: 'combobox' as const, name: text(tabSelect) }
+        activeTab: activeSection
+          ? { role: 'link' as const, name: text(activeSection) }
+          : sectionSelect && sectionSelect.offsetParent !== null
+            ? { role: 'combobox' as const, name: text(sectionSelect.selectedOptions[0] ?? null) }
             : { role: 'unknown' as const, name: '' },
         heading: heading
           ? { role: 'heading' as const, name: text(heading) }
@@ -1056,7 +1264,7 @@ async function collectEvaluationActionCheckpoint(
           ? workspaceStateValue
           : 'not-exposed',
         authSession: {
-          shellAuthState: shellLayout
+          shellAuthState: shellNav
             ? ('authenticated' as const)
             : checkingState
               ? ('checking' as const)
@@ -1064,9 +1272,9 @@ async function collectEvaluationActionCheckpoint(
                 ? ('signed-out' as const)
                 : ('unknown' as const),
           sessionRequired: signedOutState !== null,
-          workspaceHasData: root?.querySelector('tbody tr:not(.empty)') !== null,
+          workspaceHasData: root?.querySelector('ul[aria-label] > li, tbody tr') !== null,
         },
-        rowCount: root?.querySelectorAll('tbody tr').length ?? 0,
+        rowCount: root?.querySelectorAll('ul[aria-label] > li').length ?? 0,
       };
     });
   } catch (cause) {
@@ -1090,9 +1298,6 @@ async function collectEvaluationActionCheckpoint(
   }
 
   try {
-    const targetRows = workspace.getByRole('row', {
-      name: new RegExp(escapeRegExp(targetId)),
-    });
     const targetRowCount = await targetRows.count();
     let targetButtonCount = 0;
     let targetButtonVisibleCount = 0;
@@ -2026,6 +2231,15 @@ function retentionDiagnosticSummary(diagnostics: RetentionDiagnostics): string {
   );
 }
 
+/** Storage and cleanup's progress area: "Deleting records…", "Cleanup finished" or a failure. */
+function storageProgress(page: Page): Locator {
+  return page.getByRole('main').locator('#storage-progress');
+}
+
+function storageCleanupFinished(page: Page): Locator {
+  return storageProgress(page).getByRole('status').filter({ hasText: 'Cleanup finished' });
+}
+
 async function waitForRetentionTerminal(
   page: Page,
   diagnostics: RetentionDiagnostics,
@@ -2038,33 +2252,37 @@ async function waitForRetentionTerminal(
           // Do not accept a stale result from the previous retention action;
           // the current POST response is the bounded action boundary.
           if (!diagnostics.postSeen) return observedState;
-          const result = page.locator('observatory-retention .result');
-          if (await result.isVisible().catch(() => false)) {
-            const resultText = (await result.innerText().catch(() => ''))
+          // The page keeps the previous cleanup's result until a new one starts, so the
+          // finished message must also match the kind of the current POST.
+          const finished = storageCleanupFinished(page);
+          if (await finished.isVisible().catch(() => false)) {
+            const finishedText = (await finished.innerText().catch(() => ''))
               .replace(/\s+/gu, ' ')
-              .slice(0, 120)
+              .slice(0, 240)
               .toLowerCase();
-            if (resultText.includes('succeeded')) {
+            const matchesKind =
+              diagnostics.postActionKind === 'purge_all'
+                ? finishedText.includes('deleted all')
+                : diagnostics.postActionKind === 'delete_before'
+                  ? finishedText.includes('from before')
+                  : false;
+            if (matchesKind) {
               observedState = 'succeeded';
               return observedState;
             }
-            if (resultText.includes('failed')) {
-              observedState = 'failed';
-              return observedState;
-            }
           }
-          if (
-            await page
-              .locator('observatory-retention .failure')
-              .isVisible()
-              .catch(() => false)
-          ) {
-            observedState = 'failure';
+          const failure = storageProgress(page).getByRole('alert').first();
+          if (await failure.isVisible().catch(() => false)) {
+            const failureText = (await failure.innerText().catch(() => ''))
+              .replace(/\s+/gu, ' ')
+              .slice(0, 120)
+              .toLowerCase();
+            observedState = failureText.includes('stopped') ? 'failed' : 'failure';
             return observedState;
           }
           if (
             await page
-              .locator('main[aria-labelledby="auth-recovery-title"]')
+              .locator('#auth-title')
               .isVisible()
               .catch(() => false)
           ) {
@@ -2079,11 +2297,7 @@ async function waitForRetentionTerminal(
   } catch {
     await diagnostics.drain();
     const retentionText =
-      (
-        await page
-          .locator('observatory-retention .progress, observatory-retention .failure')
-          .allTextContents()
-      )
+      (await storageProgress(page).allTextContents())
         .join(' ')
         .replace(/https?:\/\/\S+/giu, '[url]')
         .replace(/[A-Za-z0-9+/=_-]{40,}/gu, '[redacted]')
@@ -2099,13 +2313,19 @@ async function waitForRetentionTerminal(
   }
 }
 
+/**
+ * The deleted count of the finished cleanup. The plain message rounds and pluralises
+ * ("Deleted 1,204 records"); the exact counts are the Advanced line
+ * ("deleted observations 1204 · receipts … · runs …"), so read that one.
+ */
 async function deletedCount(page: Page, label: string): Promise<number> {
-  const value = page
-    .locator('observatory-retention .result div')
-    .filter({ hasText: label })
-    .getByRole('definition');
+  const finished = storageCleanupFinished(page);
+  await expect(finished).toBeVisible();
+  const advanced = await openDisclosure(finished, /^\s*Advanced\s*$/u);
+  const pattern = new RegExp(`${escapeRegExp(label.toLowerCase())} (\\d+)`, 'u');
+  const value = advanced.getByText(pattern);
   await expect(value).toBeVisible();
-  return Number.parseInt((await value.textContent())?.trim() ?? '0', 10);
+  return Number.parseInt(pattern.exec((await value.textContent()) ?? '')?.[1] ?? '0', 10);
 }
 
 async function assertDeletedCountWithDiagnostics(
@@ -2128,13 +2348,20 @@ async function assertDeletedCountWithDiagnostics(
   await recordBrowserRetentionAction(actionId);
 }
 
+/**
+ * Storage and cleanup's type-to-confirm dialog: Escape cancels and returns focus to the
+ * opener; the destructive button stays off until the exact word is typed, then the keyboard
+ * confirms it.
+ */
 async function cancelThenConfirmRetention(
   page: Page,
   trigger: Locator,
   consequence: RegExp,
+  confirmWord: 'DELETE' | 'DELETE EVERYTHING',
+  confirmLabel: 'Delete records' | 'Delete everything',
 ): Promise<void> {
   await trigger.click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('alertdialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(consequence);
   await page.keyboard.press('Escape');
@@ -2142,7 +2369,12 @@ async function cancelThenConfirmRetention(
   await expect(trigger).toBeFocused();
   await trigger.click();
   await expect(dialog).toBeVisible();
-  const confirm = dialog.getByRole('button', { name: /confirm (delete-before|purge-all)/i });
+  const confirm = dialog.getByRole('button', { name: confirmLabel, exact: true });
+  await expect(confirm).toBeDisabled();
+  await dialog
+    .getByRole('textbox', { name: `Type ${confirmWord} to confirm`, exact: true })
+    .fill(confirmWord);
+  await expect(confirm).toBeEnabled();
   await confirm.focus();
   await expect(confirm).toBeFocused();
   await page.keyboard.press('Enter');
@@ -2273,9 +2505,7 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     const eventsResponse = await liveEventsResponse;
     expect(eventsResponse.status()).toBe(200);
     sseOpened = true;
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Operational metadata' }),
-    ).toBeVisible();
+    await expectObservatoryHome(page);
     await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
     await page.setViewportSize({ width: 390, height: 844 });
     const compactLayout = await page.evaluate(() => ({
@@ -2309,8 +2539,9 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     targetRunIdForTiming = accepted.runId;
     await waitForCoreRun(corePage, core, accepted, timeline);
 
-    await page.getByRole('button', { name: 'Runs', exact: true }).click();
-    const acceptedRunButton = page.getByRole('button', { name: accepted.runId, exact: true });
+    // Problems › See all runs: the All runs table links each run by href /problems/<runId>.
+    await openDestination(page, 'All runs');
+    const acceptedRunButton = runLink(page, accepted.runId);
     const visibilityWaitStartedAt = monotonicMilliseconds();
     timeline.visibilityWaitStartedAtMs = visibilityWaitStartedAt;
     const visibilityRecovery = await ensureRunVisibleWithRecovery(page, accepted.runId);
@@ -2341,10 +2572,7 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       const observedTarget = observedRunResponses.some((response) =>
         response.runIds.includes(accepted.runId),
       );
-      const connectionStatus = await page
-        .locator('.connection')
-        .innerText()
-        .catch(() => 'unavailable');
+      const connectionStatus = await connectionBadgeText(page);
       const visibleRunButtonCount = await acceptedRunButton
         .evaluateAll(
           (buttons) =>
@@ -2370,17 +2598,12 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
           `timeline=${JSON.stringify(boundedTimeline(timeline))})`,
       );
     }
-    await expect(
-      page
-        .getByRole('status')
-        .filter({ hasText: /live updates|disconnected|reconnecting/i })
-        .first(),
-    ).toBeVisible();
+    // The header connection badge says whether live updates are on.
+    await expect(connectionBadge(page)).toBeVisible();
     const runSelectionStartedAt = monotonicMilliseconds();
     try {
-      await page.getByRole('button', { name: accepted.runId, exact: true }).click({
-        timeout: 15_000,
-      });
+      await runLink(page, accepted.runId).click({ timeout: 15_000 });
+      await expectPath(page, `/problems/${encodeURIComponent(accepted.runId)}`);
       timeline.runSelectionDurationMs = boundedDuration(runSelectionStartedAt);
       timeline.runSelectionResult = 'selected';
     } catch {
@@ -2390,12 +2613,15 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         `Observatory run selection failed (timeline=${JSON.stringify(boundedTimeline(timeline))})`,
       );
     }
+    // The old Trace section is the run page's Steps tab (what each step did, in order) plus the
+    // raw step tree under Details › Advanced.
+    const runSections = page.getByRole('main').getByRole('navigation', { name: 'Run sections' });
     const traceNavigationStartedAt = monotonicMilliseconds();
     try {
-      await page
-        .getByRole('navigation', { name: 'Observatory sections' })
-        .getByRole('button', { name: 'Trace', exact: true })
+      await runSections
+        .getByRole('link', { name: 'Steps', exact: true })
         .click({ timeout: 15_000 });
+      await expectPath(page, `/problems/${encodeURIComponent(accepted.runId)}/steps`);
       timeline.traceNavigationDurationMs = boundedDuration(traceNavigationStartedAt);
       timeline.traceNavigationResult = 'navigated';
     } catch {
@@ -2405,9 +2631,18 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         `Observatory Trace navigation failed (timeline=${JSON.stringify(boundedTimeline(timeline))})`,
       );
     }
-    const traceWaterfall = page.getByText(/trace waterfall/i);
+    const runMain = page.getByRole('main');
+    const stepsList = runMain.getByRole('list', { name: 'Steps of this run', exact: true });
+    // The span waterfall is "Raw step tree (spans)": its summary only renders once the trace
+    // arrived (before that the block offers "Try again").
+    const traceWaterfall = runMain.locator('summary').filter({ hasText: 'Raw step tree (spans)' });
     try {
+      await expect(stepsList).toBeVisible({ timeout: 75_000 });
+      await runSections.getByRole('link', { name: 'Details', exact: true }).click();
+      await expectPath(page, `/problems/${encodeURIComponent(accepted.runId)}/details`);
+      await openDisclosure(runMain, 'Technical names and raw records');
       await expect(traceWaterfall).toBeVisible({ timeout: 75_000 });
+      await openDisclosure(runMain, 'Raw step tree (spans)');
     } catch {
       await Promise.allSettled(runResponseTasks);
       const renderedTrace = await captureTraceRenderedDiagnostics(
@@ -2417,13 +2652,10 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       );
       const traceDiagnostics = {
         path: new URL(page.url()).pathname,
-        connectionStatus: await page
-          .locator('.connection')
-          .innerText()
-          .catch(() => 'unavailable'),
+        connectionStatus: await connectionBadgeText(page),
         waterfallMatches: await traceWaterfall.count().catch(() => 0),
-        spanLists: await page
-          .getByRole('list', { name: 'Ordered trace spans' })
+        spanLists: await runMain
+          .locator('ul[aria-label="Raw step tree"]')
           .count()
           .catch(() => 0),
         publicBoundary: traceBoundary,
@@ -2434,7 +2666,7 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         `Trace waterfall did not render within the bounded inspection window (${JSON.stringify(traceDiagnostics)})`,
       );
     }
-    const traceList = page.getByRole('list', { name: 'Ordered trace spans' });
+    const traceList = runMain.getByRole('list', { name: 'Raw step tree', exact: true });
     try {
       await expect(traceList).toHaveCount(1);
     } catch {
@@ -2453,17 +2685,22 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       );
     }
     const selectedSpan = traceList.getByRole('listitem').first();
-    const componentId = (await selectedSpan.locator('small').textContent())?.trim() ?? '';
+    // "<componentId> · <lineage> · starts <offset>"
+    const componentId =
+      ((await selectedSpan.locator('small').textContent()) ?? '').split('·')[0]?.trim() ?? '';
     expect(componentId).toMatch(/^aura\./);
-    await expect(selectedSpan.getByText(/\d+ ms/)).toBeVisible();
-    await expect(selectedSpan.getByText(/succeeded|failed|cancelled|unknown/i)).toBeVisible();
+    await expect(selectedSpan.locator('time')).toHaveText(
+      /^(\d+ ms|\d+\.\d+ s|\d+m \d{2}s|\d+h \d{2}m)$/u,
+    );
+    await expect(
+      selectedSpan.getByText(/^(done|failed|cancelled|not recorded|partly recorded)$/u),
+    ).toBeVisible();
 
-    await page.getByRole('button', { name: 'Components', exact: true }).click();
-    const componentCard = page
-      .locator('observatory-components article')
-      .filter({ hasText: componentId });
+    // The old Components section is More › Parts of Aura: the part that ran the span is listed
+    // with its recent numbers (failure rate and the slow end of its timings).
+    const componentCard = await findPart(page, componentId);
     await expect(componentCard).toHaveCount(1, { timeout: 30_000 });
-    await expect(componentCard.getByText(/latency|errors?/i).first()).toBeVisible();
+    await expect(componentCard.getByText(/failed|slow end/i).first()).toBeVisible();
 
     // The default bounded 24-hour analytics query is global operational
     // availability; it has no run_id filter and is intentionally not claimed
@@ -2580,16 +2817,21 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     page.on('response', recordAnalyticsResponse);
     page.on('requestfailed', recordAnalyticsFailure);
     try {
-      await page.getByRole('button', { name: 'Analytics', exact: true }).click({ timeout: 15_000 });
-      const analytics = page.locator('observatory-analytics');
-      await expect(page.getByRole('heading', { name: 'Metric explorer', exact: true })).toBeVisible(
-        {
-          timeout: 15_000,
-        },
-      );
-      const refreshMetrics = analytics
-        .getByRole('button', { name: 'Refresh metrics', exact: true })
-        .first();
+      // The old metric explorer is More › Activity charts. It has no own refresh button: the
+      // header Refresh reloads the open page, which re-runs the chart query once.
+      await openDestination(page, 'Activity charts');
+      const analytics = page.getByRole('main');
+      await expect(pageHeading(page)).toHaveText('Activity charts', { timeout: 15_000 });
+      const technicalQuery = analytics
+        .locator('summary')
+        .filter({ hasText: 'Show technical details' });
+      await expect(technicalQuery).toBeVisible({ timeout: 30_000 });
+      await expect(analytics.getByText('Updating…', { exact: true })).toHaveCount(0, {
+        timeout: 30_000,
+      });
+      const refreshMetrics = page
+        .getByRole('banner')
+        .getByRole('button', { name: 'Refresh', exact: true });
       await expect(refreshMetrics).toBeEnabled({ timeout: 30_000 });
       const queryResponsesBeforeRefresh = analyticsRequestDiagnostics.filter(
         (diagnostic) => diagnostic.kind === 'query',
@@ -2604,9 +2846,15 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
             { timeout: 30_000, intervals: [100, 250, 500, 1_000] },
           )
           .toBeGreaterThan(queryResponsesBeforeRefresh);
-        await expect(page.getByText(/rows scanned/i)).toBeVisible({ timeout: 30_000 });
+        // Rows scanned: the raw query line under "Show technical details".
+        const technicalDetails = await openDisclosure(analytics, 'Show technical details');
+        await expect(technicalDetails.getByText(/records looked at/i)).toBeVisible({
+          timeout: 30_000,
+        });
+        // The data table: each chart line's "Show as table" lists every point of the period.
+        await openDisclosure(analytics, 'Show as table');
         await expect(
-          page.getByRole('table', { name: /data in milliseconds/i }).first(),
+          analytics.getByRole('table', { name: /every point in this period/i }).first(),
         ).toBeVisible({
           timeout: 30_000,
         });
@@ -2672,7 +2920,7 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     };
     page.on('request', recordComparisonRequest);
     targetRunIdForTiming = comparisonRun.runId;
-    await page.getByRole('button', { name: 'Runs', exact: true }).click();
+    await openDestination(page, 'All runs');
     const comparisonVisibility = await ensureRunVisibleWithRecovery(page, comparisonRun.runId);
     if (comparisonVisibility.result === 'failed') {
       const comparisonDiagnostics = await captureRunVisibilityFailureDiagnostics(
@@ -2687,26 +2935,47 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         })})`,
       );
     }
-    await page.getByRole('button', { name: 'Compare', exact: true }).click();
-    const comparison = page.locator('observatory-comparison');
-    await comparison.getByRole('combobox', { name: 'Left run' }).selectOption(accepted.runId);
-    await comparison.getByRole('combobox', { name: 'Right run' }).selectOption(comparisonRun.runId);
-    await comparison.getByRole('button', { name: 'Compare selected runs', exact: true }).click();
+    // More › Compare two runs: each picker is a searchable combobox (it searches run ids too);
+    // run A is the one compared against, run B the other.
+    await openDestination(page, 'Compare two runs');
+    const comparison = page.getByRole('main');
+    const pickRun = async (
+      label: 'A · compare against this' | 'B',
+      runId: string,
+    ): Promise<void> => {
+      await comparison.getByRole('combobox', { name: label, exact: true }).fill(runId);
+      const option = comparison
+        .getByRole('listbox', { name: `${label} runs`, exact: true })
+        .getByRole('option');
+      await expect(option).toHaveCount(1);
+      await option.click();
+    };
+    await pickRun('A · compare against this', accepted.runId);
+    await pickRun('B', comparisonRun.runId);
+    await comparison.getByRole('button', { name: 'Compare', exact: true }).click();
+    // The result names the pair by link (ids are only printed under Advanced).
+    await expect(comparison.getByRole('link', { name: 'Open run A', exact: true })).toHaveAttribute(
+      'href',
+      `/problems/${encodeURIComponent(accepted.runId)}`,
+      { timeout: 30_000 },
+    );
+    await expect(comparison.getByRole('link', { name: 'Open run B', exact: true })).toHaveAttribute(
+      'href',
+      `/problems/${encodeURIComponent(comparisonRun.runId)}`,
+    );
+    await expect(comparison.getByText(/^A versus B · compared at /u)).toBeVisible();
     await expect(
-      comparison.getByRole('heading', {
-        name: new RegExp(`${accepted.runId} versus ${comparisonRun.runId}`),
-      }),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(
-      comparison.getByRole('region', { name: 'Run comparison summary table' }).getByRole('table'),
+      comparison.getByRole('region', { name: 'Run summary', exact: true }).getByRole('table'),
     ).toBeVisible();
     await expect(
       comparison
-        .getByRole('region', { name: 'Component measurement differences table' })
+        .getByRole('region', { name: 'Measurements per part of Aura', exact: true })
         .getByRole('table'),
     ).toBeVisible();
     await expect(
-      comparison.getByRole('region', { name: 'Aligned trace comparison table' }).getByRole('table'),
+      comparison
+        .getByRole('region', { name: 'Steps of both runs', exact: true })
+        .getByRole('table'),
     ).toBeVisible();
     // A persisted live event may invalidate the comparison immediately after
     // the explicit submit and cause one bounded refresh.  Wait for that short
@@ -2779,30 +3048,34 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       privacyConsoleCapture.messages.some((message) => message.includes(privacySentinel)),
     ).toBe(false);
 
-    await page.getByRole('button', { name: 'Retention', exact: true }).click();
+    // The old Retention section is More › Storage and cleanup. A cutoff in the future is
+    // refused there (Delete everything is the way to remove all), so the cutoff is "just now":
+    // every run recorded so far, the accepted one included, is before it.
+    await openDestination(page, 'Storage and cleanup');
     await expect(
-      page.getByRole('heading', { name: 'Delete stored observations', exact: true }),
+      page.getByRole('main').getByRole('heading', { name: 'Delete older records', exact: true }),
     ).toBeVisible();
     await page
-      .getByRole('textbox', { name: 'Delete observations before (UTC)' })
-      .fill('2099-01-01T00:00');
+      .getByRole('main')
+      .getByLabel('Delete records from before', { exact: true })
+      .fill(await pastLocalCutoff(page));
     const cutoffDiagnostics = observeRetentionActions(page);
     await cancelThenConfirmRetention(
       page,
-      page.getByRole('button', { name: 'Delete before cutoff', exact: true }),
-      /observations before|currently stored observations may be affected|catalogues.*preserved/i,
+      page.getByRole('main').getByRole('button', { name: 'Delete older records…', exact: true }),
+      /recorded before .* is deleted for good|stored records can be affected|Kept: the list/i,
+      'DELETE',
+      'Delete records',
     );
     await waitForRetentionTerminal(page, cutoffDiagnostics);
     await assertDeletedCountWithDiagnostics(page, 'Deleted observations', cutoffDiagnostics);
-    await page.getByRole('button', { name: 'Runs', exact: true }).click();
-    await expect(
-      page.locator('observatory-runs').getByRole('button', { name: accepted.runId, exact: true }),
-    ).toHaveCount(0);
+    await openDestination(page, 'All runs');
+    await expect(runLink(page, accepted.runId)).toHaveCount(0);
 
     const purgeRun = await createCoreRun(corePage, core, `${prompt}_PURGE`);
     await waitForCoreRun(corePage, core, purgeRun);
     targetRunIdForTiming = purgeRun.runId;
-    await page.getByRole('button', { name: 'Runs', exact: true }).click();
+    await openDestination(page, 'All runs');
     const purgeVisibility = await ensureRunVisibleWithRecovery(page, purgeRun.runId);
     if (purgeVisibility.result === 'failed') {
       const purgeDiagnostics = await captureRunVisibilityFailureDiagnostics(page, purgeRun.runId);
@@ -2814,28 +3087,23 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         })})`,
       );
     }
-    await page.getByRole('button', { name: 'Components', exact: true }).click();
-    await expect(
-      page.locator('observatory-components article').filter({ hasText: componentId }),
-    ).toHaveCount(1);
+    await expect(await findPart(page, componentId)).toHaveCount(1);
 
-    await page.getByRole('button', { name: 'Retention', exact: true }).click();
+    await openDestination(page, 'Storage and cleanup');
     const purgeDiagnostics = observeRetentionActions(page);
     await cancelThenConfirmRetention(
       page,
-      page.getByRole('button', { name: 'Purge all observations', exact: true }),
-      /Permanently purge all stored observations|currently stored observations may be affected|catalogues.*preserved/i,
+      page.getByRole('main').getByRole('button', { name: 'Delete all records…', exact: true }),
+      /Every run, step, measurement and alert is deleted for good|Kept: the list of parts/i,
+      'DELETE EVERYTHING',
+      'Delete everything',
     );
     await waitForRetentionTerminal(page, purgeDiagnostics);
     await assertDeletedCountWithDiagnostics(page, 'Deleted observations', purgeDiagnostics);
-    await page.getByRole('button', { name: 'Runs', exact: true }).click();
-    await expect(
-      page.locator('observatory-runs').getByRole('button', { name: purgeRun.runId, exact: true }),
-    ).toHaveCount(0);
-    await page.getByRole('button', { name: 'Components', exact: true }).click();
-    await expect(
-      page.locator('observatory-components article').filter({ hasText: componentId }),
-    ).toHaveCount(1);
+    await openDestination(page, 'All runs');
+    await expect(runLink(page, purgeRun.runId)).toHaveCount(0);
+    // Cleanup never deletes the list of parts of Aura.
+    await expect(await findPart(page, componentId)).toHaveCount(1);
     if (storageStatePath) await context.storageState({ path: storageStatePath });
   });
 
@@ -2995,15 +3263,24 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         );
       });
       const suiteId = resourceIdentifier(suite, 'suiteId');
+      const suiteVersion = recordValue(suite)?.['suiteVersion'];
       const evaluatorId = resourceIdentifier(evaluator, 'evaluatorId');
-      return suiteId && evaluatorId ? [{ datasetId, suiteId, evaluatorId }] : [];
+      const evaluatorVersion = binding?.['evaluatorVersion'];
+      // The setup pages list every version; the exact versions pick the row and the
+      // "Run checks now" options (`<id>@<version>`).
+      return suiteId &&
+        evaluatorId &&
+        typeof suiteVersion === 'string' &&
+        typeof evaluatorVersion === 'string'
+        ? [{ datasetId, suiteId, suiteVersion, evaluatorId, evaluatorVersion }]
+        : [];
     })[0];
     if (!seededDefinitions) {
       throw new Error(
         'AURA-0098 platform blocker: public evaluation definitions are not a coherent dataset/suite/evaluator set',
       );
     }
-    const { datasetId, suiteId, evaluatorId } = seededDefinitions;
+    const { datasetId, suiteId, suiteVersion, evaluatorId, evaluatorVersion } = seededDefinitions;
     evaluationTargetIds.datasetId = datasetId;
     evaluationTargetIds.suiteId = suiteId;
     evaluationTargetIds.evaluatorId = evaluatorId;
@@ -3018,36 +3295,32 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       'pageLoadSseCompletedMs',
       evaluationScenarioStartedAt,
     );
-    await page.getByRole('button', { name: 'Evaluations', exact: true }).click();
-    const workspace = page.locator('observatory-evaluation-workspace');
-    await expect(
-      workspace.getByRole('heading', { name: 'Datasets and cases', exact: true }),
-    ).toBeVisible();
-    // The evaluation workspace is constructed while the authenticated shell is
-    // settling. Refresh through the public owner workflow before asserting the
-    // authoritative dataset row so the acceptance does not race that initial
-    // load; this also keeps the route and response diagnostics observable.
-    await workspace.getByRole('button', { name: 'Refresh', exact: true }).click();
+    // The old Evaluations workspace is split by job now: More › Experiments and baselines holds
+    // the setup (Test question sets, Check suites, Judges, Check jobs) and Quality runs checks
+    // ("Run checks now") and shows their results.
+    const workspace = page.getByRole('main');
+    await openExperimentsSection(page, 'Test question sets');
+    await expect(pageHeading(page)).toHaveText('Test question sets');
+    // The setup pages load their list when they open; there is no separate in-page refresh.
+    // The milestone keeps its name so the diagnostic schema stays the same.
     recordEvaluationMilestone(
       evaluationMilestones,
       'refreshCompletedMs',
       evaluationScenarioStartedAt,
     );
+    // Each set links to its questions by href; the set id itself is only under Advanced.
+    const datasetLink = workspace
+      .locator(`a[href="/more/experiments/datasets/${encodeURIComponent(datasetId)}"]`)
+      .first();
     try {
-      await expect(
-        workspace.getByRole('row', { name: new RegExp(datasetId as string) }),
-      ).toBeVisible();
+      await expect(datasetLink).toBeVisible();
     } catch (cause) {
       const renderedState = await page.evaluate(() => {
-        const workspace = document.querySelector('observatory-evaluation-workspace');
-        const metrics =
-          workspace
-            ?.querySelector('.workspace-metrics')
-            ?.textContent?.replace(/\s+/g, ' ')
-            .trim() ?? '';
-        const rows = workspace?.querySelectorAll('tbody tr').length ?? 0;
-        const empty = workspace?.querySelector('.empty') !== null;
-        const alerts = Array.from(workspace?.querySelectorAll('[role="alert"]') ?? []).length;
+        const root = document.getElementById('main-content');
+        const metrics = root?.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+        const rows = root?.querySelectorAll('ul[aria-label="Test question sets"] > li').length ?? 0;
+        const empty = /No test question sets yet/u.test(root?.textContent ?? '');
+        const alerts = Array.from(root?.querySelectorAll('[role="alert"]') ?? []).length;
         return { metrics: metrics.slice(0, 240), rows, empty, alerts };
       });
       throw new Error(
@@ -3064,39 +3337,46 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       'datasetRenderedMs',
       evaluationScenarioStartedAt,
     );
-    const datasetRow = workspace.getByRole('row', {
-      name: new RegExp(escapeRegExp(datasetId as string)),
-    });
-    await datasetRow.getByRole('button', { name: 'Inspect cases', exact: true }).click();
+    // "See questions" (was Inspect cases) opens the set's own page.
+    await expect(datasetLink).toHaveText(/See questions/u);
+    await datasetLink.click();
     recordEvaluationMilestone(
       evaluationMilestones,
       'inspectCasesClickedMs',
       evaluationScenarioStartedAt,
     );
-    await expect(
-      workspace
-        .getByRole('row')
-        .filter({ hasText: datasetId as string })
-        .first(),
-    ).toBeVisible();
+    await expectPath(page, `/more/experiments/datasets/${encodeURIComponent(datasetId)}`);
+    const datasetTechnical = await openDisclosure(workspace, /^\s*Technical details\s*$/u);
+    await expect(datasetTechnical).toContainText(`Set ID ${datasetId}`);
 
-    const selectTab = async (name: string, heading: string): Promise<void> => {
-      if ((page.viewportSize()?.width ?? 1280) <= 640)
-        await workspace
-          .getByRole('combobox', { name: 'Evaluation workspace' })
-          .selectOption(name, { timeout: 15_000 });
-      else
-        await workspace
-          .getByRole('tab', { name: new RegExp(name, 'i') })
-          .click({ timeout: 15_000 });
-      await expect(workspace.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    const evaluationActionTimeoutMs = 15_000;
+    /** Presses a setup row's "Use this version" unless that exact version is already in use. */
+    const useVersion = async (row: Locator, inUseLabel: string): Promise<void> => {
+      const toggle = row.getByRole('button', {
+        name: new RegExp(`^(Use this version|${escapeRegExp(inUseLabel)})$`, 'u'),
+      });
+      await expect(toggle).toBeVisible({ timeout: evaluationActionTimeoutMs });
+      if ((await toggle.getAttribute('aria-pressed')) !== 'true') {
+        await row
+          .getByRole('button', { name: 'Use this version', exact: true })
+          .click({ timeout: evaluationActionTimeoutMs });
+      }
+      await expect(row.getByRole('button', { name: inUseLabel, exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+        { timeout: evaluationActionTimeoutMs },
+      );
     };
     try {
-      await selectTab('suites', 'Suite composition');
-      await workspace
-        .getByRole('row', { name: new RegExp(escapeRegExp(suiteId as string)) })
-        .getByRole('button', { name: 'Use this version', exact: true })
-        .click({ timeout: 15_000 });
+      await openExperimentsSection(page, 'Check suites');
+      const suiteRow = await findSetupRow(
+        page,
+        'Check suites',
+        /^\s*Technical details\s*$/u,
+        suiteId,
+        suiteVersion,
+      );
+      await useVersion(suiteRow, 'In use for the next run');
       recordEvaluationMilestone(
         evaluationMilestones,
         'suiteTabActionCompletedMs',
@@ -3105,7 +3385,17 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       await drainEvaluationUiDiagnostics();
       page.off('response', recordEvaluationUiResponse);
     } catch (cause) {
-      const checkpoint = await collectEvaluationSuiteCheckpoint(page, workspace, suiteId);
+      const checkpoint = await collectEvaluationSuiteCheckpoint(
+        page,
+        await findSetupRow(
+          page,
+          'Check suites',
+          /^\s*Technical details\s*$/u,
+          suiteId,
+          suiteVersion,
+          0,
+        ).catch(() => workspace.locator('[data-aura-e2e-missing-row]')),
+      );
       await drainEvaluationUiDiagnostics();
       const errorText = cause instanceof Error ? cause.message : '';
       const timeoutMatch = /Test timeout of (\d{1,9})ms exceeded/u.exec(errorText);
@@ -3133,18 +3423,22 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       page.off('response', recordEvaluationUiResponse);
       throw cause;
     }
-    const evaluationActionTimeoutMs = 15_000;
     try {
-      await selectTab('evaluators', 'Evaluator bindings');
+      await openExperimentsSection(page, 'Judges');
       recordEvaluationMilestone(
         evaluationMilestones,
         'evaluatorTabActionCompletedMs',
         evaluationScenarioStartedAt,
       );
-      await workspace
-        .getByRole('row', { name: new RegExp(escapeRegExp(evaluatorId as string)) })
-        .getByRole('button', { name: 'Use this version', exact: true })
-        .click({ timeout: evaluationActionTimeoutMs });
+      const judgeRow = await findSetupRow(
+        page,
+        'Judges',
+        /^\s*Advanced\s*$/u,
+        evaluatorId,
+        evaluatorVersion,
+        evaluationActionTimeoutMs,
+      );
+      await useVersion(judgeRow, 'In use for new suites');
       recordEvaluationMilestone(
         evaluationMilestones,
         'evaluatorSelectionCompletedMs',
@@ -3152,7 +3446,17 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       );
       await drainEvaluationUiDiagnostics();
     } catch (cause) {
-      const checkpoint = await collectEvaluationActionCheckpoint(page, workspace, evaluatorId);
+      const checkpoint = await collectEvaluationActionCheckpoint(
+        page,
+        await findSetupRow(
+          page,
+          'Judges',
+          /^\s*Advanced\s*$/u,
+          evaluatorId,
+          evaluatorVersion,
+          0,
+        ).catch(() => workspace.locator('[data-aura-e2e-missing-row]')),
+      );
       await drainEvaluationUiDiagnostics();
       const errorText = cause instanceof Error ? cause.message : '';
       const timeoutMatch = /Test timeout of (\d{1,9})ms exceeded/u.exec(errorText);
@@ -3179,31 +3483,48 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       page.off('response', recordEvaluationUiResponse);
       throw cause;
     }
-    await selectTab('jobs', 'Jobs and progress');
+    // Check jobs › Run checks opens Quality's "Run checks now" with the versions chosen above.
+    await openExperimentsSection(page, 'Check jobs');
     recordEvaluationMilestone(
       evaluationMilestones,
       'jobsTabActionCompletedMs',
       evaluationScenarioStartedAt,
     );
+    await workspace.getByRole('link', { name: 'Run checks', exact: true }).first().click();
+    await expectPath(page, '/quality');
+    const runChecks = page.getByRole('dialog', { name: 'Run checks now', exact: true });
+    await expect(runChecks).toBeVisible();
+    await expect(runChecks.getByLabel('Check suite', { exact: true })).toHaveValue(
+      `${suiteId}@${suiteVersion}`,
+      { timeout: evaluationActionTimeoutMs },
+    );
+    await expect(runChecks.getByLabel('Judge', { exact: true })).toHaveValue(
+      `${evaluatorId}@${evaluatorVersion}`,
+    );
 
     const modelId = process.env['AURA_OBSERVATORY_EVALUATION_MODEL_ID'] ?? coreModel;
     const modelVersion = process.env['AURA_OBSERVATORY_EVALUATION_MODEL_VERSION'] ?? '1.0.0';
     const modelDigest = process.env['AURA_OBSERVATORY_EVALUATION_MODEL_DIGEST'] ?? '0'.repeat(64);
+    // The runner metadata ("Authoritative runner metadata") is under "Advanced runner details".
     const metadataFields: ReadonlyArray<readonly [string, string]> = [
-      ['Evaluation model ID', modelId],
-      ['Evaluation model version', modelVersion],
-      ['Evaluation model digest', modelDigest],
-      ['Evaluation deployment revision', 'aura0098-e2e'],
-      ['Evaluation reproducibility seed', '98'],
-      ['Evaluation fixture revision', 'synthetic-run-coordinator-v1'],
-      ['Evaluation prompt revision', evaluationPrivacyMarker],
-      ['Evaluation policy revision', 'aura0098-policy'],
+      ['Model', modelId],
+      ['Model version', modelVersion],
+      ['Model digest', modelDigest],
+      ['Deployment revision', 'aura0098-e2e'],
+      ['Seed', '98'],
+      ['Fixture revision', 'synthetic-run-coordinator-v1'],
+      ['Prompt revision', evaluationPrivacyMarker],
+      ['Policy revision', 'aura0098-policy'],
     ];
+    const runnerDetails = await openDisclosure(runChecks, 'Advanced runner details');
     for (const [label, value] of metadataFields)
-      await workspace.getByLabel(label).fill(value, { timeout: evaluationActionTimeoutMs });
-    const bindMetadata = workspace.getByRole('button', { name: 'Bind selected metadata' });
-    await expect(bindMetadata).toBeEnabled({ timeout: evaluationActionTimeoutMs });
-    await bindMetadata.click({ timeout: evaluationActionTimeoutMs });
+      await runnerDetails
+        .getByLabel(label, { exact: true })
+        .fill(value, { timeout: evaluationActionTimeoutMs });
+    // There is no separate "bind" step: the dialog binds valid runner details itself and
+    // turns on Start checks.
+    const startChecks = runChecks.getByRole('button', { name: 'Start checks', exact: true });
+    await expect(startChecks).toBeEnabled({ timeout: evaluationActionTimeoutMs });
     recordEvaluationMilestone(evaluationMilestones, 'metadataBoundMs', evaluationScenarioStartedAt);
     const submitResponse = page.waitForResponse(
       (response) =>
@@ -3211,14 +3532,13 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         new URL(response.url()).pathname === '/api/v1/evaluation/jobs',
       { timeout: 30_000 },
     );
-    await workspace
-      .getByRole('button', { name: 'Submit evaluation' })
-      .click({ timeout: evaluationActionTimeoutMs });
+    await startChecks.click({ timeout: evaluationActionTimeoutMs });
     recordEvaluationMilestone(
       evaluationMilestones,
       'submissionClickedMs',
       evaluationScenarioStartedAt,
     );
+
     const submittedResponse = await submitResponse;
     expect(submittedResponse.status()).toBe(202);
     const submittedJob = recordValue(await submittedResponse.json());
@@ -3336,14 +3656,21 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     const jobId = resourceIdentifier(terminalJob, 'jobId');
     expect(jobId).toBe(submittedJobId);
     try {
-      await expect(workspace.getByRole('row', { name: new RegExp(jobId as string) })).toContainText(
-        /succeeded|failed|cancelled/i,
-      );
+      // Check jobs lists the job by plain name; its id and raw status are the Advanced line
+      // "<name>: job <jobId> · status <status> · …".
+      await openExperimentsSection(page, 'Check jobs');
+      await expect(workspace.getByRole('list', { name: 'Check jobs', exact: true })).toBeVisible();
+      const jobsAdvanced = await openDisclosure(workspace, /^\s*Advanced\s*$/u);
+      await expect(
+        jobsAdvanced.getByRole('listitem').filter({ hasText: jobId as string }),
+      ).toContainText(/status (succeeded|failed|cancelled)/i);
     } catch (cause) {
       await drainEvaluationUiDiagnostics();
       const renderedState = await page.evaluate((targetJobId) => {
-        const workspace = document.querySelector('observatory-evaluation-workspace');
-        const rows = Array.from(workspace?.querySelectorAll('tbody tr') ?? [])
+        const workspace = document.getElementById('main-content');
+        const rows = Array.from(
+          workspace?.querySelectorAll('ul[aria-label="Check jobs"] > li') ?? [],
+        )
           .slice(0, 50)
           .map((row) => row.textContent?.replace(/\s+/g, ' ').trim().slice(0, 240) ?? '');
         return {
@@ -3351,16 +3678,18 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
           rows,
           rowCount: rows.length,
           activeTab:
-            workspace
-              ?.querySelector('[role="tablist"] [aria-selected="true"]')
+            document
+              .querySelector(
+                'nav[aria-label="Experiments and baselines sections"] a[aria-current="page"]',
+              )
               ?.textContent?.trim() ?? null,
           metrics:
             workspace
-              ?.querySelector('.workspace-metrics')
+              ?.querySelector('h1')
               ?.textContent?.replace(/\s+/g, ' ')
               .trim()
               .slice(0, 240) ?? '',
-          notices: Array.from(workspace?.querySelectorAll('[role="alert"], .live-banner') ?? [])
+          notices: Array.from(workspace?.querySelectorAll('[role="alert"], .status') ?? [])
             .map((node) => node.textContent?.replace(/\s+/g, ' ').trim().slice(0, 240) ?? '')
             .filter(Boolean),
         };
@@ -3487,18 +3816,29 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     expect(resourceIdentifier(terminalResult, 'jobId')).toBe(submittedJobId);
     expect(terminalScores.length).toBeGreaterThan(0);
 
-    await selectTab('results', 'Results, scores, coverage, and reproducibility');
-    const resultRow = workspace.getByRole('row', {
-      name: new RegExp(escapeRegExp(resultId as string)),
-    });
-    await expect(resultRow).toContainText(/completed/i);
-    await expect(resultRow).toContainText(/complete/i);
-    await expect(resultRow).toContainText(/yes/i);
-    await resultRow.getByRole('button', { name: resultId as string, exact: true }).click();
-    await expect(
-      workspace.getByRole('heading', { name: 'Scores for selected result' }),
-    ).toBeVisible();
-    const scoresTable = workspace.getByRole('table', { name: 'Scores for selected result' });
+    // Results moved to Quality › Check history; each check run links to its result page by
+    // href /quality/runs/<resultId>.
+    await openTab(page, 'Quality');
+    await contentLink(page, 'Check history').click();
+    await expectPath(page, '/quality/history');
+    const resultLink = workspace.locator(
+      `a[href="/quality/runs/${encodeURIComponent(resultId as string)}"]`,
+    );
+    await expect(resultLink).toBeVisible();
+    await resultLink.click();
+    await expectPath(page, `/quality/runs/${encodeURIComponent(resultId as string)}`);
+    // A completed run shows no status pill; the summary shows coverage and reproducibility.
+    const resultSummary = workspace.getByRole('region', { name: 'Summary', exact: true });
+    await expect(resultSummary).toContainText(
+      /All results\s*Complete|Some results missing\s*Partial/i,
+    );
+    await expect(resultSummary).toContainText(/Repeatable\s*Yes/i);
+    await expect(workspace.getByRole('heading', { name: 'Scores', exact: true })).toBeVisible();
+    // The "Scores" section holds a scroll box with the same label; take the outer one.
+    const scoresTable = workspace
+      .getByRole('region', { name: 'Scores', exact: true })
+      .first()
+      .getByRole('table');
     await expect(scoresTable).toBeVisible();
     await expect.poll(async () => scoresTable.getByRole('row').count()).toBeGreaterThan(1);
     expect(await scoresTable.innerText()).toMatch(/\d/);
@@ -3590,36 +3930,44 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     }
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Evaluations', exact: true }).click();
-    const evaluation = page.locator('observatory-evaluation-workspace');
-    await expect(
-      evaluation.getByRole('heading', { name: 'Controlled evaluation metadata' }),
-    ).toBeVisible();
-    await evaluation.getByRole('tab', { name: 'Results & scores' }).click();
-    await expect(
-      evaluation.getByRole('row', { name: new RegExp(escapeRegExp(resultId)) }),
-    ).toBeVisible();
-    await evaluation.getByRole('button', { name: resultId, exact: true }).click();
-    await evaluation.getByRole('tab', { name: 'Reviews & calibration' }).click();
-    await evaluation
-      .getByRole('combobox', { name: 'Review score selection' })
-      .selectOption(scoreId);
-    await evaluation
-      .getByRole('combobox', { name: 'Review calibration selection' })
-      .selectOption(calibrationId);
-    await evaluation.getByRole('spinbutton', { name: 'Review score' }).fill('0.5');
-    await evaluation
-      .getByRole('textbox', { name: 'Review authorization record ID' })
+    await expectObservatoryHome(page);
+    const evaluation = page.getByRole('main');
+    // The result is listed on Quality › Check history and opens by href /quality/runs/<id>.
+    await openTab(page, 'Quality');
+    await expect(pageHeading(page)).toHaveText('Quality');
+    await contentLink(page, 'Check history').click();
+    await expectPath(page, '/quality/history');
+    const reviewedResult = evaluation.locator(
+      `a[href="/quality/runs/${encodeURIComponent(resultId)}"]`,
+    );
+    await expect(reviewedResult).toBeVisible();
+    await reviewedResult.click();
+    await expectPath(page, `/quality/runs/${encodeURIComponent(resultId)}`);
+    await expect(evaluation.getByRole('heading', { name: 'Scores', exact: true })).toBeVisible();
+    // Reviews and calibration are More › Experiments and baselines › Human reviews.
+    await openExperimentsSection(page, 'Human reviews');
+    const reviewForm = evaluation.getByRole('form', { name: 'Record a human review' });
+    await reviewForm.getByLabel('Check run', { exact: true }).selectOption(resultId);
+    const scoreSelect = reviewForm.getByLabel('Score to review', { exact: true });
+    // The scores of the picked check run load after the pick.
+    await expect(scoreSelect.locator(`option[value="${scoreId}"]`)).toHaveCount(1);
+    await scoreSelect.selectOption(scoreId);
+    await reviewForm.getByLabel('Calibration set', { exact: true }).selectOption(calibrationId);
+    await reviewForm.getByRole('textbox', { name: 'Your score (0 to 1)', exact: true }).fill('0.5');
+    await reviewForm
+      .getByRole('textbox', { name: 'Owner approval ID', exact: true })
       .fill(authorizationRecordId);
     const reviewResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname === '/api/v1/evaluation/reviews',
     );
-    await evaluation.getByRole('button', { name: 'Record review', exact: true }).click();
+    await reviewForm.getByRole('button', { name: 'Record review', exact: true }).click();
     expect((await reviewResponse).status()).toBe(201);
     await expect(
-      evaluation.getByRole('status').filter({ hasText: /Review .* was recorded/i }),
+      page.getByRole('region', { name: 'Notifications' }).getByText('Review recorded.', {
+        exact: true,
+      }),
     ).toBeVisible();
 
     const candidateBaseline = baselines.find(
@@ -3633,30 +3981,57 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       );
     }
     expect(experiments.length).toBeGreaterThan(0);
-    await page.getByRole('button', { name: 'Experiments', exact: true }).click();
-    const experimentWorkspace = page.locator('observatory-experiment-workspace');
+    // More › Experiments and baselines › Baselines. Rows show plain names; the exact id and
+    // version are the matching line under Advanced.
+    await openExperimentsSection(page, 'Baselines');
+    const experimentWorkspace = page.getByRole('main');
+    const candidateRow = await findSetupRow(
+      page,
+      'Baselines',
+      /^\s*Advanced\s*$/u,
+      candidateBaselineId,
+      candidateBaselineVersion,
+    );
+    await expect(candidateRow).toContainText('Candidate');
+    await candidateRow.getByRole('button', { name: 'Make baseline…', exact: true }).click();
+    const promotionDialog = page.getByRole('alertdialog', { name: /^Make .* the baseline\?$/u });
+    await expect(promotionDialog).toContainText(/can't undo this|Check runs|Stored/i);
+    const promote = promotionDialog.getByRole('button', { name: 'Make baseline', exact: true });
+    await expect(promote).toBeDisabled();
+    await promotionDialog
+      .getByRole('textbox', { name: 'Type make baseline to continue', exact: true })
+      .fill('make baseline');
+    await promote.click();
+    await expect(promotionDialog).toBeHidden({ timeout: 30_000 });
+    // Promoted baselines read "In use" and are locked.
+    const baselineRow = await findSetupRow(
+      page,
+      'Baselines',
+      /^\s*Advanced\s*$/u,
+      candidateBaselineId,
+      candidateBaselineVersion,
+    );
+    await expect(baselineRow).toContainText('In use');
+    await expect(baselineRow).toContainText('Locked');
     await expect(
-      experimentWorkspace.getByRole('heading', { name: 'Compare controlled evaluation evidence' }),
-    ).toBeVisible();
-    const baselineRow = experimentWorkspace.getByRole('row', {
-      name: new RegExp(escapeRegExp(candidateBaselineId)),
-    });
-    await baselineRow.getByRole('button', { name: 'Promote', exact: true }).click();
-    const promotionDialog = experimentWorkspace.getByRole('dialog', {
-      name: 'Promote immutable baseline?',
-    });
-    await expect(promotionDialog).toContainText(/irreversible|source result range|capture/i);
-    await promotionDialog.locator('input').fill('PROMOTE_IMMUTABLE_BASELINE');
-    await promotionDialog.getByRole('button', { name: 'Promote baseline', exact: true }).click();
-    await expect(baselineRow).toContainText('promoted');
+      disclosure(experimentWorkspace, /^\s*Advanced\s*$/u)
+        .locator('li')
+        .filter({ hasText: candidateBaselineId })
+        .filter({ hasText: candidateBaselineVersion }),
+    ).toContainText('state promoted');
 
+    // "Compare with this" opens More › Compare with baseline with the baseline chosen.
+    await baselineRow.getByRole('link', { name: /^Compare with /u }).click();
+    await expectPath(page, EXPERIMENTS_SECTION_PATHS['Compare with baseline']);
     const promotedBaseline = experimentWorkspace.getByRole('combobox', {
-      name: 'Promoted baseline',
+      name: 'Baseline',
+      exact: true,
     });
     await expect(promotedBaseline).toBeEnabled();
     await promotedBaseline.selectOption(`${candidateBaselineId}@${candidateBaselineVersion}`);
     const candidateVariant = experimentWorkspace.getByRole('combobox', {
-      name: 'Candidate variant',
+      name: 'Version to test',
+      exact: true,
     });
     await expect(candidateVariant).toBeVisible();
     const candidateVariantValue = await candidateVariant
@@ -3671,10 +4046,10 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     }
     await candidateVariant.selectOption(candidateVariantValue);
     const cohorts = experimentWorkspace
-      .getByRole('group', { name: 'Compatible cohorts' })
+      .getByRole('group', { name: 'Question groups', exact: true })
       .getByRole('checkbox');
     const candidateResults = experimentWorkspace
-      .getByRole('group', { name: 'Candidate result IDs' })
+      .getByRole('group', { name: 'Check runs of this version', exact: true })
       .getByRole('checkbox');
     if ((await cohorts.count()) === 0 || (await candidateResults.count()) === 0) {
       throw new Error(
@@ -3689,9 +4064,7 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         new URL(response.url()).pathname === '/api/v1/evaluation/regressions',
       { timeout: 30_000 },
     );
-    await experimentWorkspace
-      .getByRole('button', { name: 'Compare evidence', exact: true })
-      .click();
+    await experimentWorkspace.getByRole('button', { name: 'Compare', exact: true }).click();
     const createdRegressionResponse = await compareResponse;
     expect(createdRegressionResponse.status()).toBe(201);
     const createdRegression = recordValue(await createdRegressionResponse.json());
@@ -3699,18 +4072,35 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     if (!createdRegressionId) {
       throw new Error('AURA-0098 comparison response omitted its persisted regression identifier');
     }
+    // The result names the regression in plain words and links to it by id.
+    const likelyCause = experimentWorkspace.getByRole('link', {
+      name: 'Find the likely cause',
+      exact: true,
+    });
+    await expect(likelyCause).toHaveAttribute(
+      'href',
+      `/more/experiments/regressions/${encodeURIComponent(createdRegressionId)}`,
+    );
+    await likelyCause.click();
+    await expectPath(
+      page,
+      `/more/experiments/regressions/${encodeURIComponent(createdRegressionId)}`,
+    );
+    // The regression page loads the exact-version attribution ("Likely cause") by itself.
+    const attribution = experimentWorkspace.getByRole('region', {
+      name: 'Likely cause',
+      exact: true,
+    });
+    await expect(attribution).toBeVisible();
+    await expect(attribution).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 });
+    await expect(attribution.getByRole('alert')).toHaveCount(0);
     await expect(
-      experimentWorkspace.getByRole('heading', {
-        name: new RegExp(`Regression ${escapeRegExp(createdRegressionId)}`),
-      }),
-    ).toBeVisible();
-    await experimentWorkspace
-      .getByRole('button', { name: 'Load exact-version attribution', exact: true })
-      .click();
-    await expect(
-      experimentWorkspace.getByRole('heading', { name: 'Attribution evidence', exact: true }),
-    ).toBeVisible();
-    await auditResponsiveAccessibility(page, 'observatory-experiment-workspace');
+      attribution
+        .locator('summary')
+        .filter({ hasText: /^\s*Evidence\s*$/u })
+        .or(attribution.getByRole('button', { name: 'Try again', exact: true })),
+    ).toBeVisible({ timeout: 30_000 });
+    await auditResponsiveAccessibility(page, '#main-content');
 
     const firingAlert = alertInstances.find((item) => recordValue(item)?.['state'] === 'firing');
     const firingRuleId = recordValue(recordValue(firingAlert)?.['rule'])?.['resourceId'];
@@ -3723,48 +4113,75 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       throw new Error('AURA-0098 platform blocker: firing alert omitted its bounded rule identity');
     }
 
-    await page.getByRole('button', { name: 'Operations', exact: true }).click();
-    const operations = page.locator('observatory-operations-workspace');
+    const firingInstanceId = resourceIdentifier(firingAlert, 'instanceId');
+    if (!firingInstanceId) {
+      throw new Error('AURA-0098 platform blocker: firing alert omitted its instance identity');
+    }
+
+    // The old Operations workspace is split: live alerts and incidents are Problems › Alerts
+    // and Problems › Incidents; notes (annotations) are More › Alerts and dashboards › Notes.
+    const operations = page.getByRole('main');
+    const problemKinds = operations.getByRole('navigation', { name: 'Kind of problem' });
+    await openTab(page, 'Problems');
+    await problemKinds.getByRole('link', { name: /^Alerts\b/u }).click();
+    await expectPath(page, '/problems/alerts');
     await expect(
-      operations.getByRole('heading', { name: 'Dashboards, alerts, and incidents' }),
+      operations.getByRole('heading', { name: 'Alerts in this period', exact: true }),
     ).toBeVisible();
-    await operations.getByRole('button', { name: 'Alert triage', exact: true }).click();
-    const alertRow = operations
-      .locator('table.alert-table tbody tr')
-      .filter({ hasText: firingRuleId })
-      .first();
+    // Rows show the rule's name; each row carries its alert instance id, and the Advanced
+    // list repeats the raw rule and instance ids.
+    const alertRow = operations.locator(`tr[data-alert-id="${firingInstanceId}"]`);
     await expect(alertRow).toBeVisible();
-    await alertRow.locator('select').selectOption('investigating');
-    await alertRow.getByRole('button', { name: 'Acknowledge', exact: true }).click();
+    await expect(
+      disclosure(operations, /^\s*Advanced\s*$/u)
+        .locator('li')
+        .filter({ hasText: `instance ${firingInstanceId}` }),
+    ).toContainText(`rule ${firingRuleId}`);
+    await alertRow.getByRole('button', { name: /^Acknowledge\b/u }).click();
+    const acknowledgeDialog = page.getByRole('dialog', { name: /^Acknowledge ".*"\?$/u });
+    await expect(acknowledgeDialog).toBeVisible();
+    await acknowledgeDialog.getByRole('radio', { name: /^I'm looking into it/u }).check();
+    await acknowledgeDialog.getByRole('button', { name: 'Acknowledge', exact: true }).click();
+    await expect(acknowledgeDialog).toBeHidden();
     await expect(alertRow).toContainText(/acknowledged/i);
-    const suppress = alertRow.getByRole('button', { name: 'Suppress', exact: true });
+    // Suppress is "Pause" now: the alert keeps being recorded but stops warning.
+    const suppress = alertRow.getByRole('button', { name: /^Pause\b/u });
     await suppress.click();
-    const suppressionDialog = operations.getByRole('dialog');
-    await expect(suppressionDialog).toContainText(
-      /scope|consequence|observation remains available/i,
-    );
+    const suppressionDialog = page.getByRole('dialog', { name: /^Pause ".*"\?$/u });
+    await expect(suppressionDialog).toContainText(/won't be warned|keeps recording it/i);
     await page.keyboard.press('Escape');
     await expect(suppressionDialog).toBeHidden();
     await expect(suppress).toBeFocused();
     await suppress.click();
-    await suppressionDialog.getByRole('button', { name: 'Confirm', exact: true }).focus();
+    await suppressionDialog.getByRole('button', { name: 'Pause alert', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect(alertRow).toContainText(/suppressed/i);
+    await expect(alertRow).toContainText(/paused/i);
 
-    await operations.getByRole('button', { name: 'Incidents', exact: true }).click();
-    await operations.locator('fieldset.alert-picker input[type="checkbox"]').first().check();
+    await problemKinds.getByRole('link', { name: /^Incidents\b/u }).click();
+    await expectPath(page, '/problems/incidents');
+    await operations.getByRole('button', { name: 'Open an incident', exact: true }).first().click();
+    const newIncident = page.getByRole('dialog', { name: 'Open an incident', exact: true });
+    await expect(newIncident).toBeVisible();
+    await newIncident
+      .getByRole('group', { name: 'Related alerts (firing now)' })
+      .getByRole('checkbox')
+      .first()
+      .check();
     const incidentTitle = `AURA-0098 browser incident ${Date.now()}`;
-    await operations.getByRole('textbox', { name: 'Title' }).fill(incidentTitle);
-    await operations.getByRole('button', { name: 'Create incident', exact: true }).click();
-    const incidentCard = operations
-      .locator('article.incident-card')
-      .filter({ hasText: incidentTitle });
+    await newIncident.getByRole('textbox', { name: 'Title', exact: true }).fill(incidentTitle);
+    await newIncident.getByRole('button', { name: 'Create incident', exact: true }).click();
+    await expect(newIncident).toBeHidden();
+    const incidentCard = operations.getByRole('article', { name: incidentTitle, exact: true });
     await expect(incidentCard).toBeVisible();
-    await incidentCard.getByRole('button', { name: 'Transition', exact: true }).click();
-    const incidentDialog = operations.getByRole('dialog');
-    await expect(incidentDialog).toContainText(/scope|consequence|audited transition/i);
-    await incidentDialog.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect(incidentCard).toContainText(/investigating|mitigated|resolved/i);
+    await expect(
+      incidentCard.getByRole('list', { name: 'Status: Open', exact: true }),
+    ).toBeVisible();
+    // Moving an incident forward is "Move to" + "Change status"; only closing asks to confirm.
+    await expect(incidentCard.getByLabel('Move to', { exact: true })).toBeEnabled();
+    await incidentCard.getByRole('button', { name: 'Change status', exact: true }).click();
+    await expect(
+      incidentCard.getByRole('list', { name: /^Status: (Looking into it|Worked around|Fixed)$/u }),
+    ).toBeVisible();
 
     const incidents = await requirePublicCollection(
       page,
@@ -3781,65 +4198,87 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
         'AURA-0098 platform blocker: created incident was not returned by the public collection',
       );
     }
-    await operations.getByRole('button', { name: 'Annotations', exact: true }).click();
-    await operations.getByRole('textbox', { name: 'Target ID' }).fill(incidentId);
-    await operations.getByRole('textbox', { name: 'Target version' }).fill(incidentVersion);
+    await openDestination(page, 'Alerts and dashboards');
+    await operations
+      .getByRole('navigation', { name: 'Alerts and dashboards sections' })
+      .getByRole('link', { name: /^Notes\b/u })
+      .click();
+    await expectPath(page, '/more/alerts/notes');
+    const noteForm = operations.getByRole('form', { name: 'Add a note' });
+    await noteForm.getByRole('radio', { name: 'An incident', exact: true }).check();
+    // The exact target, as the old Target ID / Target version fields, is under Advanced.
+    const noteTarget = await openDisclosure(noteForm, /^\s*Advanced\s*$/u);
+    await noteTarget.getByRole('textbox', { name: 'Exact ID', exact: true }).fill(incidentId);
+    await noteTarget.getByRole('textbox', { name: 'Version', exact: true }).fill(incidentVersion);
     const annotationText = 'AURA-0098 owner lifecycle annotation';
-    await operations.getByRole('textbox', { name: 'Annotation text' }).fill(annotationText);
-    await operations.getByRole('button', { name: 'Save annotation', exact: true }).click();
+    await noteForm.getByRole('textbox', { name: 'Note', exact: true }).fill(annotationText);
+    await noteForm.getByRole('button', { name: 'Save note', exact: true }).click();
     const annotationCard = operations
-      .locator('article.annotation-card')
+      .getByRole('region', { name: 'Recent notes', exact: true })
+      .getByRole('listitem')
       .filter({ hasText: annotationText });
     await expect(annotationCard).toBeVisible();
     const deleteAnnotation = annotationCard.getByRole('button', {
-      name: 'Delete annotation',
+      name: 'Delete this note',
       exact: true,
     });
     await deleteAnnotation.click();
-    const annotationDialog = operations.getByRole('dialog');
-    await expect(annotationDialog).toContainText(/scope|consequence|audit record remains/i);
+    const annotationDialog = page.getByRole('alertdialog', { name: 'Delete this note?' });
+    await expect(annotationDialog).toContainText(
+      /deleted for good|record that a note was deleted is kept/i,
+    );
     await page.keyboard.press('Escape');
     await expect(annotationDialog).toBeHidden();
     await expect(deleteAnnotation).toBeFocused();
     await deleteAnnotation.click();
-    await annotationDialog.getByRole('button', { name: 'Confirm', exact: true }).press('Enter');
+    await annotationDialog.getByRole('button', { name: 'Delete note', exact: true }).press('Enter');
     await expect(annotationCard).toHaveCount(0);
-    await auditResponsiveAccessibility(page, 'observatory-operations-workspace');
+    await auditResponsiveAccessibility(page, '#main-content');
 
     const artifactId = resourceIdentifier(recordValue(artifacts[0]), 'artifactId');
     if (!artifactId)
       throw new Error('AURA-0098 platform blocker: artifact fixture omitted artifactId');
-    await page.getByRole('button', { name: 'Evaluations', exact: true }).click();
-    const evaluationWorkspace = page.locator('observatory-evaluation-workspace');
-    await evaluationWorkspace.getByRole('tab', { name: 'Artifacts' }).click();
+    // Evaluation files are More › Experiments and baselines › Check files (ids under Advanced);
+    // deleting them is Storage and cleanup › Quality check data.
+    const evaluationWorkspace = page.getByRole('main');
+    const artifactLine = (): Locator =>
+      disclosure(evaluationWorkspace, /^\s*Advanced\s*$/u)
+        .locator('li')
+        .filter({ hasText: artifactId });
+    await openExperimentsSection(page, 'Check files');
     await expect(
-      evaluationWorkspace.getByRole('row', { name: new RegExp(escapeRegExp(artifactId)) }),
+      evaluationWorkspace.getByRole('region', { name: 'Check files', exact: true }),
     ).toBeVisible();
-    await evaluationWorkspace.getByRole('tab', { name: 'Retention' }).click();
-    const evaluationCutoff = evaluationWorkspace.getByRole('textbox', {
-      name: 'Deletion cutoff in local time',
+    await openDisclosure(evaluationWorkspace, /^\s*Advanced\s*$/u);
+    await expect(artifactLine()).toBeVisible();
+    await contentLink(page, 'Storage and cleanup').click();
+    await expectPath(page, '/more/storage');
+    const qualityData = evaluationWorkspace.getByRole('region', {
+      name: 'Quality check data',
+      exact: true,
     });
-    await evaluationCutoff.fill('2099-01-01T00:00');
-    const dismissDeletion = page.waitForEvent('dialog');
-    await evaluationWorkspace
-      .getByRole('button', { name: 'Delete before cutoff', exact: true })
-      .click();
-    const dismissed = await dismissDeletion;
-    expect(dismissed.message()).toMatch(/DELETE_EVALUATION_ARTIFACTS.*cutoff.*cannot be undone/i);
-    await dismissed.dismiss();
-    const confirmDeletion = page.waitForEvent('dialog');
-    await evaluationWorkspace
-      .getByRole('button', { name: 'Delete before cutoff', exact: true })
-      .click();
-    const confirmed = await confirmDeletion;
-    expect(confirmed.message()).toMatch(/DELETE_EVALUATION_ARTIFACTS.*cutoff.*cannot be undone/i);
-    await confirmed.accept();
+    await qualityData
+      .getByLabel('Delete check data from before', { exact: true })
+      .fill(await pastLocalCutoff(page));
+    const deleteOlderCheckData = qualityData.getByRole('button', {
+      name: 'Delete older check data',
+      exact: true,
+    });
+    await deleteOlderCheckData.click();
+    const deletionDialog = page.getByRole('alertdialog', {
+      name: /^Delete check data from before/u,
+    });
+    await expect(deletionDialog).toContainText(/are deleted\. This can't be undone/i);
+    await deletionDialog.getByRole('button', { name: 'Keep it', exact: true }).click();
+    await expect(deletionDialog).toBeHidden();
+    await deleteOlderCheckData.click();
+    await expect(deletionDialog).toContainText(/are deleted\. This can't be undone/i);
+    await deletionDialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(
-      evaluationWorkspace.getByRole('status').filter({ hasText: /Deletion .*succeeded/i }),
+      qualityData.getByRole('status').filter({ hasText: 'Check data cleaned up' }),
     ).toBeVisible({ timeout: 60_000 });
-    await expect(
-      evaluationWorkspace.getByRole('row', { name: new RegExp(escapeRegExp(artifactId)) }),
-    ).toHaveCount(0);
+    await openExperimentsSection(page, 'Check files');
+    await expect(artifactLine()).toHaveCount(0);
   });
 
   test('preserves the owner session across a disposable Observatory restart', async ({ page }) => {
@@ -3863,9 +4302,7 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
     );
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     expect((await eventsResponse).status()).toBe(200);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Operational metadata' }),
-    ).toBeVisible();
+    await expectObservatoryHome(page);
   });
 
   test('rejects the old session after reset and permits owner reauthentication', async ({
@@ -3885,9 +4322,7 @@ test.describe('Observatory real Core-to-browser acceptance', () => {
       .toBe(401);
     await signIn(page, observatory, '/api/v1/auth/me', 'observatory');
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Operational metadata' }),
-    ).toBeVisible();
+    await expectObservatoryHome(page);
   });
 
   test('keeps Core usable after the platform stops Observatory services', async ({ page }) => {

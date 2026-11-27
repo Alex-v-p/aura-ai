@@ -1,40 +1,54 @@
 import { inject } from '@angular/core';
 import { Router, type Routes } from '@angular/router';
-import { oldTraceTarget } from '@aura/observatory';
+import {
+  ObsAlertsHubPageComponent, ObsAlertsTabComponent, ObsAllRunsPageComponent, ObsAutomationsPageComponent,
+  ObsBaselineComparePageComponent, ObsBaselinesPageComponent, ObsChartsPageComponent, ObsCheckHistoryPageComponent,
+  ObsCheckResultPageComponent, ObsComparePageComponent, ObsDashboardPageComponent, ObsDashboardsPageComponent,
+  ObsDatasetPageComponent, ObsDatasetsPageComponent, ObsEvalArtifactsPageComponent, ObsExperimentHistoryPageComponent,
+  ObsExperimentsHubPageComponent, ObsExperimentsListPageComponent, ObsFailedTabComponent, ObsHealthPageComponent,
+  ObsIncidentsTabComponent, ObsJobsPageComponent, ObsJudgesPageComponent, ObsMoreHubPageComponent,
+  ObsNewBaselinePageComponent, ObsNewExperimentPageComponent, ObsNewSuitePageComponent, ObsNotFoundPageComponent,
+  ObsNotesPageComponent, ObsPartDetailPageComponent, ObsPartsPageComponent, ObsProblemsPageComponent,
+  ObsQualificationPageComponent, ObsQualityPageComponent, ObsQualityRegressionPageComponent,
+  ObsQualityRegressionQuestionsPageComponent, ObsQuietPeriodsPageComponent, ObsRegressionDetailPageComponent,
+  ObsRegressionsPageComponent, ObsReviewsPageComponent, ObsRunDetailsTabComponent, ObsRunPageComponent,
+  ObsRunStepsTabComponent, ObsRunSummaryTabComponent, ObsSavedViewsPageComponent, ObsSlowTabComponent,
+  ObsStoragePageComponent, ObsSuitesPageComponent, oldTraceTarget,
+} from '@aura/observatory';
 
 /**
  * Observatory route map (design-summary section 5, coverage OBS-*). Four top tabs: Health,
  * Problems, Quality, More. Route params bind to component inputs (withComponentInputBinding,
  * paramsInheritanceStrategy 'always'), so child tabs also receive the parent's `runId` etc.
- * Owned by A1 (shell) after the foundation; page slices ask the coordinator for route changes.
+ * Pages are referenced statically: the shell already imports `@aura/observatory`, so lazy
+ * chunks would not split anything (and Nx forbids mixing static and lazy imports of one lib).
  */
-const lib = () => import('@aura/observatory');
 
 export const OBSERVATORY_ROUTES: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'health' },
-  { path: 'health', title: 'Health', loadComponent: () => lib().then((m) => m.ObsHealthPageComponent) },
+  { path: 'health', title: 'Health', component: ObsHealthPageComponent },
 
   {
     path: 'problems',
     children: [
-      { path: 'all', title: 'All runs', loadComponent: () => lib().then((m) => m.ObsAllRunsPageComponent) },
+      { path: 'all', title: 'All runs', component: ObsAllRunsPageComponent },
       {
         path: '',
-        loadComponent: () => lib().then((m) => m.ObsProblemsPageComponent),
+        component: ObsProblemsPageComponent,
         children: [
-          { path: '', pathMatch: 'full', title: 'Problems', loadComponent: () => lib().then((m) => m.ObsFailedTabComponent) },
-          { path: 'slow', title: 'Slow answers', loadComponent: () => lib().then((m) => m.ObsSlowTabComponent) },
-          { path: 'alerts', title: 'Alerts', loadComponent: () => lib().then((m) => m.ObsAlertsTabComponent) },
-          { path: 'incidents', title: 'Incidents', loadComponent: () => lib().then((m) => m.ObsIncidentsTabComponent) },
+          { path: '', pathMatch: 'full', title: 'Problems', component: ObsFailedTabComponent },
+          { path: 'slow', title: 'Slow answers', component: ObsSlowTabComponent },
+          { path: 'alerts', title: 'Alerts', component: ObsAlertsTabComponent },
+          { path: 'incidents', title: 'Incidents', component: ObsIncidentsTabComponent },
         ],
       },
       {
         path: ':runId',
-        loadComponent: () => lib().then((m) => m.ObsRunPageComponent),
+        component: ObsRunPageComponent,
         children: [
-          { path: '', pathMatch: 'full', title: 'Run', loadComponent: () => lib().then((m) => m.ObsRunSummaryTabComponent) },
-          { path: 'steps', title: 'Run steps', loadComponent: () => lib().then((m) => m.ObsRunStepsTabComponent) },
-          { path: 'details', title: 'Run details', loadComponent: () => lib().then((m) => m.ObsRunDetailsTabComponent) },
+          { path: '', pathMatch: 'full', title: 'Run', component: ObsRunSummaryTabComponent },
+          { path: 'steps', title: 'Run steps', component: ObsRunStepsTabComponent },
+          { path: 'details', title: 'Run details', component: ObsRunDetailsTabComponent },
         ],
       },
     ],
@@ -43,51 +57,51 @@ export const OBSERVATORY_ROUTES: Routes = [
   {
     path: 'quality',
     children: [
-      { path: '', pathMatch: 'full', title: 'Quality', loadComponent: () => lib().then((m) => m.ObsQualityPageComponent) },
-      { path: 'history', title: 'Check history', loadComponent: () => lib().then((m) => m.ObsCheckHistoryPageComponent) },
-      { path: 'runs/:resultId', title: 'Check results', loadComponent: () => lib().then((m) => m.ObsCheckResultPageComponent) },
-      { path: 'regressions/:regressionId', title: 'What changed', loadComponent: () => lib().then((m) => m.ObsQualityRegressionPageComponent) },
-      { path: 'regressions/:regressionId/questions', title: 'Changed questions', loadComponent: () => lib().then((m) => m.ObsQualityRegressionQuestionsPageComponent) },
+      { path: '', pathMatch: 'full', title: 'Quality', component: ObsQualityPageComponent },
+      { path: 'history', title: 'Check history', component: ObsCheckHistoryPageComponent },
+      { path: 'runs/:resultId', title: 'Check results', component: ObsCheckResultPageComponent },
+      { path: 'regressions/:regressionId', title: 'What changed', component: ObsQualityRegressionPageComponent },
+      { path: 'regressions/:regressionId/questions', title: 'Changed questions', component: ObsQualityRegressionQuestionsPageComponent },
     ],
   },
 
   {
     path: 'more',
     children: [
-      { path: '', pathMatch: 'full', title: 'More', loadComponent: () => lib().then((m) => m.ObsMoreHubPageComponent) },
-      { path: 'charts', title: 'Activity charts', loadComponent: () => lib().then((m) => m.ObsChartsPageComponent) },
-      { path: 'charts/saved', title: 'Saved views', loadComponent: () => lib().then((m) => m.ObsSavedViewsPageComponent) },
-      { path: 'compare', title: 'Compare two runs', loadComponent: () => lib().then((m) => m.ObsComparePageComponent) },
-      { path: 'parts', title: 'Parts of Aura', loadComponent: () => lib().then((m) => m.ObsPartsPageComponent) },
-      { path: 'parts/:componentId/:componentVersion', title: 'Part of Aura', loadComponent: () => lib().then((m) => m.ObsPartDetailPageComponent) },
-      { path: 'automations', title: 'Automations', loadComponent: () => lib().then((m) => m.ObsAutomationsPageComponent) },
-      { path: 'storage', title: 'Storage and cleanup', loadComponent: () => lib().then((m) => m.ObsStoragePageComponent) },
-      { path: 'alerts', title: 'Alerts and dashboards', loadComponent: () => lib().then((m) => m.ObsAlertsHubPageComponent) },
-      { path: 'alerts/dashboards', title: 'Dashboards', loadComponent: () => lib().then((m) => m.ObsDashboardsPageComponent) },
-      { path: 'alerts/dashboards/:dashboardId', title: 'Dashboard', loadComponent: () => lib().then((m) => m.ObsDashboardPageComponent) },
-      { path: 'alerts/quiet', title: 'Quiet periods', loadComponent: () => lib().then((m) => m.ObsQuietPeriodsPageComponent) },
-      { path: 'alerts/notes', title: 'Notes', loadComponent: () => lib().then((m) => m.ObsNotesPageComponent) },
+      { path: '', pathMatch: 'full', title: 'More', component: ObsMoreHubPageComponent },
+      { path: 'charts', title: 'Activity charts', component: ObsChartsPageComponent },
+      { path: 'charts/saved', title: 'Saved views', component: ObsSavedViewsPageComponent },
+      { path: 'compare', title: 'Compare two runs', component: ObsComparePageComponent },
+      { path: 'parts', title: 'Parts of Aura', component: ObsPartsPageComponent },
+      { path: 'parts/:componentId/:componentVersion', title: 'Part of Aura', component: ObsPartDetailPageComponent },
+      { path: 'automations', title: 'Automations', component: ObsAutomationsPageComponent },
+      { path: 'storage', title: 'Storage and cleanup', component: ObsStoragePageComponent },
+      { path: 'alerts', title: 'Alerts and dashboards', component: ObsAlertsHubPageComponent },
+      { path: 'alerts/dashboards', title: 'Dashboards', component: ObsDashboardsPageComponent },
+      { path: 'alerts/dashboards/:dashboardId', title: 'Dashboard', component: ObsDashboardPageComponent },
+      { path: 'alerts/quiet', title: 'Quiet periods', component: ObsQuietPeriodsPageComponent },
+      { path: 'alerts/notes', title: 'Notes', component: ObsNotesPageComponent },
       {
         path: 'experiments',
         children: [
-          { path: '', pathMatch: 'full', title: 'Experiments and baselines', loadComponent: () => lib().then((m) => m.ObsExperimentsHubPageComponent) },
-          { path: 'new', title: 'New experiment', loadComponent: () => lib().then((m) => m.ObsNewExperimentPageComponent) },
-          { path: 'list', title: 'Experiments', loadComponent: () => lib().then((m) => m.ObsExperimentsListPageComponent) },
-          { path: 'baselines', title: 'Baselines', loadComponent: () => lib().then((m) => m.ObsBaselinesPageComponent) },
-          { path: 'baselines/new', title: 'New baseline', loadComponent: () => lib().then((m) => m.ObsNewBaselinePageComponent) },
-          { path: 'compare', title: 'Compare with baseline', loadComponent: () => lib().then((m) => m.ObsBaselineComparePageComponent) },
-          { path: 'regressions', title: 'Regressions', loadComponent: () => lib().then((m) => m.ObsRegressionsPageComponent) },
-          { path: 'regressions/:regressionId', title: 'Regression', loadComponent: () => lib().then((m) => m.ObsRegressionDetailPageComponent) },
-          { path: 'history', title: 'Experiment history', loadComponent: () => lib().then((m) => m.ObsExperimentHistoryPageComponent) },
-          { path: 'datasets', title: 'Test question sets', loadComponent: () => lib().then((m) => m.ObsDatasetsPageComponent) },
-          { path: 'datasets/:datasetId', title: 'Test question set', loadComponent: () => lib().then((m) => m.ObsDatasetPageComponent) },
-          { path: 'suites', title: 'Check suites', loadComponent: () => lib().then((m) => m.ObsSuitesPageComponent) },
-          { path: 'suites/new', title: 'New check suite', loadComponent: () => lib().then((m) => m.ObsNewSuitePageComponent) },
-          { path: 'judges', title: 'Judges', loadComponent: () => lib().then((m) => m.ObsJudgesPageComponent) },
-          { path: 'jobs', title: 'Check jobs', loadComponent: () => lib().then((m) => m.ObsJobsPageComponent) },
-          { path: 'artifacts', title: 'Evaluation files', loadComponent: () => lib().then((m) => m.ObsEvalArtifactsPageComponent) },
-          { path: 'reviews', title: 'Human reviews', loadComponent: () => lib().then((m) => m.ObsReviewsPageComponent) },
-          { path: 'qualification', title: 'Judge qualification', loadComponent: () => lib().then((m) => m.ObsQualificationPageComponent) },
+          { path: '', pathMatch: 'full', title: 'Experiments and baselines', component: ObsExperimentsHubPageComponent },
+          { path: 'new', title: 'New experiment', component: ObsNewExperimentPageComponent },
+          { path: 'list', title: 'Experiments', component: ObsExperimentsListPageComponent },
+          { path: 'baselines', title: 'Baselines', component: ObsBaselinesPageComponent },
+          { path: 'baselines/new', title: 'New baseline', component: ObsNewBaselinePageComponent },
+          { path: 'compare', title: 'Compare with baseline', component: ObsBaselineComparePageComponent },
+          { path: 'regressions', title: 'Regressions', component: ObsRegressionsPageComponent },
+          { path: 'regressions/:regressionId', title: 'Regression', component: ObsRegressionDetailPageComponent },
+          { path: 'history', title: 'Experiment history', component: ObsExperimentHistoryPageComponent },
+          { path: 'datasets', title: 'Test question sets', component: ObsDatasetsPageComponent },
+          { path: 'datasets/:datasetId', title: 'Test question set', component: ObsDatasetPageComponent },
+          { path: 'suites', title: 'Check suites', component: ObsSuitesPageComponent },
+          { path: 'suites/new', title: 'New check suite', component: ObsNewSuitePageComponent },
+          { path: 'judges', title: 'Judges', component: ObsJudgesPageComponent },
+          { path: 'jobs', title: 'Check jobs', component: ObsJobsPageComponent },
+          { path: 'artifacts', title: 'Check files', component: ObsEvalArtifactsPageComponent },
+          { path: 'reviews', title: 'Human reviews', component: ObsReviewsPageComponent },
+          { path: 'qualification', title: 'Judge qualification', component: ObsQualificationPageComponent },
         ],
       },
     ],
@@ -110,5 +124,5 @@ export const OBSERVATORY_ROUTES: Routes = [
   { path: 'operations', redirectTo: 'problems/alerts' },
   { path: 'retention', redirectTo: 'more/storage' },
 
-  { path: '**', title: 'Page not found', loadComponent: () => lib().then((m) => m.ObsNotFoundPageComponent) },
+  { path: '**', title: 'Page not found', component: ObsNotFoundPageComponent },
 ];

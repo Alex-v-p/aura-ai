@@ -57,7 +57,7 @@ const PAGE_SIZE = 50;
             </aura-page-header>
             @switch (state()) {
               @case ('loading') {
-                <div class="list" aria-busy="true" aria-label="Loading questions"><aura-skeleton variant="card" [count]="4" /></div>
+                <div class="list" role="status" aria-busy="true" aria-label="Loading questions"><aura-skeleton variant="card" [count]="4" /></div>
               }
               @case ('error') {
                 <aura-error-state title="Couldn't load the questions" message="The Observatory didn't answer. Nothing was lost." (retry)="retry()" />
@@ -94,7 +94,7 @@ const PAGE_SIZE = 50;
             <obs-quality-regression-details [row]="current" [decision]="change()?.decision ?? null" [attribution]="change()?.attribution ?? null" />
           } @else {
             <aura-page-header title="All changed questions" />
-            <div class="list" aria-busy="true" aria-label="Loading questions"><aura-skeleton variant="card" [count]="4" /></div>
+            <div class="list" role="status" aria-busy="true" aria-label="Loading questions"><aura-skeleton variant="card" [count]="4" /></div>
           }
         }
       }

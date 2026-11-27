@@ -7,6 +7,7 @@ import {
   StatusMessageComponent,
 } from '@aura/shared/ui';
 import { ownerLoginHref } from '../../observatory-models';
+import { ObservatoryStore } from '../../observatory-store';
 import { ObsDataBannerComponent, type ObsDataBannerKind } from '../../ui/obs-data-banner.component';
 import { formatClockTime } from '../../ui/obs-format';
 import { ObsHealthNeedsLookComponent } from './health-needs-look.component';
@@ -60,6 +61,7 @@ const REVISIT_REFRESH_MS = 60_000;
           [lastGoodAt]="lastGoodAt()"
           [retrying]="store.refreshing()"
           (retry)="reload()"
+          (reconnect)="observatory.reconnectLive()"
         />
         @if (view.partial) {
           <aura-status-message tone="info" title="Some numbers couldn't be refreshed">
@@ -152,6 +154,7 @@ const REVISIT_REFRESH_MS = 60_000;
 })
 export class ObsHealthPageComponent {
   readonly store = inject(HealthSummaryStore);
+  readonly observatory = inject(ObservatoryStore);
   private readonly now = signal(Date.now());
   readonly slow = signal(false);
 
@@ -187,10 +190,12 @@ export class ObsHealthPageComponent {
   readonly bannerKind = computed<ObsDataBannerKind | null>(() => {
     const view = this.view();
     if (!view) return null;
+    if (this.observatory.liveDisconnected()) return 'disconnected';
     const context = this.context();
     return context.loadFailed || isStale(view.summary, context.now) ? 'stale' : null;
   });
   readonly lastGoodAt = computed(() => {
+    if (this.bannerKind() === 'disconnected') return this.observatory.snapshot().lastUpdatedAt ?? this.store.loadedAt();
     const summary = this.store.summary();
     return summary ? lastNumbersAt(summary) : null;
   });

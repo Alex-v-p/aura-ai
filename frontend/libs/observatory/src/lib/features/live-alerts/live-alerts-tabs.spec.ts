@@ -126,7 +126,10 @@ describe('ObsAlertsTabComponent', () => {
     await settle(fixture);
     expect(store.acknowledge).toHaveBeenCalledWith(expect.objectContaining({ instanceId: 'alert-1' }), 'known_issue');
     expect(toast.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Alert acknowledged' }));
-    expect(TestBed.inject(ObsLiveAlertCounts).ackReasons().get('alert-1')).toBe('known_issue');
+    const counts = TestBed.inject(ObsLiveAlertCounts);
+    expect(counts.ackReasons().get('alert-1')).toBe('known_issue');
+    counts.reset();
+    expect(counts.ackReasons().size).toBe(0);
   });
 
   it('keeps the reason and shows the error inside the dialog when acknowledging fails', async () => {
@@ -192,7 +195,10 @@ describe('ObsIncidentsTabComponent', () => {
     const card = root.querySelector('obs-incident-card') as HTMLElement;
     expect(card.textContent).toContain('Research tool failing since this morning');
     expect(card.textContent).toContain('Looking into it');
-    expect(card.querySelector('[aria-current="step"]')?.textContent?.trim()).toBe('Looking into it');
+    expect(card.querySelector('[aria-current="step"]')?.textContent).toContain('Looking into it');
+    expect(card.querySelector('[aria-current="step"]')?.textContent).toContain('current step');
+    expect(card.querySelector('.steps li.done')?.textContent).toContain('done');
+    expect(card.querySelector('.steps li.done aura-icon')).not.toBeNull();
     expect(Array.from(card.querySelectorAll('option')).map((option) => option.textContent?.trim())).toEqual(['Worked around', 'Fixed', 'Back to Open']);
     button('Change status')?.click();
     await settle(fixture);

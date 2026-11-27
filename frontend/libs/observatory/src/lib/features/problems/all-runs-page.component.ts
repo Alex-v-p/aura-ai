@@ -229,10 +229,14 @@ export class ObsAllRunsPageComponent {
       untracked(() => {
         this.viewActive = true;
         this.store.activateRunsView();
+        // Parts of Aura and deployments for the filter pickers and the Deployment column.
+        this.store.refreshCatalog();
       });
     });
     inject(DestroyRef).onDestroy(() => {
       if (this.viewActive) this.store.deactivateRunsView();
+      // The store's filters are shared (Compare, "Compare with a good run"): leave them as found.
+      if (activeFilterCount(this.store.filters()) > 0) this.store.setFilters({});
     });
 
     // Header Refresh reloads in place.

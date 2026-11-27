@@ -31,13 +31,14 @@ class StatTileStub {
 @Component({
   selector: 'obs-data-banner',
   standalone: true,
-  template: '@if (kind) { <p role="status">Showing the last known numbers <button type="button" (click)="retry.emit()">Try again</button></p> }',
+  template: '@if (kind) { <p role="status">Showing the last known numbers ({{ kind }}) <button type="button" (click)="retry.emit()">Try again</button></p> }',
 })
 class DataBannerStub {
   @Input() kind: string | null = null;
   @Input() lastGoodAt: string | null = null;
   @Input() retrying = false;
   @Output() readonly retry = new EventEmitter<void>();
+  @Output() readonly reconnect = new EventEmitter<void>();
 }
 
 function setup(answers: Answer[]) {
@@ -52,6 +53,8 @@ function setup(answers: Answer[]) {
     snapshot: signal({ overview: null, runs: null, components: null, deployments: null, state: 'loading', lastUpdatedAt: null, lastEventId: null, error: null, partial: false, resourceErrors: [] }),
     healthHistory: signal({ page: null, state: 'loading', error: null }),
     liveDisconnected: signal(false),
+    authGenerationRevision: signal(0),
+    requireSession: vi.fn(),
     load: vi.fn(),
     refreshHealthHistory: vi.fn(),
     reconnectLive: vi.fn(),
@@ -67,7 +70,7 @@ function setup(answers: Answer[]) {
   TestBed.overrideComponent(ObsHealthPageComponent, { remove: { imports: [ObsDataBannerComponent] }, add: { imports: [DataBannerStub] } });
   const fixture = TestBed.createComponent(ObsHealthPageComponent);
   fixture.detectChanges();
-  return { fixture, execute, el: fixture.nativeElement as HTMLElement };
+  return { fixture, execute, observatoryStore, el: fixture.nativeElement as HTMLElement };
 }
 
 async function settle(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }) {
@@ -165,5 +168,30 @@ describe('ObsHealthPageComponent', () => {
     expect(el.querySelector('h1')?.textContent).toContain("Can't check right now");
     expect(text(el)).toContain("The Observatory didn't answer just now");
     expect(TestBed.inject(ObsRefreshService).busy()).toBe(false);
+  });
+
+  it('tells the session store when the owner session ended', async () => {
+    const { fixture, observatoryStore } = setup([new ObservatorySessionRequiredError()]);
+    await settle(fixture);
+    expect(observatoryStore.requireSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the disconnected banner and ignores answers that arrive after clear()', async () => {
+    let resolve: (value: HealthLandingSummary) => void = () => undefined;
+    const late = new Promise<HealthLandingSummary>((done) => (resolve = done));
+    const { fixture, el, observatoryStore } = setup([freshSummary()]);
+    await settle(fixture);
+    observatoryStore.liveDisconnected.set(true);
+    fixture.detectChanges();
+    expect(el.querySelector('obs-data-banner p')?.textContent).toContain('disconnected');
+    const store = TestBed.inject(HealthSummaryStore);
+    const gateway = TestBed.inject(OBSERVATORY_GATEWAY) as unknown as { execute: ReturnType<typeof vi.fn> };
+    gateway.execute.mockImplementation((operation: string) => (operation === 'getHealthSummary' ? late : Promise.resolve(usageReport({}))));
+    const reload = store.refresh();
+    store.clear();
+    resolve(freshSummary());
+    await reload;
+    expect(store.summary()).toBeNull();
+    expect(store.state()).toBe('loading');
   });
 });

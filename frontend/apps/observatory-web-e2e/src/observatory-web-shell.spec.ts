@@ -748,6 +748,8 @@ test.describe('Observatory Web mocked browser acceptance: shell', () => {
     await expect(page.getByRole('navigation', { name: 'Observatory sections' })).toHaveCount(0);
 
     fixture.releaseDeferred();
+    // Absence only counts once the held responses have actually reached the page.
+    await expect.poll(() => fixture.deliveredKinds.has('run') && fixture.deliveredKinds.has('retention')).toBe(true);
     await expect(page.getByText(runId)).toHaveCount(0);
     await expect(page.getByText('aura.core.api')).toHaveCount(0);
     await expect(page.getByText(/Deleting records|Cleanup finished|Deleted \d+ records/)).toHaveCount(0);
