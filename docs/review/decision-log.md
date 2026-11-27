@@ -207,3 +207,4 @@
 - 08:10 — weekly 69%, 5-hour 0% (new window; watchdog; normal; weekly resets 12:00)
 - 08:21 Merged slice/artifact-versions (Versions tab, compare two versions, restore as new version via additive POST …/revisions/{revision}/restorations; separate reviewer approved). NEW feature (M).
 - 08:25 — weekly 70%, 5-hour 4% (watchdog; normal). Running: slice/source-citations, slice/memory-manager. Merged in Phase 3 continuation: fix-seed-evalrunner, artifact-versions.
+- 08:41 — weekly 70%, 5-hour 7% (watchdog; normal). Waiting on slice/source-citations (backend worker) and slice/memory-manager.
