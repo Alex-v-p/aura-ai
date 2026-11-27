@@ -221,3 +221,4 @@
 - 10:25 — weekly 77%, 5-hour 32% (watchdog; no new launches until the 12:00 reset)
 - 10:40 — weekly 78%, 5-hour 35% (watchdog; no new launches until the 12:00 reset)
 - 10:55 — weekly 80%, 5-hour 44% (watchdog; 80% reached: launch nothing new; the two running slices finish; weekly resets 12:00)
+- 10:57 Alex: wrap up the running features before the 12:00 weekly reset. Told document-collections and obs-conversation-replay to finish in-flight work with their reviewer, commit (WIP by ~11:45 if not approved) and report. No new launches.
