@@ -952,7 +952,7 @@ class MemoryReminderRepository:
             return
         _, occurrence = found
         series = self._series.get(occurrence.series_id)
-        if series is None:
+        if series is None or series.next_reminder_id != item.id:
             return
         with _series_advancement_span(
             self.metrics,
@@ -2131,7 +2131,7 @@ class SqlReminderRepository:
                         .with_for_update()
                     )
                 ).scalar_one_or_none()
-                if series is not None:
+                if series is not None and series.next_reminder_id == row.id:
                     skipped, missed, generated_count = await self._advance_sql_series(
                         transaction,
                         series,

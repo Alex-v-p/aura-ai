@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { ReminderSessionHydrator } from './reminder-session-hydration';
 
 const page = readFileSync('libs/aura/automation/reminders/src/lib/reminders-page.component.html', 'utf8');
+const lib = (file: string): string => readFileSync(`libs/aura/automation/reminders/src/lib/${file}`, 'utf8');
+const lists = lib('reminder-row.component.ts') + lib('reminder-history.component.ts');
+const composer = lib('reminder-composer.component.html');
 const api = readFileSync('libs/aura/automation/reminders/src/lib/reminders-api.ts', 'utf8');
 const store = readFileSync('libs/aura/automation/reminders/src/lib/reminder-store.ts', 'utf8');
 
@@ -10,9 +13,12 @@ describe('reminder workspace contracts', () => {
   it('exposes both owner reminder collections and accessible lifecycle actions', () => {
     expect(page).toContain('aria-labelledby="upcoming-heading"');
     expect(page).toContain('aria-labelledby="history-heading"');
-    expect(page).toContain('Mark complete');
-    expect(page).toContain('Cancel reminder');
-    expect(page).toContain('datetime-local');
+    // Lifecycle actions live on the rows (Mark done checkbox + row menu); the drawer repeats them.
+    expect(lists).toContain("'Mark done: ' + reminder.content");
+    expect(lists).toContain('Delete reminder…');
+    expect(lists).toContain("'More options for ' + reminder.content");
+    expect(composer).toContain('type="date"');
+    expect(composer).toContain('type="time"');
   });
 
   it('uses a session CSRF token and a stable idempotency key for an unchanged create draft', () => {

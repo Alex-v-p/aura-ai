@@ -12,10 +12,10 @@ ceilings:
     services/aura-core/src/aura_core/bootstrap/conversation_uow.py: 3025
     services/aura-core/src/aura_core/bootstrap/memory_uow.py: 1683
     services/aura-core/src/aura_core/domains/artifacts/generated/repository.py: 1108
-    services/aura-core/src/aura_core/domains/automation/briefings/public.py: 1273
-    services/aura-core/src/aura_core/domains/automation/briefings/repository.py: 2499
-    services/aura-core/src/aura_core/domains/automation/notifications/repository.py: 1428
-    services/aura-core/src/aura_core/domains/automation/reminders/public.py: 1308
+    services/aura-core/src/aura_core/domains/automation/briefings/public.py: 1265
+    services/aura-core/src/aura_core/domains/automation/briefings/repository.py: 2489
+    services/aura-core/src/aura_core/domains/automation/notifications/repository.py: 1413
+    services/aura-core/src/aura_core/domains/automation/reminders/public.py: 1292
     services/aura-core/src/aura_core/domains/automation/reminders/repository.py: 3335
     services/aura-core/src/aura_core/domains/automation/workflows/application.py: 1027
     services/aura-core/src/aura_core/domains/automation/workflows/public.py: 1568
@@ -43,7 +43,7 @@ ceilings:
     services/aura-core/src/aura_core/entrypoints/worker/app.py: 1562
     services/aura-core/src/aura_core/platform/outbox/nats.py: 1261
     services/aura-core/src/aura_core/platform/run_evidence.py: 1378
-    services/aura-core/src/aura_core/platform/telemetry.py: 3785
+    services/aura-core/src/aura_core/platform/telemetry.py: 3783
     services/aura-core/src/aura_core/providers/calendars/google_calendar.py: 1626
     services/aura-core/src/aura_core/providers/models/ollama/adapter.py: 1204
     services/aura-core/src/aura_core/providers/research/evaluation.py: 1764

@@ -20,16 +20,18 @@ dependencies:
   - aura.execution.run_coordinator
 metrics:
   - briefing_result_persistence_duration_ms
+  - briefing_manual_admission_duration_ms
   - briefing_outcome_count
 metric_semantics:
   briefing_result_persistence_duration_ms: Active duration of terminal occurrence and result lineage persistence.
-  briefing_outcome_count: Count of completed, partial, failed, canceled, unknown, or conflict settlements.
+  briefing_manual_admission_duration_ms: Active duration of one owner-requested ("get one now") occurrence admission transaction.
+  briefing_outcome_count: Count of completed, partial, failed, canceled, unknown, or conflict settlements, and of manual admissions (operation=admission).
 capture_policy: metadata_only
 evaluators:
   - briefing.result-persistence.v1
 cardinality:
   metric_attributes: [operation, outcome, error_class, dependency, status]
-  trace_only: [trace_id, span_id, parent_span_id, run_id, schedule_id, occurrence_id, result_id, command_id, correlation_id, causation_id, event_type, event_status, event_version]
+  trace_only: [trace_id, span_id, parent_span_id, run_id, schedule_id, briefing_schedule_id, occurrence_id, result_id, command_id, correlation_id, causation_id, event_type, event_status, event_version]
   prohibited: [content, prompt, response, payload, token, credential, owner_identity, owner_subject, source_value, raw_error]
 retention:
   process_buffer: bounded

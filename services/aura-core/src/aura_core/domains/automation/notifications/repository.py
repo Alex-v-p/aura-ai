@@ -52,6 +52,11 @@ from aura_core.domains.automation.notifications.public import (
     decode_cursor,
     encode_cursor,
 )
+from aura_core.domains.automation.notifications.redelivery import (
+    DELIVER_REMINDER_SQL,
+    delivered_row,
+    reminder_notification,
+)
 from aura_core.domains.automation.notifications.rows import (
     lifecycle_event_row,
     notification_from_row,
@@ -553,20 +558,10 @@ class MemoryNotificationRepository:
                 existing = next(
                     (item for item in self._items.values() if item.reminder_id == reminder.id), None
                 )
-                if existing is not None:
+                notification = reminder_notification(existing, reminder, now)
+                if notification is None:
                     duplicates += 1
                     continue
-                notification = Notification(
-                    uuid4(),
-                    reminder.issuer,
-                    reminder.subject,
-                    ReminderNotificationSource("reminder", reminder.id),
-                    NotificationStatus.DELIVERED,
-                    1,
-                    reminder.created_at,
-                    now,
-                    now,
-                )
                 self._items[notification.id] = notification
                 self._events.append(
                     NotificationReplayEvent(
@@ -1243,9 +1238,7 @@ class SqlNotificationRepository:
                     max_lag = max(max_lag, max(0.0, (now - reminder.due_at).total_seconds() * 1000))
                     result = (
                         await session.execute(
-                            text(
-                                "INSERT INTO notifications (id, principal_issuer, principal_subject, reminder_id, status, version, created_at, updated_at, delivered_at) VALUES (:id, :issuer, :subject, :reminder_id, 'delivered', 1, :now, :now, :now) ON CONFLICT (reminder_id) DO NOTHING RETURNING id"
-                            ),
+                            DELIVER_REMINDER_SQL,
                             {
                                 "id": uuid4(),
                                 "issuer": reminder.issuer,
@@ -1255,21 +1248,10 @@ class SqlNotificationRepository:
                             },
                         )
                     ).first()
-                    if result is None:
+                    notification = delivered_row(result, reminder, now)
+                    if notification is None:
                         duplicates += 1
                         continue
-                    notification_id = UUID(str(result[0]))
-                    notification = Notification(
-                        notification_id,
-                        reminder.issuer,
-                        reminder.subject,
-                        ReminderNotificationSource("reminder", reminder_id),
-                        NotificationStatus.DELIVERED,
-                        1,
-                        reminder.created_at,
-                        now,
-                        now,
-                    )
                     event_id = uuid4()
                     session.add(
                         NotificationEventRow(
