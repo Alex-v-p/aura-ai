@@ -49,6 +49,7 @@
 - 03:12 — RESUMED after the 5-hour limit (paused ~01:05–03:10). Weekly 47%, 5-hour 0% (window to 08:10). Forecast: one full 5-hour window ≈ +23% weekly → ~70% by 07:00. Under 80%.
 - 03:20 — weekly 50%, 5-hour 14% (check-in). Weekly now rising ~18%/h with everything resumed → 80% around 05:00. Plan: no new slices; Phase 3 only if it fits; Phase 2 sweep kept small; slices with no commit for 4h (UI2, UI6, UI7) told to commit work in progress now.
 - 03:23 — weekly 50%, 5-hour 15% (watchdog; normal)
+- 03:38 — weekly 55%, 5-hour 32% (watchdog; normal). Weekly ~17%/h → 80% around 05:05. From ~04:45, start nothing new beyond merging finished slices; Phase 2 kept to one small agent; Phase 3 dropped unless usage slows.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
@@ -142,6 +143,8 @@
 - 03:12 Resumed UI4–UI7 agents and UI2/UI3 sessions by message (they continue their own sub-agents), told to run their deferred checks one heavy command at a time and report DONE well before 07:00. Auditor told to resume. S03 Core logging DONE (slice/core-logging @ 5b3d37b, internally Opus-approved) → independent review started.
 - 03:20 S03 Core logging (independently reviewed: safe; log_swallowed/best_effort log fixed message + operation + exception class only, rate-limited 1/60s per logger+operation; 57 new tests) MERGED. Integration: 9/10 checks pass. Follow-up to P0.2 session: own modules for platform.logging/clock instead of catch-all edges, configure_logging out of import time, shared test fixture.
 - 03:21 UI2 WIP commit 0ffe289 carries an agent-added Protected-Change-Ack trailer (backend/contract). Not rewritten (no history rewrites); session told not to add more. HANDOFF: list every agent-added ack trailer so Alex can ignore them — CI accepts only his label.
+
+- 03:40 Merged Core logging follow-up af8071b (own registry modules for platform.logging/clock, configure_logging in lifespan, shared conftest fixture; 103 tests pass).
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
