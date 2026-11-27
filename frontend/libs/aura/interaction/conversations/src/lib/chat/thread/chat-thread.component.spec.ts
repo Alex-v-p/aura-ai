@@ -5,6 +5,8 @@ import { provideRouter } from '@angular/router';
 import { ApprovalStore } from '@aura/aura/governance/approvals';
 import { AuraToastService } from '@aura/shared/ui';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MemoryActivity } from '@aura/aura-api-client';
+import { CitationPassageService } from '../../citations/citation-passage.service';
 import { ConversationAttachmentStore } from '../../conversation-attachments';
 import { ConversationResearchActivityApi } from '../../conversation-research-activity-api';
 import { ConversationStore, type ConversationTurn } from '../../conversation-store';
@@ -69,14 +71,30 @@ type FakeStore = ReturnType<typeof fakeStore>;
 
 const userTurn: ConversationTurn = { id: 'm1', role: 'user', text: 'Which offer is cheapest?' };
 const answerTurn: ConversationTurn = { id: 'm2', role: 'assistant', text: 'The **variable** offer is cheapest.', runId: 'r1' };
+const FERRY = '0a1b2c3d-0000-4000-8000-00000000000a';
+const TICKETS = '0a1b2c3d-0000-4000-8000-00000000000b';
+const recalled = { id: 'act-1', action: 'recalled', status: 'applied', scope: { type: 'user' }, candidateId: null, memoryId: 'mem-1', memoryRevisionId: null, policyRevisionId: null, embeddingGenerationId: null, reconciliationStatus: 'settled', occurredAt: '' } as unknown as MemoryActivity;
+const researchTurn: ConversationTurn = {
+  id: 'm2', role: 'assistant', runId: 'r1',
+  text: `Here is what I found.\n\n- Ferries leave every hour [source:${FERRY}]\n- Tickets are cheaper online [source:${TICKETS}]`,
+  citations: [{ documentId: 'doc-1', displayLabel: 'Trip plan.pdf', locator: 'section:2' }],
+  webCitations: [
+    { kind: 'web', sourceId: FERRY, label: 'Ferry timetable', url: 'https://ferry.example/timetable', retrievedAt: '2026-11-01T10:00:00Z', locator: null },
+    { kind: 'web', sourceId: TICKETS, label: 'Ticket prices', url: 'https://ferry.example/tickets', retrievedAt: '2026-11-01T10:00:00Z', locator: null },
+  ],
+  taskRefs: [{ taskId: 'task-1' }],
+  memoryActivities: [recalled],
+};
 
 describe('ChatThreadComponent', () => {
   let store: FakeStore;
   let approvals: { start: ReturnType<typeof vi.fn>; forConversation: ReturnType<typeof vi.fn>; inspect: ReturnType<typeof vi.fn>; approve: ReturnType<typeof vi.fn>; reject: ReturnType<typeof vi.fn> };
   let toasts: AuraToastService;
+  let passages: { passage: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn>; retry: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     store = fakeStore();
+    passages = { passage: vi.fn(() => signal({ status: 'loading' }).asReadonly()), load: vi.fn(), retry: vi.fn() };
     approvals = { start: vi.fn(async () => undefined), forConversation: vi.fn(() => []), inspect: vi.fn(async () => ({ id: 'a1' })), approve: vi.fn(async () => true), reject: vi.fn(async () => true) };
     TestBed.configureTestingModule({
       imports: [ChatThreadComponent],
@@ -86,6 +104,7 @@ describe('ChatThreadComponent', () => {
         { provide: ApprovalStore, useValue: approvals },
         { provide: ConversationAttachmentStore, useValue: { preview: vi.fn(async () => null), revokePreview: vi.fn() } },
         { provide: ConversationResearchActivityApi, useValue: { getTask: vi.fn(() => new Promise(() => undefined)) } },
+        { provide: CitationPassageService, useValue: passages },
       ],
     });
     toasts = TestBed.inject(AuraToastService);
@@ -371,5 +390,66 @@ describe('ChatThreadComponent', () => {
     await flush(fixture);
     expect(store.editAndBranch).toHaveBeenCalled();
     expect(document.activeElement?.id).toBe('edit-message-m1');
+  });
+
+  it('turns source markers into numbered buttons that open the sources panel at that source', async () => {
+    const fixture = render([userTurn, researchTurn]);
+    const el = fixture.nativeElement as HTMLElement;
+    const answer = el.querySelector('.answer-text') as HTMLElement;
+    expect(answer.textContent).not.toContain('[source:');
+    const markers = Array.from(answer.querySelectorAll<HTMLButtonElement>('button.cite-marker'));
+    // File 1 comes first, so the web sources are 2 and 3, as under the answer.
+    expect(markers.map((button) => button.textContent?.trim())).toEqual(['2', '3']);
+    expect(el.querySelector('aura-citations-panel [role="dialog"]')).toBeNull();
+
+    markers[1].click();
+    await flush(fixture);
+    expect(fixture.componentInstance.citationPanel()).toEqual({ turnId: 'm2', key: `web:${TICKETS}` });
+    expect(fixture.componentInstance.citationSources().map((source) => [source.key, source.number])).toEqual([
+      ['file:doc-1:section:2', 1], [`web:${FERRY}`, 2], [`web:${TICKETS}`, 3], ['memory:act-1', null],
+    ]);
+    expect(fixture.componentInstance.citationSources()[2]).toMatchObject({ claim: 'Tickets are cheaper online', ref: { kind: 'web', taskId: 'task-1' } });
+    const dialog = el.querySelector('aura-citations-panel [role="dialog"]') as HTMLElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain('Sources');
+    expect(dialog.textContent).toContain('Ticket prices');
+    expect(store.loadMemoryPopup).toHaveBeenCalledWith('m2');
+  });
+
+  it('opens the panel from the sources under the answer, with what Aura remembered', async () => {
+    (store as unknown as { memoryPopupRecord: (id: string) => unknown }).memoryPopupRecord = (id: string) =>
+      id === 'act-1' ? { kind: 'memory', detail: { currentRevision: { content: 'You prefer morning ferries.' } } } : null;
+    const fixture = render([userTurn, researchTurn]);
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('aura-chat-sources button.chip') as HTMLButtonElement).click();
+    await flush(fixture);
+    expect(fixture.componentInstance.citationPanel()).toEqual({ turnId: 'm2', key: 'file:doc-1:section:2' });
+    expect(fixture.componentInstance.citationSources().at(-1)).toMatchObject({ key: 'memory:act-1', inlinePassage: 'You prefer morning ferries.' });
+    // Already loaded, so it isn't fetched again.
+    expect(store.loadMemoryPopup).not.toHaveBeenCalled();
+
+    (el.querySelector('aura-citations-panel [aria-label="Close sources"]') as HTMLButtonElement).click();
+    await flush(fixture);
+    expect(fixture.componentInstance.citationPanel()).toBeNull();
+    expect(el.querySelector('aura-citations-panel [role="dialog"]')).toBeNull();
+  });
+
+  it('closes the sources panel when its answer is no longer shown', async () => {
+    const fixture = render([userTurn, researchTurn]);
+    fixture.componentInstance.openCitations(researchTurn, null);
+    await flush(fixture);
+    expect(fixture.componentInstance.citationTurn()).not.toBeNull();
+    store.conversation.update((value) => ({ ...value, turns: [userTurn, { ...answerTurn, id: 'm3' }] }));
+    await flush(fixture);
+    expect(fixture.componentInstance.citationPanel()).toBeNull();
+  });
+
+  it('copies a research answer without its source markers', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const fixture = render([userTurn, researchTurn]);
+    ((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Copy answer"]') as HTMLButtonElement).click();
+    await flush(fixture);
+    expect(writeText).toHaveBeenCalledWith('Here is what I found.\n\n- Ferries leave every hour\n- Tickets are cheaper online');
   });
 });

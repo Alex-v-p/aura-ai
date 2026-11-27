@@ -1,10 +1,12 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
-import { copyTextSafely, renderAssistantMarkdownWithCodePlaceholders } from './safe-markdown';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, signal } from '@angular/core';
+import { copyTextSafely, renderAssistantMarkdownWithCodePlaceholders, restoreCitationMarkers, splitCitationMarkers } from './safe-markdown';
 
 type MarkdownTag = 'a' | 'blockquote' | 'br' | 'code' | 'del' | 'em' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'hr' | 'li' | 'ol' | 'p' | 'pre' | 's' | 'strong' | 'table' | 'tbody' | 'td' | 'tfoot' | 'th' | 'thead' | 'tr' | 'ul' | 'span';
-type MarkdownNode = MarkdownTextNode | MarkdownElementNode | MarkdownCodeNode;
+type MarkdownNode = MarkdownTextNode | MarkdownElementNode | MarkdownCodeNode | MarkdownCiteNode;
 interface MarkdownTextNode { readonly kind: 'text'; readonly text: string; readonly key: number; }
+/** An inline "[source:<uuid>]" marker; `sourceId` is lowercased. */
+interface MarkdownCiteNode { readonly kind: 'cite'; readonly sourceId: string; readonly key: number; }
 interface MarkdownCodeNode { readonly kind: 'code-block'; readonly code: string; readonly language: string; readonly index: number; readonly key: number; }
 interface MarkdownElementNode {
   readonly kind: 'element';
@@ -24,6 +26,10 @@ interface MarkdownElementNode {
  * DOMPurify is the first boundary; every text and attribute value is then
  * inserted through Angular bindings. Fenced-code controls are always Angular
  * template nodes, including fences nested in lists and blockquotes.
+ *
+ * Inline citation markers ("[source:<uuid>]") become numbered buttons when
+ * `citeNumbers` knows the source, and are left out otherwise. Inside code they
+ * stay literal text; inside links they are left out (no button in a link).
  */
 @Component({
   selector: 'aura-safe-markdown',
@@ -38,6 +44,8 @@ interface MarkdownElementNode {
       @for (node of nodes; track node.key) {
         @if (node.kind === 'text') {
           {{ node.text }}
+        } @else if (node.kind === 'cite') {
+          @if (citeNumber(node.sourceId); as n) {<button type="button" class="cite-marker" aria-haspopup="dialog" [attr.aria-label]="'Source ' + n + ', show where this came from'" (click)="cite.emit(node.sourceId)"><span aria-hidden="true">{{ n }}</span></button>}
         } @else if (node.kind === 'code-block') {
           <section class="code-block" aria-label="Code block">
             <div class="code-block-toolbar">
@@ -104,13 +112,32 @@ interface MarkdownElementNode {
     .code-copy:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
     .code-block pre { overflow-x: auto; margin: 0; padding: .75rem; }
     .code-block code { padding: 0; background: transparent; font: .875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+    .cite-marker { position: relative; top: -.35em; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-inline: 2px; padding: 0 4px; border: 0; border-radius: 6px; background: var(--accent-subtle); color: var(--accent-text); font-size: 11px; font-weight: 700; line-height: 1; vertical-align: baseline; cursor: pointer; }
+    .cite-marker:hover { text-decoration: underline; }
+    .cite-marker:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    @media (pointer: coarse) { .cite-marker::after { content: ''; position: absolute; inset: -12px; } }
   `],
 })
 export class SafeMarkdownComponent {
-  readonly content = input('');
+  /** Decorator input (not a signal input) so the component also binds in JIT component tests. */
+  @Input() set content(value: string | null | undefined) { this.contentValue.set(value ?? ''); }
+  private readonly contentValue = signal('');
+  /**
+   * Marker number per (lowercased) source id. Markers whose source is missing are left out.
+   * Decorator input (not a signal input) so it also binds in JIT component tests.
+   */
+  @Input() set citeNumbers(value: ReadonlyMap<string, number> | null) { this.citeNumbersValue.set(value); }
+  /** Emits the (lowercased) source id of a clicked citation marker. */
+  @Output() readonly cite = new EventEmitter<string>();
+  private readonly citeNumbersValue = signal<ReadonlyMap<string, number> | null>(null);
   readonly copiedIndex = signal<number | null>(null);
   readonly copyFeedback = signal<'copied' | 'unavailable' | null>(null);
-  readonly nodes = computed(() => parseMarkdownNodes(this.content()));
+  /** Parsing depends on the text only; numbers are looked up at render time, so new numbers don't re-parse. */
+  readonly nodes = computed(() => parseMarkdownNodes(this.contentValue()));
+
+  citeNumber(sourceId: string): number | null {
+    return this.citeNumbersValue()?.get(sourceId) ?? null;
+  }
 
   async copyCode(code: string, index: number): Promise<void> {
     try {
@@ -130,15 +157,24 @@ export class SafeMarkdownComponent {
 
 const ELEMENT_TAGS = new Set<MarkdownTag>(['a', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'li', 'ol', 'p', 'pre', 's', 'strong', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul', 'span']);
 
+interface ParseContext { readonly inCode: boolean; readonly inLink: boolean; }
+
 function parseMarkdownNodes(source: string): ReadonlyArray<MarkdownNode> {
-  const rendered = renderAssistantMarkdownWithCodePlaceholders(source);
+  const rendered = renderAssistantMarkdownWithCodePlaceholders(source, { citations: true });
   if (typeof DOMParser === 'undefined') return [];
   const document = new DOMParser().parseFromString(rendered.html, 'text/html');
+  const token = rendered.citationToken;
   let key = 0;
-  const parseNode = (node: Node): ReadonlyArray<MarkdownNode> => {
+  const parseNode = (node: Node, context: ParseContext): ReadonlyArray<MarkdownNode> => {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent ?? '';
-      return text ? [{ kind: 'text', text, key: key++ }] : [];
+      if (!text) return [];
+      if (context.inCode) return [{ kind: 'text', text: restoreCitationMarkers(text, token), key: key++ }];
+      return splitCitationMarkers(text, token).flatMap((part): MarkdownNode[] => {
+        if (part.kind === 'text') return [{ kind: 'text', text: part.text, key: key++ }];
+        // A button inside a link would be nested interactive content: leave the marker out.
+        return context.inLink ? [] : [{ kind: 'cite', sourceId: part.sourceId, key: key++ }];
+      });
     }
     if (!(node instanceof HTMLElement)) return [];
     const placeholder = node.getAttribute('id');
@@ -149,17 +185,19 @@ function parseMarkdownNodes(source: string): ReadonlyArray<MarkdownNode> {
       return code ? [{ kind: 'code-block', ...code, key: key++ }] : [];
     }
     const tag = node.tagName.toLowerCase() as MarkdownTag;
-    if (!ELEMENT_TAGS.has(tag)) return Array.from(node.childNodes).flatMap(parseNode);
-    const children = Array.from(node.childNodes).flatMap(parseNode);
+    const childContext: ParseContext = { inCode: context.inCode || tag === 'code' || tag === 'pre', inLink: context.inLink || tag === 'a' };
+    const children = Array.from(node.childNodes).flatMap((child) => parseNode(child, childContext));
+    if (!ELEMENT_TAGS.has(tag)) return children;
+    const href = node.getAttribute('href');
     return [{
       kind: 'element', tag, children, key: key++,
       ...(tag === 'a' ? {
-        href: node.getAttribute('href'), target: node.getAttribute('target'), rel: node.getAttribute('rel'),
+        href: href === null ? null : restoreCitationMarkers(href, token), target: node.getAttribute('target'), rel: node.getAttribute('rel'),
       } : {}),
       ...(['th', 'td'].includes(tag) ? {
         align: node.getAttribute('align'), colspan: node.getAttribute('colspan'), rowspan: node.getAttribute('rowspan'),
       } : {}),
     }];
   };
-  return Array.from(document.body.childNodes).flatMap(parseNode);
+  return Array.from(document.body.childNodes).flatMap((child) => parseNode(child, { inCode: false, inLink: false }));
 }

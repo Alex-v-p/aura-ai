@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { provideRouter } from '@angular/router';
 import type { ActiveResearchDetail, ResearchBudget, ResearchDetail, ResearchEvidencePage } from '@aura/aura-api-client';
+import { CitationPassageService, CitationsPanelComponent } from '@aura/aura/interaction/conversations';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ResearchDeleteDialogComponent } from './research-dialogs.component';
 import { ResearchDrawerComponent } from './research-drawer.component';
@@ -59,7 +60,10 @@ async function setup(get: ResearchApi['get'], overrides: Partial<ResearchApi> = 
     artifactPreview: vi.fn(async () => ({ text: 'A hybrid heat pump is the safest step.\n\n- Running costs are lower [source:c1]\n- Grants need a certified installer [source:c2]' })),
     ...overrides,
   } as unknown as ResearchApi;
-  TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: RESEARCH_API, useValue: api }] });
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]), { provide: RESEARCH_API, useValue: api },
+    { provide: CitationPassageService, useValue: { passage: () => signal({ status: 'idle' }), load: () => undefined, retry: () => undefined } },
+  ] });
   const store = TestBed.inject(ResearchStore);
   before?.(store);
   // The page shell loads the depth presets; loadDetail no longer does.
@@ -120,19 +124,24 @@ describe('ResearchDrawerComponent', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
-  it('shows the finished banner until dismissed and links findings to their sources', async () => {
+  it('shows the finished banner until dismissed and opens findings in the citations panel', async () => {
     const { root, store, fixture } = await setup(vi.fn(async () => finished()));
     expect(root().querySelector('h2')?.textContent).toBe('Report');
     const banner = root().querySelector('aura-status-message') as HTMLElement;
     expect(banner.textContent).toContain('Research finished');
     expect(banner.textContent?.replace(/\s+/g, ' ')).toContain('2 sources, 2 key findings. Saved to Made by Aura.');
     expect(root().textContent).toContain('A hybrid heat pump is the safest step.');
-    const first = root().querySelector('.findings a.ref') as HTMLAnchorElement;
-    expect(first.getAttribute('aria-label')).toBe('Source 1');
-    expect(first.getAttribute('href')).toBe('https://research.example/costs');
-    expect(first.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(root().querySelectorAll('.findings a.ref')).toHaveLength(1);
-    expect(root().querySelector('.findings span.ref')?.textContent).toBe('[2]');
+    const refs = Array.from(root().querySelectorAll<HTMLButtonElement>('.findings button.ref'));
+    expect(refs.map((ref) => ref.getAttribute('aria-label'))).toEqual(['Source 1, show where this came from', 'Source 2, show where this came from']);
+    expect(root().querySelector('.findings a')).toBeNull();
+    const panel = () => fixture.debugElement.query(By.directive(CitationsPanelComponent)).componentInstance as CitationsPanelComponent;
+    refs[1].click();
+    fixture.detectChanges();
+    expect(panel().open).toBe(true);
+    expect(panel().activeKey).toBe('web:c2');
+    panel().closed.emit();
+    fixture.detectChanges();
+    expect(panel().open).toBe(false);
     const unsafe = root().querySelectorAll('.srcs li')[1] as HTMLElement;
     expect(unsafe.textContent).toContain('Source unavailable');
     expect(unsafe.textContent).toContain('The link was removed for safety.');
