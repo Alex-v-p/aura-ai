@@ -11,3 +11,7 @@ export * from './lib/chat/new-chat/new-chat-welcome.component';
 export * from './lib/chat/details/chat-details-drawer.component';
 export * from './lib/chat/details/run-details-dialog.component';
 export * from './lib/chat/all-chats/all-chats-page.component';
+export * from './lib/citations/citation-models';
+export * from './lib/citations/citation-text';
+export * from './lib/citations/citation-passage.service';
+export * from './lib/citations/citations-panel.component';

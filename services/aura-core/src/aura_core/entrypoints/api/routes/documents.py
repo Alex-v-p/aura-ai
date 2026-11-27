@@ -15,6 +15,10 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from aura_core.domains.knowledge.documents.passages import (
+    DocumentPassageNotFound,
+    read_document_passage,
+)
 from aura_core.domains.knowledge.documents.ports import (
     DocumentObjectStoreError,
     DocumentRepositoryUnavailable,
@@ -325,6 +329,49 @@ async def preview_document(
             detail="document preview unavailable",
             headers={"Cache-Control": "no-store"},
         ) from exc
+
+
+@router.get("/{document_id}/passages")
+async def read_passage(
+    request: Request,
+    document_id: UUID,
+    response: Response,
+    locator: str = Query(
+        ..., min_length=6, max_length=32, pattern=r"^(?:page|section):[1-9][0-9]{0,6}$"
+    ),
+    session: Session = Depends(require_session),
+) -> dict[str, object]:
+    """Return one cited passage with bounded surrounding text."""
+
+    _no_store(response)
+    try:
+        passage = await read_document_passage(
+            _service(request),
+            *_owner(session),
+            document_id,
+            locator,
+            context=ProviderTraceContext(trace_id=uuid4().hex, span_id=uuid4().hex[:16]),
+        )
+    except DocumentPassageNotFound as exc:
+        raise HTTPException(status_code=404, detail="document passage not found") from exc
+    except DocumentNotFound as exc:
+        raise HTTPException(status_code=404, detail="document not found") from exc
+    except DocumentValidationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except DocumentRepositoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="document passage unavailable",
+            headers={"Cache-Control": "no-store"},
+        ) from exc
+    return {
+        "documentId": str(passage.document_id),
+        "filename": passage.filename,
+        "locator": passage.locator,
+        "before": passage.before,
+        "text": passage.text,
+        "after": passage.after,
+    }
 
 
 @router.get("/{document_id}/content")

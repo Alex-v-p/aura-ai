@@ -143,8 +143,7 @@ def _reconstruct_chunk_text(chunks: list[DocumentChunk]) -> str:
                 text += chunk.text[overlap:]
                 break
         else:
-            # Keep manually supplied or legacy chunks readable while the
-            # production chunker continues to use its deterministic overlap.
+            # Keep manually supplied or legacy chunks without overlap readable.
             text += "\n\n" + chunk.text
     return text
 
@@ -966,8 +965,7 @@ class DocumentService:
                 "outcome": outcome,
             }
             parent_span_id = lineage.span_id if lineage.span_id != span_id else None
-            # MetadataMetrics requires this structural field even for a root
-            # span; unlike lineage attributes, None is meaningful here.
+            # MetadataMetrics requires this structural field even for a root span (None counts).
             span_kwargs["parent_span_id"] = parent_span_id
             if error_class is not None:
                 span_kwargs["error_class"] = error_class
@@ -1030,6 +1028,8 @@ class DocumentService:
                 )
         except Exception as exc:  # Telemetry never alters a document state transition.
             log_swallowed(LOGGER, "documents.telemetry", exc)
+
+    record_metric = _record_metric  # Metadata-only hook for sibling use cases (passages.py).
 
     def _owner(self, issuer: str, subject: str) -> tuple[str, str]:
         if not _OWNER_RE.fullmatch(issuer) or not _OWNER_RE.fullmatch(subject):

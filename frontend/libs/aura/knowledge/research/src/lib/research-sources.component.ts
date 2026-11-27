@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Input, OnChanges, SimpleChanges, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuraPreferencesService, ButtonComponent, IconComponent } from '@aura/shared/ui';
 import { hostOf, safeResearchUrl } from './research-view';
@@ -64,6 +64,8 @@ export const RESEARCH_DRAWER_STYLES = `
 /**
  * Numbered source list ("SOURCES (9)", "SOURCES SO FAR (6)", "SOURCES READ (3)").
  * With `limit`, the first sources show and "Show all n sources" reveals the rest in place.
+ * With `opensPanel` (the report), each title is a button that asks to show the source's passage
+ * (`openSource` emits "web:<id>"); otherwise (the running view) titles link to the page.
  */
 @Component({
   selector: 'aura-research-sources',
@@ -79,7 +81,15 @@ export const RESEARCH_DRAWER_STYLES = `
             <li [attr.data-source-id]="item.id">
               <span class="n num" aria-hidden="true">{{ item.number }}</span>
               <div class="grow">
-                @if (item.url) {
+                @if (opensPanel) {
+                  <button type="button" class="title" aria-haspopup="dialog" [attr.aria-label]="'Source ' + item.number + ': ' + (item.url ? item.label : 'Source unavailable') + '. Show the passage'"
+                    (click)="openSource.emit('web:' + item.id)">{{ item.url ? item.label : 'Source unavailable' }}</button>
+                  @if (item.url) {
+                    <p class="host"><span class="mono">{{ item.host }}</span>@if (item.justAdded) { · <span class="just">just added</span> }</p>
+                  } @else {
+                    <p class="host">The link was removed for safety.</p>
+                  }
+                } @else if (item.url) {
                   <a [href]="item.url" target="_blank" rel="noopener noreferrer"><span class="sr-only">Source {{ item.number }}: </span>{{ item.label }}<span class="sr-only"> (opens in a new tab)</span></a>
                   <p class="host">
                     <span class="mono">{{ item.host }}</span>
@@ -112,6 +122,12 @@ export const RESEARCH_DRAWER_STYLES = `
     .grow { flex: 1 1 auto; min-width: 0; }
     a { color: var(--accent-text); overflow-wrap: anywhere; }
     a:focus-visible { border-radius: 4px; outline: 2px solid var(--focus); outline-offset: 2px; }
+    /* Source title that opens the citations panel: reads like the link it replaces. */
+    .title { appearance: none; background: none; border: 0; border-radius: 4px; color: var(--accent-text); cursor: pointer; font: inherit; line-height: inherit; margin: 0; max-width: 100%; overflow-wrap: anywhere; padding: 0; position: relative; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+    .title:hover { text-decoration-thickness: 2px; }
+    .title:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    @media (pointer: coarse) { .title::after { content: ''; inset: 50% auto auto 0; min-height: 44px; position: absolute; transform: translateY(-50%); height: 100%; width: 100%; } }
+    @media (forced-colors: active) { .title { color: LinkText; } }
     .unavailable { color: var(--text); font-weight: 600; }
     .host { color: var(--text-muted); font-size: .75rem; margin: 2px 0 0; overflow-wrap: anywhere; }
     .mono { font-family: var(--font-mono); }
@@ -130,6 +146,9 @@ export class ResearchSourcesComponent implements OnChanges {
   /** Show only this many until "Show all"; null shows every source. */
   @Input() limit: number | null = null;
   @Input() emptyText = 'No sources were collected for this research.';
+  /** Titles become buttons that emit `openSource` ("web:<sourceId>") instead of linking out. */
+  @Input() opensPanel = false;
+  @Output() readonly openSource = new EventEmitter<string>();
 
   readonly headingId = `research-sources-${ResearchSourcesComponent.nextId++}`;
   private readonly expanded = signal(false);
@@ -152,7 +171,7 @@ export class ResearchSourcesComponent implements OnChanges {
     this.expanded.set(true);
     queueMicrotask(() => {
       const row = this.host.nativeElement.querySelectorAll<HTMLElement>('.srcs li')[first];
-      row?.querySelector<HTMLElement>('a')?.focus();
+      row?.querySelector<HTMLElement>('a, button')?.focus();
     });
   }
 }

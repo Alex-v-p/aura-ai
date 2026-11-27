@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Source citations</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.ct-cite{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;margin:0 1px;border:0;border-radius:6px;background:var(--accent-subtle);color:var(--accent-text);font:inherit;font-size:11px;font-weight:700;line-height:1;vertical-align:2px;cursor:pointer}
+.ct-cite:hover{background:var(--accent);color:var(--on-accent)}
+.ct-cite.on{background:var(--accent);color:var(--on-accent)}
+.ct-cite:focus-visible,.ct-row:focus-visible,.ct-chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ct-chip{cursor:pointer;max-width:260px}
+.ct-chip .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-chip.on{border-color:var(--accent);background:var(--accent-subtle);color:var(--accent-text)}
+.ct-chip .ct-n{min-width:20px;height:20px;font-size:11px}
+.ct-chip.on .ct-n{background:var(--accent);color:var(--on-accent)}
+.ct-panel{width:420px;flex:0 0 420px;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--border);background:var(--surface);color:var(--text)}
+.ct-panel.st{width:100%;flex:none;border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden}
+.ct-grab{display:none;width:40px;height:4px;border-radius:999px;background:var(--border);margin:8px auto 0;flex:0 0 auto}
+.ct-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 12px 14px 20px;border-bottom:1px solid var(--border);flex:0 0 auto}
+.ct-head h2{font-size:16px;font-weight:650;line-height:1.3}
+.ct-head p{font-size:13px;color:var(--text-muted)}
+.ct-body{flex:1 1 auto;min-height:0;overflow:auto;padding:12px 12px 20px;display:flex;flex-direction:column;gap:18px}
+.ct-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ct-src{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.ct-src.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.ct-row{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 12px;border:0;border-radius:var(--r-md);background:none;font:inherit;text-align:left;color:var(--text);cursor:pointer}
+.ct-row:hover{background:var(--surface-subtle)}
+.ct-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;border-radius:6px;background:var(--accent-subtle);color:var(--accent-text);font-size:12px;font-weight:700;flex:0 0 auto}
+.ct-ic{width:32px;height:32px;flex:0 0 32px;border-radius:8px;background:var(--surface-sunken);color:var(--text-muted);display:flex;align-items:center;justify-content:center}
+.ct-ic svg{width:16px;height:16px}
+.ct-row .tx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.ct-row .t{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-row .s{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;color:var(--text-muted)}
+.ct-row .s svg{width:14px;height:14px;flex:0 0 14px}
+.ct-row .s .o{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-row .chev{display:inline-flex;color:var(--text-muted);flex:0 0 16px}
+.ct-row .chev svg{width:16px;height:16px}
+.ct-row[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.ct-src.gone .t{color:var(--text-muted)}
+.ct-det{padding:0 12px 12px;display:flex;flex-direction:column;gap:10px}
+.ct-cap{font-size:12px;font-weight:600;color:var(--text-muted)}
+.ct-quote{margin:0;padding:12px 14px;border-radius:var(--r-sm);background:var(--surface-subtle);border-left:3px solid var(--accent);font-size:14px;line-height:1.65;color:var(--text)}
+.ct-ctx{color:var(--text-muted)}
+.ct-quote mark{background:var(--accent-subtle);color:var(--text);padding:1px 3px;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.ct-quote.busy{display:flex;flex-direction:column;gap:9px;border-left-color:var(--border)}
+.ct-quote.busy .sk{height:10px}
+.ct-more{border-top:1px solid var(--border);padding-top:4px}
+.ct-more summary{display:flex;align-items:center;gap:6px;min-height:36px;font-size:13px;font-weight:600;color:var(--accent-text);cursor:pointer;list-style:none}
+.ct-more summary::-webkit-details-marker{display:none}
+.ct-more summary svg{width:14px;height:14px}
+.ct-more[open] summary svg{transform:rotate(180deg)}
+.ct-more .ex{font-size:13px;color:var(--text-muted);line-height:1.6;padding:8px 12px;border-radius:var(--r-sm);background:var(--surface-subtle);margin-top:6px}
+.ct-acts{display:flex;flex-wrap:wrap;gap:8px}
+.ct-acts .btn[aria-expanded="true"]{background:var(--surface-sunken)}
+.ct-warn{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--warning);border-radius:var(--r-sm);background:var(--warning-surface);font-size:14px;color:var(--text)}
+.ct-warn .wt{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650;color:var(--warning-text)}
+.ct-warn .wt svg{width:16px;height:16px;flex:0 0 16px}
+.ct-warn .mono{font-size:12px;word-break:break-all;color:var(--text)}
+.ct-warn .why{font-size:13px;color:var(--text-muted)}
+.ct-warn .row{gap:8px;margin-top:4px}
+.ct-msg{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-sm);font-size:14px}
+.ct-msg > svg{width:16px;height:16px;flex:0 0 16px;margin-top:3px}
+.ct-msg.bad{background:var(--danger-surface);color:var(--danger-text)}
+.ct-msg.quiet{background:var(--surface-sunken);color:var(--text-muted)}
+.ct-msg .btn{margin-top:8px}
+.ct-gh{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:var(--text-muted);padding:0 4px 6px}
+.ct-gh svg{width:16px;height:16px}
+.ct-mem{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.ct-mem .tx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}
+.ct-mem .q{font-size:14px}
+.ct-mem .s{font-size:12px;color:var(--text-muted)}
+.ct-lnk{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 6px;margin-left:-6px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--accent-text);cursor:pointer;align-self:flex-start}
+.ct-lnk:hover{background:var(--surface-subtle)}
+.ct-lnk svg{width:14px;height:14px}
+.ct-foot{font-size:12px;color:var(--text-muted);padding:0 4px}
+.ct-scrim{display:none}
+
+.ct-app{height:1180px;overflow:hidden;position:relative}
+.ct-app .main{flex-direction:row;min-height:0}
+.chat{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.chat-h{height:56px;display:flex;align-items:center;gap:10px;padding:0 24px;border-bottom:1px solid var(--border)}
+.chat-h h1{font-size:16px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thread{flex:1;padding:28px 24px 16px;display:flex;flex-direction:column;gap:28px;max-width:760px;width:100%;margin:0 auto}
+.u{align-self:flex-end;max-width:80%;background:var(--surface-subtle);border-radius:16px 16px 4px 16px;padding:12px 16px;font-size:15px}
+.a{display:flex;gap:12px;align-items:flex-start}
+.a > .brand-mark{width:28px;height:28px;flex:0 0 28px;font-size:14px}
+.a .body{display:flex;flex-direction:column;gap:12px;min-width:0;flex:1 1 auto;font-size:15px}
+.step{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);font-size:14px}
+.step > svg{width:16px;height:16px;color:var(--success);flex:0 0 16px}
+.lnk{display:inline-flex;align-items:center;min-height:24px;padding:2px 4px;border:0;background:none;border-radius:6px;font:inherit;font-size:13px;color:var(--accent-text);cursor:pointer;white-space:nowrap}
+.acts{display:flex;gap:2px;align-items:center;flex-wrap:wrap}
+.acts button{height:30px;padding:0 8px;border:0;background:none;color:var(--text-muted);font:inherit;font-size:13px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.acts svg{width:15px;height:15px}
+.mem{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted);flex-wrap:wrap}
+.mem svg{width:14px;height:14px}
+.srcs{display:flex;flex-direction:column;gap:6px}
+.srcs .lbl{font-size:12px;font-weight:600;color:var(--text-muted)}
+.composer-wrap{padding:12px 24px 20px;max-width:808px;width:100%;margin:0 auto}
+.composer{border:1px solid var(--control-border);border-radius:16px;background:var(--surface);padding:12px 12px 10px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-sm)}
+.composer textarea{border:0;resize:none;background:transparent;font:inherit;font-size:15px;color:var(--text);outline:none;min-height:48px;width:100%}
+.ct-app .ct-scrim{display:block;position:absolute;inset:0;z-index:5;background:rgb(20 14 17 / .48)}
+.dark .ct-app .ct-scrim{background:rgb(0 0 0 / .62)}
+.ct-app .ct-panel{position:absolute;top:0;right:0;bottom:0;z-index:6;background:var(--surface-raised);box-shadow:var(--shadow-md)}
+.ct-app .ct-panel .ct-src{background:var(--surface-raised)}
+@container (max-width: 760px){
+ .ct-app{height:812px}
+ .chat-h{padding:0 12px}
+ .thread{padding:20px 16px 12px}
+ .composer-wrap{padding:8px 12px 12px}
+ .u{max-width:90%}
+ .ct-app .ct-panel{top:auto;left:0;width:auto;max-height:86%;border-left:0;border-radius:var(--r-xl) var(--r-xl) 0 0}
+ .ct-app .ct-grab{display:block}
+ .ct-app .ct-head{padding:8px 8px 10px 20px;align-items:center}
+ .ct-app .ct-head .iconbtn{width:44px;height:44px}
+ .ct-app .ct-body{padding:12px 12px 24px}
+ .ct-app .ct-acts .btn,.ct-app .ct-warn .btn{height:44px}
+ .ct-app .ct-warn .row .btn{flex:1 1 0}
+ .ct-app .ct-lnk{min-height:44px}
+}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="app ct-app">
+<nav class="side" aria-label="Main">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span>Aura</a>
+  <a class="btn primary" href="#" style="margin: 0 2px 8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Today</a>
+  <a class="nav on" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Chats</a>
+  <div class="recent" aria-label="Recent chats">
+    <a href="#" class="on" aria-current="page" style="padding-left: 38px">Raised beds for the garden</a>
+    <a href="#" style="padding-left: 38px">Energy contract comparison</a>
+    <a href="#" style="padding-left: 38px">Plan for the garden shed</a>
+    <a href="#" style="padding-left: 38px">Birthday gift ideas for Sam</a>
+    <a href="#" style="padding-left: 38px; color: var(--text-muted)">All chats</a>
+  </div>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Library</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Automations</a>
+  <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Assistants</a>
+  <a class="nav" href="#" aria-label="Inbox, 2 need you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>Inbox<span class="count">2</span></a>
+  <div class="side-foot">
+    <a class="nav" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    <a class="nav" href="#"><span class="avatar" style="width: 24px; height: 24px; font-size: 11px">O</span>Owner<span class="hint">Theme: automatic</span></a>
+  </div>
+</nav>
+<main class="main">
+  <section class="chat" aria-label="Chat">
+    <header class="topbar mbar">
+      <button class="iconbtn" aria-label="Back to Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+      <span style="font-weight: 650; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Raised beds for the garden</span>
+      <span class="spacer"></span>
+      <button class="iconbtn" aria-label="Chat menu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+    </header>
+    <div class="chat-h hide-m">
+      <h1>Raised beds for the garden</h1>
+      <span class="pill accent plain">Home helper</span>
+      <span style="flex: 1"></span>
+      <button class="iconbtn" aria-label="Chat menu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+    </div>
+    <div class="thread">
+      <div class="u">How deep should the raised beds in my garden plan be? And when can I start planting outside?</div>
+      <div class="a">
+        <span class="brand-mark" aria-hidden="true">✦</span>
+        <div class="body">
+          <div class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg><span>Read 1 file and checked 2 web pages</span><span style="flex: 1"></span><button class="lnk" aria-expanded="false">Show steps</button></div>
+          <p>Your plan says to build the beds <b>30 cm deep</b> <button type="button" class="ct-cite on" aria-haspopup="dialog" aria-expanded="true" aria-label="Source 1, show where this came from"><span aria-hidden="true">1</span></button>. That's plenty for salad, herbs and strawberries. If you want carrots or parsnips, go for <b>40 cm</b> so the roots have room <button type="button" class="ct-cite" aria-haspopup="dialog" aria-label="Source 2, show where this came from"><span aria-hidden="true">2</span></button>.</p>
+          <p>You can usually plant outside after the last frost, which is around <b>mid-April</b> where you live <button type="button" class="ct-cite" aria-haspopup="dialog" aria-label="Source 3, show where this came from"><span aria-hidden="true">3</span></button>. Peas and broad beans can go in a few weeks earlier <button type="button" class="ct-cite" aria-haspopup="dialog" aria-label="Source 2, show where this came from"><span aria-hidden="true">2</span></button>.</p>
+          <div class="srcs"><p class="lbl" id="srcs-l">Sources</p><div class="chips" role="group" aria-labelledby="srcs-l">
+            <button type="button" class="chip ct-chip on" aria-haspopup="dialog" aria-expanded="true" aria-label="Source 1, Garden plan 2026.pdf, show where this came from"><span class="ct-n" aria-hidden="true">1</span><span class="nm">Garden plan 2026.pdf</span></button>
+            <button type="button" class="chip ct-chip" aria-haspopup="dialog" aria-label="Source 2, How deep should a raised bed be?, show where this came from"><span class="ct-n" aria-hidden="true">2</span><span class="nm">How deep should a raised bed be?</span></button>
+            <button type="button" class="chip ct-chip" aria-haspopup="dialog" aria-label="Source 3, Last frost dates by region, show where this came from"><span class="ct-n" aria-hidden="true">3</span><span class="nm">Last frost dates by region</span></button>
+          </div></div>
+          <div class="acts">
+            <button aria-label="Copy answer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg>Copy</button>
+            <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Try again</button>
+            <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M5 21h14"/></svg>Save to Library</button>
+          </div>
+          <p class="mem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg>Used 1 memory: "Your garden is in a mild area near the coast" · <button class="lnk" aria-haspopup="dialog" aria-expanded="false">Why?</button></p>
+        </div>
+      </div>
+    </div>
+    <div class="composer-wrap">
+      <div class="composer">
+        <label for="ct-msg" class="sr-only">Message Aura</label>
+        <textarea id="ct-msg" rows="2" placeholder="Reply to Aura…"></textarea>
+        <div class="row wrap" style="gap: 8px"><span style="flex: 1"></span><button class="btn primary sm" aria-label="Send message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Send</button></div>
+      </div>
+      <p class="tiny muted" style="text-align: center; margin-top: 8px">Aura can make mistakes. Check important numbers.</p>
+    </div>
+  </section>
+  <div class="ct-scrim" aria-hidden="true"></div>
+  <section class="ct-panel" role="dialog" aria-labelledby="cp-h"><div class="ct-grab" aria-hidden="true"></div><div class="ct-head"><div><h2 id="cp-h">Sources</h2><p>3 sources and 1 memory for this answer</p></div><button type="button" class="iconbtn" aria-label="Close sources"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="ct-body"><ol class="ct-list" aria-label="Sources used"><li class="ct-src on" aria-current="true"><button type="button" class="ct-row" aria-expanded="true" aria-controls="cp-d1"><span class="ct-n" aria-hidden="true">1</span><span class="tx"><span class="t"><span class="sr-only">Source 1: </span>Garden plan 2026.pdf</span><span class="s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span class="o">File in your Library · section 3</span></span></span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="ct-det" id="cp-d1"><p class="ct-cap">The part Aura used</p><blockquote class="ct-quote"><span class="ct-ctx">…the back of the garden gets sun from late morning until evening, so the beds go along the south fence. </span><mark>Build the four raised beds 30 cm deep and fill them with two parts topsoil to one part compost.</mark><span class="ct-ctx"> Leave paths of at least 45 cm between the beds so the wheelbarrow fits…</span></blockquote><div class="ct-acts"><a class="btn secondary sm" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>Open in Library</a></div></div></li><li class="ct-src"><button type="button" class="ct-row" aria-expanded="true" aria-controls="cp-d2"><span class="ct-n" aria-hidden="true">2</span><span class="tx"><span class="t"><span class="sr-only">Source 2: </span>How deep should a raised bed be?</span><span class="s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span class="o">Web page · example.org · read Monday 23 Nov</span></span></span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="ct-det" id="cp-d2"><p class="ct-cap">The part Aura used</p><blockquote class="ct-quote"><span class="ct-ctx">Most salad crops, herbs and strawberries root in the top 20 to 30 cm. </span><mark>Carrots, parsnips and other long roots do best in a bed that is 40 cm deep or more.</mark><span class="ct-ctx"> Deeper beds also dry out more slowly in summer.</span></blockquote><details class="ct-more"><summary>More from this page (2)<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary></details><div class="ct-acts"><button type="button" class="btn secondary sm" aria-expanded="true" aria-controls="cp-w2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Open web page</button></div><div id="cp-w2"><div class="ct-warn" role="group" aria-labelledby="cpw-wt"><p class="wt" id="cpw-wt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4M12 16h.01"/></svg>You're leaving Aura</p><p>This opens <b>example.org</b></p><p class="mono">https://example.org/guides/raised-bed-depth</p><p class="why">Web pages aren't checked by Aura. Only continue if you trust this site.</p><div class="row"><button type="button" class="btn secondary sm">Cancel</button><a class="btn primary sm" href="#" target="_blank" rel="noopener noreferrer">Open page<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a></div></div></div></div></li><li class="ct-src"><button type="button" class="ct-row" aria-expanded="false" aria-controls="cp-d3"><span class="ct-n" aria-hidden="true">3</span><span class="tx"><span class="t"><span class="sr-only">Source 3: </span>Last frost dates by region</span><span class="s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span class="o">Web page · frost-dates.example.net · read Monday 23 Nov</span></span></span><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button></li></ol><section aria-labelledby="cp-mh"><h3 class="ct-gh" id="cp-mh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg>Also used: what Aura remembers</h3><div class="ct-mem"><span class="ct-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.9.6A3 3 0 0 1 4.6 16a3 3 0 0 1 .3-5.7A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.9.6 3 3 0 0 0 2.5-4.1 3 3 0 0 0-.3-5.7A2.5 2.5 0 0 0 14.5 2Z"/></svg></span><div class="tx"><p class="q">"Your garden is in a mild area near the coast."</p><p class="s">Saved memory</p><a class="ct-lnk" href="#">Open memory</a></div></div></section><p class="ct-foot">Aura shows the part of each source it used. Esc or Close takes you back to the answer.</p></div></section>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>
