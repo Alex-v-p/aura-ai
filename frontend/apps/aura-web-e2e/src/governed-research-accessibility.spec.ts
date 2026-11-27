@@ -287,8 +287,8 @@ test.describe('Aura governed research accessibility', () => {
     for (const [path, heading] of [
       ['/research', /^start research$/i],
       [`/research/${RESEARCH_ID}`, /^report$/i],
-      ['/tasks', /task center/i],
-      [`/tasks/${TASK_ID}`, /task/i],
+      ['/tasks', /^inbox$/i],
+      [`/tasks/${TASK_ID}`, /synthetic research/i],
       // Made by Aura: the Library page heading, then the item drawer titled with the item.
       ['/artifacts', /^library$/i],
       [`/artifacts/${ARTIFACT_ID}`, /^research report\.md$/i],

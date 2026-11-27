@@ -64,7 +64,7 @@ test.describe('AURA-0151 route landmarks', () => {
 
     for (const [path, heading] of [
       ['/research', 'Research'],
-      ['/tasks', 'Task Center'],
+      ['/tasks', 'Inbox'],
       ['/artifacts', 'Artifacts'],
     ] as const) {
       await page.goto(path);

@@ -909,6 +909,11 @@ function makeFixture(options: FixtureOptions = {}): ResearchFixture {
   return fixture;
 }
 
+/** The status pill in the task detail drawer (Inbox › Tasks). */
+function taskStatusPill(page: Page) {
+  return page.locator('aura-task-detail aura-pill').first();
+}
+
 async function installFixture(page: Page, options: FixtureOptions = {}): Promise<ResearchFixture> {
   const fixture = makeFixture(options);
   await page.route('**/api/v1/**', fixture.route);
@@ -1026,10 +1031,10 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     const fixture = await installFixture(page, { stream: 'stale-duplicate' });
     await page.goto('/tasks');
-    await expect(page.locator('.task-card').first()).toBeVisible();
-    await page.locator('.task-card').first().click();
+    await expect(page.locator('.task-row').first()).toBeVisible();
+    await page.locator('.task-row .row-link').first().click();
     await expect(page).toHaveURL(new RegExp(`/tasks/${TASK_ID}$`));
-    await expect(page.getByText(/source status|fetching|completed/i).first()).toBeVisible();
+    await expect(taskStatusPill(page)).toBeVisible();
     await expect
       .poll(
         () =>
@@ -1049,7 +1054,7 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   test('recovers a 410 task stream through REST and resumes live events', async ({ page }) => {
     const fixture = await installFixture(page, { stream: 'gone-then-live' });
     await page.goto(`/tasks/${TASK_ID}`);
-    await expect(page.getByText(/source status|fetching|completed/i).first()).toBeVisible();
+    await expect(taskStatusPill(page)).toBeVisible();
     await expect
       .poll(
         () =>
@@ -1075,11 +1080,11 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     const fixture = await installFixture(page);
     await page.goto(`/tasks/${TASK_ID}`);
-    await expect(page.getByText(/source status|fetching|completed/i).first()).toBeVisible();
-    const cancel = page.getByRole('button', { name: /cancel/i }).first();
+    await expect(taskStatusPill(page)).toBeVisible();
+    const cancel = page.getByRole('button', { name: /^stop task$/i }).first();
     if (await cancel.isVisible()) {
       await cancel.click();
-      const confirm = page.getByRole('alertdialog').getByRole('button', { name: /cancel/i });
+      const confirm = page.getByRole('alertdialog').getByRole('button', { name: /^stop task$/i });
       await expect(confirm).toBeVisible();
       await confirm.click();
       await expect
@@ -1092,7 +1097,7 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
         )
         .toBe(1);
     }
-    await expect(page.getByText(/source status|fetching|completed/i).first()).toBeVisible();
+    await expect(taskStatusPill(page)).toBeVisible();
   });
 
   test('renders an inert artifact preview, revision history, download, and truthful deletion', async ({
@@ -1439,17 +1444,19 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       const fixture = await installFixture(page, { commandState });
       await page.goto(`/tasks/${TASK_ID}`);
-      const cancel = page.getByRole('button', { name: /cancel task/i }).first();
+      const cancel = page.getByRole('button', { name: /^stop task$/i }).first();
       await cancel.click();
       await page
         .getByRole('alertdialog')
-        .getByRole('button', { name: /cancel task/i })
+        .getByRole('button', { name: /^stop task$/i })
         .click();
       await expect(
-        page.getByRole('status').filter({ hasText: /Command|Outcome unknown/i }),
-      ).toContainText(commandState === 'rejected' ? /Command rejected/i : /Outcome unknown/i);
+        page.getByText(
+          commandState === 'rejected' ? "Couldn't stop this task" : "We're not sure the task stopped",
+        ),
+      ).toBeVisible();
       await page.waitForTimeout(250);
-      await expect(page.getByText(/fetching/i).first()).toBeVisible();
+      await expect(taskStatusPill(page)).toBeVisible();
       expect(fixture.state.version).toBe(3);
       expect(
         fixture.requests.filter((request) => request.pathname.endsWith('/cancel')).length,
@@ -1462,7 +1469,7 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     const fixture = await installFixture(page, { stream: 'reconnect-gap' });
     await page.goto(`/tasks/${TASK_ID}`);
-    await expect(page.getByText(/source status|fetching|completed/i).first()).toBeVisible();
+    await expect(taskStatusPill(page)).toBeVisible();
     await expect
       .poll(
         () =>
@@ -1478,21 +1485,36 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
     expect(eventRequests[1]?.headers['last-event-id']).toBeTruthy();
   });
 
-  test('keeps unknown command receipts non-repeatable until reconciliation', async ({ page }) => {
+  test('blocks Stop after an unknown receipt until Refresh, then sends a new idempotency key', async ({
+    page,
+  }) => {
     const fixture = await installFixture(page, { commandState: 'unknown' });
+    const cancels = () =>
+      fixture.requests.filter((request) => request.pathname === `/api/v1/tasks/${TASK_ID}/cancel`);
     await page.goto(`/tasks/${TASK_ID}`);
-    const cancel = page.getByRole('button', { name: /cancel task/i });
-    await expect(cancel).toBeVisible();
+    const detail = page.locator('aura-task-detail');
+    const cancel = detail.getByRole('button', { name: /^stop task$/i });
+    await expect(cancel).toBeEnabled();
     await cancel.click();
-    const confirm = page.getByRole('alertdialog').getByRole('button', { name: /cancel task/i });
+    const confirm = page.getByRole('alertdialog').getByRole('button', { name: /^stop task$/i });
     await expect(confirm).toBeVisible();
     await confirm.click();
-    await expect(page.getByText(/outcome unknown|reconcil/i).first()).toBeVisible();
+    await expect(page.getByText("We're not sure the task stopped")).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    // Stop waits for Refresh instead of a confirm that silently does nothing.
+    await expect(cancel).toBeDisabled();
+    expect(cancels()).toHaveLength(1);
+    await detail.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByText("We're not sure the task stopped")).toHaveCount(0);
+    await expect(cancel).toBeEnabled();
     await cancel.click();
-    expect(
-      fixture.requests.filter((request) => request.pathname === `/api/v1/tasks/${TASK_ID}/cancel`)
-        .length,
-    ).toBe(1);
+    await page.getByRole('alertdialog').getByRole('button', { name: /^stop task$/i }).click();
+    await expect.poll(() => cancels().length).toBe(2);
+    // The service stored the unknown receipt under the first key, so the new attempt uses a new one.
+    const [first, second] = cancels().map((request) => request.headers['idempotency-key']);
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
   });
 
   test('rejects unsafe, missing-length, and oversized artifact downloads', async ({ page }) => {
@@ -1543,12 +1565,12 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   test('keeps task confirmation safe-first and restores the opener on Escape', async ({ page }) => {
     await installFixture(page);
     await page.goto(`/tasks/${TASK_ID}`);
-    const cancel = page.getByRole('button', { name: /cancel task/i }).first();
+    const cancel = page.getByRole('button', { name: /^stop task$/i }).first();
     await cancel.focus();
     await cancel.click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: /keep task/i })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: /keep running/i })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(cancel).toBeFocused();
@@ -1670,42 +1692,33 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
       .toBe(true);
   });
 
-  test('sends authoritative Task Center status, source, time, and cursor filters without stale races', async ({
+  test('sends Inbox › Tasks chip, source, day and cursor filters without stale races', async ({
     page,
   }) => {
     const fixture = await installFixture(page, { taskListDelayMs: 40, taskPageCursor: 'cursor-2' });
     await page.goto('/tasks');
-    await expect(page.locator('.task-card')).toHaveCount(1);
-    const filters = page.locator('.filters select');
-    await filters.nth(0).selectOption('running');
-    await filters.nth(1).selectOption('research');
-    await page.locator('.filters input[type="datetime-local"]').first().fill('2026-10-29T00:00');
-    await expect
-      .poll(() => {
-        const query = fixture.requests
-          .filter((request) => request.pathname === '/api/v1/tasks')
-          .map((request) => request.query)
-          .find(
-            (value) =>
-              value.includes('status=running') &&
-              value.includes('sourceKind=research') &&
-              value.includes('updatedFrom=2026-10-29T00%3A00'),
-          );
-        return query ?? '';
-      })
-      .not.toBe('');
-    const latest = fixture.requests
-      .filter(
+    await expect(page.locator('.task-row')).toHaveCount(1);
+    await page.getByRole('group', { name: 'Show tasks' }).getByRole('button', { name: /^Running/ }).click();
+    await expect(page).toHaveURL(/status=running/);
+    await page.getByRole('button', { name: /^More filters/ }).click();
+    const filters = page.getByRole('dialog', { name: 'More filters' });
+    await filters.getByText('Research', { exact: true }).click();
+    await filters.getByLabel('From').fill('2026-10-29');
+    await filters.getByRole('button', { name: 'Show tasks' }).click();
+    await expect(page).toHaveURL(/source=research/);
+    await expect(page).toHaveURL(/updatedFrom=2026-10-29/);
+    const filtered = () =>
+      fixture.requests.filter(
         (request) =>
           request.pathname === '/api/v1/tasks' &&
-          request.query.includes('status=running') &&
           request.query.includes('sourceKind=research') &&
-          request.query.includes('updatedFrom=2026-10-29T00%3A00'),
-      )
-      .at(-1);
-    expect(latest?.query).toContain('status=running');
-    expect(latest?.query).toContain('updatedFrom=2026-10-29T00%3A00');
-    await page.getByRole('button', { name: /next page/i }).click();
+          request.query.includes('updatedFrom='),
+      );
+    // The Running chip covers four service statuses, so it asks once per status.
+    await expect
+      .poll(() => ['queued', 'running', 'waiting', 'unknown'].every((status) => filtered().some((request) => request.query.includes(`status=${status}`))))
+      .toBe(true);
+    await page.getByRole('button', { name: 'Load more' }).click();
     await expect
       .poll(
         () =>
@@ -1713,7 +1726,7 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
             ?.query ?? '',
       )
       .toContain('cursor=cursor-2');
-    await expect(page.locator('.task-card')).toHaveCount(1);
+    await expect(page.locator('.task-row')).toHaveCount(1);
   });
 
   test('bounds CRLF, malformed, expired, and clean-EOF task streams', async ({ page }) => {
@@ -1721,7 +1734,7 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       const fixture = await installFixture(page, { stream });
       await page.goto(`/tasks/${TASK_ID}`);
-      await expect(page.getByText(/source status|fetching|completed/i).first()).toBeVisible();
+      await expect(taskStatusPill(page)).toBeVisible();
       await expect
         .poll(
           () => fixture.requests.filter((request) => request.pathname.endsWith('/events')).length,
@@ -1744,9 +1757,9 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
       .toBe(true);
     await page.goto('/tasks');
     await expect(page).toHaveURL(/\/tasks$/);
-    await expect(page.locator('.task-card')).toHaveCount(1);
+    await expect(page.locator('.task-row')).toHaveCount(1);
     await page.waitForTimeout(220);
-    await expect(page.locator('.detail-card')).toHaveCount(0);
+    await expect(page.locator('aura-task-detail')).toHaveCount(0);
     expect(
       fixture.requests.some((request) => request.pathname === `/api/v1/tasks/${TASK_ID}`),
     ).toBe(true);
@@ -1757,15 +1770,15 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     const fixture = await installFixture(page, { mutationDelayMs: 150 });
     await page.goto(`/tasks/${TASK_ID}`);
-    const cancel = page.getByRole('button', { name: /cancel task/i });
+    const cancel = page.getByRole('button', { name: /^stop task$/i });
     await cancel.click();
-    const confirm = page.getByRole('alertdialog').getByRole('button', { name: /cancel task/i });
+    const confirm = page.getByRole('alertdialog').getByRole('button', { name: /^stop task$/i });
     await expect(confirm).toBeVisible();
     await confirm.click();
     await page.goto('/tasks');
     await expect(page).toHaveURL(/\/tasks$/);
     await page.waitForTimeout(220);
-    await expect(page.locator('.detail-card')).toHaveCount(0);
+    await expect(page.locator('aura-task-detail')).toHaveCount(0);
     expect(fixture.requests.some((request) => request.pathname.endsWith('/cancel'))).toBe(true);
   });
 
@@ -1883,13 +1896,11 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     const fixture = await installFixture(page, { researchState: 'failed' });
     await page.goto('/tasks');
-    await expect(page.locator('.task-card')).toContainText(/100%|provider unavailable|failed/i);
-    await page.locator('.task-card').click();
-    await expect(
-      page.getByText(/provider unavailable|retry from the owning service/i),
-    ).toBeVisible();
+    await expect(page.locator('.task-row')).toContainText(/Failed/);
+    await page.locator('.task-row .row-link').click();
+    await expect(page.locator('aura-task-detail').getByText(/Couldn't finish/).first()).toBeVisible();
     await page.emulateMedia({ forcedColors: 'active' });
-    await page.getByRole('link', { name: 'Open research source', exact: true }).click();
+    await page.locator('aura-task-detail').getByRole('link', { name: 'Open research', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
     expect(await page.evaluate(() => matchMedia('(forced-colors: active)').matches)).toBe(true);
     expect(
@@ -1899,7 +1910,7 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
 
   test('keeps Task Center and Made by Aura usable at 200 percent zoom', async ({ page }, testInfo) => {
     for (const [path, heading] of [
-      ['/tasks', 'Task Center'],
+      ['/tasks', 'Inbox'],
       ['/artifacts', 'Library'],
     ] as const) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -1925,8 +1936,8 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
       document.documentElement.dataset['theme'] = 'dark';
       document.documentElement.style.colorScheme = 'dark';
     });
-    await expect(page.locator('.task-card')).toBeVisible();
-    const contrast = await page.locator('.task-card').evaluate((element) => {
+    await expect(page.locator('.task-groups')).toBeVisible();
+    const contrast = await page.locator('.task-groups').evaluate((element) => {
       const parse = (value: string): [number, number, number] => {
         const match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
         if (!match) throw new Error(`Unexpected color ${value}`);

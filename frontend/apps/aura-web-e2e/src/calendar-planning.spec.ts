@@ -44,7 +44,7 @@ const conflictPage = () => ({
 });
 
 type CalendarFixture = {
-  state: 'disconnected' | 'connected' | 'partial' | 'stale' | 'rate-limited' | 'permission-denied' | 'loading' | 'connection-error' | 'disabled' | 'unavailable' | 'last-error' | 'oauth-success' | 'oauth-failure' | 'disconnecting';
+  state: 'disconnected' | 'connected' | 'partial' | 'stale' | 'rate-limited' | 'permission-denied' | 'loading' | 'connection-error' | 'disabled' | 'unavailable' | 'last-error' | 'oauth-success' | 'oauth-failure' | 'disconnecting' | 'reauthorization' | 'revocation-uncertain';
   requestCounts: Record<string, number>;
   selectionBodies: Array<Record<string, unknown>>;
 };
@@ -67,6 +67,8 @@ async function installCalendarFixture(page: Page, state: CalendarFixture['state'
       if (fixture.state === 'unavailable') return route.fulfill({ json: connection('unavailable', false, ['retry']) });
       if (fixture.state === 'last-error') return route.fulfill({ json: connection('connected', true, ['disconnect'], { category: 'provider_unavailable', message: 'The last calendar read failed.', retryable: true, recoveryAction: 'retry' }) });
       if (fixture.state === 'oauth-success' || fixture.state === 'oauth-failure') return route.fulfill({ json: connection('connecting', false, ['complete_connection']) });
+      if (fixture.state === 'reauthorization') return route.fulfill({ json: connection('reauthorization_required', false, ['reauthorize', 'disconnect']) });
+      if (fixture.state === 'revocation-uncertain') return route.fulfill({ json: connection('revocation_uncertain', false, ['disconnect']) });
       return route.fulfill({ json: connection('connected', true, ['disconnect']) });
     }
     if (url.pathname === '/api/v1/integrations/calendar/connection/start') return route.fulfill({ json: { connection: connection('connecting', false, ['complete_connection']), authorizationPath: '/api/v1/integrations/calendar/authorize/fixture-handle', expiresAt: '2026-10-27T07:10:00Z' } });
@@ -95,91 +97,157 @@ async function installCalendarFixture(page: Page, state: CalendarFixture['state'
   return fixture;
 }
 
-test.describe('Calendar planning', () => {
-  test('renders the owner-safe connection and explicit selection flow', async ({ page }) => {
+test.describe('Settings › Connections: Google Calendar', () => {
+  test('lists the calendar on Settings › Connections and opens it with Manage', async ({ page }) => {
+    await installCalendarFixture(page);
+    await page.goto('/integrations');
+    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+    const tabs = page.getByRole('navigation', { name: 'Settings sections' });
+    await expect(tabs.getByRole('link', { name: 'Connections' })).toHaveAttribute('aria-current', 'page');
+    await expect(tabs.getByRole('link', { name: 'Appearance' })).toHaveAttribute('href', '/settings');
+    const card = page.getByRole('region', { name: /Google Calendar/ });
+    await expect(card).toContainText('Connected');
+    await expect(card).toContainText('1 calendar · Aura can read, never change, your events.');
+    await expect(card).not.toContainText('Available actions');
+    await card.getByRole('button', { name: 'More actions for Google Calendar' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Disconnect…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card.getByRole('button', { name: 'More actions for Google Calendar' })).toBeFocused();
+    await card.getByRole('link', { name: 'Manage' }).click();
+    await expect(page).toHaveURL(/\/integrations\/calendar$/);
+    await expect(page.getByRole('heading', { name: 'Calendars Aura can read' })).toBeVisible();
+  });
+
+  test('saves an explicit calendar selection and shows Saved', async ({ page }) => {
     const fixture = await installCalendarFixture(page);
     await page.goto('/integrations/calendar');
-    await expect(page.getByRole('heading', { name: 'Calendar connection' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Readable calendars' })).toBeVisible();
-    const personal = page.locator('label.calendar-row').filter({ hasText: 'Personal' }).locator('input');
-    const team = page.locator('label.calendar-row').filter({ hasText: 'Team calendar' }).locator('input');
+    await expect(page.getByRole('heading', { name: 'Google Calendar' })).toBeVisible();
+    await expect(page.getByText('New calendars stay off until you turn them on. You can leave them all off.')).toBeVisible();
+    const personal = page.getByRole('checkbox', { name: 'Personal' });
+    const team = page.getByRole('checkbox', { name: 'Team calendar' });
     await expect(personal).toBeChecked();
     await expect(team).not.toBeChecked();
     await team.check();
     await page.getByRole('button', { name: 'Save selection', exact: true }).click();
     await expect.poll(() => fixture.selectionBodies.length).toBe(1);
     expect(fixture.selectionBodies[0]).toMatchObject({ calendarIds: [calendarIds.personal, calendarIds.team], expectedVersion: 7 });
+    await expect(page.locator('.save-row')).toContainText('Saved');
     await expect(team).toBeChecked();
     await expect(page.locator('body')).not.toContainText('fixture-handle');
     expect(page.url()).not.toContain('Planning day');
   });
 
-  test('renders all-day events before timed events, provenance, and server conflict explanation', async ({ page }) => {
+  test('shows the read-only agenda with all-day events first and Advanced details collapsed', async ({ page }) => {
     await installCalendarFixture(page);
     await page.goto('/integrations/calendar');
     await page.getByRole('button', { name: 'Refresh agenda', exact: true }).click();
-    await expect(page.getByText('Planning day', { exact: true })).toBeVisible();
-    await expect(page.getByText('Focus block', { exact: true })).toBeVisible();
     const rows = page.locator('.agenda-row');
     await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('All day');
     await expect(rows.nth(0)).toContainText('Planning day');
+    await expect(rows.nth(1)).toContainText('10:00–11:00');
     await expect(rows.nth(1)).toContainText('Focus block');
-    await expect(page.getByText(/America\/New_York · shown in Europe\/Brussels/)).toBeVisible();
+    await expect(rows.nth(1)).toContainText('set in New York time');
+    await expect(rows.nth(1)).toContainText('Overlaps with Planning day');
     await expect(page.getByRole('button', { name: 'Refresh agenda', exact: true })).toBeFocused();
-    const results = await new AxeBuilder({ page }).include('.connection-panel').include('.selection-panel').include('.agenda-panel').analyze();
+    const advanced = page.locator('details.advanced');
+    await expect(advanced).not.toHaveAttribute('open', '');
+    await advanced.locator('summary').click();
+    await expect(advanced).toContainText('connected · reads enabled');
+    await expect(page.getByRole('link', { name: 'See your briefings' })).toHaveAttribute('href', '/briefings');
+    const results = await new AxeBuilder({ page }).include('.connection-panel').include('.selection-panel').include('.agenda-panel').include('details.advanced').analyze();
     expect(results.violations).toEqual([]);
   });
 
-  test('covers connection loading, provider error, disabled, unavailable, and last-error states', async ({ page }) => {
+  test('covers loading, load error, turned off, unavailable and last-error states', async ({ page }) => {
     for (const state of ['loading', 'connection-error', 'disabled', 'unavailable', 'last-error'] as const) {
       await installCalendarFixture(page, state);
       await page.goto('/integrations/calendar', { waitUntil: state === 'loading' ? 'commit' : 'load' });
-      if (state === 'loading') {
-        await expect(page.locator('.calendar-page')).toBeVisible();
-        await expect(page.locator('.calendar-page .status')).toContainText(/loading calendar connection/i, { timeout: 3_000 });
+      if (state === 'loading') await expect(page.getByRole('status').filter({ hasText: 'Loading calendar…' })).toBeAttached({ timeout: 3_000 });
+      if (state === 'connection-error') {
+        await expect(page.getByRole('alert')).toContainText("We couldn't load your calendar connection.");
+        await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
       }
-      if (state === 'connection-error') await expect(page.getByRole('alert')).toContainText(/connection status is unavailable/i);
       if (state === 'disabled') {
-        await expect(page.getByRole('heading', { name: 'disabled', exact: true })).toBeVisible();
+        await expect(page.locator('.connection-panel')).toContainText('Turned off');
+        await expect(page.locator('.connection-panel')).toContainText('Calendar is turned off for this account. Contact your administrator for calendar access.');
         await expect(page.getByRole('button', { name: /connect|disconnect/i })).toHaveCount(0);
       }
-      if (state === 'unavailable') await expect(page.getByRole('heading', { name: 'unavailable', exact: true })).toBeVisible();
+      if (state === 'unavailable') {
+        await expect(page.locator('.connection-panel')).toContainText("Google isn't responding. Your calendar choices are kept.");
+        await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeDisabled();
+        await expect(page.getByText('You can try again in a minute')).toBeVisible();
+      }
       if (state === 'last-error') await expect(page.locator('.connection-error')).toContainText(/last calendar read failed/i);
       await page.unroute('**/api/v1/**');
     }
   });
 
-  test('completes delayed OAuth with deterministic success and failure focus', async ({ page }) => {
+  test('finishes the Google step on return: connected banner on success, plain retry on failure', async ({ page }) => {
     await installCalendarFixture(page, 'oauth-success');
     await page.goto('/integrations/calendar');
-    await expect(page.getByRole('heading', { name: 'Calendar connection' })).toBeFocused();
+    await expect(page.getByText('Calendar connected. Pick the calendars Aura can read.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Calendars Aura can read' })).toBeFocused();
 
     await page.unroute('**/api/v1/**');
-    await installCalendarFixture(page, 'oauth-failure');
+    const failure = await installCalendarFixture(page, 'oauth-failure');
     await page.goto('/integrations/calendar');
-    await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeFocused();
+    await expect(page.getByRole('alert')).toContainText("Calendar wasn't connected. Nothing changed.");
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Finish connecting', exact: true })).toBeVisible();
+    // The pending step is still offered, so Try again finishes it rather than starting a new sign-in.
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect.poll(() => failure.requestCounts['POST /api/v1/integrations/calendar/connection/complete'] ?? 0).toBe(2);
+    expect(failure.requestCounts['POST /api/v1/integrations/calendar/connection/start'] ?? 0).toBe(0);
   });
 
-  test('requires an inline disconnect confirmation and submits exactly once with progress focus', async ({ page }) => {
+  test('returns focus to the calendar card when going back to Connections', async ({ page }) => {
+    await installCalendarFixture(page, 'disconnected');
+    await page.goto('/integrations/calendar');
+    await page.locator('a.back-link', { hasText: 'Connections' }).click();
+    await expect(page).toHaveURL(/\/integrations$/);
+    await expect(page.getByRole('button', { name: 'Connect Google Calendar', exact: true })).toBeFocused();
+  });
+
+  test('confirms disconnect in a dialog, submits once, toasts and returns to Connections', async ({ page }) => {
     const fixture = await installCalendarFixture(page, 'disconnecting');
     await page.goto('/integrations/calendar');
     const disconnect = page.getByRole('button', { name: 'Disconnect', exact: true });
     await disconnect.click();
-    await expect(page.getByRole('alert')).toContainText(/private calendar content will be cleared/i);
-    await expect(page.getByRole('button', { name: 'Confirm disconnect', exact: true })).toBeFocused();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Disconnect Google Calendar?' });
+    await expect(dialog).toContainText("Today's schedule will be empty.");
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
     await expect(disconnect).toBeFocused();
     await disconnect.click();
-    await page.getByRole('button', { name: 'Confirm disconnect', exact: true }).click();
-    await expect(page.locator('.calendar-page .busy-status')).toContainText(/saving calendar changes/i);
+    await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Disconnecting…' })).toBeDisabled();
     await expect.poll(() => fixture.requestCounts['POST /api/v1/integrations/calendar/connection/disconnect'] ?? 0).toBe(1);
-    await expect(page.getByRole('heading', { name: 'Calendar connection' })).toBeFocused();
+    await expect(page).toHaveURL(/\/integrations$/);
+    await expect(page.getByRole('status').filter({ hasText: 'Calendar disconnected.' })).toBeVisible();
+    await expect(page.getByRole('region', { name: /Google Calendar/ })).toContainText('Not connected');
   });
 
-  test('supports keyboard selection lifecycle without duplicate saves', async ({ page }) => {
+  test('shows one Reconnect when access was lost and a Try again while a disconnect is unconfirmed', async ({ page }) => {
+    await installCalendarFixture(page, 'reauthorization');
+    await page.goto('/integrations/calendar');
+    await expect(page.getByText('Aura lost access to your calendar. Briefings skip it until you reconnect. Your selection is kept.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(1);
+    await expect(page.getByText('Agenda paused until you reconnect.')).toBeVisible();
+
+    await page.unroute('**/api/v1/**');
+    await installCalendarFixture(page, 'revocation-uncertain');
+    await page.goto('/integrations/calendar');
+    await expect(page.locator('.connection-panel')).toContainText('Disconnect not confirmed');
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await expect(page.locator('.selection-panel')).toHaveCount(0);
+  });
+
+  test('supports keyboard selection without duplicate saves', async ({ page }) => {
     const fixture = await installCalendarFixture(page);
     await page.goto('/integrations/calendar');
-    const team = page.locator('label.calendar-row').filter({ hasText: 'Team calendar' }).locator('input');
+    const team = page.getByRole('checkbox', { name: 'Team calendar' });
     await team.focus();
     await page.keyboard.press('Space');
     await expect(team).toBeChecked();
@@ -187,13 +255,15 @@ test.describe('Calendar planning', () => {
     await save.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => fixture.selectionBodies.length).toBe(1);
-    await expect(page.getByRole('heading', { name: 'Calendar connection' })).toBeFocused();
+    await expect(page.locator('.save-row')).toContainText('Saved');
   });
 
-  test('keeps management controls touch-sized and reflows the dark theme at zoom', async ({ page }) => {
+  test('keeps controls touch-sized at 375px and reflows the dark theme at zoom', async ({ page }) => {
     await installCalendarFixture(page);
+    await page.setViewportSize({ width: 375, height: 812 });
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     await page.goto('/integrations/calendar');
+    await expect(page.getByRole('heading', { name: 'Calendars Aura can read' })).toBeVisible();
     await page.evaluate(() => {
       document.documentElement.dataset['theme'] = 'dark';
       document.documentElement.style.zoom = '2';
@@ -206,34 +276,30 @@ test.describe('Calendar planning', () => {
     expect(metrics.overflow).toBe(true);
     expect(metrics.canvas).not.toBe('');
     expect(metrics.text).not.toBe('');
-    const targets = page.locator('.calendar-page button, .calendar-page a');
+    const targets = page.locator('.calendar-page button, .calendar-page a, .calendar-page input[type="checkbox"]');
     expect(await targets.evaluateAll((items) => items.every((item) => {
       const box = item.getBoundingClientRect();
-      return box.width >= 44 && box.height >= 44;
+      if (box.width === 0 && box.height === 0) return true; // closed dialog, hidden
+      const target = item.matches('input') ? (item.closest('label') ?? item).getBoundingClientRect() : box;
+      return target.width >= 44 && target.height >= 44;
     }))).toBe(true);
   });
 
-  test('marks the Connect group active on both integration routes', async ({ page }) => {
+  test('keeps Settings current in the sidebar on both connection routes', async ({ page }) => {
     await installCalendarFixture(page);
     for (const path of ['/integrations', '/integrations/calendar']) {
       await page.goto(path);
-      const link = page.locator('.nav-group-connect a.product-link');
-      await expect(link).toHaveClass(/is-active/);
-      await expect(link).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('a.nav-link[aria-current="page"]').filter({ hasText: 'Settings' }).first()).toBeVisible();
     }
   });
 
-  test('preserves recovery states and unrelated navigation when calendar reads fail', async ({ page }) => {
+  test('preserves partial-read recovery and unrelated navigation when calendar reads fail', async ({ page }) => {
     await installCalendarFixture(page, 'partial');
     await page.goto('/integrations/calendar');
-    await page.getByRole('button', { name: 'Refresh agenda', exact: true }).click();
-    await expect(page.locator('.calendar-page .notice')).toContainText(/Some calendars could not be read/i);
-    await expect(page.getByRole('link', { name: /Connect|Aura home/i }).first()).toBeVisible();
-
+    await expect(page.locator('.agenda-panel')).toContainText("Some calendars couldn't be read");
+    await expect(page.locator('.agenda-panel')).toContainText('Team calendar events may be missing. The rest is up to date.');
     await page.goto('/today');
     await expect(page).toHaveURL(/\/today$/);
-    await expect(page.locator('#today-heading')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Needs attention', exact: true })).toBeVisible();
   });
 
   for (const state of ['disconnected', 'permission-denied', 'rate-limited', 'stale'] as const) {
@@ -241,12 +307,15 @@ test.describe('Calendar planning', () => {
       await installCalendarFixture(page, state);
       await page.goto('/integrations/calendar');
       if (state === 'disconnected') await expect(page.getByRole('button', { name: 'Connect Google Calendar', exact: true })).toBeVisible();
-      if (state === 'permission-denied') await expect(page.getByRole('alert')).toContainText(/permission/i);
-      if (state === 'rate-limited') await expect(page.getByRole('alert')).toContainText(/temporarily unavailable|rate-limited/i);
-      if (state === 'stale') {
-        await page.getByRole('button', { name: 'Refresh agenda', exact: true }).click();
-        await expect(page.getByRole('alert')).toContainText(/temporarily unavailable/i);
+      if (state === 'permission-denied') {
+        await expect(page.getByRole('alert')).toContainText('No calendar access on this account.');
+        await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       }
+      if (state === 'rate-limited') {
+        await expect(page.getByRole('alert')).toContainText("Google isn't responding.");
+        await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeDisabled();
+      }
+      if (state === 'stale') await expect(page.locator('.agenda-panel').getByRole('alert')).toContainText("We couldn't load today's agenda.");
       const bodyText = await page.locator('body').innerText();
       expect(bodyText).not.toMatch(/access_token|refresh_token|client_secret|authorization_code|provider_error/i);
     });

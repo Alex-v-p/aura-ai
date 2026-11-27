@@ -287,19 +287,19 @@ for (const story of calendarStories) {
       await expect(page.locator('.calendar-page').first()).toBeVisible();
       await applyAndSettleStoryTheme(page, theme);
       if (story === 'connected') {
-        await expect(page.getByRole('heading', { name: 'Readable calendars' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Calendars Aura can read' })).toBeVisible();
         await expect(page.getByText('Planning day', { exact: true })).toBeVisible();
         await expect(page.getByText('Focus block', { exact: true })).toBeVisible();
       }
       if (story === 'partial-read') {
-        await expect(page.locator('.calendar-page .notice')).toContainText(
-          /Some calendars could not be read/i,
+        await expect(page.locator('.calendar-page .agenda-panel')).toContainText(
+          "Some calendars couldn't be read",
         );
       }
       if (story === 'stale-snapshot') await expect(page.getByRole('alert')).toBeVisible();
       if (story === 'empty-selection') {
-        await expect(page.locator('.calendar-page .notice')).toContainText(
-          /Empty selection is allowed/i,
+        await expect(page.locator('.calendar-page .selection-panel')).toContainText(
+          'You can leave them all off.',
         );
       }
       if (story === 'long-titles') {
@@ -667,71 +667,69 @@ for (const story of approvalStories) {
       await expect(page.locator('.approvals-page').first()).toBeVisible();
       await applyAndSettleStoryTheme(page, theme);
       if (story === 'pending') {
-        await expect(page.getByRole('heading', { name: 'Approvals', exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: /Pending/ })).toBeVisible();
-        await expect(page.getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: 'Inbox', exact: true, level: 1 })).toBeVisible();
+        await expect(page.getByRole('group', { name: 'Show requests' }).getByRole('button', { name: /^Waiting/ })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(0);
       }
       if (story === 'history') {
-        await expect(page.getByRole('button', { name: /History/ })).toHaveAttribute(
-          'aria-current',
-          'page',
-        );
-        await expect(page.getByText('Approved', { exact: true })).toBeVisible();
-        await expect(page.getByText('Rejected', { exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
+        await expect(page.getByRole('group', { name: 'Show requests' }).getByRole('button', { name: 'Decided', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('.row-pill').filter({ hasText: 'Approved' })).toBeVisible();
+        await expect(page.locator('.row-pill').filter({ hasText: 'Declined' })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(0);
       }
       if (story === 'detail' || story === 'conflict' || story === 'unknown-outcome') {
-        const detail = page.getByRole('dialog', { name: /Create a reminder/ });
+        const detail = page.getByRole('dialog', { name: /^Add a reminder: / });
         await expect(detail).toBeVisible();
         await expect(detail.getByText('What will happen', { exact: true })).toBeVisible();
-        await expect(detail.getByText('Origin', { exact: true })).toBeVisible();
-        await expect(detail.getByText('Expires', { exact: true })).toBeVisible();
-        await expect(detail.getByText('Technical details', { exact: true })).toBeVisible();
-        await expect(detail.getByText('reminder.create v1', { exact: true })).not.toBeVisible();
-        await detail.getByText('Technical details', { exact: true }).click();
-        await expect(detail.getByText('reminder.create v1', { exact: true })).toBeVisible();
+        await expect(detail.getByText('Who asked', { exact: true })).toBeVisible();
+        await expect(detail.getByText('Expires', { exact: true }).first()).toBeVisible();
+        await expect(detail.getByText('Advanced', { exact: true })).toBeVisible();
+        await expect(detail.getByText('reminder.create · version 1', { exact: true })).not.toBeVisible();
+        await detail.getByText('Advanced', { exact: true }).click();
+        await expect(detail.getByText('reminder.create · version 1', { exact: true })).toBeVisible();
         await expect(detail.getByText('approval-pending', { exact: true })).toBeVisible();
         if (story === 'unknown-outcome') {
-          const unknownNotice = detail.getByRole('alert').filter({ hasText: 'outcome is unknown' });
+          const unknownNotice = detail.getByRole('alert').filter({ hasText: "We're not sure your decision went through" });
           await expect(unknownNotice).toBeVisible();
-          await expect(
-            unknownNotice.getByRole('button', { name: 'Retry', exact: true }),
-          ).toBeVisible();
+          await expect(unknownNotice.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible();
           await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-          await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
+          await expect(detail.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
         } else {
+          if (story === 'conflict') await expect(detail.getByRole('alert').filter({ hasText: 'This request changed somewhere else' })).toBeVisible();
           await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-          await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
+          await expect(detail.getByRole('button', { name: 'Decline', exact: true })).toBeVisible();
         }
       }
       if (story === 'terminal-detail') {
-        const detail = page.getByRole('dialog', { name: /Create a reminder/ });
+        const detail = page.getByRole('dialog', { name: /^Add a reminder: / });
         await expect(detail).toBeVisible();
-        await expect(detail.getByRole('status').filter({ hasText: 'durable' })).toBeVisible();
+        await expect(detail.getByRole('status').filter({ hasText: "This decision is final and can't be changed." })).toBeVisible();
         await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-        await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
+        await expect(detail.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
+      }
+      if (story === 'workflow-detail') {
+        const detail = page.getByRole('dialog', { name: 'Continue “Morning plan”?' });
+        await expect(detail).toBeVisible();
+        await expect(detail.getByRole('link', { name: 'Open workflow run', exact: true })).toBeVisible();
+        await expect(detail.getByRole('link', { name: 'Open the chat it came from', exact: true })).toHaveCount(0);
       }
       if (story === 'loading')
         await expect(
-          page.getByRole('status').filter({ hasText: 'Loading pending approvals' }),
+          page.getByRole('status').filter({ hasText: 'Loading waiting requests' }),
         ).toBeVisible();
       if (story === 'empty')
         await expect(
-          page.getByRole('heading', { name: 'Nothing needs your decision', exact: true }),
+          page.getByRole('heading', { name: 'Nothing needs you', exact: true }),
         ).toBeVisible();
       if (story === 'authentication-error') {
-        const sessionAlert = page.getByRole('alert').filter({ hasText: 'session has expired' });
+        const sessionAlert = page.getByRole('alert').filter({ hasText: 'Your session ended' });
         await expect(sessionAlert).toBeVisible();
-        await expect(sessionAlert.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(
-          0,
-        );
+        await expect(sessionAlert.getByRole('button', { name: 'Sign in again', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^(Retry|Try again)$/ })).toHaveCount(0);
       }
       if (story === 'permission-error') {
-        const permissionAlert = page.getByRole('alert').filter({ hasText: 'permission' });
-        await expect(permissionAlert).toBeVisible();
-        await expect(
-          permissionAlert.getByRole('button', { name: 'Retry', exact: true }),
-        ).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: "You can't see this inbox", exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^(Retry|Try again)$/ })).toHaveCount(0);
       }
       if (story === 'unavailable-stream')
         await expect(
@@ -740,10 +738,10 @@ for (const story of approvalStories) {
       if (story === 'recovery') {
         const recoveryNotice = page
           .getByRole('alert')
-          .filter({ hasText: 'temporarily unavailable' });
+          .filter({ hasText: 'Waiting requests are unavailable' });
         await expect(recoveryNotice).toBeVisible();
         await expect(
-          recoveryNotice.getByRole('button', { name: 'Retry', exact: true }),
+          recoveryNotice.getByRole('button', { name: 'Try again', exact: true }),
         ).toBeVisible();
       }
       const results = await new AxeBuilder({ page }).include('.approvals-page').analyze();
@@ -854,9 +852,9 @@ for (const story of researchTasksArtifactsStories) {
         await expect(modeRadio).toBeChecked();
       }
       if (story === 'task-recovery') {
-        await expect(page.getByRole('heading', { name: 'Task Center', exact: true })).toBeVisible();
-        await expect(page.getByText(/unknown/i).first()).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Retry task', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+        await expect(page.getByText('Checking…', { exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Stop task', exact: true })).toBeVisible();
       }
       if (story === 'artifact-preview') {
         await expect(page.getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible();

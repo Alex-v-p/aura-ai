@@ -1,13 +1,66 @@
-<main class="calendar-page integrations-page" aria-labelledby="integrations-heading">
-  <header class="calendar-header">
-    <p class="eyebrow">Aura · connections</p>
-    <h1 id="integrations-heading" tabindex="-1">Connect</h1>
-    <p class="lede">Manage the private services Aura is allowed to use for your daily view.</p>
-  </header>
-  @if (store.requestState() === 'loading') { <p class="status" role="status">Loading calendar connection…</p> }
-  @if (store.error(); as error) { <p class="recovery" role="alert"><strong>{{ error.message }}</strong><span>{{ error.recovery === 'reauthorize' ? 'Reauthorize Calendar from the management page.' : 'Your other Today sections remain available.' }}</span></p> }
-  <section class="integration-card" aria-labelledby="calendar-card-heading">
-    <div class="integration-card-copy"><span class="integration-icon" aria-hidden="true">◷</span><div><h2 id="calendar-card-heading">Google Calendar</h2><p>Read-only agenda planning with your explicit calendar selection.</p><p class="muted">{{ statusLabel(store.connection()?.status ?? 'disconnected') }} · Reads {{ store.connection()?.readsEnabled ? 'enabled' : 'disabled' }}</p><p class="muted">Available actions: {{ store.connection()?.availableActions?.join(', ') || 'none' }}</p>@if (store.connection()?.lastError; as lastError) { <p class="recovery" role="status"><strong>{{ lastError.message }}</strong><span>{{ connectionRecoveryGuidance(lastError.recoveryAction) }}</span></p> }</div></div>
-    <a class="primary-action" routerLink="/integrations/calendar">Manage calendar <span aria-hidden="true">→</span></a>
-  </section>
-</main>
+<aura-page class="calendar-page integrations-page" width="narrow">
+  <aura-page-header [title]="title" [description]="description" [tabs]="tabs" [tabsLabel]="tabsLabel" headingId="integrations-heading" />
+  <p class="page-intro">Services Aura can read from. Aura never changes anything in them.</p>
+
+  @if (accessError(); as copy) {
+    <aura-status-message class="access-error" [tone]="store.error()?.status === 401 ? 'info' : 'warning'" [title]="copy.title" live="assertive">{{ copy.message }}</aura-status-message>
+  } @else if (initialLoading()) {
+    <aura-loading-state class="status" label="Loading connections" skeleton="card" [count]="1" />
+  } @else if (loadError(); as copy) {
+    <aura-status-message class="recovery" tone="danger" [title]="copy.title" live="assertive">
+      {{ copy.message }}
+      @if (store.error()?.retryable && store.error()?.recovery !== 'wait') { <div class="status-actions"><button auraButton size="sm" type="button" (click)="retry()">Try again</button></div> }
+    </aura-status-message>
+  } @else {
+    <aura-card class="integration-card" role="region" aria-labelledby="calendar-card-heading" [attr.data-status]="status()">
+      <div class="integration-card-row">
+        <span class="integration-icon" aria-hidden="true"><aura-icon name="calendar" [size]="20" /></span>
+        <div class="integration-card-copy">
+          <div class="integration-title-row"><h2 id="calendar-card-heading" tabindex="-1">Google Calendar</h2><aura-pill [tone]="view().tone">{{ view().label }}</aura-pill></div>
+          <p class="integration-summary">{{ summary() }}</p>
+          @if (store.connected() && store.connection()?.lastError; as lastError) {
+            <p class="integration-note warning-note">{{ lastError.message }} {{ connectionRecoveryGuidance(lastError.recoveryAction) }}</p>
+          }
+        </div>
+        <div class="integration-actions">
+          @if (statusOnly()) {
+            <a auraButton routerLink="/integrations/calendar">View</a>
+          } @else {
+            @switch (status()) {
+              @case ('disconnected') {
+                @if (store.canConnect()) { <button id="connect-calendar" auraButton variant="primary" type="button" icon="calendar" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button> }
+              }
+              @case ('connecting') {
+                @if (store.canComplete()) { <a auraButton variant="primary" routerLink="/integrations/calendar">Finish connecting</a> }
+                @else if (store.canConnect()) { <button id="connect-calendar" auraButton variant="primary" type="button" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button> }
+              }
+              @case ('reauthorization_required') {
+                @if (store.canReauthorize()) { <button auraButton variant="primary" type="button" icon="refresh" (click)="reauthorize()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Reconnect' }}</button> }
+              }
+              @default { <a auraButton routerLink="/integrations/calendar">Manage</a> }
+            }
+            @if (hasMenu()) {
+              <button id="calendar-card-menu" auraIconButton type="button" icon="ellipsis" aria-label="More actions for Google Calendar" title="More actions" [auraMenuTriggerFor]="cardMenu"></button>
+            }
+          }
+        </div>
+      </div>
+      @if (opening()) { <p class="integration-note" role="status">You'll continue on Google's sign-in page.</p> }
+      @if (status() === 'reauthorization_required' && !statusOnly()) { <p class="integration-note">Today, chats and briefings keep working; briefings just skip the calendar.</p> }
+      @if (statusOnly()) { <p class="integration-note">You can see the status only. Ask the owner to connect or change calendars.</p> }
+      @if (actionError(); as copy) {
+        <div class="card-action-error recovery" role="alert"><span>{{ copy.title }}</span>@if (store.error()?.recovery !== 'wait') { <button auraButton variant="ghost" size="sm" type="button" (click)="retryAction()">Try again</button> }</div>
+      }
+    </aura-card>
+  }
+
+  <ng-template #cardMenu>
+    <aura-menu aria-label="Google Calendar actions">
+      <a auraMenuItem icon="settings" routerLink="/integrations/calendar">Manage</a>
+      @if (store.canReauthorize()) { <button auraMenuItem icon="refresh" type="button" (triggered)="reauthorize()">Reconnect</button> }
+      @if (store.canDisconnect()) { <button auraMenuItem icon="circle-x" tone="danger" type="button" (triggered)="requestDisconnectConfirmation()">Disconnect…</button> }
+    </aura-menu>
+  </ng-template>
+
+  <aura-calendar-disconnect-dialog [open]="confirmingDisconnect()" (closed)="cancelDisconnect()" (disconnected)="onDisconnected()" />
+</aura-page>
