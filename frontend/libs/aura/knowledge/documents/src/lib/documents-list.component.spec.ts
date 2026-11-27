@@ -86,6 +86,12 @@ describe('DocumentsListComponent', () => {
     expect(store.load).toHaveBeenCalled();
   });
 
+  it('tags each table row link for focus return after the drawer closes', () => {
+    const fixture = render(mockStore([ready, notes]));
+    const links = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('a[data-file-row-link]'));
+    expect(links.map((link) => link.dataset['documentId'])).toEqual(['doc-ready', 'doc-notes']);
+  });
+
   it('keeps loaded rows and says so when a reload fails', () => {
     const store = mockStore([ready], { error: signal('The document service is temporarily unavailable. Try again shortly.') });
     const fixture = render(store);

@@ -121,7 +121,7 @@
                     <div class="fname">
                       <span [class]="'ftype tone-' + badge(row).tone" aria-hidden="true">{{ badge(row).label }}</span>
                       <div class="fname-text">
-                        <a class="file-link" [routerLink]="['/documents', row.id]" [attr.aria-current]="row.id === selectedId ? 'page' : null"><b>{{ row.filename }}</b></a>
+                        <a class="file-link" data-file-row-link [attr.data-document-id]="row.id" [routerLink]="['/documents', row.id]" [attr.aria-current]="row.id === selectedId ? 'page' : null"><b>{{ row.filename }}</b></a>
                         @if (row.status === 'failed') { <p class="tiny muted row-hint">{{ failure(row).rowHint }}</p> }
                       </div>
                     </div>

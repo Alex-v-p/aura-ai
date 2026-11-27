@@ -351,6 +351,22 @@ describe('DocumentsStoreState page rebuilds and polling', () => {
     expect(list).toHaveBeenCalledTimes(3);
   });
 
+  it('forgetLoaded makes the next ensureLoaded load fresh without the old search or filter', async () => {
+    const list = vi.fn().mockResolvedValue(page(detail('doc-1', 'ready')));
+    const search = vi.fn().mockResolvedValue({ items: [], nextCursor: null });
+    const state = new DocumentsStoreState(fakeApi({ list, search }));
+    await state.search('deposit');
+    state.setTypeFilter('pdf');
+    await state.ensureLoaded();
+    expect(search).toHaveBeenCalledTimes(1);
+    state.forgetLoaded();
+    expect(state.query()).toBe('');
+    expect(state.typeFilter()).toBe('all');
+    await state.ensureLoaded();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
   it('consumeDeleted returns the deleted event once', () => {
     const state = new DocumentsStoreState(fakeApi());
     state.lastDeleted.set({ id: 'doc-1', filename: 'doc-1.txt', seq: 1 });

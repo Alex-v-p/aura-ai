@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, ViewChild, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   AuraToastService,
@@ -14,8 +14,12 @@ import { LIBRARY_DESCRIPTION, LIBRARY_TABS } from './documents-models';
 import { DocumentsStore } from './documents-store';
 import { DocumentsUploadComponent } from './documents-upload.component';
 
-/** Id of the file whose drawer just closed; the next page instance moves focus back to its row. */
-let pendingFocusId: string | null = null;
+/**
+ * Id of the file whose drawer is open. /documents and /documents/:id rebuild this page, so the id
+ * outlives one instance: when the route goes from an id to none (×, Back to Files, browser Back),
+ * the new page moves focus back to that file's row.
+ */
+let openDetailId: string | null = null;
 
 /**
  * Library › Files (/documents, /documents/:id). The page shell: header with the Library tabs,
@@ -61,11 +65,15 @@ export class DocumentsPageComponent implements OnDestroy {
   });
   readonly gated = computed(() => this.store.authRequired() || this.store.permissionDenied());
 
+  private readonly host = inject(ElementRef<HTMLElement>);
   private readonly routeSubscription = this.route.paramMap.subscribe((params) => {
     const id = params.get('id');
     this.selectedId.set(id);
-    if (id) void this.store.loadDetail(id);
-    else this.store.clearSelection();
+    if (id) { openDetailId = id; void this.store.loadDetail(id); return; }
+    const closedId = openDetailId;
+    openDetailId = null;
+    this.store.clearSelection();
+    if (closedId) this.focusAfterClose(closedId);
   });
   private readonly resetEffect = effect(() => { if (this.store.resetEpoch() > 0) untracked(() => this.deleteIntent.set(null)); });
   private readonly deletedEffect = effect(() => {
@@ -79,38 +87,41 @@ export class DocumentsPageComponent implements OnDestroy {
     });
   });
 
-  private readonly host = inject(ElementRef<HTMLElement>);
-  private readonly injector = inject(Injector);
-  private destroyed = false;
-
   constructor() {
     // Rebuilt on every drawer open/close: keep the loaded rows, paging and search; load only when needed.
     void this.store.ensureLoaded();
-    afterNextRender(() => this.restoreFocusAfterClose(), { injector: this.injector });
   }
 
   openUpload(): void { this.upload?.openPicker(); }
   showFiles(): void { this.filesSection?.nativeElement.scrollIntoView({ block: 'start' }); this.filesSection?.nativeElement.focus({ preventScroll: true }); }
   requestDelete(id: string): void { this.deleteIntent.set(id); if (this.selectedId() !== id) void this.router.navigate(['/documents', id]); }
-  closeDetail(): void {
-    pendingFocusId = this.selectedId();
-    this.deleteIntent.set(null);
-    // When the router reuses this page instead of rebuilding it, restore focus here as well.
-    void this.router.navigate(['/documents']).then(() => { if (!this.destroyed) afterNextRender(() => this.restoreFocusAfterClose(), { injector: this.injector }); });
-  }
+  closeDetail(): void { this.deleteIntent.set(null); void this.router.navigate(['/documents']); }
   /**
-   * WCAG 2.4.3: after the drawer closes, focus the closed file's row link (the clicked row was
-   * destroyed with the old page), else the "Your files" section.
+   * WCAG 2.4.3: closing the drawer rebuilds this page, so the drawer can't return focus to its
+   * opener. Put it on the closed file's table row link, else on the "Your files" section. Leaves
+   * focus alone when the user already moved it somewhere real.
    */
-  private restoreFocusAfterClose(): void {
-    const id = pendingFocusId;
-    if (!id || this.selectedId()) return;
-    pendingFocusId = null;
-    const root = this.host.nativeElement as HTMLElement;
-    const link = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href]')).find((anchor) => anchor.getAttribute('href') === `/documents/${encodeURIComponent(id)}` || anchor.getAttribute('href') === `/documents/${id}`);
-    if (link) link.focus();
-    else this.filesSection?.nativeElement.focus({ preventScroll: true });
+  private focusAfterClose(id: string, attempt = 0): void {
+    setTimeout(() => {
+      if (this.selectedId()) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && document.contains(active)) return;
+      const root = this.host.nativeElement as HTMLElement;
+      const row = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[data-file-row-link]')).find((link) => link.dataset['documentId'] === id);
+      if (row) { row.focus(); return; }
+      if (attempt < 10) { this.focusAfterClose(id, attempt + 1); return; }
+      this.filesSection?.nativeElement.focus({ preventScroll: true });
+    }, attempt === 0 ? 0 : 32);
+  }
+  /** True while the router is moving to /documents or /documents/:id (a drawer open/close). */
+  private staysInFiles(): boolean {
+    const navigation = this.router.currentNavigation();
+    const target = navigation?.finalUrl ?? navigation?.extractedUrl;
+    return target?.root.children['primary']?.segments[0]?.path === 'documents';
   }
   signIn(): void { this.store.signIn(); }
-  ngOnDestroy(): void { this.destroyed = true; this.routeSubscription.unsubscribe(); this.resetEffect.destroy(); this.deletedEffect.destroy(); this.store.stopPolling(); }
+  ngOnDestroy(): void {
+    // Leaving Files: the next visit loads fresh and returns focus nowhere.
+    if (!this.staysInFiles()) { this.store.forgetLoaded(); openDetailId = null; }
+    this.routeSubscription.unsubscribe(); this.resetEffect.destroy(); this.deletedEffect.destroy(); this.store.stopPolling(); }
 }

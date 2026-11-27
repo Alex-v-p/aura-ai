@@ -144,30 +144,60 @@ describe('DocumentsPageComponent (Library › Files shell)', () => {
     expect(ensureLoaded).toHaveBeenCalledTimes(1);
   });
 
-  it('moves focus back to the closed file row link after the drawer closes', async () => {
+  const settle = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('moves focus back to the closed file table row link, not another link to the same file', async () => {
+    const { fixture, el, params } = setup({ id: 'doc-1' });
+    const queueOpen = document.createElement('a');
+    queueOpen.setAttribute('href', '/documents/doc-1');
+    queueOpen.textContent = 'Open';
+    const row = document.createElement('a');
+    row.setAttribute('href', '/documents/doc-1');
+    row.setAttribute('data-file-row-link', '');
+    row.dataset['documentId'] = 'doc-1';
+    row.textContent = 'doc-1.txt';
+    el.append(queueOpen, row);
+    fixture.componentInstance.closeDetail();
+    params.next(convertToParamMap({}));
+    fixture.detectChanges();
+    await settle();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('returns focus on browser Back too (id → none without closeDetail)', async () => {
     const { fixture, el, params } = setup({ id: 'doc-1' });
     const row = document.createElement('a');
     row.setAttribute('href', '/documents/doc-1');
-    row.textContent = 'doc-1.txt';
-    el.appendChild(row);
-    fixture.componentInstance.closeDetail();
+    row.setAttribute('data-file-row-link', '');
+    row.dataset['documentId'] = 'doc-1';
+    el.append(row);
     params.next(convertToParamMap({}));
-    await fixture.whenStable();
     fixture.detectChanges();
-    TestBed.tick();
-    await fixture.whenStable();
+    await settle();
     expect(document.activeElement).toBe(row);
   });
 
   it('falls back to the files section when the closed row is gone', async () => {
     const { fixture, el, params } = setup({ id: 'gone' });
-    fixture.componentInstance.closeDetail();
     params.next(convertToParamMap({}));
-    await fixture.whenStable();
     fixture.detectChanges();
-    TestBed.tick();
-    await fixture.whenStable();
+    await settle(500);
     expect(document.activeElement).toBe(el.querySelector('.files-section'));
+  });
+
+  it('forgets the loaded rows when leaving Files, but keeps them for a drawer open/close', () => {
+    const first = setup();
+    const forget = vi.spyOn(first.store, 'forgetLoaded');
+    const router = TestBed.inject(Router);
+    const toDocuments = router.parseUrl('/documents/doc-1');
+    const current = vi.spyOn(router, 'currentNavigation').mockReturnValue({ finalUrl: toDocuments, extractedUrl: toDocuments } as never);
+    first.fixture.destroy();
+    expect(forget).not.toHaveBeenCalled();
+    current.mockReturnValue({ finalUrl: router.parseUrl('/today'), extractedUrl: router.parseUrl('/today') } as never);
+    const second = TestBed.createComponent(DocumentsPageComponent);
+    second.detectChanges();
+    second.destroy();
+    expect(forget).toHaveBeenCalledTimes(1);
   });
 
   it('toasts but stays put when a different file was deleted', async () => {
