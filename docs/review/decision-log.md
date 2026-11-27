@@ -47,6 +47,7 @@
 - 00:53 — weekly 43%, 5-hour 88% (watchdog; normal; 5-hour cap imminent, resets 03:10; resume via check-in cron)
 - 01:09 — 5-hour usage limit reached (weekly ~45%). Run pauses until the 03:10 reset; the check-in cron resumes from the 00:38 snapshot. UI2–UI7 + core-logging still in flight on their branches. Before merging UI4: confirm the 'Delete past briefings' wording/behaviour fix (text stays stored) and that all its tests were actually run.
 - 03:12 — RESUMED after the 5-hour limit (paused ~01:05–03:10). Weekly 47%, 5-hour 0% (window to 08:10). Forecast: one full 5-hour window ≈ +23% weekly → ~70% by 07:00. Under 80%.
+- 03:20 — weekly 50%, 5-hour 14% (check-in). Weekly now rising ~18%/h with everything resumed → 80% around 05:00. Plan: no new slices; Phase 3 only if it fits; Phase 2 sweep kept small; slices with no commit for 4h (UI2, UI6, UI7) told to commit work in progress now.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
