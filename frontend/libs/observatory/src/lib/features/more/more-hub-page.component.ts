@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { IconComponent, PageComponent, PageHeaderComponent } from '@aura/shared/ui';
 import { MORE_HUB_CARDS } from './more-hub-cards';
 
-/** More hub (OBS-M-01): seven tools for digging deeper, each naming the old page it replaces. */
+/** More hub (OBS-M-01): eight tools for digging deeper, each naming the old page it replaces. */
 @Component({
   selector: 'obs-more-hub-page',
   standalone: true,

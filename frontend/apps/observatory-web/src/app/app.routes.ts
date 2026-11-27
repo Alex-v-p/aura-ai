@@ -11,7 +11,7 @@ import {
   ObsNotesPageComponent, ObsPartDetailPageComponent, ObsPartsPageComponent, ObsProblemsPageComponent,
   ObsQualificationPageComponent, ObsQualityPageComponent, ObsQualityRegressionPageComponent,
   ObsQualityRegressionQuestionsPageComponent, ObsQuietPeriodsPageComponent, ObsRegressionDetailPageComponent,
-  ObsRegressionsPageComponent, ObsReviewsPageComponent, ObsRunDetailsTabComponent, ObsRunPageComponent,
+  ObsRegressionsPageComponent, ObsReplayListPageComponent, ObsReplayPageComponent, ObsReviewsPageComponent, ObsRunDetailsTabComponent, ObsRunPageComponent,
   ObsRunStepsTabComponent, ObsRunSummaryTabComponent, ObsSavedViewsPageComponent, ObsSlowTabComponent,
   ObsStoragePageComponent, ObsSuitesPageComponent, oldTraceTarget,
 } from '@aura/observatory';
@@ -72,6 +72,8 @@ export const OBSERVATORY_ROUTES: Routes = [
       { path: 'charts', title: 'Activity charts', component: ObsChartsPageComponent },
       { path: 'charts/saved', title: 'Saved views', component: ObsSavedViewsPageComponent },
       { path: 'compare', title: 'Compare two runs', component: ObsComparePageComponent },
+      { path: 'replay', title: 'Replay a chat', component: ObsReplayListPageComponent },
+      { path: 'replay/:conversationId', title: 'Chat replay', component: ObsReplayPageComponent },
       { path: 'parts', title: 'Parts of Aura', component: ObsPartsPageComponent },
       { path: 'parts/:componentId/:componentVersion', title: 'Part of Aura', component: ObsPartDetailPageComponent },
       { path: 'automations', title: 'Automations', component: ObsAutomationsPageComponent },

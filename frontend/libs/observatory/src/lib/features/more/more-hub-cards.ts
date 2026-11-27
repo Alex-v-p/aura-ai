@@ -1,6 +1,6 @@
-import { Boxes, ChartLine, FlaskConical, GitCompare, HardDrive, LayoutDashboard, Workflow, type IconNode } from 'lucide';
+import { Boxes, ChartLine, FlaskConical, GitCompare, HardDrive, History, LayoutDashboard, Workflow, type IconNode } from 'lucide';
 
-/** The seven More cards (OBS-M-01). Copy matches what each page really does. */
+/** The eight More cards (OBS-M-01). Copy matches what each page really does. */
 export type MoreHubCard = {
   readonly id: string;
   readonly title: string;
@@ -29,6 +29,15 @@ export const MORE_HUB_CARDS: ReadonlyArray<MoreHubCard> = [
     includes: 'Also opens from "Compare with a good run"',
     was: 'Compare',
     icon: GitCompare,
+  },
+  {
+    id: 'replay',
+    title: 'Replay a chat',
+    route: '/more/replay',
+    description: 'Step through one chat turn by turn: each answer, model call, tool use and approval, with timing, tokens and cost.',
+    includes: 'Recent chats from the last 7 days · links to each run',
+    was: 'New',
+    icon: History,
   },
   {
     id: 'experiments',
