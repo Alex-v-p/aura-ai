@@ -239,6 +239,12 @@ describe('ResearchStore detail and report', () => {
     });
   }
 
+  it('treats a malformed id (422) on the detail as not found', async () => {
+    const { store } = detailHarness(activeDetail('a'), { get: vi.fn(async () => { throw failure(422, 'invalid id'); }) });
+    await store.loadDetail('a');
+    expect(store.detailErrorStatus()).toBe(404);
+  });
+
   it('remembers a 404 on the detail and keeps it in the detail context', async () => {
     const { store } = detailHarness(activeDetail('a'), { get: vi.fn(async () => { throw failure(404, 'not here'); }) });
     await store.loadDetail('a');

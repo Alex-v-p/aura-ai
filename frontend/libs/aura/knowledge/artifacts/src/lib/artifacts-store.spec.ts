@@ -312,6 +312,13 @@ describe('ArtifactsStore detail and preview', () => {
     expect(store.noAccess()).toBe(false);
   });
 
+  it('treats a malformed id (422) as not found', async () => {
+    const { store } = setup({ get: vi.fn(async () => { throw failure(422, 'Invalid id'); }) });
+    await store.loadDetail('not-a-real-id');
+    expect(store.notFound()).toBe(true);
+    expect(store.detailError()).toBeNull();
+  });
+
   it('marks a missing item as not found', async () => {
     const { store } = setup({ get: vi.fn(async () => { throw failure(404, 'Not found'); }) });
     await store.loadDetail('missing');
