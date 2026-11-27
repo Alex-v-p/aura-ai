@@ -1,4 +1,8 @@
 import type {
+  ConversationList,
+  ConversationReplay,
+  ConversationReplayRun,
+  ConversationReplayStep,
   EvaluationAttribution,
   EvaluationExecutionProvenance,
   EvaluationRegression,
@@ -21,7 +25,8 @@ import type { Route } from '@playwright/test';
 /**
  * Mocked responses for the summary endpoints the four-tab Observatory reads (Health, Problems,
  * Quality): getHealthSummary, getUsageReport, getModelPriceTable, listFailedRuns, getRunLog,
- * getQualityRollup and the regression/result reads behind Quality › Got worse. The older
+ * getQualityRollup, the regression/result reads behind Quality › Got worse, and More › Replay a
+ * chat (listRecentConversations, getConversationReplay). The older
  * endpoints (session, overview, runs, inspection, traces, comparisons, parts, charts, storage)
  * stay in observatory-web-fixture.ts, which calls handleInsightsRequest first.
  *
@@ -53,6 +58,9 @@ export const qualityEvaluatorId = '77777777-7777-4777-8777-777777777778';
 export const beforeResultId = '44444444-4444-4444-8444-444444444445';
 export const afterResultId = '55555555-5555-4555-8555-555555555556';
 export const changedCaseId = '88888888-8888-4888-8888-888888888889';
+/** The one recent chat: turn 1 is goodRun, turn 2 is failedRun (a tool step timed out). */
+export const replayConversationId = 'abababab-0ab0-4ab0-8ab0-abababababab';
+export const missingConversationId = 'cdcdcdcd-0cd0-4cd0-8cd0-cdcdcdcdcdcd';
 
 /** The fixture parts of Aura. Plain names are the frontend's job; ids stay technical. */
 export const chatComponents = ['aura.core.api', 'aura.runtime.model_inference'] as const;
@@ -288,6 +296,145 @@ export function runLog(runId: string): RunLog {
     ],
     eventCount: 2,
     limit: 200,
+    partial: false,
+    capturePolicy: 'metadata_only',
+    conversationId: runId === failedRunId || runId === goodRunId ? replayConversationId : null,
+  };
+}
+
+/** The error text comes from the fixed ERROR_SUMMARIES catalogue (errorClass "timeout"). */
+export const replayErrorSummary = 'The step took too long and was stopped.';
+
+type ReplayStepSeed = Pick<ConversationReplayStep, 'category' | 'componentId' | 'operation'> &
+  Partial<ConversationReplayStep> & { offsetMs: number };
+
+function replaySteps(run: RunSummary, prefix: string, seeds: ReadonlyArray<ReplayStepSeed>): ConversationReplayStep[] {
+  const start = Date.parse(run.startedAt ?? insightsObservedAt);
+  return seeds.map((seed, index): ConversationReplayStep => ({
+    stepId: `${prefix}-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    at: new Date(start + seed.offsetMs).toISOString(),
+    durationMs: null,
+    level: 'info',
+    model: null,
+    inputTokens: null,
+    outputTokens: null,
+    outcome: 'succeeded',
+    errorClass: null,
+    errorSummary: null,
+    spanId: `${prefix}${String(index + 1).padStart(8, '0')}`,
+    parentSpanId: index === 0 ? null : `${prefix}${'1'.padStart(8, '0')}`,
+    ...seed,
+  }));
+}
+
+function replayRun(run: RunSummary, turn: number, steps: ConversationReplayStep[]): ConversationReplayRun {
+  const inputTokens = steps.reduce((sum, step) => sum + (step.inputTokens ?? 0), 0);
+  const outputTokens = steps.reduce((sum, step) => sum + (step.outputTokens ?? 0), 0);
+  const failedStep = steps.find((step) => step.level === 'error');
+  return {
+    runId: run.runId,
+    turn,
+    status: run.status,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    durationMs: run.durationMs,
+    model: run.model,
+    traceId: run.traceId,
+    inputTokens,
+    outputTokens,
+    cost: null,
+    failure: failedStep
+      ? {
+          errorClass: failedStep.errorClass ?? 'timeout',
+          errorSummary: failedStep.errorSummary ?? replayErrorSummary,
+          componentId: failedStep.componentId,
+          operation: failedStep.operation,
+          at: failedStep.at,
+        }
+      : null,
+    steps,
+    stepCount: steps.length,
+    partial: false,
+    gaps: [],
+  };
+}
+
+const message = { category: 'message', componentId: 'aura.interaction.conversation_persistence', operation: 'message.persist' } as const;
+const lifecycle = { category: 'run', componentId: 'aura.execution', operation: 'run.started' } as const;
+const modelCall = { category: 'model_call', componentId: 'aura.runtime.model_inference', operation: 'model.generate', model: 'fixture-chat' } as const;
+const toolCall = { category: 'tool_call', componentId: 'aura.runtime.tool_execution', operation: 'tool.execute' } as const;
+const delivery = { category: 'delivery', componentId: 'aura.runtime.stream_delivery', operation: 'stream.deliver' } as const;
+
+/**
+ * Two turns, 11 items on the flat timeline (each turn item plus its steps):
+ * turn 1 (goodRun) = items 1-5, turn 2 (failedRun) = items 6-11, the first error is item 10.
+ */
+export function conversationReplay(): ConversationReplay {
+  const turn1 = replayRun(
+    goodRun,
+    1,
+    replaySteps(goodRun, 'a1a1a1a1', [
+      { ...message, offsetMs: 0, durationMs: 30 },
+      { ...lifecycle, offsetMs: 0 },
+      { ...modelCall, offsetMs: 200, durationMs: 7_600, inputTokens: 820, outputTokens: 190 },
+      { ...delivery, offsetMs: 7_900, durationMs: 300 },
+    ]),
+  );
+  const turn2 = replayRun(
+    failedRun,
+    2,
+    replaySteps(failedRun, 'b2b2b2b2', [
+      { ...message, offsetMs: 0, durationMs: 30 },
+      { ...lifecycle, offsetMs: 0 },
+      { ...modelCall, offsetMs: 100, durationMs: 1_200, inputTokens: 650, outputTokens: 52 },
+      {
+        ...toolCall,
+        offsetMs: 1_400,
+        durationMs: 29_000,
+        level: 'error',
+        outcome: 'failed',
+        errorClass: 'timeout',
+        errorSummary: replayErrorSummary,
+      },
+      { ...delivery, offsetMs: 30_400, durationMs: 200 },
+    ]),
+  );
+  return {
+    conversationId: replayConversationId,
+    firstAt: goodRun.startedAt,
+    lastAt: failedAt,
+    runCount: 2,
+    totals: {
+      durationMs: (goodRun.durationMs ?? 0) + (failedRun.durationMs ?? 0),
+      inputTokens: (turn1.inputTokens ?? 0) + (turn2.inputTokens ?? 0),
+      outputTokens: (turn1.outputTokens ?? 0) + (turn2.outputTokens ?? 0),
+      cost: null,
+      currency: 'EUR',
+      errorCount: 1,
+      firstErrorRunId: failedRunId,
+    },
+    runs: [turn1, turn2],
+    nextCursor: null,
+    partial: false,
+    gaps: [],
+    capturePolicy: 'metadata_only',
+  };
+}
+
+export function conversationList(): ConversationList {
+  return {
+    window: window7Days,
+    items: [
+      {
+        conversationId: replayConversationId,
+        firstAt: goodRun.startedAt ?? insightsObservedAt,
+        lastAt: failedAt,
+        runCount: 2,
+        failedRunCount: 1,
+        latestRunId: failedRunId,
+        models: ['fixture-chat'],
+      },
+    ],
     partial: false,
     capturePolicy: 'metadata_only',
   };
@@ -545,6 +692,15 @@ export async function handleInsightsRequest(
       return true;
     }
     return answer(runLog(runId));
+  }
+  if (path.endsWith('/insights/conversations')) return answer(conversationList());
+  const replayMatch = /\/insights\/conversations\/([^/]+)\/replay$/.exec(path);
+  if (replayMatch) {
+    if (decodeURIComponent(replayMatch[1] ?? '') !== replayConversationId) {
+      await route.fulfill({ status: 404, json: { code: 'not_found', message: 'conversation not found', retryable: false } });
+      return true;
+    }
+    return answer(conversationReplay());
   }
   if (path.endsWith('/evaluation/quality')) {
     log.qualityRequests += 1;
