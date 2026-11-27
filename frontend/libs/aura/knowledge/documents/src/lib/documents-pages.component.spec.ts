@@ -144,6 +144,20 @@ describe('DocumentsPageComponent (Library › Files shell)', () => {
     expect(ensureLoaded).toHaveBeenCalledTimes(1);
   });
 
+  it('loads again after an outside session reset, but not after its own 401', async () => {
+    const { store, fixture } = setup();
+    const ensureLoaded = vi.spyOn(store, 'ensureLoaded');
+    store.resetSessionState();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(ensureLoaded).toHaveBeenCalledTimes(1);
+    store.resetSessionState();
+    store.authRequired.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(ensureLoaded).toHaveBeenCalledTimes(1);
+  });
+
   const settle = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
   it('moves focus back to the closed file table row link, not another link to the same file', async () => {

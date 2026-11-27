@@ -148,7 +148,7 @@ describe('DocumentsDetailComponent', () => {
     const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
     expect(dialog.getAttribute('role')).toBe('alertdialog');
     expect(dialog.textContent).toContain('Delete "Rental contract.pdf"?');
-    expect(dialog.textContent).toContain("Aura removes the file and the text it read from it. You can't undo this.");
+    expect(dialog.textContent).toContain("Aura removes the file and the text it read from it. It won't show up in search or chats anymore. You can't undo this.");
     store.deleteError.set("The file service isn't available right now. Nothing was deleted. Try again shortly.");
     await render();
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("The file service isn't available right now. Nothing was deleted. Try again shortly.");
