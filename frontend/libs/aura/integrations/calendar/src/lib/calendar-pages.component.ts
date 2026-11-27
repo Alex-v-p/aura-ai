@@ -9,7 +9,7 @@ import type { CalendarAgendaEvent, CalendarConnectionStatus, SelectableCalendar 
 import { CalendarDisconnectDialogComponent } from './calendar-disconnect-dialog.component';
 import {
   agendaDateLabel, agendaOverlaps, agendaTimeLabel, calendarCardSummary, calendarErrorCopy, calendarPanelSummary, calendarRecoveryGuidance, calendarStatusView,
-  connectionMomentLabel, isCalendarStatusOnly, timeZoneLabel, type CalendarErrorCopy, type CalendarPageAction,
+  connectionMomentLabel, isCalendarStatusOnly, timeZoneLabel, CALENDAR_STATUS_LABELS, type CalendarErrorCopy, type CalendarPageAction,
 } from './calendar-connection-view';
 import { CONNECTIONS_SETTINGS_DESCRIPTION, CONNECTIONS_SETTINGS_TABS, CONNECTIONS_SETTINGS_TABS_LABEL, CONNECTIONS_SETTINGS_TITLE } from './connections-settings-tabs';
 
@@ -17,6 +17,8 @@ import { CONNECTIONS_SETTINGS_DESCRIPTION, CONNECTIONS_SETTINGS_TABS, CONNECTION
 export const CALENDAR_WAIT_RETRY_MS = 60_000;
 /** Above this many calendars the checklist gets a search box (CONN-10 long content). */
 export const CALENDAR_SEARCH_THRESHOLD = 10;
+/** Router state key: set when returning to /integrations so focus lands on the calendar card. */
+export const CALENDAR_CARD_FOCUS_STATE = 'focusCalendarCard';
 
 const SHARED_IMPORTS = [
   RouterLink, ButtonComponent, CardComponent, IconButtonComponent, IconComponent, LoadingStateComponent, PageComponent, PageHeaderComponent, PillComponent,
@@ -68,9 +70,13 @@ export class IntegrationsPageComponent {
     return calendarErrorCopy(action, error);
   });
 
-  constructor() { void this.store.load(); }
+  constructor() {
+    // Coming back from the calendar page (Back, Cancel, after a disconnect) puts focus on the card.
+    const returning = inject(Router).currentNavigation()?.extras.state?.[CALENDAR_CARD_FOCUS_STATE] === true;
+    void this.store.load().then(() => { if (returning) this.focusCard(); });
+  }
 
-  statusLabel(status: CalendarConnectionStatus): string { return calendarStatusView({ status, readsEnabled: status === 'connected', availableActions: [] } as never).label; }
+  statusLabel(status: CalendarConnectionStatus): string { return CALENDAR_STATUS_LABELS[status]; }
   connectionRecoveryGuidance(action: string): string { return calendarRecoveryGuidance(action); }
 
   retry(): void { this.lastAction.set('load'); void this.store.load(); }
@@ -82,8 +88,14 @@ export class IntegrationsPageComponent {
     this.confirmingDisconnect.set(true);
     afterNextRender(() => document.getElementById('cancel-disconnect')?.focus(), { injector: this.injector });
   }
-  cancelDisconnect(): void { this.confirmingDisconnect.set(false); this.lastAction.set(null); }
-  onDisconnected(): void { this.confirmingDisconnect.set(false); this.lastAction.set(null); }
+  /** The menu item that opened the dialog is gone; Cancel returns to the … button that opened the menu. */
+  cancelDisconnect(): void { this.confirmingDisconnect.set(false); this.lastAction.set(null); this.focusCard('#calendar-card-menu'); }
+  /** After a disconnect the … button is gone too, so focus moves to Connect (or the card heading). */
+  onDisconnected(): void { this.confirmingDisconnect.set(false); this.lastAction.set(null); this.focusCard(); }
+
+  private focusCard(preferred = '#connect-calendar'): void {
+    afterNextRender(() => (document.querySelector<HTMLElement>(preferred) ?? document.getElementById('connect-calendar') ?? document.getElementById('calendar-card-heading'))?.focus(), { injector: this.injector });
+  }
 
   private async beginAuthorization(kind: 'connect' | 'reauthorize'): Promise<void> {
     this.lastAction.set(kind); this.opening.set(true);
@@ -187,7 +199,8 @@ export class CalendarManagementPageComponent implements OnDestroy {
   }
   ngOnDestroy(): void { if (this.waitTimer) clearTimeout(this.waitTimer); this.store.clearPrivateContent(); }
 
-  statusLabel(status: CalendarConnectionStatus | null): string { return calendarStatusView({ status: status ?? 'disconnected', readsEnabled: status === 'connected', availableActions: [] } as never).label; }
+  statusLabel(status: CalendarConnectionStatus | null): string { return CALENDAR_STATUS_LABELS[status ?? 'disconnected']; }
+  readonly returnState = { [CALENDAR_CARD_FOCUS_STATE]: true };
   connectionRecoveryGuidance(action: string): string { return calendarRecoveryGuidance(action); }
   busy(): boolean { return this.store.requestState() === 'loading' || this.store.requestState() === 'saving'; }
   calendarName(id: string): string | null { return this.store.calendars().find((calendar) => calendar.id === id)?.displayName ?? null; }
@@ -261,15 +274,25 @@ export class CalendarManagementPageComponent implements OnDestroy {
     this.lastAction.set('reauthorize'); this.opening.set(true);
     if (await this.store.reauthorize()) { if (!this.store.openAuthorization()) { this.opening.set(false); this.settleFocus(); } } else { this.opening.set(false); this.settleFocus(); }
   }
-  /** "Try again" after a failed or cancelled Google step starts the same step again. */
-  retryAuthorization(): void { void (this.lastAction() === 'reauthorize' || this.status() === 'reauthorization_required' ? this.reauthorize() : this.connect()); }
+  /**
+   * "Try again" after a failed or cancelled Google step: finish the pending step when the server
+   * still offers it, otherwise start the step again, but only through an action the server offers.
+   */
+  readonly canRetryAuthorization = computed(() => this.store.canComplete() || this.store.canReauthorize() || this.store.canConnect());
+  retryAuthorization(): void {
+    if (this.store.canComplete()) { void this.complete(); return; }
+    const wantsReconnect = this.lastAction() === 'reauthorize' || this.status() === 'reauthorization_required';
+    if (wantsReconnect && this.store.canReauthorize()) { void this.reauthorize(); return; }
+    if (this.store.canConnect()) void this.connect();
+    else if (this.store.canReauthorize()) void this.reauthorize();
+  }
   requestDisconnectConfirmation(): void { this.lastAction.set('disconnect'); this.confirmingDisconnect.set(true); this.afterRender(() => document.getElementById('cancel-disconnect')?.focus()); }
   cancelDisconnect(): void { this.confirmingDisconnect.set(false); this.lastAction.set(null); }
   onDisconnected(status: string): void {
     this.confirmingDisconnect.set(false);
     this.connectedBanner.set(false);
     if (status === 'revocation_uncertain') { this.afterRender(() => this.settleFocus()); return; }
-    void this.router.navigate(['/integrations']);
+    void this.router.navigate(['/integrations'], { state: { [CALENDAR_CARD_FOCUS_STATE]: true } });
   }
   /** CONN-08 Try again: retries the disconnect without asking again (access is already off). */
   async disconnect(): Promise<void> { this.lastAction.set('disconnect'); this.confirmingDisconnect.set(false); await this.store.disconnect(); this.settleFocus(); }

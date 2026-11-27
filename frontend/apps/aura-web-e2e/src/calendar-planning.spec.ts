@@ -190,11 +190,23 @@ test.describe('Settings › Connections: Google Calendar', () => {
     await expect(page.getByRole('heading', { name: 'Calendars Aura can read' })).toBeFocused();
 
     await page.unroute('**/api/v1/**');
-    await installCalendarFixture(page, 'oauth-failure');
+    const failure = await installCalendarFixture(page, 'oauth-failure');
     await page.goto('/integrations/calendar');
     await expect(page.getByRole('alert')).toContainText("Calendar wasn't connected. Nothing changed.");
     await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeFocused();
     await expect(page.getByRole('button', { name: 'Finish connecting', exact: true })).toBeVisible();
+    // The pending step is still offered, so Try again finishes it rather than starting a new sign-in.
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect.poll(() => failure.requestCounts['POST /api/v1/integrations/calendar/connection/complete'] ?? 0).toBe(2);
+    expect(failure.requestCounts['POST /api/v1/integrations/calendar/connection/start'] ?? 0).toBe(0);
+  });
+
+  test('returns focus to the calendar card when going back to Connections', async ({ page }) => {
+    await installCalendarFixture(page, 'disconnected');
+    await page.goto('/integrations/calendar');
+    await page.locator('a.back-link', { hasText: 'Connections' }).click();
+    await expect(page).toHaveURL(/\/integrations$/);
+    await expect(page.getByRole('button', { name: 'Connect Google Calendar', exact: true })).toBeFocused();
   });
 
   test('confirms disconnect in a dialog, submits once, toasts and returns to Connections', async ({ page }) => {

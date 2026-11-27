@@ -1,6 +1,6 @@
 <aura-page class="calendar-page" width="narrow">
   <aura-page-header [title]="title" [description]="description" [tabs]="tabs" [tabsLabel]="tabsLabel" headingId="calendar-page-title" />
-  <a class="back-link" routerLink="/integrations"><aura-icon name="arrow-left" [size]="16" />Connections</a>
+  <a class="back-link" routerLink="/integrations" [state]="returnState"><aura-icon name="arrow-left" [size]="16" />Connections</a>
 
   @if (connectedBanner()) {
     <aura-status-message class="connected-banner" tone="success" dismissible (dismissed)="dismissBanner()">Calendar connected. Pick the calendars Aura can read.</aura-status-message>
@@ -40,7 +40,7 @@
             @case ('connecting') {
               @if (store.canComplete()) {
                 <button auraButton variant="primary" type="button" (click)="complete()" [busy]="busy()" [disabled]="busy()">Finish connecting</button>
-                <a auraButton routerLink="/integrations">Cancel</a>
+                <a auraButton routerLink="/integrations" [state]="returnState">Cancel</a>
               } @else if (store.canConnect()) {
                 <button auraButton variant="primary" type="button" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button>
               }
@@ -77,7 +77,7 @@
             @if (store.error()?.recovery === 'wait') {
               <button auraButton size="sm" type="button" (click)="retryAfterWait()" [disabled]="retryLocked() || busy()">Try again</button>
               @if (retryLocked()) { <span class="helper">You can try again in a minute</span> }
-            } @else if (errorAction() === 'connect' || errorAction() === 'reauthorize' || errorAction() === 'complete') {
+            } @else if ((errorAction() === 'connect' || errorAction() === 'reauthorize' || errorAction() === 'complete') && canRetryAuthorization()) {
               <button auraButton size="sm" type="button" (click)="retryAuthorization()" [disabled]="busy()">Try again</button>
             } @else if (store.error()?.retryable && store.error()?.recovery !== 'connect') {
               <button auraButton size="sm" type="button" (click)="retry()" [disabled]="busy()">Try again</button>
@@ -152,7 +152,7 @@
             } @else {
               <p class="helper">{{ dateLine() }}</p>
               @if (agendaError(); as copy) {
-                <aura-status-message class="recovery" tone="danger" [title]="copy.title" live="assertive">{{ copy.message }}@if (store.agenda().stale) { Showing the last loaded agenda. }<div class="status-actions"><button auraButton size="sm" type="button" (click)="retryAgenda()" [disabled]="busy() || store.error()?.recovery === 'wait'">Try again</button></div></aura-status-message>
+                <aura-status-message class="recovery" tone="danger" [title]="copy.title" live="assertive">{{ copy.message }}@if (store.agenda().stale) { Showing the last loaded agenda. }<div class="status-actions"><button auraButton size="sm" type="button" (click)="retryAgenda()" [disabled]="busy() || (store.error()?.recovery === 'wait' && retryLocked())">Try again</button>@if (store.error()?.recovery === 'wait' && retryLocked()) { <span class="helper">You can try again in a minute</span> }</div></aura-status-message>
               }
               @if (store.agenda().partial && !agendaError()) {
                 <aura-status-message class="recovery" tone="warning" title="Some calendars couldn't be read">{{ unreadCalendars() }} The rest is up to date.<div class="status-actions"><button auraButton size="sm" type="button" (click)="retryAgenda()" [disabled]="busy()">Try again</button></div></aura-status-message>

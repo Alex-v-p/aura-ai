@@ -7,7 +7,7 @@ import { acknowledgeUnreadOneByOne, appendNotificationPage, loadUnreadProjection
 const emptyCollection = (): NotificationCollection => ({ items: [], nextCursor: null, unacknowledgedCount: 0 });
 const retryDelaysMs = [500, 1_000, 2_000, 4_000, 8_000, 15_000] as const;
 function statusOf(error: unknown): number | null { const status = (error as { readonly status?: unknown })?.status; return typeof status === 'number' ? status : null; }
-function safeMessage(error: unknown, fallback: string): string { const status = statusOf(error); if (status === 401) return 'Your session has expired. Sign in again to see your updates.'; if (status === 403) return 'You can't see these updates.'; if (status === 404) return 'That update is no longer available.'; if (status === 409) return 'This update changed somewhere else. Refresh and try again.'; if (status === 410) return 'Live updates fell behind. Aura is catching up.'; return fallback; }
+function safeMessage(error: unknown, fallback: string): string { const status = statusOf(error); if (status === 401) return 'Your session has expired. Sign in again to see your updates.'; if (status === 403) return "You can't see these updates."; if (status === 404) return 'That update is no longer available.'; if (status === 409) return 'This update changed somewhere else. Refresh and try again.'; if (status === 410) return 'Live updates fell behind. Aura is catching up.'; return fallback; }
 
 @Injectable({ providedIn: 'root' })
 export class NotificationStore {
@@ -163,8 +163,9 @@ export class NotificationStore {
     let listSnapshot = this.collection(); let unreadSnapshot = this.unreadCollection();
     const options: AcknowledgeAllOptions = {
       signal: controller.signal,
-      // The cutoff is the moment of the click: updates that arrive while it runs stay unread.
-      deliveredUpTo: new Date().toISOString(),
+      // The cutoff is the newest update the person has seen, sent exactly as Core gave it (never
+      // the browser clock); without a loaded list there is no cutoff.
+      ...this.newestSeenDelivery(),
       onProgress: (done, total) => { if (current()) this.markAllProgress.set({ done, total }); },
       onAcknowledged: (updated) => {
         if (!current()) return;
@@ -197,6 +198,18 @@ export class NotificationStore {
     }
   }
   clearMarkAllResult(): void { this.markAllResult.set(null); }
+
+  /** `{ deliveredUpTo }` = the newest loaded unread `deliveredAt`, unchanged; `{}` when none is loaded. */
+  private newestSeenDelivery(): { deliveredUpTo?: string } {
+    const loaded = [...(this.unreadCollection()?.items ?? []), ...this.collection().items];
+    let newest: string | null = null; let newestTime = Number.NEGATIVE_INFINITY;
+    for (const item of loaded) {
+      if (item.status !== 'delivered' || !item.deliveredAt) continue;
+      const time = Date.parse(item.deliveredAt);
+      if (Number.isFinite(time) && time > newestTime) { newest = item.deliveredAt; newestTime = time; }
+    }
+    return newest ? { deliveredUpTo: newest } : {};
+  }
 
   /** After a bulk change, reload an open panel that still shows an unread update. */
   private async refreshOpenDetail(): Promise<void> {
@@ -262,7 +275,7 @@ export class NotificationStore {
       if (session === this.sessionGeneration && generation === this.unreadProjectionGeneration) {
         const status = statusOf(error);
         if (status === 401 || status === 403) {
-          const message = status === 401 ? 'Your session has expired. Sign in again to see your updates.' : 'You can't see these updates.';
+          const message = status === 401 ? 'Your session has expired. Sign in again to see your updates.' : "You can't see these updates.";
           this.resetSessionState();
           this.sessionResetHandler?.(status);
           this.unreadProjectionErrorStatus.set(status);
@@ -279,7 +292,7 @@ export class NotificationStore {
   private clearUnreadProjectionError(): void { this.unreadProjectionErrorStatus.set(null); this.unreadProjectionNotice.set(null); }
   private setError(error: unknown, fallback: string): void {
     const status = statusOf(error);
-    if (status === 401 || status === 403) { const message = status === 401 ? 'Your session has expired. Sign in again to see your updates.' : 'You can't see these updates.'; this.resetSessionState(); this.sessionResetHandler?.(status); this.errorStatus.set(status); this.notice.set(message); return; }
+    if (status === 401 || status === 403) { const message = status === 401 ? 'Your session has expired. Sign in again to see your updates.' : "You can't see these updates."; this.resetSessionState(); this.sessionResetHandler?.(status); this.errorStatus.set(status); this.notice.set(message); return; }
     this.errorStatus.set(status); this.notice.set(safeMessage(error, fallback));
   }
 }
