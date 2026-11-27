@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made by Aura: versions</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./aura.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8E3F5E}a:hover{color:#A84F70}
+.mv-sheet{display:flex;flex-direction:column;background:var(--canvas);color:var(--text);min-height:100%}
+.mv-flabel{display:flex;align-items:center;gap:10px;padding:14px 24px;background:var(--surface-sunken);border-top:1px solid var(--border);border-bottom:1px solid var(--border);font-size:13px;font-weight:700;letter-spacing:.03em;color:var(--text-muted)}
+.mv-flabel:first-child{border-top:0}
+.mv-frame{display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;padding:24px}
+.mv-note{font-size:13px;color:var(--text-muted);max-width:340px;display:flex;flex-direction:column;gap:8px}
+.mv-note b{color:var(--text)}
+.mv-drawer{width:392px;flex:0 0 392px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);display:flex;flex-direction:column;box-shadow:var(--shadow-sm)}
+.mv-phone{width:375px;flex:0 0 375px;border:1px solid var(--border);border-radius:var(--r-xl);background:var(--surface);overflow:hidden;display:flex;flex-direction:column}
+.mv-phone .drawer-b{padding:16px}
+.kind{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--accent-text);letter-spacing:.04em;text-transform:uppercase}
+.dlabel{font-size:12px;font-weight:700;color:var(--text-muted);letter-spacing:.02em}
+.mv-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border)}
+.mv-tabs .tab{min-height:40px}
+.mv-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:12px;font-weight:600;margin-left:6px}
+.mv-vers{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.mv-vers li{display:flex;flex-direction:column;gap:4px;padding:12px 0;border-top:1px solid var(--border)}
+.mv-vers li:first-child{border-top:0;padding-top:4px}
+.mv-vers .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mv-vers .top b{font-size:14px;font-weight:650}
+.mv-vers .meta{font-size:13px;color:var(--text-muted)}
+.mv-vers .acts{display:flex;gap:4px 12px;flex-wrap:wrap}
+.mv-link{background:none;border:0;padding:0 2px;min-height:24px;font:inherit;font-size:13px;color:var(--accent-text);text-decoration:underline;text-underline-offset:2px;cursor:pointer;border-radius:4px}
+.mv-link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.mv-phone .mv-link{min-height:44px}
+.mv-dialog{background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:14px;color:var(--text)}
+.mv-dialog h2{font-size:20px;font-weight:650}
+.mv-dialog .acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:4px}
+.mv-diff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.mv-diff .colx{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:14px 16px;font-size:14px;line-height:1.6;max-height:260px;overflow:auto;white-space:pre-wrap}
+.mv-diff .colx h3{font-size:14px;font-weight:650;margin-bottom:8px;display:flex;gap:8px;align-items:center;white-space:normal}
+.mv-del{background:var(--danger-surface);color:var(--danger-text);text-decoration:line-through;border-radius:3px;padding:0 2px}
+.mv-add{background:var(--success-surface);color:var(--success-text);border-radius:3px;padding:0 2px;text-decoration:underline;text-decoration-style:dotted}
+</style>
+</helmet>
+<div class="{{cls}}">
+<div class="mv-sheet">
+
+<div class="mv-flabel">1 · DESKTOP DRAWER · VERSIONS TAB</div>
+<div class="mv-frame">
+  <aside class="mv-drawer" aria-labelledby="mv-h">
+    <div class="drawer-h">
+      <span class="dlabel">MADE BY AURA</span>
+      <button class="more" type="button" aria-label="Close details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="drawer-b">
+      <div class="col" style="gap: 6px">
+        <span class="kind">Report</span>
+        <h2 id="mv-h" style="font-size: 19px; line-height: 1.3; font-weight: 700">Weekly garden plan</h2>
+        <p class="small muted">Made from <a href="#">research</a> · updated today 09:40</p>
+      </div>
+      <div class="mv-tabs" role="tablist" aria-label="Item sections">
+        <button class="tab" type="button" role="tab" aria-selected="false">Details</button>
+        <button class="tab on" type="button" role="tab" aria-selected="true">Versions<span class="mv-count" aria-hidden="true">3</span><span class="sr-only">, 3</span></button>
+      </div>
+      <section class="col" style="gap: 10px" role="tabpanel" aria-label="Versions">
+        <ul class="mv-vers">
+          <li>
+            <div class="top"><b>Version 3</b><span class="pill accent">Current</span></div>
+            <span class="meta num">Today 09:40 · Restored from version 1 · 6 KB</span>
+            <div class="acts"><button class="mv-link" type="button" aria-label="View version 3">View</button></div>
+          </li>
+          <li>
+            <div class="top"><b>Version 2</b></div>
+            <span class="meta num">Yesterday · Made by research · 7 KB</span>
+            <div class="acts"><button class="mv-link" type="button" aria-label="View version 2">View</button><button class="mv-link" type="button" aria-label="Restore version 2">Restore this version</button></div>
+          </li>
+          <li>
+            <div class="top"><b>Version 1</b></div>
+            <span class="meta num">Monday 23 Nov · Made by research · 6 KB</span>
+            <div class="acts"><button class="mv-link" type="button" aria-label="View version 1">View</button><button class="mv-link" type="button" aria-label="Restore version 1">Restore this version</button></div>
+          </li>
+        </ul>
+        <button class="btn secondary sm" type="button" style="align-self: flex-start">Compare versions</button>
+        <p class="tiny muted">Restoring never deletes anything: Aura adds the old content as a new version.</p>
+      </section>
+    </div>
+  </aside>
+  <div class="mv-note">
+    <p><b>Versions tab</b> sits next to Details in the drawer. Newest first; the latest carries the Current pill.</p>
+    <p><b>Meta line:</b> when · what made it · size. "Restored from version N" is worked out from matching content; otherwise "Restored an earlier version". Chat items read "Saved from a chat".</p>
+    <p><b>Actions:</b> View opens the full reader for that version. Restore this version is on every row except Current. Compare versions shows when there are 2 or more.</p>
+    <p><b>After restore</b> (toast, no Undo):</p>
+    <div class="toast" role="status">Restored version 1. It's now version 3.</div>
+    <p><b>Failure</b> shows inline above the list:</p>
+    <div class="banner bad" role="alert"><div class="col" style="gap: 6px"><b>Version 1 wasn't restored</b><span class="small">Aura couldn't save it right now. Nothing changed.</span><button class="btn secondary sm" type="button" style="align-self: flex-start">Try again</button></div></div>
+    <div class="banner warn" role="alert"><div class="col" style="gap: 6px"><b>Version 1 wasn't restored</b><span class="small">This item changed since you opened it. Aura reloaded it; try again.</span></div></div>
+  </div>
+</div>
+
+<div class="mv-flabel">2 · RESTORE CONFIRM</div>
+<div class="mv-frame">
+  <section class="mv-dialog" role="dialog" aria-modal="true" aria-labelledby="rs-h" style="width: 440px">
+    <h2 id="rs-h">Restore version 1?</h2>
+    <p>Aura saves a copy of version 1 as a new version 3. Nothing is lost: every version stays in this list.</p>
+    <div class="acts">
+      <button class="btn ghost" type="button">Cancel</button>
+      <button class="btn primary" type="button">Restore version 1</button>
+    </div>
+  </section>
+  <div class="mv-note">
+    <p>Focus starts on Cancel. While saving, the primary button reads "Restoring…" and both are disabled. Escape closes.</p>
+  </div>
+</div>
+
+<div class="mv-flabel">3 · COMPARE DIALOG (LARGE)</div>
+<div class="mv-frame">
+  <section class="mv-dialog" role="dialog" aria-modal="true" aria-labelledby="cp-h" style="width: 880px; max-width: 100%">
+    <div class="row between wrap"><h2 id="cp-h">Compare versions</h2><button class="btn ghost sm" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Close</button></div>
+    <div class="row wrap" style="gap: 12px">
+      <div class="field" style="min-width: 240px"><label for="cp-a" class="small">Compare</label><select class="input" id="cp-a"><option>Version 2 · Yesterday</option></select></div>
+      <div class="field" style="min-width: 240px"><label for="cp-b" class="small">with</label><select class="input" id="cp-b"><option>Version 3 · Today 09:40 (current)</option></select></div>
+    </div>
+    <div class="mv-diff">
+      <section class="colx" tabindex="0" aria-labelledby="cp-l"><h3 id="cp-l">Version 2</h3>Water the tomatoes every <span class="mv-del">evening</span>. Sow lettuce in row 3. <span class="mv-del">Cover the beans if frost is forecast.</span></section>
+      <section class="colx" tabindex="0" aria-labelledby="cp-r"><h3 id="cp-r">Version 3<span class="pill accent">Current</span></h3>Water the tomatoes every <span class="mv-add">morning</span>. Sow lettuce in row 3. <span class="mv-add">Mulch the strawberries before the weekend.</span></section>
+    </div>
+    <p class="tiny muted"><span class="mv-add">Underlined green</span> was added, <span class="mv-del">struck-through red</span> was removed, going from Version 2 to Version 3.</p>
+    <p class="tiny muted">Comparing the first part only: one version is too long to show in full.</p>
+    <div class="acts"><button class="btn secondary" type="button">Close</button></div>
+  </section>
+</div>
+
+<div class="mv-flabel">4 · PHONE 375 · VERSIONS TAB (FULL SHEET)</div>
+<div class="mv-frame">
+  <div class="mv-phone">
+    <div class="drawer-h"><span class="dlabel">MADE BY AURA</span><button class="more" type="button" aria-label="Close details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="drawer-b">
+      <div class="col" style="gap: 6px"><span class="kind">Report</span><h2 style="font-size: 19px; font-weight: 700">Weekly garden plan</h2></div>
+      <div class="mv-tabs" role="tablist" aria-label="Item sections">
+        <button class="tab" type="button" role="tab" aria-selected="false" style="min-height: 44px">Details</button>
+        <button class="tab on" type="button" role="tab" aria-selected="true" style="min-height: 44px">Versions<span class="mv-count" aria-hidden="true">3</span></button>
+      </div>
+      <ul class="mv-vers">
+        <li><div class="top"><b>Version 3</b><span class="pill accent">Current</span></div><span class="meta">Today 09:40 · Restored from version 1 · 6 KB</span><div class="acts"><button class="mv-link" type="button">View</button></div></li>
+        <li><div class="top"><b>Version 2</b></div><span class="meta">Yesterday · Made by research · 7 KB</span><div class="acts"><button class="mv-link" type="button">View</button><button class="mv-link" type="button">Restore this version</button></div></li>
+        <li><div class="top"><b>Version 1</b></div><span class="meta">Monday 23 Nov · Made by research · 6 KB</span><div class="acts"><button class="mv-link" type="button">View</button><button class="mv-link" type="button">Restore this version</button></div></li>
+      </ul>
+      <button class="btn secondary" type="button" style="width: 100%">Compare versions</button>
+    </div>
+  </div>
+  <div class="mv-note"><p>On phones the compare columns stack (Version 2 above Version 3) and dialogs become full-width sheets. Row actions get 44px targets.</p></div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":2000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { cls: 'aura' + ((this.props.theme ?? 'light') === 'dark' ? ' dark' : '') };
+  }
+}
+</script>
+</body>
+</html>

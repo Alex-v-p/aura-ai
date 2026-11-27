@@ -4,7 +4,7 @@ Every screen of Aura Web and the Observatory, state by state, with where each ac
 
 States: **applies** = designed for this screen; **N/A** = does not apply (reason given). Status: designed = screen + applicable states + where actions lead are on a board.
 
-**Total: 378 rows · 378 designed · 0 partial · 0 missing**
+**Total: 379 rows · 379 designed · 0 partial · 0 missing**
 
 ## Today + Chats
 
@@ -62,7 +62,7 @@ States: **applies** = designed for this screen; **N/A** = does not apply (reason
 
 ## Library: Research, Files, Made by Aura
 
-39 rows · 39 designed · 0 partial · 0 missing
+40 rows · 40 designed · 0 partial · 0 missing
 
 | Id | Screen | Route | Kind | Empty | Loading | Error | Success | Long content | No permission | Actions → leads to | Boards | Status | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -105,6 +105,7 @@ States: **applies** = designed for this screen; **N/A** = does not apply (reason
 | MADE-07 | Deleted item / deletion in progress / cleanup stuck | /artifacts/:id | app-state | applies: 'This item was deleted' | applies: 'Deleting this item', preview/download off | applies: 'Deleting didn't finish' (Finish deleting) / 'can't confirm' (Check again) + support reference under Advanced | applies: toast 'Deleted.' | N/A | N/A | Finish deleting; Check again; back → /artifacts | W2LibMadeDeleted.dc.html (+Dark), W2LibStatesMade2.dc.html, W2LibFlows.dc.html | designed | In the can't-confirm variant the header New research is secondary so Check again is the only primary action. |
 | MADE-08 | Download (and download errors) | (action on /artifacts/:id) | inline | N/A | applies: 'Downloading…' | applies: 'Download unavailable' / 'didn't match what Aura saved' | applies: toast 'Saved … to your downloads.' | N/A | applies: hidden without capability | Download → browser file save | MadeByAura.dc.html, W2LibStatesMade2.dc.html, W2LibFlows.dc.html | designed |  |
 | MADE-09 | Made by Aura signed out / not found | /artifacts, /artifacts/:id | app-state | applies: 'This item isn't available' | N/A | applies: session expired + Sign in | N/A | N/A | applies: auth gate | Sign in → sign-in; Back → /artifacts | W2LibSignedOut.dc.html (variant 3, +Dark), W2LibStatesMade2.dc.html, W2LibFlows.dc.html | designed |  |
+| MADE-10 | Versions tab: list, compare, restore | /artifacts/:id (drawer, Versions tab) | panel | applies: one version only, 'Only one version so far.' and no Compare | applies: 'Loading versions…'; compare columns show skeletons; restore button reads 'Restoring…' | applies: 'Version N wasn't restored' + Try again; 409 'This item changed since you opened it. Aura reloaded it; try again.'; compare 'This version couldn't be loaded' + Try again | applies: newest-first rows (Version N, Current pill, when · what made it · size); Compare versions dialog with word diff (ins/del + legend); toast 'Restored version N. It's now version M.' (no Undo) | applies: 'Comparing the first part only' when a preview was cut; long lists scroll in the drawer | applies: Restore hidden without download/preview capability; deleted items show no Versions tab | Details/Versions tabs → switch panel; View → full reader for that version (MADE-04); Restore this version → confirm 'Restore version N?' → POST /api/v1/artifacts/{artifact_id}/revisions/{revision}/restorations (Idempotency-Key, expectedVersion) → new latest version; Compare versions → dialog with Compare/with selects; Close/Esc → back | MadeByAuraVersions.dc.html | designed | NEW (slice/artifact-versions). 'What made it' from creatorComponent: aura.research.* 'Made by research', aura.interaction.* 'Saved from a chat', aura.artifacts.restore@1 'Restored from version N' (N from matching SHA-256, else 'Restored an earlier version'), else 'Made by Aura'. Restore never removes history. Built in libs/aura/knowledge/artifacts (made-versions.component.ts, artifacts-store.ts restore) on the Core route above; diff reuses diffSides from the personas library. Supersedes the version list under Advanced (MADE-05). |
 
 ## Assistants and Personalities
 
