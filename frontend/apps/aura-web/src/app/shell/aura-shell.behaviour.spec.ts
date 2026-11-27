@@ -323,6 +323,26 @@ describe('AuraShellComponent search shortcut and button', () => {
     expect((signedOut.nativeElement as HTMLElement).querySelector('aura-command-bar')).toBeNull();
   });
 
+  it('does nothing while another modal dialog is open, but still closes its own', () => {
+    const fixture = render();
+    const other = document.createElement('dialog');
+    other.setAttribute('open', '');
+    document.body.appendChild(other);
+    const event = pressShortcut();
+    expect(event.defaultPrevented).toBe(false);
+    expect(fixture.componentInstance.commandBarOpen()).toBe(false);
+    other.remove();
+
+    pressShortcut();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.commandBarOpen()).toBe(true);
+    const own = document.createElement('dialog');
+    own.setAttribute('open', '');
+    (fixture.nativeElement as HTMLElement).querySelector('aura-command-bar')?.appendChild(own);
+    pressShortcut();
+    expect(fixture.componentInstance.commandBarOpen()).toBe(false);
+  });
+
   it('opens from the sidebar Search button, which shows the shortcut', () => {
     const fixture = render();
     const button = (fixture.nativeElement as HTMLElement).querySelector('button.search-button') as HTMLButtonElement;

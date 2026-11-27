@@ -218,11 +218,12 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
     }, 0);
   }
 
-  /** Ctrl+K (Windows, Linux) or ⌘K (Mac) opens search from anywhere, even over another dialog; pressed again it closes. */
+  /** Ctrl+K (Windows, Linux) or ⌘K (Mac) opens search from anywhere except over another modal dialog; pressed again it closes. */
   @HostListener('document:keydown', ['$event'])
   handleShortcut(event: KeyboardEvent): void {
     if (event.key?.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     if (this.accessDenied || !this.isSignedIn) return;
+    if (otherDialogOpen()) return;
     event.preventDefault();
     if (this.commandBarOpen()) this.closeCommandBar();
     else this.openCommandBar();
@@ -243,4 +244,9 @@ export class AuraShellComponent implements OnChanges, OnDestroy {
     this.rememberedTabs.set(next);
     writeRememberedTabs(next);
   }
+}
+
+/** True when a modal dialog other than the command bar's own is open; Ctrl/⌘K then does nothing. */
+function otherDialogOpen(): boolean {
+  return Array.from(document.querySelectorAll('dialog[open]')).some((dialog) => !dialog.closest('aura-command-bar'));
 }

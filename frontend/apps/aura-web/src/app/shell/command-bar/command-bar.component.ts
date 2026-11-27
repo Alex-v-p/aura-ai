@@ -19,6 +19,8 @@ type CommandRow =
   | { kind: 'action'; action: CommandAction }
   | { kind: 'result'; item: CommandResultItem }
   | { kind: 'retry'; group: CommandResultGroup }
+  /** An error Try again can't fix (signed out, no access): plain text, skipped by the arrow keys. */
+  | { kind: 'notice'; group: CommandResultGroup }
   | { kind: 'loading'; group: CommandResultGroup };
 
 interface RowView {
@@ -26,7 +28,7 @@ interface RowView {
   /** Stable identity (action id, result id, or retry/loading plus group id): the active option follows it as groups load. */
   key: string;
   domId: string;
-  /** Position among the rows the arrow keys visit; -1 for the "Searching…" placeholder. */
+  /** Position among the rows the arrow keys visit; -1 for the "Searching…" placeholder and error notices. */
   navIndex: number;
   title: string;
   titleParts: HighlightPart[];
@@ -60,7 +62,7 @@ interface SectionView {
             <aura-icon class="search-icon" name="search" [size]="18" />
             <input #searchInput auraInput class="search-input" type="search" autocomplete="off" spellcheck="false"
               [id]="inputId" role="combobox" aria-autocomplete="list" [attr.aria-expanded]="expanded()"
-              [attr.aria-controls]="listboxId" [attr.aria-activedescendant]="activeRow()?.domId ?? null"
+              [attr.aria-controls]="expanded() ? listboxId : null" [attr.aria-activedescendant]="activeRow()?.domId ?? null"
               placeholder="Search, or type a page name" [value]="query()"
               (input)="onInput($event)" (keydown)="onKeydown($event)" />
             @if (query()) {
@@ -72,6 +74,7 @@ interface SectionView {
         </aura-field>
 
         <div class="results">
+          @if (expanded()) {
           <div class="listbox" role="listbox" [id]="listboxId" aria-label="Results">
             @for (section of sections(); track section.id) {
               <div class="group" role="group" [attr.aria-labelledby]="section.headingId">
@@ -85,19 +88,29 @@ interface SectionView {
                         <aura-skeleton class="status-skeleton" variant="line" /><span class="status-label">Searching…</span>
                       </div>
                     }
+                    @case ('notice') {
+                      <div class="option status notice" role="option" aria-disabled="true" aria-selected="false" [id]="view.domId">
+                        <aura-icon class="danger" name="circle-alert" [size]="16" />
+                        <span class="option-text"><span class="option-title">{{ view.title }}</span></span>
+                      </div>
+                    }
                     @case ('retry') {
-                      <div class="option retry" role="option" tabindex="-1" [id]="view.domId" [attr.aria-selected]="isActive(view)"
+                      <!-- Options take no focus or keys of their own: focus stays in the combobox, which handles the arrows and Enter (aria-activedescendant). -->
+                      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+                      <div class="option retry" role="option" [id]="view.domId" [attr.aria-selected]="isActive(view)"
                         [class.active]="isActive(view)" (mousedown)="$event.preventDefault()"
-                        (mousemove)="hover(view)" (click)="activate(view)" (keydown.enter)="activate(view)">
+                        (mousemove)="hover(view)" (click)="activate(view)">
                         <aura-icon class="danger" name="circle-alert" [size]="16" />
                         <span class="option-text"><span class="option-title">{{ view.title }}</span></span>
                         <span class="retry-label"><aura-icon name="refresh" [size]="16" />Try again</span>
                       </div>
                     }
                     @default {
-                      <div class="option" role="option" tabindex="-1" [id]="view.domId" [attr.aria-selected]="isActive(view)"
+                      <!-- Options take no focus or keys of their own: focus stays in the combobox, which handles the arrows and Enter (aria-activedescendant). -->
+                      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+                      <div class="option" role="option" [id]="view.domId" [attr.aria-selected]="isActive(view)"
                         [class.active]="isActive(view)" (mousedown)="$event.preventDefault()"
-                        (mousemove)="hover(view)" (click)="activate(view)" (keydown.enter)="activate(view)">
+                        (mousemove)="hover(view)" (click)="activate(view)">
                         <span class="option-icon"><aura-icon [name]="view.icon" [size]="16" /></span>
                         <span class="option-text">
                           <span class="option-title aura-truncate">@for (part of view.titleParts; track $index) {@if (part.match) {<mark>{{ part.text }}</mark>} @else {<span>{{ part.text }}</span>}}</span>
@@ -110,6 +123,7 @@ interface SectionView {
               </div>
             }
           </div>
+          }
 
           @if (showShortHint()) {
             <p class="hint-text">Type 2 or more letters to search your chats, files and memories.</p>
@@ -137,13 +151,13 @@ interface SectionView {
     .clear-button:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); outline: none; }
     .results { max-height: min(60dvh, 480px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
     .listbox { display: flex; flex-direction: column; gap: var(--space-3); }
-    .listbox:empty { display: none; }
     .group { display: flex; flex-direction: column; }
     .group-heading { color: var(--text-muted); font: var(--text-nav-section); padding: var(--space-1) var(--space-3); }
     .group-note { font-weight: 400; margin-left: var(--space-2); }
     .option { align-items: center; border-radius: var(--r-sm); color: var(--text); cursor: pointer; display: flex; gap: var(--space-3); min-height: var(--control-height); padding: var(--space-2) var(--space-3); }
     .option.active { background: var(--accent-subtle); box-shadow: inset 0 0 0 2px var(--focus); }
     .option.status { color: var(--text-muted); cursor: default; font: var(--text-meta); }
+    .option.notice { color: var(--text); }
     .status-skeleton { flex: 1; max-width: 240px; min-width: 0; }
     .status-label { flex: none; }
     .option-icon { align-items: center; background: var(--surface-subtle); border-radius: var(--r-sm); color: var(--text-muted); display: inline-flex; flex: none; height: 28px; justify-content: center; width: 28px; }
@@ -193,7 +207,7 @@ export class CommandBarComponent implements OnChanges {
     const sections: SectionView[] = [];
     let navIndex = 0;
     const view = (row: CommandRow, title: string, icon: AuraIconName, subtitle?: string): RowView => {
-      const navigable = row.kind !== 'loading';
+      const navigable = row.kind !== 'loading' && row.kind !== 'notice';
       const key = rowKey(row);
       return {
         row, title, icon, subtitle, titleParts: highlightParts(title, query),
@@ -209,7 +223,10 @@ export class CommandBarComponent implements OnChanges {
       for (const group of this.search.groups()) {
         let rows: RowView[];
         if (group.status === 'loading') rows = [view({ kind: 'loading', group }, 'Searching…', 'loader')];
-        else if (group.status === 'error') rows = [view({ kind: 'retry', group }, group.message ?? `We couldn't search ${group.label}.`, 'circle-alert')];
+        else if (group.status === 'error') {
+          const kind = group.retryable === false ? 'notice' : 'retry';
+          rows = [view({ kind, group }, group.message ?? `We couldn't search ${group.label}.`, 'circle-alert')];
+        }
         else rows = group.items.map((item) => view({ kind: 'result', item }, item.title, item.icon, item.subtitle));
         if (!rows.length) continue;
         const note = group.status === 'ready' && group.hasMore ? 'Top 5' : undefined;
@@ -225,6 +242,7 @@ export class CommandBarComponent implements OnChanges {
     const key = this.activeKey();
     return rows.find((row) => row.key === key) ?? rows[0] ?? null;
   });
+  /** Every section has at least one row, so this is "the listbox has rows"; the listbox only renders then. */
   readonly expanded = computed(() => this.sections().length > 0);
 
   private readonly resultCount = computed(() => this.search.groups().reduce((total, group) => total + (group.status === 'ready' ? group.items.length : 0), 0));
@@ -283,16 +301,7 @@ export class CommandBarComponent implements OnChanges {
         event.preventDefault();
         if (count) this.moveTo((current - 1 + count) % count);
         break;
-      case 'Home':
-        if (!count || event.shiftKey) return;
-        event.preventDefault();
-        this.moveTo(0);
-        break;
-      case 'End':
-        if (!count || event.shiftKey) return;
-        event.preventDefault();
-        this.moveTo(count - 1);
-        break;
+      // Home/End stay with the input for caret movement (WAI-ARIA editable combobox pattern).
       case 'Enter': {
         const row = this.activeRow();
         if (!row) return;
@@ -314,7 +323,7 @@ export class CommandBarComponent implements OnChanges {
 
   activate(view: RowView): void {
     const row = view.row;
-    if (row.kind === 'loading') return;
+    if (row.kind === 'loading' || row.kind === 'notice') return;
     if (row.kind === 'retry') { row.group.retry(); return; }
     if (row.kind === 'action' && row.action.run === 'new-chat') {
       this.close();
@@ -346,5 +355,6 @@ function rowKey(row: CommandRow): string {
     case 'result': return row.item.id;
     case 'retry': return `retry-${row.group.id}`;
     case 'loading': return `loading-${row.group.id}`;
+    case 'notice': return `notice-${row.group.id}`;
   }
 }
