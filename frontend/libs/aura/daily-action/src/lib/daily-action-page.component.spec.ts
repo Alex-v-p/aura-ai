@@ -2,6 +2,7 @@ import { signal, type WritableSignal } from '@angular/core';
 import { getTestBed, TestBed, type ComponentFixture } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { provideRouter, Router } from '@angular/router';
+import { AgentStore, BUILT_IN_AURA_AGENT_PROFILE_ID, type AgentProfile } from '@aura/aura/interaction/agents';
 import { ConversationStore } from '@aura/aura/interaction/conversations';
 import { AuraToastService } from '@aura/shared/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,6 +64,14 @@ function fakeStore() {
   };
 }
 
+const auraRevision = { profileId: BUILT_IN_AURA_AGENT_PROFILE_ID, revisionId: 'aura-rev-2', revision: 2, displayName: 'Aura', status: 'active' as const };
+const auraProfile = { id: BUILT_IN_AURA_AGENT_PROFILE_ID, displayName: 'Aura', status: 'active', currentRevisionId: 'aura-rev-2', revisions: [{ ...auraRevision, revisionId: 'aura-rev-1', revision: 1 }, auraRevision] } as unknown as AgentProfile;
+
+function fakeAgents(loaded: ReadonlyArray<AgentProfile> = [auraProfile]) {
+  const activeAgents = signal<ReadonlyArray<AgentProfile>>(loaded);
+  return { activeAgents, load: vi.fn(async () => undefined) };
+}
+
 const approval = (id: string, overrides: Partial<TodayApproval> = {}): TodayApproval => ({
   id, kind: 'workflow', title: 'Continue "Friday wrap-up"?', expiresAt: at(16), expired: false, version: 1, conversationId: null, href: `/approvals/${id}`, review: 'idle', consequence: null, outcome: 'idle', ...overrides,
 });
@@ -70,6 +79,7 @@ const approval = (id: string, overrides: Partial<TodayApproval> = {}): TodayAppr
 describe('DailyActionPageComponent (Today)', () => {
   let data: ReturnType<typeof fakeData>;
   let store: ReturnType<typeof fakeStore>;
+  let agents: ReturnType<typeof fakeAgents>;
   let toasts: { show: ReturnType<typeof vi.fn> };
   let fixture: ComponentFixture<DailyActionPageComponent>;
   const text = () => ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
@@ -79,6 +89,7 @@ describe('DailyActionPageComponent (Today)', () => {
   beforeEach(() => {
     data = fakeData();
     store = fakeStore();
+    agents = fakeAgents();
     toasts = { show: vi.fn(() => ({ id: 1, dismiss: vi.fn(), dismissed: new Promise(() => undefined) })) };
     TestBed.configureTestingModule({
       providers: [
@@ -86,6 +97,7 @@ describe('DailyActionPageComponent (Today)', () => {
         provideRouter([{ path: '**', children: [] }]),
         { provide: TodayDataService, useValue: data },
         { provide: ConversationStore, useValue: store },
+        { provide: AgentStore, useValue: agents },
         { provide: AuraToastService, useValue: toasts },
       ],
     });
@@ -223,9 +235,26 @@ describe('DailyActionPageComponent (Today)', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     store.startWithPrompt.mockImplementation(async () => { store.selectedId.set('c-42'); });
     await fixture.componentInstance.ask({ text: 'Plan my week', research: false, files: [] });
-    expect(store.startWithPrompt).toHaveBeenCalledWith('Plan my week');
+    // Today has no composer to hand the new chat Aura's revision, so the page passes it itself.
+    expect(store.startWithPrompt).toHaveBeenCalledWith('Plan my week', { agent: auraRevision });
+    expect(agents.load).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/conversation/c-42');
     expect(toasts.show).toHaveBeenCalledWith({ message: 'Starting your chat…' });
+  });
+
+  it('loads the assistants first when Aura is not known yet', async () => {
+    agents.activeAgents.set([]);
+    agents.load.mockImplementation(async () => { agents.activeAgents.set([auraProfile]); });
+    await fixture.componentInstance.ask({ text: 'Plan my week', research: false, files: [] });
+    expect(agents.load).toHaveBeenCalledTimes(1);
+    expect(store.startWithPrompt).toHaveBeenCalledWith('Plan my week', { agent: auraRevision });
+  });
+
+  it('keeps the draft with Try again when the assistants cannot load', async () => {
+    agents.activeAgents.set([]);
+    await fixture.componentInstance.ask({ text: 'Plan my week', research: false, files: [] });
+    expect(store.startWithPrompt).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.askError()).toBe('failed');
   });
 
   it('keeps the draft with Try again when the chat could not start', async () => {
