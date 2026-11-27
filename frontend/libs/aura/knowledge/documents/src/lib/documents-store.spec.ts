@@ -177,6 +177,13 @@ describe('DocumentsStoreState library behaviour', () => {
     expect(state.previewLoading()).toBe(false);
   });
 
+  it('treats a malformed id (422) as not found', async () => {
+    const state = new DocumentsStoreState(fakeApi({ get: vi.fn().mockRejectedValue({ status: 422, message: 'invalid id' }) }));
+    await state.loadDetail('not-a-real-file');
+    expect(state.detailNotFound()).toBe(true);
+    expect(state.detailError()).toBeNull();
+  });
+
   it('sets detailNotFound when the detail answers 404', async () => {
     const state = new DocumentsStoreState(fakeApi({ get: vi.fn().mockRejectedValue({ status: 404, message: 'missing' }) }));
     await state.loadDetail('nope');
