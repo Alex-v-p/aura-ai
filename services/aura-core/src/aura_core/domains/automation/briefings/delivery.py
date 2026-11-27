@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import logging
 from dataclasses import dataclass
 from time import monotonic
 from typing import Protocol
@@ -16,7 +17,10 @@ from aura_core.domains.automation.notifications.public import (
     CreateBriefingNotification,
     Notification,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
+
+LOGGER = logging.getLogger(__name__)
 
 BRIEFING_DELIVERY_COMPONENT = "aura.automation.briefing_delivery"
 
@@ -151,9 +155,10 @@ class BriefingDelivery:
                     run_id=run_id,
                 )
             )
-        except Exception:
+        except Exception as exc:
             # Evidence capture is optional and must never change notification
             # delivery behavior when the recorder rejects or is unavailable.
+            log_swallowed(LOGGER, "briefings.delivery.evidence", exc)
             return
 
 

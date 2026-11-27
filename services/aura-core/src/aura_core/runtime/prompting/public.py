@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets
 from dataclasses import dataclass
 from time import perf_counter
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID, uuid4
 
+from aura_core.platform.logging import best_effort
+
 if TYPE_CHECKING:
     from aura_core.domains.interaction.agents.public import AgentRevision
     from aura_core.domains.interaction.personas.public import PersonaRevision
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,7 +174,8 @@ class PromptCompiler:
         }
         if prompt_hash is not None:
             attributes["prompt_hash"] = prompt_hash
-        try:
+        # Telemetry must never change deterministic prompt behavior.
+        with best_effort(LOGGER, "prompting.compile_span"):
             self.metrics.record_span(
                 "aura.runtime.prompt_compilation",
                 "prompt.compile",
@@ -184,9 +190,6 @@ class PromptCompiler:
                 conversation_id=self.conversation_id,
                 **attributes,
             )
-        except Exception:
-            # Telemetry must never change deterministic prompt behavior.
-            return
 
 
 __all__ = [

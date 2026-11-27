@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import logging
 import math
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
@@ -77,7 +78,10 @@ from aura_core.domains.knowledge.memory.public import (
     validate_revision,
 )
 from aura_core.domains.knowledge.memory.public import fingerprint as make_fingerprint
+from aura_core.platform.clock import ensure_aware
+from aura_core.platform.logging import best_effort
 
+LOGGER = logging.getLogger(__name__)
 MAX_RECALL_CANDIDATES = 50
 
 
@@ -186,8 +190,7 @@ class SqlMemoryRepository:
         advance retry availability.
         """
 
-        value = self._clock()
-        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return ensure_aware(self._clock())
 
     async def _append_task_source_invalidation(
         self,
@@ -3078,10 +3081,8 @@ class SqlMemoryRepository:
         if replayed is not None:
             if replayed.state is CandidateState.ACCEPTED and replayed.memory_id is not None:
                 record = await self.get_memory(issuer, subject, replayed.memory_id)
-                try:
+                with best_effort(LOGGER, "memory.repository.replay_embedding_repair"):
                     await self._ensure_active_embedding_job(issuer, subject, record)
-                except Exception:
-                    pass
             return replayed
         candidate = await self.get_candidate(issuer, subject, candidate_id)
         expected = _as_int(kwargs.get("expected_version", 1))
@@ -3304,13 +3305,9 @@ class SqlMemoryRepository:
             decided_at=datetime.now(UTC),
         )
         await self.persist_candidate(decided)
-        try:
+        # The candidate receipt is durable; queue repair is retried by an idempotent replay.
+        with best_effort(LOGGER, "memory.repository.approval_embedding_repair"):
             await self._ensure_active_embedding_job(issuer, subject, record)
-        except Exception:
-            # The candidate receipt is already durable. Queue repair is
-            # retried by an idempotent approval replay and never invokes
-            # inference.
-            pass
         return decided
 
     async def reject_candidate(

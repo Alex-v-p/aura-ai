@@ -14,6 +14,7 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import re
 import secrets
 import struct
@@ -28,7 +29,9 @@ from typing import Any, Protocol
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from aura_core.domains.execution.runs.ports import MetricsPort, NullMetrics, RunEvidenceItem
+from aura_core.platform.logging import best_effort
 
+LOGGER = logging.getLogger(__name__)
 RUN_EVIDENCE_SUBJECT = "aura.runs.evidence.v1"
 RUN_EVIDENCE_SCHEMA_VERSION = 1
 RUN_EVIDENCE_CONTRACT_ID = "run-evidence-v1"
@@ -875,17 +878,15 @@ class BoundedRunEvidenceRecorder:
             attrs["trace_id"] = trace_id
         if run_id is not None:
             attrs["run_id"] = run_id
-        try:
+        with best_effort(LOGGER, "run_evidence.metric"):
             self.metrics.increment(
                 RUN_EVIDENCE_COMPONENT,
                 name,
                 **attrs,
             )
-        except Exception:
-            return
 
     def _measurement(self, name: str, value: float, *, operation: str) -> None:
-        try:
+        with best_effort(LOGGER, "run_evidence.measurement"):
             self.metrics.observe(
                 RUN_EVIDENCE_COMPONENT,
                 name,
@@ -893,8 +894,6 @@ class BoundedRunEvidenceRecorder:
                 operation=operation,
                 outcome="accepted",
             )
-        except Exception:
-            return
 
     @staticmethod
     def _item_from_envelope(payload: bytes) -> RunEvidenceInput | None:
@@ -947,7 +946,7 @@ class BoundedRunEvidenceRecorder:
                 run_id = str(envelope["runId"])
             except (TypeError, ValueError, KeyError):
                 pass
-        try:
+        with best_effort(LOGGER, "run_evidence.span"):
             metrics_span(
                 RUN_EVIDENCE_COMPONENT,
                 operation,
@@ -965,8 +964,6 @@ class BoundedRunEvidenceRecorder:
                 run_id=run_id,
                 metric_name=metric_name,
             )
-        except Exception:
-            return
 
     def _completeness_signal(self, item: RunEvidenceInput, reason: str, *, dropped: bool) -> None:
         """Best-effort content-free diagnosis for an item that could not export."""
@@ -1172,14 +1169,12 @@ class BoundedRunEvidenceRecorder:
     async def start(self) -> None:
         if self._task is None and self.policy.enabled and self.publisher is not None:
             self._stopping = False
-            try:
-                self._measurement(
-                    "run_evidence_queue_capacity",
-                    float(self.policy.queue_capacity),
-                    operation="queue_offer",
-                )
-            except Exception:
-                pass
+            # _measurement is already best-effort (logged); the policy guarantees an int.
+            self._measurement(
+                "run_evidence_queue_capacity",
+                float(self.policy.queue_capacity),
+                operation="queue_offer",
+            )
             self._task = asyncio.create_task(self._run(), name="aura-run-evidence-export")
 
     async def stop(self) -> None:

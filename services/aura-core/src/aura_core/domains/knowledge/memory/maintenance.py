@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from time import monotonic
 from uuid import uuid5
 
@@ -15,6 +15,7 @@ from aura_core.domains.knowledge.memory.contracts import (
     MemoryLifecycleStatus,
 )
 from aura_core.domains.knowledge.memory.repository_ports import MemoryProcessingRepository
+from aura_core.platform.clock import ensure_aware
 
 
 class MemoryMaintenanceService:
@@ -32,8 +33,7 @@ class MemoryMaintenanceService:
         self._transition_telemetry = transition_telemetry
 
     def _now(self) -> datetime:
-        value = self._clock()
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
+        return ensure_aware(self._clock())
 
     async def maintain(self, issuer: str, subject: str, *, now: datetime | None = None) -> int:
         maintenance_started = monotonic()

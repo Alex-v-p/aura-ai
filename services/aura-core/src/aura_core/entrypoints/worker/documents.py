@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Protocol, cast
 from uuid import UUID
 
 from aura_core.domains.knowledge.documents.public import DocumentService
+from aura_core.platform.logging import log_swallowed
 from aura_core.runtime.models.ports import ProviderTraceContext
+
+LOGGER = logging.getLogger(__name__)
 
 
 class DocumentCommand(Protocol):
@@ -79,8 +83,8 @@ def _record_consumer_metric(
                 correlation_id=context.correlation_id or "",
                 causation_id=context.causation_id or "",
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.documents.consumer_metric", exc)
 
 
 async def run_document_once(worker: DocumentWorker, consumer: object) -> None:
@@ -156,5 +160,6 @@ async def run_document_loop(worker: DocumentWorker, consumer: object) -> None:
             await run_document_once(worker, consumer)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "worker.documents.loop", exc)
             await asyncio.sleep(0.2)
