@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type {
@@ -27,6 +29,9 @@ const SOURCE_ID = '44444444-4444-4444-8444-444444444444';
 const CONVERSATION_ID = '88888888-8888-4888-8888-888888888888';
 const RUN_ID = '99999999-9999-4999-8999-999999999999';
 const PRIVATE_MARKER = 'owner-private-research-question-should-not-persist';
+const ARTIFACT_TITLE = 'Research report.md';
+const ARTIFACT_BYTES = 128;
+const DOWNLOAD_MISMATCH = "The download didn't match what Aura saved";
 
 function inputFingerprint(value: string): string {
   let hash = 2166136261;
@@ -96,6 +101,8 @@ interface ResearchFixture {
     version: number;
     sessionReads: number;
     deleteCalls: number;
+    /** Evidence responses the mock has finished delaying (served or dropped by the browser). */
+    evidenceServed: number;
   };
   route: (route: Route) => Promise<void>;
 }
@@ -150,7 +157,10 @@ function researchDetail(fixture: ResearchFixture): ActiveResearchDetail {
     version: fixture.state.version,
     capabilities: {
       canCancel: fixture.state.researchState === 'running',
-      canExtend: fixture.state.researchState === 'running',
+      // A research that used its whole budget may be extended once (Keep going).
+      canExtend:
+        fixture.state.researchState === 'running' ||
+        fixture.state.researchState === 'budget_exhausted',
       canDelete: true,
       canRetryCleanup: fixture.state.researchState === 'deletion_failed',
       canReconcileCleanup: false,
@@ -307,13 +317,26 @@ function artifactMediaType(
       : 'text/markdown; charset=utf-8';
 }
 
+/** The authorized bytes of revision 2; the store checks downloads against their SHA-256. */
+function artifactBody(fixture: ResearchFixture): string {
+  return fixture.options.downloadMediaType === 'json'
+    ? JSON.stringify({ report: 'fixture' }).padEnd(ARTIFACT_BYTES, ' ')
+    : fixture.options.downloadMediaType === 'plain'
+      ? 'Fixture report text. '.repeat(8).slice(0, ARTIFACT_BYTES)
+      : 'x'.repeat(ARTIFACT_BYTES);
+}
+
+function artifactSha(fixture: ResearchFixture): string {
+  return createHash('sha256').update(artifactBody(fixture), 'utf8').digest('hex');
+}
+
 function artifactDetail(fixture: ResearchFixture): ActiveGeneratedArtifactDetail {
   const mediaType = artifactMediaType(fixture);
   const updatedAt = fixture.options.artifactUpdatedAt ?? NOW;
   return {
     id: ARTIFACT_ID,
     kind: 'research_report',
-    title: 'Research report.md',
+    title: ARTIFACT_TITLE,
     mediaType,
     contentState: 'active',
     currentRevision: 2,
@@ -331,8 +354,8 @@ function artifactDetail(fixture: ResearchFixture): ActiveGeneratedArtifactDetail
     revision: {
       revision: 2,
       mediaType,
-      sha256: 'a'.repeat(64),
-      byteCount: 128,
+      sha256: artifactSha(fixture),
+      byteCount: ARTIFACT_BYTES,
       creatorComponent: 'aura.research.report',
       previousRevision: 1,
       createdAt: updatedAt,
@@ -364,7 +387,12 @@ function artifactTombstone(fixture: ResearchFixture): DeletedGeneratedArtifactTo
     createdAt: updatedAt,
     updatedAt,
     lineage: { taskId: TASK_ID, runId: null, conversationId: null, workspaceId: null },
-    integrity: { revision: 2, sha256: 'a'.repeat(64), byteCount: 128, createdAt: updatedAt },
+    integrity: {
+      revision: 2,
+      sha256: artifactSha(fixture),
+      byteCount: ARTIFACT_BYTES,
+      createdAt: updatedAt,
+    },
     deletionAuditId: '55555555-5555-4555-8555-555555555555',
   };
 }
@@ -378,6 +406,7 @@ function makeFixture(options: FixtureOptions = {}): ResearchFixture {
       version: 3,
       sessionReads: 0,
       deleteCalls: 0,
+      evidenceServed: 0,
     },
     route: async () => {
       throw new Error('fixture route is not initialized');
@@ -669,6 +698,7 @@ function makeFixture(options: FixtureOptions = {}): ResearchFixture {
     if (url.pathname === `/api/v1/research/${RESEARCH_ID}/evidence`) {
       if (options.evidenceDelayMs)
         await new Promise((resolve) => setTimeout(resolve, options.evidenceDelayMs));
+      fixture.state.evidenceServed += 1;
       return json(route, {
         items: [
           {
@@ -832,12 +862,7 @@ function makeFixture(options: FixtureOptions = {}): ResearchFixture {
           : options.downloadMediaType === 'json'
             ? 'application/json'
             : 'text/markdown; charset=utf-8';
-      const validBody =
-        options.downloadMediaType === 'json'
-          ? JSON.stringify({ report: 'fixture' }).padEnd(128, ' ')
-          : options.downloadMediaType === 'plain'
-            ? 'Fixture report text. '.repeat(8).slice(0, 128)
-            : 'x'.repeat(128);
+      const validBody = artifactBody(fixture);
       const variant = options.downloadVariant ?? 'valid';
       const headers: Record<string, string> = {
         'cache-control': 'no-store',
@@ -851,7 +876,9 @@ function makeFixture(options: FixtureOptions = {}): ResearchFixture {
         'content-disposition': 'attachment; filename="research-report.md"',
       };
       if (variant !== 'missing-length')
-        headers['content-length'] = String(variant === 'oversize' ? 128 + 1 : 128);
+        headers['content-length'] = String(
+          variant === 'oversize' ? ARTIFACT_BYTES + 1 : ARTIFACT_BYTES,
+        );
       return route.fulfill({
         status: 200,
         headers,
@@ -907,33 +934,79 @@ async function assertNoPrivateBrowserPersistence(page: Page, marker: string): Pr
   expect(state.apiCache).toBe(false);
 }
 
+/** Library › Research start box (the card that holds the research form). */
+function startBox(page: Page) {
+  return page.locator('#start-research');
+}
+
+function questionField(page: Page) {
+  return page.getByLabel('What do you want to know?');
+}
+
+/** Opens the start box's "Advanced" section (sites, starting links and limits) when closed. */
+async function openStartAdvanced(page: Page): Promise<void> {
+  const details = startBox(page).locator('details.advanced');
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open)))
+    await details.locator('summary').click();
+  await expect(details).toHaveAttribute('open', '');
+}
+
+/** Chooses a depth in "How thorough?" by its visible card (the radio itself is visually hidden). */
+async function chooseDepth(page: Page, label: 'Quick' | 'Standard' | 'Deep'): Promise<void> {
+  await startBox(page).locator('label.depth', { hasText: label }).click();
+  await expect(startBox(page).getByRole('radio', { name: new RegExp(`^${label}`) })).toBeChecked();
+}
+
+function startButton(page: Page) {
+  return page.getByRole('button', { name: /start research|starting/i });
+}
+
+function researchPosts(fixture: ResearchFixture) {
+  return fixture.requests.filter(
+    (request) => request.pathname === '/api/v1/research' && request.method === 'POST',
+  );
+}
+
+/** The Made by Aura item drawer, named after the item title. */
+function itemDrawer(page: Page) {
+  return page.getByRole('dialog', { name: ARTIFACT_TITLE });
+}
+
+async function openItemAdvanced(page: Page): Promise<void> {
+  await itemDrawer(page).locator('summary', { hasText: 'Advanced' }).click();
+}
+
 test.describe('Aura Web governed research, Task Center, and artifacts', () => {
-  test('admits Quick, Auto, Deep, and Agent-led research with inline budgets', async ({ page }) => {
+  test('admits Quick research with inline budgets and offers Standard, Deep, and Let Aura decide', async ({
+    page,
+  }) => {
+    // The redesign shows the API modes quick/auto/deep as Quick/Standard/Deep and agent_led as
+    // the "Let Aura decide how far to go" option in Advanced.
     const fixture = await installFixture(page);
     await page.goto('/research');
-    await expect(page.getByRole('heading', { name: /research/i }).first()).toBeVisible();
-    await expect(page.getByLabel(/research question/i)).toBeVisible();
-    await expect(page.getByText(/advanced settings/i)).toBeVisible();
-    for (const label of ['Quick', 'Auto', 'Deep', 'Agent-led'])
-      await expect(page.getByRole('radio', { name: new RegExp(label, 'i') })).toBeVisible();
-    const question = page.getByLabel(/research question/i);
-    await question.fill('Compare owner-private fixture sources');
-    await page.getByRole('radio', { name: /Quick/i }).check();
-    await expect(page.getByText(/90 seconds|6 sources/i).first()).toBeVisible();
-    await page.getByRole('button', { name: /start research/i }).click();
-    await expect
-      .poll(
-        () =>
-          fixture.requests.filter(
-            (request) => request.pathname === '/api/v1/research' && request.method === 'POST',
-          ).length,
-      )
-      .toBe(1);
-    const admission = fixture.requests.find(
-      (request) => request.pathname === '/api/v1/research' && request.method === 'POST',
-    );
-    expect(admission?.body).toContain('quick');
-    await expect(page.getByText(/admitted|searching|fetching|queued/i).first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Library sections' }).getByRole('link', { name: 'Research' }),
+    ).toHaveAttribute('aria-current', 'page');
+    const start = startBox(page);
+    await expect(start.getByRole('heading', { name: 'Start research' })).toBeVisible();
+    await expect(questionField(page)).toBeVisible();
+    await expect(start.getByRole('group', { name: 'How thorough?' })).toBeVisible();
+    for (const label of ['Quick', 'Standard', 'Deep'])
+      await expect(start.getByRole('radio', { name: new RegExp(`^${label}`) })).toBeAttached();
+    await openStartAdvanced(page);
+    await expect(start.getByLabel(/Let Aura decide how far to go/)).toBeVisible();
+    await questionField(page).fill('Compare owner-private fixture sources');
+    await chooseDepth(page, 'Quick');
+    await expect(start.getByText('About 2 min · 6 sources', { exact: true })).toBeVisible();
+    await startButton(page).click();
+    await expect.poll(() => researchPosts(fixture).length).toBe(1);
+    const admission = researchPosts(fixture)[0];
+    expect(admission?.body).toContain('"mode":"quick"');
+    await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
+    const drawer = page.getByRole('dialog', { name: 'Research' });
+    await expect(drawer.getByText('Running', { exact: true })).toBeVisible();
+    await expect(drawer.getByRole('status', { name: /Reading sources/ })).toBeVisible();
   });
 
   test('keeps a stable conversation activity and does not duplicate task admission', async ({
@@ -1027,66 +1100,97 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     const fixture = await installFixture(page);
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
-    await expect(page.getByRole('heading', { name: /research report/i }).first()).toBeVisible();
-    await expect(page.getByText(/safe report text/i)).toBeVisible();
+    const drawer = itemDrawer(page);
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole('heading', { name: 'Preview' })).toBeVisible();
+    await expect(drawer.getByText(/safe report text/i)).toBeVisible();
+    // The script tag in the preview text never becomes an element.
+    await expect(page.locator('[role="dialog"] script')).toHaveCount(0);
     await expect(page.locator('.preview script')).toHaveCount(0);
-    await expect(page.getByText(/revision 2|sha-256/i).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: /download/i })).toBeVisible();
-    const deleteButton = page.getByRole('button', { name: /delete artifact/i });
-    if (await deleteButton.isVisible()) {
-      await deleteButton.click();
-      const confirm = page.getByRole('button', { name: /^delete$/i });
-      await expect(confirm).toBeVisible();
-      await confirm.click();
-      await expect.poll(() => fixture.state.deleteCalls).toBeGreaterThan(0);
-      await expect(
-        page.getByText(/deletion pending|artifact deleted|cleanup|no longer readable/i).first(),
-      ).toBeVisible();
-    }
+    await openItemAdvanced(page);
+    await expect(drawer.getByRole('heading', { name: 'Version history' })).toBeVisible();
+    await expect(drawer.getByText('Version 2', { exact: true })).toBeVisible();
+    await expect(drawer.getByRole('heading', { name: 'Integrity check' })).toBeVisible();
+    await expect(drawer.getByText(/^SHA-256 /).first()).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+    await drawer.getByRole('button', { name: 'Delete', exact: true }).click();
+    const confirm = page.getByRole('alertdialog', { name: `Delete "${ARTIFACT_TITLE}"?` });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.poll(() => fixture.state.deleteCalls).toBe(1);
+    const deleted = page.getByRole('dialog', { name: 'Deleted item' });
+    await expect(deleted.getByText('Deleting this item')).toBeVisible();
+    await expect(deleted.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
+    await expect(deleted.getByText(/safe report text/i)).toHaveCount(0);
   });
 
   test('keeps deletion from resurrecting deferred evidence', async ({ page }) => {
-    const fixture = await installFixture(page, { evidenceDelayMs: 250 });
+    // Delete lives on the finished report in the redesign, so the research is completed here.
+    const fixture = await installFixture(page, { researchState: 'completed', evidenceDelayMs: 250 });
     await page.goto(`/research/${RESEARCH_ID}`);
+    const drawer = page.getByRole('dialog', { name: 'Report' });
     await expect(
-      page.getByRole('heading', { name: /compare owner-private fixture sources/i }),
+      drawer.getByRole('heading', { name: /compare owner-private fixture sources/i }),
     ).toBeVisible();
-    const deleteButton = page.getByRole('button', { name: /delete retained research/i });
+    const deleteButton = drawer.getByRole('button', { name: 'Delete research', exact: true });
     await expect(deleteButton).toBeVisible();
     await deleteButton.click();
-    await page
-      .getByRole('alertdialog')
-      .getByRole('button', { name: /^delete$/i })
-      .click();
+    const confirm = page.getByRole('dialog', { name: 'Delete this research?' });
+    await confirm.getByRole('button', { name: 'Delete research', exact: true }).click();
     await expect.poll(() => fixture.state.deleteCalls).toBe(1);
-    await page.waitForTimeout(300);
-    await expect(page.locator('.evidence')).toHaveCount(0);
+    // The delayed evidence response settles after the delete; it must not bring sources back.
+    await expect.poll(() => fixture.state.evidenceServed).toBeGreaterThan(0);
+    const deleted = page.getByRole('dialog', { name: 'Research' });
+    await expect(deleted.getByRole('heading', { name: 'Deleted research' })).toBeVisible();
+    await expect(deleted.getByText('Deleting this research')).toBeVisible();
     await expect(page.getByText('Fixture source', { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-source-id]')).toHaveCount(0);
   });
 
   test('clears artifact preview and session state after detail or download authorization loss', async ({
     page,
   }) => {
-    for (const status of [401, 403] as const) {
+    const sessionEnded = page.getByRole('heading', { name: 'Your session ended' });
+    // 401 on the item ends the session: the gate replaces the list and the drawer never opens.
+    {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
-      const detailFixture = await installFixture(page, { artifactDetailStatus: status });
+      const detailFixture = await installFixture(page, { artifactDetailStatus: 401 });
       await page.goto(`/artifacts/${ARTIFACT_ID}`);
-      await expect(page.getByRole('status')).toContainText(/Signed out/i);
+      await expect(sessionEnded).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign in again' })).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.locator('.preview')).toHaveCount(0);
-      await expect(page.locator('.detail-card')).toHaveCount(0);
+      await expect(page.getByText(/safe report text/i)).toHaveCount(0);
+      await expect(page.getByRole('region', { name: 'Things Aura made' })).toHaveCount(0);
       const sessionReadsAfterDetail = detailFixture.state.sessionReads;
       await page.goto('/artifacts');
       await expect
         .poll(() => detailFixture.state.sessionReads)
         .toBeGreaterThan(sessionReadsAfterDetail);
     }
+    // 403 on the item itself is "no access to this item", not a sign-out: no item content shows.
+    {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await installFixture(page, { artifactDetailStatus: 403 });
+      await page.goto(`/artifacts/${ARTIFACT_ID}`);
+      await expect(
+        page.getByRole('heading', { name: "You don't have access to this item" }),
+      ).toBeVisible();
+      await expect(sessionEnded).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Preview' })).toHaveCount(0);
+      await expect(page.locator('.preview')).toHaveCount(0);
+      await expect(page.getByText(/safe report text/i)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
+    }
     for (const status of [401, 403] as const) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       const downloadFixture = await installFixture(page, { downloadStatus: status });
       await page.goto(`/artifacts/${ARTIFACT_ID}`);
-      await expect(page.getByText(/safe report text/i)).toBeVisible();
-      await page.getByRole('button', { name: /download/i }).click();
-      await expect(page.getByRole('status')).toContainText(/Signed out/i);
+      await expect(itemDrawer(page).getByText(/safe report text/i)).toBeVisible();
+      await itemDrawer(page).getByRole('button', { name: 'Download', exact: true }).click();
+      await expect(sessionEnded).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByText(/safe report text/i)).toHaveCount(0);
       await expect(page.locator('.preview')).toHaveCount(0);
       const sessionReadsAfterDownload = downloadFixture.state.sessionReads;
       await page.goto('/artifacts');
@@ -1101,35 +1205,59 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     await installFixture(page, { settingsDelayMs: 250 });
     await page.goto('/research');
-    await expect(page.locator('.loading-skeleton')).toBeVisible();
-    await expect(
-      page.getByRole('heading', { name: /what should aura investigate/i }),
-    ).toBeVisible();
+    await expect(page.locator('aura-research-start [aria-busy="true"]')).toBeVisible();
+    await expect(page.getByText('Loading research settings', { exact: true })).toBeAttached();
+    await expect(startBox(page).getByRole('heading', { name: 'Start research' })).toBeVisible();
+    await expect(page.locator('aura-research-start [aria-busy="true"]')).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await installFixture(page, { artifactListDelayMs: 250 });
     await page.goto('/artifacts');
-    await expect(page.locator('.loading-skeleton')).toBeVisible();
-    await expect(page.getByRole('heading', { name: /your artifacts/i })).toBeVisible();
+    await expect(page.locator('aura-made-list [aria-busy="true"]')).toBeVisible();
+    await expect(page.getByText('Loading what Aura made', { exact: true })).toBeAttached();
+    await expect(page.getByRole('region', { name: 'Things Aura made' })).toBeVisible();
+    await expect(page.locator('aura-made-list [aria-busy="true"]')).toHaveCount(0);
   });
 
   test('applies artifact type and time filters without losing the current artifact', async ({
     page,
   }) => {
-    const fixture = await installFixture(page, { artifactUpdatedAt: NOW });
+    // The redesign filters the loaded cards on the device with Type and Updated chips (by item
+    // kind, not media type), so the filters no longer send list queries.
+    const fixture = await installFixture(page, { artifactUpdatedAt: new Date().toISOString() });
     await page.goto('/artifacts');
-    await expect(page.locator('.artifact-card')).toHaveCount(1);
-    const filters = page.locator('.filters select');
-    await filters.nth(0).selectOption('text/plain');
-    await expect
-      .poll(
-        () =>
-          fixture.requests.filter((request) => request.pathname === '/api/v1/artifacts').at(-1)
-            ?.query ?? '',
-      )
-      .toContain('mediaType=text%2Fplain');
-    await filters.nth(1).selectOption('7d');
-    await expect(page.locator('.artifact-card')).toHaveCount(1);
-    await expect(page.getByText(/research report/i).first()).toBeVisible();
+    const cards = page.getByRole('region', { name: 'Things Aura made' }).getByRole('link');
+    await expect(cards).toHaveCount(1);
+    const listReads = () =>
+      fixture.requests.filter(
+        (request) => request.pathname === '/api/v1/artifacts' && request.method === 'GET',
+      ).length;
+    const readsBeforeFilters = listReads();
+    const type = page.getByRole('group', { name: 'Type' });
+    const updated = page.getByRole('group', { name: 'Updated' });
+    await type.getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(type.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(cards).toHaveCount(0);
+    await type.getByRole('button', { name: 'Reports', exact: true }).click();
+    await expect(cards).toHaveCount(1);
+    await updated.getByRole('button', { name: 'Last 7 days', exact: true }).click();
+    await expect(updated.getByRole('button', { name: 'Last 7 days', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText(ARTIFACT_TITLE);
+    expect(listReads()).toBe(readsBeforeFilters);
+    // Opening the filtered card keeps the filters and the card behind the drawer.
+    await cards.first().click();
+    await expect(page).toHaveURL(new RegExp(`/artifacts/${ARTIFACT_ID}$`));
+    await expect(itemDrawer(page)).toBeVisible();
+    await expect(type.getByRole('button', { name: 'Reports', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   test('clears memory-only research drafts after authorization generation changes', async ({
@@ -1137,7 +1265,7 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     await installFixture(page, { signedOutAfterFirstSession: true });
     await page.goto('/research');
-    const question = page.getByLabel(/research question/i);
+    const question = questionField(page);
     await question.fill(PRIVATE_MARKER);
     await assertNoPrivateBrowserPersistence(page, PRIVATE_MARKER);
     await page.reload();
@@ -1148,13 +1276,24 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   test('resets loading and saving state to content-free signed-out UI on auth loss', async ({
     page,
   }) => {
-    for (const status of [401, 403] as const) {
+    // Both statuses reset the session state; the drawer names which one it was.
+    for (const [status, heading] of [
+      [401, 'Your session ended'],
+      [403, "You don't have access to this research"],
+    ] as const) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await installFixture(page, { researchDetailStatus: status });
       await page.goto(`/research/${RESEARCH_ID}`);
-      await expect(page.getByRole('status')).toContainText(/Signed out/i);
-      await expect(page.locator('.detail-card')).toHaveCount(0);
-      await expect(page.getByText(/Loading research details/i)).toHaveCount(0);
+      const drawer = page.getByRole('dialog', { name: 'Research' });
+      await expect(drawer.getByRole('heading', { name: heading })).toBeVisible();
+      if (status === 401)
+        await expect(drawer.getByRole('button', { name: 'Sign in again' })).toBeVisible();
+      await expect(page.getByText('Loading research', { exact: true })).toHaveCount(0);
+      await expect(drawer.locator('[aria-busy="true"]')).toHaveCount(0);
+      await expect(
+        page.getByRole('heading', { name: /compare owner-private fixture sources/i }),
+      ).toHaveCount(0);
+      await expect(page.getByText('Fixture source', { exact: true })).toHaveCount(0);
       await expect(page.getByText(PRIVATE_MARKER, { exact: true })).toHaveCount(0);
     }
   });
@@ -1179,8 +1318,8 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
     }));
     expect(motion.reduced).toBe(true);
     expect(Number.parseFloat(motion.transition.replace('s', ''))).toBeLessThan(0.1);
-    await expect(page.getByRole('button', { name: /start research/i })).toBeVisible();
-    const axe = await new AxeBuilder({ page }).include('.research-composer').analyze();
+    await expect(startButton(page)).toBeVisible();
+    const axe = await new AxeBuilder({ page }).include('#start-research').analyze();
     expect(axe.violations).toEqual([]);
     expect(testInfo.project.name).toMatch(/desktop|tablet|mobile/);
   });
@@ -1188,20 +1327,24 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   test('preserves every memory-only field on rejected admission and clears them only on explicit discard', async ({
     page,
   }) => {
-    await installFixture(page, { admissionStatus: 409 });
+    const fixture = await installFixture(page, { admissionStatus: 409 });
     await page.goto('/research');
-    const question = page.getByLabel(/research question/i);
-    const domains = page.getByPlaceholder(/example\.com, docs/i);
-    const seeds = page.getByPlaceholder(/https:\/\/example\.com/i);
-    await page.getByText(/advanced settings/i).click();
+    const question = questionField(page);
+    const domains = page.getByLabel('Only search these sites');
+    const seeds = page.getByLabel('Start from these links');
+    await openStartAdvanced(page);
     await question.fill(PRIVATE_MARKER);
     await domains.fill('docs.example.test, standards.example.test');
     await seeds.fill('https://example.test/seed');
-    await page.getByRole('button', { name: /start research/i }).click();
+    await startButton(page).click();
+    await expect.poll(() => researchPosts(fixture).length).toBe(1);
+    await expect(
+      page.getByRole('alert').filter({ hasText: "Aura couldn't start this research" }),
+    ).toBeVisible();
     await expect(question).toHaveValue(PRIVATE_MARKER);
     await expect(domains).toHaveValue('docs.example.test, standards.example.test');
     await expect(seeds).toHaveValue('https://example.test/seed');
-    await page.getByRole('button', { name: /discard draft/i }).click();
+    await page.getByRole('button', { name: 'Discard draft', exact: true }).click();
     await expect(question).toHaveValue('');
     await expect(domains).toHaveValue('');
     await expect(seeds).toHaveValue('');
@@ -1212,68 +1355,47 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     const fixture = await installFixture(page, { admissionStatus: 409 });
     await page.goto('/research');
-    const question = page.getByLabel(/research question/i);
+    const question = questionField(page);
     await question.fill(PRIVATE_MARKER);
-    const start = page.getByRole('button', { name: /start research/i });
+    const start = page.getByRole('button', { name: 'Start research', exact: true });
     await start.click();
-    await expect
-      .poll(
-        () =>
-          fixture.requests.filter(
-            (request) => request.pathname === '/api/v1/research' && request.method === 'POST',
-          ).length,
-      )
-      .toBe(1);
+    await expect.poll(() => researchPosts(fixture).length).toBe(1);
+    await expect(start).toBeEnabled();
     await start.click();
-    await expect
-      .poll(
-        () =>
-          fixture.requests.filter(
-            (request) => request.pathname === '/api/v1/research' && request.method === 'POST',
-          ).length,
-      )
-      .toBe(2);
-    const keys = fixture.requests
-      .filter((request) => request.pathname === '/api/v1/research' && request.method === 'POST')
-      .map((request) => request.headers['idempotency-key']);
+    await expect.poll(() => researchPosts(fixture).length).toBe(2);
+    const keys = researchPosts(fixture).map((request) => request.headers['idempotency-key']);
     expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(2);
     expect(keys.every((key) => /^[0-9a-f]{32}$/i.test(key))).toBe(true);
     expect(keys.every((key) => !key.includes(PRIVATE_MARKER))).toBe(true);
-    expect(keys).not.toContain(inputFingerprint(`quick:${PRIVATE_MARKER}:[]:[]`));
+    for (const mode of Object.keys(budgets))
+      expect(keys).not.toContain(inputFingerprint(`${mode}:${PRIVATE_MARKER}:[]:[]`));
   });
 
   test('clears all draft fields after successful admitted research', async ({ page }) => {
     const fixture = await installFixture(page);
     await page.goto('/research');
-    const question = page.getByLabel(/research question/i);
-    const domains = page.getByPlaceholder(/example\.com, docs/i);
-    const seeds = page.getByPlaceholder(/https:\/\/example\.com/i);
-    await page.getByText(/advanced settings/i).click();
+    const question = questionField(page);
+    const domains = page.getByLabel('Only search these sites');
+    const seeds = page.getByLabel('Start from these links');
+    await openStartAdvanced(page);
     await question.fill(PRIVATE_MARKER);
     await domains.fill('docs.example.test');
     await seeds.fill('https://example.test/seed');
-    await page.getByRole('button', { name: /start research/i }).click();
-    await expect
-      .poll(
-        () =>
-          fixture.requests.filter(
-            (request) => request.pathname === '/api/v1/research' && request.method === 'POST',
-          ).length,
-      )
-      .toBeGreaterThan(0);
+    await startButton(page).click();
+    await expect.poll(() => researchPosts(fixture).length).toBeGreaterThan(0);
     await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
+    const drawer = page.getByRole('dialog', { name: 'Research' });
     await expect(
-      page.getByRole('heading', { name: /compare owner-private fixture sources/i }),
+      drawer.getByRole('heading', { name: /compare owner-private fixture sources/i }),
     ).toBeVisible();
-    await page.getByRole('button', { name: /back to research/i }).click();
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page).toHaveURL(/\/research$/);
-    await expect(page.getByLabel(/research question/i)).toHaveValue('');
-    await page.getByText(/advanced settings/i).click();
-    const returnedDomains = page.getByPlaceholder(/example\.com, docs/i);
-    const returnedSeeds = page.getByPlaceholder(/https:\/\/example\.com/i);
-    await expect(returnedDomains).toHaveValue('');
-    await expect(returnedSeeds).toHaveValue('');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(questionField(page)).toHaveValue('');
+    await openStartAdvanced(page);
+    await expect(page.getByLabel('Only search these sites')).toHaveValue('');
+    await expect(page.getByLabel('Start from these links')).toHaveValue('');
     await expect(page.locator('body')).not.toContainText(PRIVATE_MARKER);
     const persisted = await page.evaluate(() =>
       [...Object.entries(localStorage), ...Object.entries(sessionStorage)].flat().join('\n'),
@@ -1284,14 +1406,26 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   test('renders terminal partial, budget exhausted, interrupted, and failed outcomes without inventing success', async ({
     page,
   }) => {
+    // Plain-language reasons replace the raw outcome names in the redesign.
+    const outcomes = {
+      partial: { pill: 'Partly done', reason: "Part of the question isn't covered" },
+      budget_exhausted: { pill: 'Partly done', reason: 'Aura reached its limit before it was done' },
+      interrupted: { pill: "Didn't finish", reason: 'Aura was interrupted' },
+      failed: { pill: "Didn't finish", reason: "Aura couldn't finish this research" },
+    } as const;
     for (const state of ['partial', 'budget_exhausted', 'interrupted', 'failed'] as const) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       const fixture = await installFixture(page, { researchState: state });
       await page.goto(`/research/${RESEARCH_ID}`);
+      const drawer = page.getByRole('dialog', { name: 'Report' });
       await expect(
-        page.getByRole('heading', { name: /compare owner-private fixture sources/i }),
+        drawer.getByRole('heading', { name: /compare owner-private fixture sources/i }),
       ).toBeVisible();
-      await expect(page.getByText(new RegExp(state.replace('_', ' '), 'i')).first()).toBeVisible();
+      await expect(drawer.getByText(outcomes[state].pill, { exact: true })).toBeVisible();
+      await expect(drawer.getByText(outcomes[state].reason, { exact: true })).toBeVisible();
+      await expect(drawer.getByText('Research finished', { exact: true })).toHaveCount(0);
+      await expect(drawer.getByText('Finished', { exact: true })).toHaveCount(0);
+      await expect(drawer.getByText('Saved to Made by Aura', { exact: true })).toHaveCount(0);
       expect(
         fixture.requests.some((request) => request.pathname === `/api/v1/research/${RESEARCH_ID}`),
       ).toBe(true);
@@ -1372,29 +1506,38 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await installFixture(page, { downloadVariant });
       await page.goto(`/artifacts/${ARTIFACT_ID}`);
-      await page.getByRole('button', { name: /download/i }).click();
-      await expect(
-        page.getByRole('alert').filter({ hasText: /authorized revision|download/i }),
-      ).toBeVisible();
+      const drawer = itemDrawer(page);
+      let downloads = 0;
+      const onDownload = () => {
+        downloads += 1;
+      };
+      page.on('download', onDownload);
+      await drawer.getByRole('button', { name: 'Download', exact: true }).click();
+      await expect(drawer.getByRole('alert').filter({ hasText: DOWNLOAD_MISMATCH })).toBeVisible();
+      await expect(drawer.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+      await expect(page.getByText(/to your downloads/)).toHaveCount(0);
+      page.off('download', onDownload);
+      expect(downloads).toBe(0);
     }
   });
 
   test('preserves the current artifact opener when deletion confirmation is escaped', async ({
     page,
   }) => {
-    await installFixture(page);
+    const fixture = await installFixture(page);
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
-    const deleteButton = page.getByRole('button', { name: /delete artifact/i });
+    const deleteButton = itemDrawer(page).getByRole('button', { name: 'Delete', exact: true });
     await deleteButton.focus();
     await deleteButton.click();
-    await expect(
-      page.getByRole('alertdialog', { name: /delete artifact and retained content/i }),
-    ).toBeVisible();
+    const confirm = page.getByRole('alertdialog', { name: `Delete "${ARTIFACT_TITLE}"?` });
+    await expect(confirm).toBeVisible();
+    // Safe-first: "Keep it" takes focus, not the destructive button.
+    await expect(confirm.getByRole('button', { name: 'Keep it', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(
-      page.getByRole('alertdialog', { name: /delete artifact and retained content/i }),
-    ).toHaveCount(0);
+    await expect(confirm).toBeHidden();
+    await expect(itemDrawer(page)).toBeVisible();
     await expect(deleteButton).toBeFocused();
+    expect(fixture.state.deleteCalls).toBe(0);
   });
 
   test('keeps task confirmation safe-first and restores the opener on Escape', async ({ page }) => {
@@ -1411,16 +1554,22 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
     await expect(cancel).toBeFocused();
   });
 
-  test('returns focus to the deletion status after research deletion', async ({ page }) => {
-    await installFixture(page);
+  test('announces the deletion status after research deletion', async ({ page }) => {
+    // The redesign confirms with a toast and swaps the report for the deleted-research state's
+    // status message; it no longer moves focus onto a "deletion accepted" status line.
+    const fixture = await installFixture(page, { researchState: 'completed' });
     await page.goto(`/research/${RESEARCH_ID}`);
-    const deleteButton = page.getByRole('button', { name: /delete retained research/i });
-    await deleteButton.click();
-    await page
-      .getByRole('alertdialog')
-      .getByRole('button', { name: /^delete$/i })
-      .click();
-    await expect(page.getByRole('status').filter({ hasText: /deletion accepted/i })).toBeFocused();
+    const drawer = page.getByRole('dialog', { name: 'Report' });
+    await drawer.getByRole('button', { name: 'Delete research', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: 'Delete this research?' });
+    await expect(confirm.getByRole('button', { name: 'Keep research', exact: true })).toBeVisible();
+    await confirm.getByRole('button', { name: 'Delete research', exact: true }).click();
+    await expect.poll(() => fixture.state.deleteCalls).toBe(1);
+    await expect(page.getByText('Research deleted.', { exact: true })).toBeVisible();
+    const deleted = page.getByRole('dialog', { name: 'Research' });
+    await expect(deleted.getByRole('status').filter({ hasText: 'Deleting this research' })).toBeVisible();
+    await expect(deleted.getByRole('button', { name: 'Back to Research', exact: true })).toBeVisible();
+    await expect(deleted.getByRole('button', { name: 'Delete research', exact: true })).toHaveCount(0);
   });
 
   test('gates the research composer on authoritative settings and reports budget errors', async ({
@@ -1428,32 +1577,26 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     const unavailable = await installFixture(page, { settingsStatus: 503 });
     await page.goto('/research');
-    await expect(page.getByRole('status', { name: 'Loading research settings' })).toHaveAttribute(
-      'aria-label',
-      'Loading research settings',
-    );
-    await expect(page.getByRole('button', { name: /start research/i })).toHaveCount(0);
-    expect(
-      unavailable.requests.some(
-        (request) => request.pathname === '/api/v1/research' && request.method === 'POST',
-      ),
-    ).toBe(false);
+    await expect(
+      page.getByRole('alert').filter({ hasText: "Research options didn't load" }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await expect(startBox(page)).toHaveCount(0);
+    await expect(startButton(page)).toHaveCount(0);
+    expect(researchPosts(unavailable)).toHaveLength(0);
 
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     const fixture = await installFixture(page);
     await page.goto('/research');
-    await page.getByText(/advanced settings/i).click();
-    const wallTime = page.locator('input[type="number"]').first();
-    await wallTime.fill('91');
-    await expect(
-      page.getByText('Wall time seconds cannot exceed 90.', { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: /start research/i })).toBeDisabled();
-    expect(
-      fixture.requests.some(
-        (request) => request.pathname === '/api/v1/research' && request.method === 'POST',
-      ),
-    ).toBe(false);
+    await questionField(page).fill('A bounded fixture question');
+    await chooseDepth(page, 'Quick');
+    await openStartAdvanced(page);
+    // Quick allows at most 90 seconds, shown as 1.5 minutes.
+    await page.getByLabel('Time limit (minutes)', { exact: true }).fill('2');
+    await expect(page.getByText("Can't be more than 1.5 for Quick.", { exact: true })).toBeVisible();
+    await expect(page.getByText('Fix 1 field in Advanced to start.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start research', exact: true })).toBeDisabled();
+    expect(researchPosts(fixture)).toHaveLength(0);
   });
 
   test('rejects budget dimensions below one while allowing zero browser pages', async ({
@@ -1461,60 +1604,70 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     await installFixture(page);
     await page.goto('/research');
-    await page.getByText(/advanced settings/i).click();
+    await questionField(page).fill('A bounded fixture question');
+    await openStartAdvanced(page);
     const fields = [
-      ['Wall time seconds', 'wallTimeSeconds'],
-      ['Fetched sources', 'fetchedSources'],
-      ['Search requests', 'searchRequests'],
-      ['Browser pages', 'browserPages'],
-      ['Model calls', 'modelCalls'],
+      ['Time limit (minutes)', 'wallTimeSeconds'],
+      ['Sources to read', 'fetchedSources'],
+      ['Web searches', 'searchRequests'],
+      ['Pages opened in a browser', 'browserPages'],
+      ['AI thinking steps', 'modelCalls'],
     ] as const;
+    const fieldError = (label: string) =>
+      page.locator('aura-field').filter({ has: page.getByLabel(label, { exact: true }) }).locator('.error');
     for (const [label, field] of fields) {
-      const input = page
-        .locator('.advanced-grid input[type="number"]')
-        .nth(fields.findIndex(([candidate]) => candidate === label));
-      await input.evaluate((element) => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        setter?.call(element, '0');
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-        element.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      await page.getByLabel(label, { exact: true }).fill('0');
       if (field === 'browserPages') {
-        await expect(page.getByText(`${label} must be at least 1.`, { exact: true })).toHaveCount(
-          0,
-        );
+        await expect(fieldError(label)).toHaveCount(0);
       } else {
-        await expect(page.getByText(`${label} must be at least 1.`, { exact: true })).toBeVisible();
+        await expect(fieldError(label)).toHaveText('Needs to be at least 1.');
       }
     }
-    await expect(page.getByRole('button', { name: /start research/i })).toBeDisabled();
+    await expect(page.getByText("Can't be less than 0.", { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Fix 4 fields in Advanced to start.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start research', exact: true })).toBeDisabled();
   });
 
   test('validates one-time extensions against admitted and operator budgets', async ({ page }) => {
-    const fixture = await installFixture(page);
+    // "Keep going once" is offered on a research that used its whole budget.
+    const fixture = await installFixture(page, { researchState: 'budget_exhausted' });
     await page.goto(`/research/${RESEARCH_ID}`);
-    await page.getByRole('button', { name: /extend once/i }).click();
-    const extensionFields = page.locator('[aria-label="Extend research"] input[type="number"]');
-    await extensionFields.first().fill('11');
+    const drawer = page.getByRole('dialog', { name: 'Report' });
+    await drawer.getByRole('button', { name: 'Keep going (once)', exact: true }).click();
+    const panel = drawer.getByRole('region', { name: 'Keep going once' });
+    await expect(panel).toBeVisible();
+    await panel.locator('summary', { hasText: 'Advanced' }).click();
+    // Below the admitted 90 seconds (1.5 minutes), and above the operator's 6-source maximum.
+    await panel.getByLabel('Time limit (minutes, total)', { exact: true }).fill('1');
+    await panel.getByLabel('Sources to read (total)', { exact: true }).fill('7');
+    await panel.getByRole('button', { name: 'Keep going', exact: true }).click();
     await expect(
-      page.getByText('Wall time seconds must be at least the admitted 90.', { exact: true }),
+      panel.getByText('Needs to be more than the 1.5 already used.', { exact: true }),
     ).toBeVisible();
-    await page.getByRole('button', { name: /confirm extension/i }).click();
+    await expect(panel.getByText("Can't be more than 6 for Quick.", { exact: true })).toBeVisible();
     expect(fixture.requests.some((request) => request.pathname.endsWith('/extensions'))).toBe(
       false,
     );
   });
 
-  test('announces admitted research and focuses the current activity heading', async ({ page }) => {
+  test('announces admitted research and moves focus into the research drawer', async ({ page }) => {
+    // The redesign opens the started research in a drawer that captures focus (the heading is no
+    // longer focused directly) and announces the start with a toast.
     await installFixture(page);
     await page.goto('/research');
-    await page.getByLabel(/research question/i).fill('A focus-safe fixture question');
-    await page.getByRole('button', { name: /start research/i }).click();
+    await questionField(page).fill('A focus-safe fixture question');
+    await startButton(page).click();
     await expect(page).toHaveURL(new RegExp(`/research/${RESEARCH_ID}$`));
+    const drawer = page.getByRole('dialog', { name: 'Research' });
     await expect(
-      page.getByRole('heading', { name: /compare owner-private fixture sources/i }),
-    ).toBeFocused();
+      drawer.getByRole('heading', { name: /compare owner-private fixture sources/i }),
+    ).toBeVisible();
     await expect(page.getByText('Research started.', { exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]'))),
+      )
+      .toBe(true);
   });
 
   test('sends authoritative Task Center status, source, time, and cursor filters without stale races', async ({
@@ -1661,20 +1814,30 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   }) => {
     for (const downloadMediaType of ['markdown', 'plain', 'json'] as const) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
-      await installFixture(page, { downloadMediaType });
+      const fixture = await installFixture(page, { downloadMediaType });
       await page.goto(`/artifacts/${ARTIFACT_ID}`);
+      const drawer = itemDrawer(page);
       const downloadPromise = page.waitForEvent('download');
-      await page.getByRole('button', { name: /download/i }).click();
+      await drawer.getByRole('button', { name: 'Download', exact: true }).click();
       const download = await downloadPromise;
       expect(await download.failure()).toBeNull();
+      // The saved bytes are exactly the authorized revision.
+      const saved = await readFile(await download.path());
+      expect(createHash('sha256').update(saved).digest('hex')).toBe(artifactSha(fixture));
+      await expect(page.getByText(/^Saved ".+" to your downloads\.$/).first()).toBeVisible();
+      await openItemAdvanced(page);
+      await expect(drawer.getByText('The file is exactly what Aura saved.')).toBeVisible();
     }
   });
 
-  test('shows and follows a visible artifact Load more cursor', async ({ page }) => {
+  test('shows and follows a visible artifact Show more cursor', async ({ page }) => {
     const fixture = await installFixture(page, { artifactPageCursor: 'artifact-next-page' });
     await page.goto('/artifacts');
-    await expect(page.locator('.artifact-card').first()).toBeVisible();
-    const loadMore = page.getByRole('button', { name: /load more artifacts/i });
+    await expect(
+      page.getByRole('region', { name: 'Things Aura made' }).getByRole('link').first(),
+    ).toBeVisible();
+    await expect(page.getByText('Showing 1', { exact: true })).toBeVisible();
+    const loadMore = page.getByRole('button', { name: 'Show more', exact: true });
     await expect(loadMore).toBeVisible();
     await loadMore.click();
     await expect
@@ -1693,16 +1856,26 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
   test('removes artifact preview and revisions after deletion and preserves inert content', async ({
     page,
   }) => {
-    await installFixture(page);
+    const fixture = await installFixture(page);
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
-    await expect(page.locator('.preview script')).toHaveCount(0);
-    await page.getByRole('button', { name: /delete artifact/i }).click();
-    await page.getByRole('button', { name: /^delete$/i }).click();
-    await expect(
-      page.getByText(/deletion pending|artifact deleted|cleanup/i).first(),
-    ).toBeVisible();
+    const drawer = itemDrawer(page);
+    await expect(drawer.getByText(/safe report text/i)).toBeVisible();
+    await expect(page.locator('[role="dialog"] script')).toHaveCount(0);
+    await drawer.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page
+      .getByRole('alertdialog', { name: `Delete "${ARTIFACT_TITLE}"?` })
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click();
+    await expect.poll(() => fixture.state.deleteCalls).toBe(1);
+    const deleted = page.getByRole('dialog', { name: 'Deleted item' });
+    await expect(deleted.getByText('Deleting this item')).toBeVisible();
+    await expect(deleted.getByText('Preview and download are off.', { exact: false })).toBeVisible();
     await expect(page.locator('.preview')).toHaveCount(0);
-    await expect(page.locator('.revisions li')).toHaveCount(0);
+    await expect(deleted.getByRole('heading', { name: 'Preview' })).toHaveCount(0);
+    await expect(deleted.getByRole('heading', { name: 'Version history' })).toHaveCount(0);
+    await expect(page.locator('.versions li')).toHaveCount(0);
+    await expect(page.getByText(/safe report text/i)).toHaveCount(0);
+    await expect(page.locator('[role="dialog"] script')).toHaveCount(0);
   });
 
   test('exposes task progress, outcome, capabilities, confirmation focus, and forced-colors detail', async ({
@@ -1724,10 +1897,10 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
     ).toBe(true);
   });
 
-  test('keeps Task Center and Artifacts usable at 200 percent zoom', async ({ page }, testInfo) => {
+  test('keeps Task Center and Made by Aura usable at 200 percent zoom', async ({ page }, testInfo) => {
     for (const [path, heading] of [
       ['/tasks', 'Task Center'],
-      ['/artifacts', 'Artifacts'],
+      ['/artifacts', 'Library'],
     ] as const) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await installFixture(page);

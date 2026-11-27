@@ -289,8 +289,9 @@ test.describe('Aura governed research accessibility', () => {
       [`/research/${RESEARCH_ID}`, /^report$/i],
       ['/tasks', /task center/i],
       [`/tasks/${TASK_ID}`, /task/i],
-      ['/artifacts', /artifact/i],
-      [`/artifacts/${ARTIFACT_ID}`, /artifact/i],
+      // Made by Aura: the Library page heading, then the item drawer titled with the item.
+      ['/artifacts', /^library$/i],
+      [`/artifacts/${ARTIFACT_ID}`, /^research report\.md$/i],
       [`/conversation/${CONVERSATION_ID}`, /conversation/i],
     ] as const) {
       await page.goto(path);
@@ -334,13 +335,15 @@ test.describe('Aura governed research accessibility', () => {
   test('keyboard focus, live regions, and dialogs recover on artifact detail', async ({ page }) => {
     await installAccessibilityFixture(page);
     await page.goto(`/artifacts/${ARTIFACT_ID}`);
-    const deleteButton = page.getByRole('button', { name: /delete artifact/i });
+    // The item opens in the Made by Aura drawer; Delete opens the "Delete ...?" alert dialog.
+    const drawer = page.getByRole('dialog', { name: 'Research report.md' });
+    const deleteButton = drawer.getByRole('button', { name: 'Delete', exact: true });
     await deleteButton.focus();
     await expect(deleteButton).toBeFocused();
     await deleteButton.press('Enter');
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: /keep artifact/i })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Keep it' })).toBeFocused();
     for (let index = 0; index < 4; index += 1) {
       await page.keyboard.press('Tab');
       await expect.poll(() => dialog.locator(':focus').count()).toBe(1);
