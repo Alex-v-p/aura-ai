@@ -1,10 +1,151 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import {
+  AuraPreferencesService,
+  AuraToastService,
+  ButtonComponent,
+  EmptyStateComponent,
+  ErrorStateComponent,
+  LoadingStateComponent,
+  PageComponent,
+  PageHeaderComponent,
+  StatusMessageComponent,
+  TableBoxComponent,
+  TruncateComponent,
+} from '@aura/shared/ui';
+import { ObsRefreshService } from '../../ui/obs-refresh';
+import { OperationsWorkspaceStore } from '../operations/operations-workspace.store';
+import { ObsSaveViewDialogComponent } from './save-view-dialog.component';
+import { savedViewRows, type SavedViewRow } from './saved-views-model';
 
-/** Placeholder route target. Owner: A11 more. Replace the body; keep the class name and selector. */
+const DASHBOARDS_ROUTE = '/more/alerts/dashboards';
+
+/** Saved views (OBS-M-10). Was: saved queries in Operations. Rename and delete aren't supported yet. */
 @Component({
   selector: 'obs-saved-views-page',
   standalone: true,
+  imports: [
+    RouterLink, ButtonComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, PageComponent, PageHeaderComponent,
+    StatusMessageComponent, TableBoxComponent, TruncateComponent, ObsSaveViewDialogComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<p>Saved views</p>`,
+  template: `
+    <aura-page width="wide">
+      <aura-page-header eyebrow="Activity charts" title="Saved views" description="Charts you saved to reuse. Each one can become a panel on a dashboard.">
+        <a auraButton routerLink="/more/charts" icon="arrow-left">Back to Activity charts</a>
+        <button auraButton variant="primary" type="button" icon="plus" (click)="dialogOpen.set(true)">New saved view</button>
+      </aura-page-header>
+
+      @if (store.state() === 'loading' && !loaded()) {
+        <aura-loading-state label="Loading saved views" skeleton="row" [count]="4" />
+      } @else if (!loaded()) {
+        <aura-error-state title="We couldn't load your saved views" [message]="loadError()" (retry)="store.refresh()" />
+      } @else {
+        @if (staleNotice()) {
+          <aura-status-message tone="warning" title="Showing the last list we loaded">{{ staleNotice() }}</aura-status-message>
+        }
+        @if (rows().length) {
+          <aura-table-box label="Saved views" maxHeight="560px">
+            <table class="aura-table">
+              <caption class="sr-only">Saved views, newest first</caption>
+              <thead>
+                <tr><th scope="col">Name</th><th scope="col">Measures</th><th scope="col">Period</th><th scope="col">Saved</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+              </thead>
+              <tbody>
+                @for (row of rows(); track row.key) {
+                  <tr>
+                    <th scope="row" class="name"><aura-truncate [text]="row.name" /></th>
+                    <td>{{ row.measures }}</td>
+                    <td>{{ row.period }}</td>
+                    <td class="nowrap">{{ row.saved }}</td>
+                    <td class="r">
+                      <a auraButton size="sm" variant="ghost" [routerLink]="dashboardsRoute" [queryParams]="dashboardQuery(row)"
+                        [attr.aria-label]="'Use ' + row.name + ' in a dashboard'">Use in a dashboard</a>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </aura-table-box>
+          <p class="foot">{{ countText() }} Saved views can't be renamed or deleted yet.</p>
+        } @else {
+          <aura-empty-state icon="star" title="No saved views yet" message="Save a chart in Activity charts to reuse it or put it on a dashboard.">
+            <a auraButton routerLink="/more/charts">Open Activity charts</a>
+          </aura-empty-state>
+        }
+
+        <details class="advanced" [open]="showTechnical()">
+          <summary>Advanced</summary>
+          <p class="hint">Each save creates a new version. A dashboard panel keeps the exact version it was made with.</p>
+          @for (row of rows(); track row.key) { <p class="mono">{{ row.technical }}</p> }
+        </details>
+      }
+    </aura-page>
+
+    <obs-save-view-dialog [open]="dialogOpen()" (closed)="dialogOpen.set(false)" (saved)="onSaved($event)" />
+  `,
+  styles: [`
+    :host { display: block; }
+    .name { max-width: 28rem; min-width: 12rem; }
+    .nowrap { white-space: nowrap; }
+    .foot { color: var(--text-muted); font: var(--text-meta); margin: 0; }
+    .advanced { border-top: 1px solid var(--border); padding-top: var(--space-4); }
+    .advanced summary { border-radius: var(--r-sm); cursor: pointer; font: var(--text-label); min-height: 24px; }
+    .hint { color: var(--text-muted); font: var(--text-meta); margin: var(--space-3) 0 0; }
+    .mono { font-family: var(--font-mono); font-size: 13px; margin: var(--space-2) 0 0; overflow-wrap: anywhere; }
+    @media (pointer: coarse) { .advanced summary { align-items: center; display: flex; min-height: 44px; } }
+  `],
 })
-export class ObsSavedViewsPageComponent {}
+export class ObsSavedViewsPageComponent {
+  readonly store = inject(OperationsWorkspaceStore);
+  private readonly refresh = inject(ObsRefreshService);
+  private readonly toast = inject(AuraToastService);
+  private readonly router = inject(Router);
+  private readonly preferences = inject(AuraPreferencesService);
+  readonly dashboardsRoute = DASHBOARDS_ROUTE;
+  readonly dialogOpen = signal(false);
+
+  readonly loaded = computed(() => this.store.data().queries !== null);
+  readonly rows = computed(() => savedViewRows(this.store.data().queries?.items ?? []));
+  readonly countText = computed(() => { const count = this.rows().length; return count === 1 ? '1 saved view.' : `${count} saved views.`; });
+  readonly showTechnical = computed(() => this.preferences.showTechnicalDetails());
+  readonly loadError = computed(() => this.store.state() === 'unavailable'
+    ? "The Observatory isn't answering right now. Try again in a moment."
+    : 'The list could not be read. Try again.');
+  readonly staleNotice = computed(() => {
+    const state = this.store.state();
+    if (state === 'stale' || state === 'error') return "We couldn't refresh the list. Try again in a moment.";
+    if (state === 'disconnected') return 'Live updates are paused. Refresh to see new saved views.';
+    return null;
+  });
+
+  constructor() {
+    // The app-wide operations store: hold its live updates while this page is open.
+    this.store.retainLive();
+    if (this.store.data().queries === null && this.store.state() !== 'loading') this.store.refresh();
+    inject(DestroyRef).onDestroy(() => this.store.releaseLive());
+
+    let lastRevision = this.refresh.revision();
+    effect(() => {
+      const revision = this.refresh.revision();
+      if (revision === lastRevision) return;
+      lastRevision = revision;
+      untracked(() => this.store.refresh());
+    });
+    let previous = untracked(() => this.store.state());
+    effect(() => {
+      const state = this.store.state();
+      untracked(() => {
+        if (previous === 'loading' && state !== 'loading') this.refresh.settled(this.store.lastFetchedAt() ?? undefined);
+        previous = state;
+      });
+    });
+  }
+
+  dashboardQuery(row: SavedViewRow): Record<string, string> { return { view: row.queryId, version: row.queryVersion }; }
+
+  onSaved(name: string): void {
+    this.dialogOpen.set(false);
+    this.toast.show({ message: `Saved "${name}".`, tone: 'success', actionLabel: 'Use in a dashboard', action: () => void this.router.navigate([DASHBOARDS_ROUTE]) });
+  }
+}

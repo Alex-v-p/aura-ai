@@ -1,6 +1,17 @@
-import { createServer, type AddressInfo } from 'node:http';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { createInsightsRequestLog, handleInsightsRequest } from './support/observatory-insights-fixture';
+import {
+  contentLink,
+  expectPath,
+  isPhoneLayout,
+  openDestination,
+  openTab,
+  pageHeading,
+  sectionTab,
+} from './support/observatory-nav';
 
 const datasetId = '11111111-1111-4111-8111-111111111111';
 const actionId = '22222222-2222-4222-8222-222222222222';
@@ -484,10 +495,19 @@ async function installEvaluationFixture(
   let resultResolver: (() => void) | null = null;
   let qualificationResolver: (() => void) | null = null;
   let qualificationRejected = false;
+  const insightsLog = createInsightsRequestLog();
   await page.route('**/api/v1/**', async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
+    // The four-tab shell and Quality read the summary endpoints (header Problems count, quality
+    // rollup); answer them from the shared insights fixture so every page renders its real state.
+    if (
+      !loggedOut &&
+      (path.includes('/insights/') || path.endsWith('/evaluation/quality')) &&
+      (await handleInsightsRequest(route, path, url, request.method(), {}, insightsLog))
+    )
+      return;
     if (path.endsWith('/auth/logout') && request.method() === 'POST') {
       loggedOut = true;
       await route.fulfill({ status: 204 });
@@ -600,22 +620,22 @@ async function installEvaluationFixture(
       if (path.endsWith('/suites') && request.method() === 'POST') {
         const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
         commandRequests.push({ path, body, headers: request.headers() });
-        const requestDataset = (body.dataset ?? {}) as Record<string, unknown>;
-        const requestLimits = (body.limits ?? {}) as Record<string, unknown>;
+        const requestDataset = (body['dataset'] ?? {}) as Record<string, unknown>;
+        const requestLimits = (body['limits'] ?? {}) as Record<string, unknown>;
         activeSuite = {
           ...suite,
-          suiteId: String(body.suiteId),
-          suiteVersion: String(body.suiteVersion),
+          suiteId: String(body['suiteId']),
+          suiteVersion: String(body['suiteVersion']),
           dataset: {
-            resourceId: String(requestDataset.id),
-            resourceVersion: String(requestDataset.version),
+            resourceId: String(requestDataset['id']),
+            resourceVersion: String(requestDataset['version']),
           },
-          evaluators: (body.evaluators ?? suite.evaluators) as typeof suite.evaluators,
-          components: (body.components ?? suite.components) as typeof suite.components,
-          caseBudget: Number(requestLimits.maxCases),
-          timeoutMs: Number(requestLimits.timeoutMs),
+          evaluators: (body['evaluators'] ?? suite.evaluators) as typeof suite.evaluators,
+          components: (body['components'] ?? suite.components) as typeof suite.components,
+          caseBudget: Number(requestLimits['maxCases']),
+          timeoutMs: Number(requestLimits['timeoutMs']),
           limits: requestLimits as typeof suite.limits,
-          provenance: (body.provenance ?? suite.provenance) as typeof suite.provenance,
+          provenance: (body['provenance'] ?? suite.provenance) as typeof suite.provenance,
         };
         await route.fulfill({ status: 201, json: activeSuite });
         return;
@@ -715,10 +735,10 @@ async function installEvaluationFixture(
           status: 202,
           json: {
             actionId,
-            scope: body.kind,
+            scope: body['kind'],
             resourceId: null,
             resourceVersion: null,
-            cutoff: body.cutoff ?? null,
+            cutoff: body['cutoff'] ?? null,
             status: 'queued',
             deletedArtifactCount: 0,
             deletedMetadataCount: 0,
@@ -1207,7 +1227,7 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
       evaluator: { id: evaluatorId, version: '1.0.0' },
       captureClassification: 'metadata_only',
     });
-    expect((submission?.body.requestData as Record<string, unknown>).caseIds).toEqual([caseId]);
+    expect((submission?.body['requestData'] as Record<string, unknown>)['caseIds']).toEqual([caseId]);
     await expect(
       workspace.getByRole('row', { name: new RegExp(`${jobId}.*running`, 'i') }),
     ).toBeVisible();
@@ -1277,8 +1297,8 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
         sourceDigest: dataset.provenance.sourceDigest,
       },
     });
-    expect(request?.body.suiteId).not.toBe(suiteId);
-    const createdSuiteId = String(request?.body.suiteId);
+    expect(request?.body['suiteId']).not.toBe(suiteId);
+    const createdSuiteId = String(request?.body['suiteId']);
     await expect(workspace.getByRole('row', { name: new RegExp(createdSuiteId) })).toBeVisible();
     await expect(
       workspace.getByRole('heading', { name: 'Selected suite created', exact: true }),
@@ -1648,7 +1668,7 @@ test.describe('Observatory evaluation workspace browser acceptance', () => {
       .getByRole('button', { name: 'Confirm action', exact: true })
       .click();
     await expect.poll(() => fixture.deletionRequests.length).toBe(4);
-    expect(fixture.deletionRequests.map((request) => request.body.kind)).toEqual([
+    expect(fixture.deletionRequests.map((request) => request.body['kind'])).toEqual([
       'dataset',
       'suite',
       'job',

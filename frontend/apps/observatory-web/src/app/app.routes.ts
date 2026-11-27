@@ -1,4 +1,6 @@
-import type { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, type Routes } from '@angular/router';
+import { oldTraceTarget } from '@aura/observatory';
 
 /**
  * Observatory route map (design-summary section 5, coverage OBS-*). Four top tabs: Health,
@@ -91,11 +93,12 @@ export const OBSERVATORY_ROUTES: Routes = [
     ],
   },
 
-  // Old links (OBS-H-12, OBS-M-21) open their new home by themselves.
+  // Old links (OBS-H-12, OBS-M-21; table on ObsStructure) open their new home by themselves.
+  // Keep in step with OBS_MOVED_PAGES (features/access/old-links.ts), the "It moved" table.
   { path: 'overview', redirectTo: 'health' },
   { path: 'runs', redirectTo: 'problems/all' },
-  { path: 'trace', redirectTo: 'problems' },
-  { path: 'trace/:runId', redirectTo: 'problems/:runId' },
+  { path: 'trace', pathMatch: 'full', redirectTo: ({ queryParams }) => inject(Router).parseUrl(oldTraceTarget(queryParams['run'])) },
+  { path: 'trace/:runId', redirectTo: ({ params }) => inject(Router).parseUrl(oldTraceTarget(params['runId'])) },
   { path: 'evaluation', redirectTo: 'quality' },
   { path: 'evaluations', redirectTo: 'quality' },
   { path: 'experiments', redirectTo: 'more/experiments' },
@@ -104,7 +107,7 @@ export const OBSERVATORY_ROUTES: Routes = [
   { path: 'analytics', redirectTo: 'more/charts' },
   { path: 'compare', redirectTo: 'more/compare' },
   { path: 'comparison', redirectTo: 'more/compare' },
-  { path: 'operations', redirectTo: 'more/alerts' },
+  { path: 'operations', redirectTo: 'problems/alerts' },
   { path: 'retention', redirectTo: 'more/storage' },
 
   { path: '**', title: 'Page not found', loadComponent: () => lib().then((m) => m.ObsNotFoundPageComponent) },
