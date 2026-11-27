@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 
 import pytest
 from aura_core.domains.knowledge.documents.public import (
@@ -12,19 +11,11 @@ from aura_core.domains.knowledge.documents.public import (
     MemoryDocumentObjectStore,
     MemoryDocumentRepository,
 )
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 from aura_core.runtime.models.ports import EmbeddingResult, ProviderTraceContext
 
 OWNER = ("https://issuer.example", "owner-swallowed")
 SECRET = "private prompt sk-secret-token alice@example.com"
 LOGGER_NAME = "aura_core.domains.knowledge.documents.public"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 class RaisingMetrics:

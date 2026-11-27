@@ -85,6 +85,20 @@ def test_formatter_renders_bounded_context_fields(core_logger, monkeypatch) -> N
     assert line.endswith("operation=op.x error_class=E")
 
 
+def test_core_handler_stays_quiet_when_root_has_a_handler(core_logger, monkeypatch) -> None:
+    stderr, root_stream = io.StringIO(), io.StringIO()
+    monkeypatch.setattr("sys.stderr", stderr)
+    configure_logging("INFO")
+    root_handler = logging.StreamHandler(root_stream)
+    logging.getLogger().addHandler(root_handler)
+    try:
+        core_logger.warning("fixed message")
+    finally:
+        logging.getLogger().removeHandler(root_handler)
+    assert stderr.getvalue() == ""
+    assert root_stream.getvalue().count("fixed message") == 1
+
+
 def test_best_effort_logs_warning_with_error_class_never_message(
     core_logger, limiter, caplog
 ) -> None:

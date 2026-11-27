@@ -4,21 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterator
 from time import monotonic
 
 import pytest
 from aura_core.domains.automation.briefings import execution, worker
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 
 SECRET = "user reminder text that must never be logged"
-
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 class _FailingWorker:

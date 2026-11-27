@@ -8,7 +8,6 @@ carries the operation and ``error_class`` without the exception message.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
 
@@ -20,7 +19,6 @@ from aura_core.domains.governance.approvals.repository import SqlApprovalReposit
 from aura_core.domains.interaction.conversations.context import (
     record_memory_context_admission,
 )
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 
 SECRET = "user secret text must never be logged"
 
@@ -35,13 +33,6 @@ class _FailingMetrics:
             raise _Boom(SECRET)
 
         return fail
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 def _warning_for(caplog: pytest.LogCaptureFixture, operation: str) -> logging.LogRecord:

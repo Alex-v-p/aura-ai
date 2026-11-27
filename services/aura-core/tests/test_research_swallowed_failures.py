@@ -3,21 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 
 import pytest
 from aura_core.domains.knowledge.research import public as research_public
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 
 SECRET = "private research question sk-secret-token alice@example.com"
 LOGGER_NAME = "aura_core.domains.knowledge.research.public"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 class RaisingMetrics:

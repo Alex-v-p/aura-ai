@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from typing import Any, cast
 from uuid import uuid4
 
@@ -12,18 +11,10 @@ from aura_core.domains.execution.runs.dto import Run
 from aura_core.domains.execution.runs.service import RunCoordinator
 from aura_core.domains.execution.tasks.repository import MemoryTaskProjectionRepository
 from aura_core.domains.execution.tasks.service import TaskProjectionService
-from aura_core.platform.logging import DEFAULT_RATE_LIMITER
 
 SECRET = "provider-secret-detail sk-test-123"
 RUNS_LOGGER = "aura_core.domains.execution.runs.service"
 TASKS_LOGGER = "aura_core.domains.execution.tasks.service"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limiter() -> Iterator[None]:
-    DEFAULT_RATE_LIMITER.reset()
-    yield
-    DEFAULT_RATE_LIMITER.reset()
 
 
 def _coordinator(**kwargs: Any) -> RunCoordinator:
