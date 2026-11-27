@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { Location } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   AuraInputDirective, AuraToastService, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, FieldComponent,
@@ -45,6 +46,23 @@ export function chatRenameError(value: string): string | null {
   if (title.length > CHAT_RENAME_MAX) return `Keep the name under ${CHAT_RENAME_MAX + 1} characters.`;
   return null;
 }
+
+/**
+ * Where focus goes when a dialog closes: the first candidate that is still on the page, shown and focusable.
+ * A menu item or a button inside a hidden pane can open a dialog and be gone by the time it closes.
+ */
+export function visibleFocusTarget(...candidates: ReadonlyArray<HTMLElement | null | undefined>): HTMLElement | null {
+  const isVisibleFocusable = (element: HTMLElement | null | undefined): element is HTMLElement => {
+    if (!element || !element.isConnected || element.hidden || element.hasAttribute('disabled') || element.getAttribute('aria-hidden') === 'true' || element.tabIndex < 0) return false;
+    if (typeof window === 'undefined') return true;
+    const style = window.getComputedStyle(element);
+    return style.display !== 'none' && style.visibility !== 'hidden' && style.visibility !== 'collapse';
+  };
+  return candidates.find(isVisibleFocusable) ?? null;
+}
+
+/** The app shell's phone menu button: the last place focus can go when nothing in the chat is left to take it. */
+export const SHELL_NAVIGATION_TRIGGER = '[aria-label="Open menu"]';
 
 /**
  * Set once an owner session has been seen in this tab. A later sign-out is then an expired session
@@ -129,7 +147,7 @@ export function resetChatPanelTabState(): void { ownerSessionSeen = false; handl
         <section class="chat" [attr.aria-labelledby]="showWelcome() ? null : 'chat-title'">
           @if (!isDraft()) {
             <header class="chat-header">
-              <a auraIconButton class="back" icon="arrow-left" routerLink="/conversation" [queryParams]="{ view: 'all' }" aria-label="Back to Chats" title="Back to Chats"></a>
+              <button auraIconButton type="button" class="back" icon="arrow-left" aria-label="Back" title="Back" (click)="goBack()"></button>
               @if (renaming()) {
                 <form class="rename" (submit)="saveRename($event)" (keydown.escape)="cancelRename(); $event.stopPropagation()">
                   <aura-field label="Chat name" for="chat-rename" [hideLabel]="true" [error]="renameError()" help="Enter saves · Esc cancels">
@@ -164,7 +182,7 @@ export function resetChatPanelTabState(): void { ownerSessionSeen = false; handl
                   } @else {
                     <button auraMenuItem icon="pencil" (triggered)="startRename()">Rename</button>
                   }
-                  @if (!archived() || pinned()) {
+                  @if (!archived()) {
                     <button auraMenuItem icon="pin" (triggered)="togglePin()">
                       @if (pinned()) { Unpin } @else { Pin to top <aura-badge kind="new" label="New" /> }
                     </button>
@@ -299,6 +317,7 @@ export class ConversationPanelComponent {
   readonly store = inject(ConversationStore);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
   private readonly toasts = inject(AuraToastService);
 
   @ViewChild(ChatComposerComponent) private composer?: ChatComposerComponent;
@@ -338,6 +357,8 @@ export class ConversationPanelComponent {
   private requestedBranchId: string | null = null;
   private lastRoutedConversationId: string | null = null;
   private lastBranchUrlId: string | null = null;
+  /** What had focus when run details opened, so closing the dialog can put it back (or somewhere visible). */
+  private runDetailsOpener: HTMLElement | null = null;
 
   constructor() {
     effect(() => {
@@ -369,12 +390,36 @@ export class ConversationPanelComponent {
   toggleDetails(): void { this.detailsOpen.update((open) => !open); }
 
   openRunDetails(runId: string | null): void {
+    if (!this.runDetailsOpen() && typeof document !== 'undefined') {
+      this.runDetailsOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    }
     this.detailsOpen.set(false);
     this.runDetailsId.set(runId);
     this.runDetailsOpen.set(true);
   }
 
-  closeRunDetails(): void { this.runDetailsOpen.set(false); }
+  /**
+   * The dialog puts focus back on whatever opened it when it can. When that is gone or hidden (a closed menu item,
+   * a pane hidden on a phone), focus goes to the chat menu button, then to the shell's menu button, never to nowhere.
+   */
+  closeRunDetails(): void {
+    this.runDetailsOpen.set(false);
+    const opener = this.runDetailsOpener;
+    this.runDetailsOpener = null;
+    if (typeof document === 'undefined') return;
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && visibleFocusTarget(active)) return;
+      const navigationTrigger = document.querySelector<HTMLElement>(SHELL_NAVIGATION_TRIGGER);
+      visibleFocusTarget(opener, this.menuButton?.nativeElement, navigationTrigger)?.focus();
+    });
+  }
+
+  /** Phone Back (CHAT-32): back to the previous page in Aura when there is one, otherwise to All chats. */
+  goBack(): void {
+    if (this.router.lastSuccessfulNavigation()?.previousNavigation) this.location.back();
+    else void this.router.navigate(['/conversation'], { queryParams: { view: 'all' } });
+  }
 
   startRename(): void {
     if (this.archived() || this.isDraft()) return;

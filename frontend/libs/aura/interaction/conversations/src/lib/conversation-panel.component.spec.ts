@@ -1,7 +1,8 @@
 import { Component, EventEmitter, Input, Output, computed, signal } from '@angular/core';
 import { TestBed, getTestBed, type ComponentFixture } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
-import { ActivatedRoute, RouterLink, convertToParamMap, provideRouter } from '@angular/router';
+import { Location } from '@angular/common';
+import { ActivatedRoute, Router, RouterLink, convertToParamMap, provideRouter, type Navigation } from '@angular/router';
 import {
   AuraInputDirective, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, FieldComponent, IconButtonComponent,
   LoadingStateComponent, MenuComponent, MenuItemComponent, MenuSeparatorComponent, MenuTriggerDirective, NotOwnerPageComponent,
@@ -10,7 +11,7 @@ import {
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  CHAT_NOT_FOUND_ROUTE_NOTICE, ConversationPanelComponent, chatPageState, chatRenameError, resetChatPanelTabState,
+  CHAT_NOT_FOUND_ROUTE_NOTICE, ConversationPanelComponent, chatPageState, chatRenameError, resetChatPanelTabState, visibleFocusTarget,
 } from './conversation-panel.component';
 import { ConversationStore } from './conversation-store';
 
@@ -104,6 +105,27 @@ describe('chatRenameError', () => {
   });
 });
 
+describe('visibleFocusTarget', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  function attach(html: string): HTMLElement {
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    document.body.append(host);
+    return host.firstElementChild as HTMLElement;
+  }
+
+  it('prefers the first candidate that is on the page, shown and focusable', () => {
+    const removed = document.createElement('button');
+    const hidden = attach('<button style="display: none">Hidden</button>');
+    const disabled = attach('<button disabled>Disabled</button>');
+    const shell = attach('<button aria-label="Open menu">Menu</button>');
+    expect(visibleFocusTarget(removed, hidden, disabled, null, shell)).toBe(shell);
+    expect(visibleFocusTarget(shell, removed)).toBe(shell);
+    expect(visibleFocusTarget(removed, hidden)).toBeNull();
+  });
+});
+
 describe('ConversationPanelComponent', () => {
   let store: FakeStore;
   let query: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
@@ -156,7 +178,44 @@ describe('ConversationPanelComponent', () => {
     expect(el.querySelector('aura-new-chat-welcome')).toBeNull();
     expect(button(fixture, 'Chat details')).toBeDefined();
     expect(button(fixture, 'Chat menu')?.getAttribute('aria-haspopup')).toBe('menu');
-    expect(button(fixture, 'Back to Chats')).toBeDefined();
+    expect(button(fixture, 'Back')?.tagName).toBe('BUTTON');
+  });
+
+  it('phone Back goes to All chats when the chat was opened directly', async () => {
+    const fixture = await render();
+    const router = TestBed.inject(Router);
+    const location = TestBed.inject(Location);
+    vi.spyOn(router, 'lastSuccessfulNavigation', 'get').mockReturnValue(signal<Navigation | null>(null));
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const back = vi.spyOn(location, 'back');
+    button(fixture, 'Back')?.click();
+    expect(navigate).toHaveBeenCalledWith(['/conversation'], { queryParams: { view: 'all' } });
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('phone Back returns to the previous page when Aura navigated here', async () => {
+    const fixture = await render();
+    const router = TestBed.inject(Router);
+    const location = TestBed.inject(Location);
+    vi.spyOn(router, 'lastSuccessfulNavigation', 'get')
+      .mockReturnValue(signal({ previousNavigation: {} } as unknown as Navigation));
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const back = vi.spyOn(location, 'back').mockImplementation(() => undefined);
+    button(fixture, 'Back')?.click();
+    expect(back).toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('offers only Restore and Details in the menu of an archived chat, even a pinned one', async () => {
+    store.selectedConversation.set(conversation({ archivedAt: '2026-11-27T10:00:00Z', pinned: true }));
+    const fixture = await render();
+    button(fixture, 'Chat menu')?.click();
+    await flush(fixture);
+    const items = [...document.body.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim() ?? '');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toContain('Restore');
+    expect(items[1]).toContain('Details (advanced)');
+    expect(items.join(' ')).not.toMatch(/Unpin|Pin to top|Rename|Archive/u);
   });
 
   it('shows the new-chat welcome with the composer projected inside when no chat is open', async () => {
@@ -296,6 +355,37 @@ describe('ConversationPanelComponent', () => {
     expect(text(fixture)).toContain('Run details for run-1');
     expect(text(fixture)).not.toContain('Details drawer open');
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('aura-run-details-dialog')).toHaveLength(1);
+  });
+
+  it('puts focus on the chat menu button when the control that opened run details is gone', async () => {
+    const fixture = await render();
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    fixture.componentInstance.openRunDetails('run-1');
+    await flush(fixture);
+    opener.remove();
+    fixture.componentInstance.closeRunDetails();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(button(fixture, 'Chat menu'));
+  });
+
+  it('falls back to the visible shell menu button when the saved opener and the chat menu are hidden', async () => {
+    const fixture = await render();
+    const shellTrigger = document.createElement('button');
+    shellTrigger.setAttribute('aria-label', 'Open menu');
+    document.body.append(shellTrigger);
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    fixture.componentInstance.openRunDetails('run-1');
+    await flush(fixture);
+    opener.style.display = 'none';
+    opener.blur();
+    (button(fixture, 'Chat menu') as HTMLElement).style.display = 'none';
+    fixture.componentInstance.closeRunDetails();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(shellTrigger);
   });
 
   it('opens run details when the thread asks for them', async () => {

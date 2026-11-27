@@ -245,6 +245,36 @@ describe('TodayDataService', () => {
     expect(h.remindersApi['snooze']).toHaveBeenCalledWith('r2', tomorrow?.until);
   });
 
+  it('puts the old time back when a snooze fails, marking the row only on a 409', async () => {
+    const h = harness({ snooze: true });
+    h.service.start();
+    await settle();
+    const api = h.remindersApi['snooze'] as ReturnType<typeof vi.fn>;
+    api.mockRejectedValueOnce(new Error('nope'));
+    await expect(h.service.snooze('r2', at(9, 1))).rejects.toThrow('nope');
+    const row = () => [...h.service.reminders().today, ...h.service.reminders().later].find((item) => item.key === 'r2');
+    expect(row()?.dueAt).toBe(at(18));
+    expect(row()?.error).toBeNull();
+    api.mockRejectedValueOnce(Object.assign(new Error('changed'), { status: 409 }));
+    await expect(h.service.snooze('r2', at(9, 1))).rejects.toThrow('changed');
+    expect(row()?.error).toBe('conflict');
+  });
+
+  it('undoes a snooze back to an original time that has already passed', async () => {
+    const h = harness({ snooze: true });
+    const original = at(9);
+    (h.remindersApi['list'] as ReturnType<typeof vi.fn>).mockImplementation(async () => ({ items: [reminder('r1', original, 'Water the plants', 'fired')], nextCursor: null }));
+    h.service.start();
+    await settle();
+    expect(Date.parse(original)).toBeLessThan(NOW.getTime());
+    await h.service.snooze('r1', at(9, 1));
+    await h.service.snooze('r1', original);
+    const row = [...h.service.reminders().today, ...h.service.reminders().later].find((item) => item.key === 'r1');
+    expect(row?.dueAt).toBe(original);
+    expect(row?.snoozedFrom).toBeNull();
+    expect(h.remindersApi['snooze']).toHaveBeenLastCalledWith('r1', original);
+  });
+
   it('rejects snooze when the API has no snooze', async () => {
     const h = harness();
     await expect(h.service.snooze('r2', at(20))).rejects.toThrow('not available');

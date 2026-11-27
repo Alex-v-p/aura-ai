@@ -278,4 +278,36 @@ describe('ChatThreadComponent', () => {
     const fixture = render();
     expect((fixture.nativeElement as HTMLElement).querySelector('.marker')?.textContent).toContain('Switched to Researcher');
   });
+
+
+  it('moves focus into the editor on Edit and back to Edit on Cancel', async () => {
+    const fixture = render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[aria-label="Edit your message"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await flush(fixture);
+    const textarea = el.querySelector('textarea') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(textarea);
+    buttons(fixture, 'Cancel')[0].click();
+    fixture.detectChanges();
+    await flush(fixture);
+    expect(store.cancelEditMessage).toHaveBeenCalled();
+    expect(el.querySelector('textarea')).toBeNull();
+    expect(document.activeElement?.id).toBe('edit-message-m1');
+  });
+
+  it('returns focus to Edit after saving a new version', async () => {
+    const fixture = render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[aria-label="Edit your message"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await flush(fixture);
+    buttons(fixture, 'Save and get new answer')[0].click();
+    // Let the save resolve, then render (as the app does) before the focus timer runs.
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    fixture.detectChanges();
+    await flush(fixture);
+    expect(store.editAndBranch).toHaveBeenCalled();
+    expect(document.activeElement?.id).toBe('edit-message-m1');
+  });
 });

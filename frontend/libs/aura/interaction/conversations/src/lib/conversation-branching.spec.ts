@@ -2,12 +2,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { branchNavigationAvailable } from './branch-navigation';
+import { attachmentSelectionForHydration, shouldClearComposerDraftAfterAcceptance } from './conversation-store';
 
 const sourceRoot = resolve(process.cwd(), 'libs/aura/interaction/conversations/src/lib');
 const panelSource = readFileSync(resolve(sourceRoot, 'conversation-panel.component.ts'), 'utf8');
 const storeSource = readFileSync(resolve(sourceRoot, 'conversation-store.ts'), 'utf8');
 const apiSource = readFileSync(resolve(sourceRoot, 'conversation-api.ts'), 'utf8');
 const threadSource = readFileSync(resolve(sourceRoot, 'chat/thread/chat-thread.component.ts'), 'utf8');
+const editSource = readFileSync(resolve(sourceRoot, 'chat/thread/chat-message-edit.component.ts'), 'utf8');
+const composerSource = readFileSync(resolve(sourceRoot, 'chat/composer/chat-composer.component.ts'), 'utf8');
+const buttonSource = readFileSync(resolve(process.cwd(), 'libs/shared/ui/src/lib/button.component.ts'), 'utf8');
 const branchNavigationSource = readFileSync(resolve(sourceRoot, 'branch-navigation.ts'), 'utf8');
 
 describe('conversation branching web contract', () => {
@@ -99,7 +103,39 @@ describe('conversation branching web contract', () => {
 
   it('gates send and configuration while branch state is loading without disabling drafting', () => {
     expect(storeSource).toContain('!this.selectedBranch().loading');
-    expect(panelSource).toContain('branch.loading');
+    const controlsDisabled = composerSource.match(/readonly controlsDisabled = computed\(\(\) => [^;]+;/u)?.[0] ?? '';
+    const boxDisabled = composerSource.match(/readonly boxDisabled = computed\(\(\) => [^;]+;/u)?.[0] ?? '';
+    expect(controlsDisabled).toContain('this.store.selectedBranch().loading');
+    expect(boxDisabled).not.toBe('');
+    expect(boxDisabled).not.toContain('loading');
+    expect(composerSource).toContain('[value]="store.draft()"');
+    expect(composerSource).toContain('[disabled]="boxDisabled()"');
+    expect(composerSource).toContain('[disabled]="controlsDisabled()" (click)="toggleOptions()"');
+  });
+
+  it('clears a sent draft only after authoritative acceptance', () => {
+    expect(shouldClearComposerDraftAfterAcceptance('Send this once', '', 'Send this once', 'working')).toBe(true);
+    expect(shouldClearComposerDraftAfterAcceptance('Keep this after rejection', 'Keep this after rejection', 'Keep this after rejection', 'error')).toBe(false);
+    expect(shouldClearComposerDraftAfterAcceptance('Keep this after uncertainty', 'Keep this after uncertainty', 'Keep this after uncertainty', 'interrupted')).toBe(false);
+    expect(shouldClearComposerDraftAfterAcceptance('A newer draft', '', 'Submitted draft', 'working')).toBe(false);
+  });
+
+  it('rebuilds a retained branch attachment selection from the destination turn across A-to-B-to-A', () => {
+    const a = [{ kind: 'image', attachmentId: 'image-a' }] as const;
+    const b = [{ kind: 'image', attachmentId: 'image-b' }] as const;
+    expect(attachmentSelectionForHydration(true, 'message-a', b, a)).toEqual(a);
+    expect(attachmentSelectionForHydration(true, 'message-b', a, b)).toEqual(b);
+    expect(attachmentSelectionForHydration(false, 'message-a', b, a)).toEqual(b);
+  });
+
+  it('moves focus into the editor and returns it to the Edit action', () => {
+    expect(threadSource).toContain(`[id]="'edit-message-' + turn.id" data-branch-edit-trigger`);
+    expect(threadSource).toContain('(finished)="editFinished(turn.id, $event)"');
+    expect(threadSource).toContain("focusBranchEditTarget({ triggerId: `edit-message-${messageId}`, fallback: 'first-edit-or-toolbar' })");
+    expect(editSource).toContain('el?.focus()');
+    expect(editSource).toContain("this.finished.emit('cancelled')");
+    expect(editSource).toContain("this.finished.emit('saved')");
+    expect(editSource).toContain('The current answer stays');
   });
 
   it('maps branch failures to safe copy and uses a dedicated announcement', () => {
@@ -111,8 +147,18 @@ describe('conversation branching web contract', () => {
     expect(threadSource).toContain('role="log" aria-label="Messages" aria-live="off"');
   });
 
-  it('restores navigation and regeneration focus to the initiating action', () => {
+  it('restores navigation and regeneration focus and exposes touch-sized actions', () => {
     expect(readFileSync(resolve(sourceRoot, 'branch-action-focus.ts'), 'utf8')).toContain("document.getElementById(fallbackId)?.focus()");
     expect(threadSource).toContain('(click)="navigate(-1, $event)"');
+    expect(threadSource).toContain('(click)="startOver(turn, $event)"');
+    expect(threadSource).toContain('queueMicrotask(() => focusBranchAction(trigger))');
+    // Version arrows are shared icon buttons (44px on touch); Edit and Try again are shared small buttons on the
+    // --control-height-sm token, which the app raises to 44px on touch.
+    expect(threadSource).toContain('<button auraIconButton icon="chevron-left" size="sm"');
+    expect(threadSource).toContain('<button auraIconButton icon="chevron-right" size="sm"');
+    expect(threadSource).toContain('<button auraButton variant="ghost" size="sm" icon="pencil"');
+    expect(buttonSource).toContain('@media (pointer: coarse) { :host, :host(.size-sm) { height: 44px; width: 44px; } }');
+    expect(buttonSource).toContain('min-height: var(--control-height-sm)');
+    expect(editSource).toContain('@media (pointer: coarse) { .file-remove { width: 44px; height: 44px; } }');
   });
 });

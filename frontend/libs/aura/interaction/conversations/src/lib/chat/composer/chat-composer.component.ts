@@ -52,7 +52,8 @@ const MAX_LINES_HEIGHT = 8 * 24 + 8;
         <aura-status-message tone="danger" class="banner" [id]="noticeId">{{ notice }}</aura-status-message>
       }
 
-      <form class="composer" [class.disabled]="boxDisabled()" (submit)="submit($event)" [attr.aria-busy]="ready() ? 'false' : 'true'">
+      <form class="composer composer-wrap" [class.disabled]="boxDisabled()" (submit)="submit($event)"
+        [attr.data-conversation-ready]="ready() ? 'true' : 'false'" [attr.aria-busy]="ready() ? 'false' : 'true'">
         <label class="sr-only" [for]="boxId">Message Aura</label>
         <textarea #box [id]="boxId" class="box" rows="2" [value]="store.draft()" [placeholder]="boxPlaceholder()" [disabled]="boxDisabled()"
           [attr.aria-describedby]="describedBy()" (input)="onInput($event)" (keydown)="onKeydown($event)"></textarea>
@@ -242,6 +243,11 @@ export class ChatComposerComponent implements AfterViewInit, OnDestroy {
 
   readonly modelUnavailable = computed(() => this.store.authState() === 'authenticated' && this.store.models().length > 0 && !this.store.models().some((model) => model.id === this.store.selectedModelId() && model.selectable));
   readonly defaultAgentReady = computed(() => !this.isDraft() || Boolean(this.store.selected().agent) || this.store.defaultDraftAgentResolution() === 'resolved');
+  /**
+   * True once sign-in, the model list and the default assistant have all settled. Mirrored on the form as
+   * `data-conversation-ready` (and `aria-busy`) so end-to-end tests wait for it before typing: filling the box
+   * earlier can be overwritten by the first ready-state update.
+   */
   readonly ready = computed(() => this.store.authState() === 'authenticated' && !this.store.loading() && this.store.models().some((model) => model.selectable) && !this.agentStore.loading() && this.defaultAgentReady());
   readonly visibleNotice = computed(() => {
     const notice = this.store.notice();
