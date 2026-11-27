@@ -30,6 +30,8 @@ export function exampleReminder(now = new Date()): ReminderComposerPrefill {
       </div>
     } @else if (signedOut) {
       <p class="signed-out">Your reminders will show here once you are signed in.</p>
+    } @else if (groups().length === 0 && !store.hasLoaded() && store.notice()) {
+      <p class="signed-out">Your reminders will show here once Aura can reach them.</p>
     } @else if (groups().length === 0) {
       <aura-empty-state icon="bell" title="No reminders yet" message="Aura can nudge you at the right time, once or on a schedule.">
         <div class="empty-actions">
