@@ -224,3 +224,4 @@
 - 10:57 Alex: wrap up the running features before the 12:00 weekly reset. Told document-collections and obs-conversation-replay to finish in-flight work with their reviewer, commit (WIP by ~11:45 if not approved) and report. No new launches.
 - 11:10 — weekly 81%, 5-hour 49% (watchdog; nothing new; wrapping up the two running slices before 12:00)
 - 11:25 — weekly 82%, 5-hour 53% (watchdog; nothing new; wrap-up in progress)
+- 11:40 — weekly 83%, 5-hour 56% (watchdog; nothing new). Merged slice/obs-conversation-replay (head f95100c; separate reviewer approved; isolation check clean). Waiting on document-collections wrap-up.
