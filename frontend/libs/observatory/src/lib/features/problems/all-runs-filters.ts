@@ -55,13 +55,34 @@ export function filtersFromDraft(draft: RunFilterDraft): DraftResult {
   return { ok: true, filters };
 }
 
-/** Builds filters from the URL (Problems › Failed links here with status, from and to). */
-export function filtersFromQuery(query: { readonly status?: string | null; readonly from?: string | null; readonly to?: string | null }): RunFilters | null {
+export interface RunFilterQuery {
+  readonly status?: string | null;
+  readonly component?: string | null;
+  readonly model?: string | null;
+  readonly deployment?: string | null;
+  readonly from?: string | null;
+  readonly to?: string | null;
+}
+
+/** The All runs filters as they sit in the URL, so Back and reload keep them (Failed also links here). */
+export function filtersFromQuery(query: RunFilterQuery): RunFilters {
   const status = isRunStatus(query.status) ? query.status : undefined;
-  const from = query.from && !Number.isNaN(Date.parse(query.from)) ? new Date(query.from).toISOString() : undefined;
-  const to = query.to && !Number.isNaN(Date.parse(query.to)) ? new Date(query.to).toISOString() : undefined;
-  if (!status && !from && !to) return null;
-  return { ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) };
+  const text = (value: string | null | undefined) => (value && value.trim() ? value.trim() : undefined);
+  const instant = (value: string | null | undefined) => (value && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : undefined);
+  const entries = { status, component: text(query.component), model: text(query.model), deployment: text(query.deployment), from: instant(query.from), to: instant(query.to) };
+  return Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined)) as RunFilters;
+}
+
+/** Query params for the filters; empty ones are removed from the URL. */
+export function filtersToQuery(filters: RunFilters): Record<string, string | null> {
+  return {
+    status: filters.status ?? null,
+    component: filters.component ?? null,
+    model: filters.model ?? null,
+    deployment: filters.deployment ?? null,
+    from: filters.from ?? null,
+    to: filters.to ?? null,
+  };
 }
 
 export function activeFilterCount(filters: RunFilters): number {

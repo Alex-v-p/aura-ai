@@ -10,7 +10,7 @@ import type { RunFilters } from '../../observatory-models';
 import { ObservatoryStore } from '../../observatory-store';
 import { formatClockTime, formatCount } from '../../ui/obs-format';
 import { ObsRefreshService } from '../../ui/obs-refresh';
-import { activeFilterCount, filterSummary, filtersFromQuery } from './all-runs-filters';
+import { activeFilterCount, filterSummary, filtersFromQuery, filtersToQuery } from './all-runs-filters';
 import { ObsAllRunsFiltersComponent } from './all-runs-filters.component';
 import { ObsAllRunsTableComponent, allRunsRow } from './all-runs-table.component';
 
@@ -202,12 +202,12 @@ export class ObsAllRunsPageComponent {
   constructor() {
     // Problems › Failed links here with ?status=failed&from=…&to= for periods longer than 7 days.
     const query = this.route.snapshot.queryParamMap;
-    const fromQuery = filtersFromQuery({ status: query.get('status'), from: query.get('from'), to: query.get('to') });
-    if (fromQuery) {
-      if (JSON.stringify(fromQuery) !== JSON.stringify(this.store.filters())) this.store.setFilters(fromQuery);
-      // Read once: later Back or reload must not bring these filters back over newer choices.
-      void this.router.navigate([], { relativeTo: this.route, queryParams: { status: null, from: null, to: null }, queryParamsHandling: 'merge', replaceUrl: true });
-    }
+    // The URL holds the filters (written on Apply / Clear), so Back from a run restores the list.
+    const fromQuery = filtersFromQuery({
+      status: query.get('status'), component: query.get('component'), model: query.get('model'),
+      deployment: query.get('deployment'), from: query.get('from'), to: query.get('to'),
+    });
+    if (JSON.stringify(fromQuery) !== JSON.stringify(this.store.filters())) this.store.setFilters(fromQuery);
 
     // Live updates and Refresh replace the first page. Keep its earlier rows once more pages are
     // loaded, so nothing between page 1 and page 2 drops out of the list.
@@ -264,6 +264,7 @@ export class ObsAllRunsPageComponent {
   async applyFilters(filters: RunFilters): Promise<void> {
     this.applying.set(true);
     this.store.filters.set(filters);
+    void this.router.navigate([], { queryParams: filtersToQuery(filters), queryParamsHandling: 'merge', replaceUrl: true });
     try {
       await this.store.load();
       this.staleForOtherFilters.set(!this.loadedFine());

@@ -141,8 +141,12 @@ export class HealthSummaryStore {
     this.controller = null;
     this.refreshingState.set(false);
     // The session changed while the request was out: these numbers belong to the old session.
-    if (authGeneration !== untracked(() => this.observatory.authGenerationRevision())) return;
     const now = new Date().toISOString();
+    if (authGeneration !== untracked(() => this.observatory.authGenerationRevision())) {
+      // Still release the header's busy state (a retention cleanup also bumps the revision).
+      this.refreshService.settled(this.refreshService.lastUpdatedAt() ?? this.loadedAtState() ?? now);
+      return;
+    }
 
     if (usageResult.status === 'fulfilled') {
       this.usageState.set(usageResult.value);
