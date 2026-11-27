@@ -115,6 +115,16 @@ describe('CitationPassageService', () => {
     expect(service.passage(doc(50))()).toEqual({ status: 'idle' });
   });
 
+  it('never evicts while reading, so a list longer than the cache keeps its loaded passage', async () => {
+    fetchMock.mockImplementation(async (url: string) => json({ documentId: url, filename: 'f', locator: 'section:1', before: '', text: 't', after: '' }));
+    const doc = (i: number): CitationSource => ({ key: `file:d${i}`, number: i + 1, title: 't', ref: { kind: 'file', documentId: `d${i}`, locator: 'section:1' } });
+    service.load(doc(0));
+    await settled(service.passage(doc(0)));
+    // Two renders of a 55-source panel: every item is read, only the first was loaded.
+    for (let render = 0; render < 2; render++) for (let i = 0; i < 55; i++) service.passage(doc(i))();
+    expect(service.passage(doc(0))()).toMatchObject({ status: 'ready' });
+  });
+
   it('is unavailable for a web source without research or task, or a task that isn\'t research', async () => {
     service.load(web());
     await settled(service.passage(web()));

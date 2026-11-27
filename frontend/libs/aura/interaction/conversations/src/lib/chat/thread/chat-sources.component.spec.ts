@@ -65,7 +65,7 @@ describe('ChatSourcesComponent open source and repeats', () => {
 
   it('shows the source the panel is open at as on', () => {
     const { fixture, el } = render({ id: 'm', role: 'assistant', text: '', citations: [{ documentId: 'doc-1', displayLabel: 'Our contract.pdf', locator: 'page:2' }], webCitations: [web(1)] });
-    const chip = el.querySelector<HTMLButtonElement>('button.chip')!;
+    const chip = el.querySelector('button.chip') as HTMLButtonElement;
     const [row] = webRows(el);
     expect(chip.classList.contains('is-on') || row.classList.contains('is-on')).toBe(false);
     expect(row.hasAttribute('aria-expanded')).toBe(false);
