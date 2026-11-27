@@ -1,0 +1,29 @@
+:host { display: block; min-width: 0; }
+.composer { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.composer.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-md); max-width: 720px; padding: var(--space-6); }
+.head { align-items: center; display: flex; gap: var(--space-3); justify-content: space-between; }
+h2 { font: var(--text-section); font-size: 1.125rem; margin: 0; }
+.form { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+textarea { field-sizing: content; max-height: calc(6lh + 1.25rem); min-height: calc(3lh + 1.25rem); overflow: auto; resize: vertical; }
+.counter { color: var(--text-muted); font: var(--text-meta); font-variant-numeric: tabular-nums; margin: calc(var(--space-3) * -1) 0 0; text-align: right; }
+.counter[data-tone='warn'] { color: var(--warning-text); }
+.counter[data-tone='over'] { color: var(--danger-text); font-weight: 600; }
+.when { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.when > aura-field { flex: 1 1 160px; min-width: 0; }
+.error { align-items: flex-start; color: var(--danger-text); display: flex; font: var(--text-meta); gap: 6px; margin: calc(var(--space-2) * -1) 0 0; }
+.error aura-icon { margin-top: 2px; }
+.advanced summary { color: var(--text); cursor: pointer; font: var(--text-label); min-height: 32px; padding: 6px 0; }
+.advanced summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.advanced-body { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-2); }
+.check { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.check p { color: var(--text-muted); font: var(--text-meta); margin: 0; max-width: 60ch; }
+.check .note { color: var(--text); }
+.banner-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.footer { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); justify-content: space-between; }
+.meta { color: var(--text-muted); font: var(--text-meta); }
+.buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+@media (max-width: 760px) {
+  .composer.panel { border-radius: var(--r-md); padding: var(--space-4); }
+  .buttons { width: 100%; }
+  .buttons button { flex: 1 1 auto; }
+}

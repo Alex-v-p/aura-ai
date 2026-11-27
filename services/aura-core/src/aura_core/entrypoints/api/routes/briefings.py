@@ -262,6 +262,32 @@ async def resume_briefing_schedule(
     )
 
 
+@router.post(
+    "/api/v1/briefing-schedules/{schedule_id}/manual-occurrences",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def request_briefing_now(
+    request: Request,
+    response: Response,
+    schedule_id: UUID,
+    body: BriefingVersionRequest,
+    session: Session = Depends(require_csrf),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+) -> dict[str, object]:
+    _no_store(response)
+    try:
+        item = await _service(request).request_now(
+            session.principal.issuer,
+            session.principal.subject,
+            schedule_id,
+            expected_version=body.expected_version,
+            idempotency_key=str(idempotency_key),
+        )
+    except Exception as exc:
+        raise _error(exc) from exc
+    return as_occurrence_payload(item)
+
+
 @router.post("/api/v1/briefing-schedules/{schedule_id}/deletions")
 async def delete_briefing_schedule(
     request: Request,

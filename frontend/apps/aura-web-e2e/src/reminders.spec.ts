@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 type ReminderFixture = {
@@ -22,846 +22,622 @@ const isoAt = (dayOffset: number, hour = 12): string => {
   return value.toISOString();
 };
 const reminder = (id: string, content: string, dueAt: string, status: ReminderFixture['status'] = 'scheduled'): ReminderFixture => ({ id, content, dueAt, status, version: 1, createdAt: isoAt(-2, 9), updatedAt: isoAt(-2, 9), firedAt: status === 'fired' ? dueAt : null, completedAt: status === 'completed' ? isoAt(-1, 13) : null, canceledAt: status === 'canceled' ? isoAt(-1, 13) : null });
+const seriesFixture = (id: string, content: string, overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id, content, recurrence: { frequency: 'weekly', interval: 1, weekdays: [5], monthDay: null, localStart: '2099-10-09T07:00', timeZone: 'Europe/Brussels', count: null, endDate: null },
+  readableRule: 'Every Friday', timeZone: 'Europe/Brussels', localStart: '2099-10-09T07:00', nextOccurrence: isoAt(1, 7), nextReminderId: null, status: 'active', version: 1,
+  missedCount: 0, occurrenceCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z', pausedAt: null, completedAt: null, canceledAt: null, ...overrides,
+});
+const localDate = (value: string): string => { const d = new Date(value); const pad = (n: number): string => String(n).padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const localTime = (value: string): string => { const d = new Date(value); const pad = (n: number): string => String(n).padStart(2, '0'); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
-test.describe('reminder workspace', () => {
-  test('creates and renders an owner reminder in local time', async ({ page }) => {
-    const reminder = { id: 'reminder-e2e', content: 'Water the plants', dueAt: '2099-10-09T16:30:00Z', status: 'scheduled', version: 1, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z', firedAt: null, completedAt: null, canceledAt: null };
-    await page.route('**/api/v1/**', async (route) => {
-      const url = new URL(route.request().url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: { principal: { issuer: 'https://authentik.test', subject: 'fixture-owner', displayName: 'Fixture Owner' }, csrfToken: 'fixture-csrf', idleExpiresAt: '2099-10-08T10:00:00Z', absoluteExpiresAt: '2099-10-09T10:00:00Z' } });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: '2099-10-08T09:00:00Z' } });
-      if (url.pathname.endsWith('/reminder-series') && route.request().method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && route.request().method() === 'GET') return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [], nextCursor: null } : { items: [reminder], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && route.request().method() === 'POST') {
-        const body = route.request().postDataJSON() as { content?: string; dueAt?: string };
-        return route.fulfill({ json: { ...reminder, content: body.content ?? reminder.content, dueAt: body.dueAt ?? reminder.dueAt } });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-    await page.goto('/reminders');
-    await expect(page.getByRole('heading', { name: 'Reminders', exact: true })).toBeVisible();
-    await expect(page.getByText('Water the plants', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'New reminder' }).click();
-    await page.getByLabel('Message').fill('Take the recycling out');
-    await page.getByRole('button', { name: 'Save reminder' }).click();
-    await expect(page.getByRole('button', { name: 'Inspect reminder: Take the recycling out', exact: true })).toHaveCount(1);
-    const results = await new AxeBuilder({ page }).include('.reminders-page').analyze();
-    expect(results.violations).toEqual([]);
+type Handler = (route: Route, url: URL) => Promise<unknown> | unknown | undefined;
+
+/** Shell endpoints answered once; `handle` answers the reminder endpoints and returns undefined to fall through to 404. */
+async function mockApi(page: Page, handle: Handler): Promise<void> {
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
+    if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
+    if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
+    if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
+    if (url.pathname.endsWith('/notifications/stream')) return route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: 'event: heartbeat\ndata: {"schemaVersion":1,"eventType":"heartbeat","occurredAt":"2099-10-08T09:00:00Z"}\n\n' });
+    if (url.pathname.endsWith('/notifications') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null, unacknowledgedCount: 0 } });
+    const handled = await handle(route, url);
+    if (handled === undefined) return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
+    return handled;
   });
+}
 
-  test('groups the agenda, keeps history separate, and gates transitions behind detail review', async ({ page }) => {
-    const today = reminder('today', 'Today commitment', isoAt(0, 9));
-    const tomorrow = reminder('tomorrow', 'Tomorrow commitment', isoAt(1, 10));
-    const thisWeek = reminder('this-week', 'This week commitment', isoAt(3, 11));
-    const later = reminder('later', 'Later commitment', isoAt(10, 12));
-    const history = reminder('history', 'Finished commitment', isoAt(-1, 12), 'completed');
-    const fixtures = [today, tomorrow, thisWeek, later];
-    let completed = false;
+const isGet = (route: Route): boolean => route.request().method() === 'GET';
+const isPost = (route: Route): boolean => route.request().method() === 'POST';
+const noOverflow = (page: Page): Promise<boolean> => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+/** A visible toast in the shell outlet (its sr-only live region repeats the text, so plain getByText matches twice). */
+const toast = (page: Page, text: string | RegExp) => page.locator('aura-toast-outlet .toast').filter({ hasText: text });
 
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [history], nextCursor: null } : { items: fixtures, nextCursor: null } });
-      if (url.pathname.match(/\/reminders\/(today|tomorrow|this-week|later|history)$/) && request.method() === 'GET') {
-        const id = url.pathname.split('/').pop();
-        return route.fulfill({ json: fixtures.find((item) => item.id === id) ?? history });
-      }
-      if (url.pathname.endsWith('/reminders/today/complete') && request.method() === 'POST') { completed = true; return route.fulfill({ json: { ...today, status: 'completed', completedAt: isoAt(0, 13), version: 2 } }); }
-      if (url.pathname.endsWith('/reminders') && request.method() === 'POST') return route.fulfill({ json: today });
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
+test.describe('reminders: Upcoming and History', () => {
+  test('renders the Automations hub with day groups, Due pill, paused repeats and History', async ({ page }) => {
+    const due = reminder('due', 'Send the board minutes to Marie', isoAt(0, 0), 'fired');
+    const tomorrow = reminder('tomorrow', 'Call the landlord about the rent', isoAt(1, 9));
+    const later = reminder('later', "Order Sam's birthday gift", isoAt(12, 9));
+    const done = reminder('done', 'Pick up the dry cleaning', isoAt(-1, 17), 'completed');
+    const paused = seriesFixture('stretch', 'Stretch for 10 minutes', { status: 'paused', nextOccurrence: null, readableRule: 'Weekdays at 08:00' });
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [seriesFixture('bins', 'Put the bins out'), paused], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [done], nextCursor: null } : { items: [due, tomorrow, later], nextCursor: null } });
+      return undefined;
     });
 
     await page.goto('/reminders');
-    await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Tomorrow', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'This week', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Automations' })).toBeVisible();
+    for (const tab of ['Reminders', 'Briefings', 'Workflows']) await expect(page.getByRole('link', { name: tab, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Today · / })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Tomorrow · / })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Later', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Paused', exact: true })).toBeVisible();
+    await expect(page.getByText('Due', { exact: true })).toBeVisible();
+    await expect(page.getByText('no reminders until you resume')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Put the bins out/ })).toHaveAttribute('href', '/reminders/series/bins');
+    await expect(page.getByText(/^Times are in your timezone/)).toBeVisible();
 
-    // This is an intentional contract assertion: transitions require detail review.
-    const todayRow = page.locator('.reminder-item').filter({ hasText: today.content });
-    await expect.soft(todayRow.getByRole('button', { name: 'Complete', exact: true })).toHaveCount(0);
-    await expect.soft(todayRow.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
-
-    const opener = page.getByRole('button', { name: `Inspect reminder: ${today.content}`, exact: true });
-    await opener.click();
-    const detail = page.getByRole('dialog', { name: today.content });
-    await expect(detail).toBeVisible();
-    await expect(detail.getByText('Timezone', { exact: true })).toBeVisible();
-    await expect(detail.getByRole('button', { name: 'Mark complete', exact: true })).toBeVisible();
-    await expect(detail.getByRole('button', { name: 'Cancel reminder', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(detail).toBeHidden();
-    await expect(opener).toBeFocused();
-
-    await opener.click();
-    await page.getByRole('dialog', { name: today.content }).getByRole('button', { name: 'Mark complete', exact: true }).click();
-    await expect.poll(() => completed).toBe(true);
-    await expect(page.getByRole('dialog', { name: today.content }).getByRole('button', { name: 'Cancel reminder', exact: true })).toHaveCount(0);
-    await page.getByRole('dialog', { name: today.content }).getByRole('button', { name: 'Close reminder details', exact: true }).click();
-
-    await page.getByRole('button', { name: /History/ }).click();
-    await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
-    await expect(page.getByText(history.content, { exact: true })).toBeVisible();
-    await expect(page.getByText(today.content, { exact: true })).toHaveCount(0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-
-    const results = await new AxeBuilder({ page }).include('.reminders-page').analyze();
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'History', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText(done.content, { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Done .* · was due /)).toBeVisible();
+    await expect(page.getByText(tomorrow.content, { exact: true })).toHaveCount(0);
+    expect(await noOverflow(page)).toBe(true);
+    const results = await new AxeBuilder({ page }).include('main').analyze();
     expect(results.violations).toEqual([]);
   });
 
-  test('recovers a delayed direct-detail request and preserves a create draft after a recoverable failure', async ({ page }) => {
-    const target = reminder('retry-reminder', 'Review the recovery path', isoAt(1, 15));
-    let detailAttempts = 0;
-    let createAttempts = 0;
-    let releaseDetailFailure: (() => void) | undefined;
-    const detailFailureReady = new Promise<void>((resolve) => { releaseDetailFailure = resolve; });
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders/retry-reminder') && request.method() === 'GET') {
-        detailAttempts += 1;
-        if (detailAttempts === 1) { await detailFailureReady; return route.fulfill({ status: 503, json: { detail: 'Detail service unavailable' } }); }
-        return route.fulfill({ json: target });
-      }
-      if (url.pathname.endsWith('/reminders') && request.method() === 'POST') {
-        createAttempts += 1;
-        return route.fulfill({ status: 503, json: { detail: 'Create service unavailable' } });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
+  test('marks done from the checkbox after the Undo window, and Undo sends nothing', async ({ page }) => {
+    const target = reminder('target', 'Call the plumber about the boiler', isoAt(1, 16));
+    let completeRequests = 0;
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [], nextCursor: null } : { items: [target], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders/target/complete') && isPost(route)) { completeRequests += 1; return route.fulfill({ json: { ...target, status: 'completed', version: 2, completedAt: isoAt(0, 13) } }); }
+      return undefined;
     });
 
-    await page.goto('/reminders/retry-reminder');
-    await expect(page.getByRole('status').filter({ hasText: 'Loading reminder…' })).toBeVisible();
-    releaseDetailFailure?.();
-    await expect(page.getByRole('alert').filter({ hasText: 'Reminder details are unavailable' })).toBeVisible();
-    await page.getByRole('button', { name: 'Retry details', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: target.content })).toBeVisible();
-    await page.getByRole('dialog', { name: target.content }).getByRole('button', { name: 'Close reminder details', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.goto('/reminders');
+    const checkbox = page.getByRole('checkbox', { name: `Mark done: ${target.content}` });
+    await checkbox.check();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(checkbox).not.toBeChecked();
+    await page.waitForTimeout(5500);
+    expect(completeRequests).toBe(0);
 
-    await page.getByRole('button', { name: 'New reminder' }).click();
-    await page.getByLabel('Message').fill('Keep this draft while the service recovers');
+    await checkbox.check();
+    await expect(toast(page, 'Marked done. Moved to History.')).toBeVisible();
+    await expect.poll(() => completeRequests, { timeout: 8000 }).toBe(1);
+    await expect(page.getByRole('link', { name: new RegExp(target.content) })).toHaveCount(0);
+  });
+
+  test('row menus route to the drawer and series dialogs, and snooze (In 1 hour) moves the row with Undo', async ({ page }) => {
+    const target = reminder('plumber', 'Call the plumber about the boiler', isoAt(1, 16));
+    const updates: Array<{ expectedVersion: number; dueAt?: string; key: string }> = [];
+    let current = target;
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [seriesFixture('plants', 'Water the plants')], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [], nextCursor: null } : { items: [current], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders/plumber') && isGet(route)) return route.fulfill({ json: current });
+      if (url.pathname.endsWith('/reminders/plumber/update') && isPost(route)) {
+        const body = route.request().postDataJSON() as { expectedVersion: number; dueAt?: string };
+        updates.push({ ...body, key: route.request().headers()['idempotency-key'] ?? '' });
+        current = { ...current, dueAt: body.dueAt ?? current.dueAt, version: current.version + 1 };
+        return route.fulfill({ json: current });
+      }
+      return undefined;
+    });
+
+    await page.goto('/reminders');
+    await page.getByRole('button', { name: `More options for ${target.content}` }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Mark done', 'Edit', 'Snooze', 'Delete reminder…']);
+    await page.getByRole('menuitem', { name: 'Snooze' }).click();
+    const clicked = Date.now();
+    await page.getByRole('menuitem', { name: /In 1 hour/ }).click();
+    await expect(toast(page, /Snoozed until .+\./)).toBeVisible();
+    expect(updates).toHaveLength(1);
+    expect(updates[0].expectedVersion).toBe(1);
+    expect(updates[0].key).toBeTruthy();
+    const snoozedTo = Date.parse(updates[0].dueAt ?? '');
+    expect(Math.abs(snoozedTo - (clicked + 3_600_000))).toBeLessThan(5 * 60_000);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => updates.length).toBe(2);
+    expect(updates[1]).toMatchObject({ expectedVersion: 2, dueAt: target.dueAt });
+
+    await page.getByRole('button', { name: `More options for ${target.content}` }).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await expect(page).toHaveURL(/\/reminders\/plumber\?action=edit$/);
+    await page.goto('/reminders');
+    await page.getByRole('button', { name: 'More options for Water the plants' }).click();
+    await expect(page.getByRole('menuitem', { name: /Skip next/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Pause' })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Stop repeating…' }).click();
+    await expect(page).toHaveURL(/\/reminders\/series\/plants\?action=stop$/);
+  });
+
+  test('edits a reminder from its drawer and confirms the new time with a toast', async ({ page }) => {
+    const target = reminder('plumber', 'Call the plumber about the boiler', isoAt(1, 16));
+    let current = target;
+    const updates: Array<{ body: Record<string, unknown>; key: string; csrf: string }> = [];
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [], nextCursor: null } : { items: [current], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders/plumber') && isGet(route)) return route.fulfill({ json: current });
+      if (url.pathname.endsWith('/reminders/plumber/update') && isPost(route)) {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        updates.push({ body, key: route.request().headers()['idempotency-key'] ?? '', csrf: route.request().headers()['x-csrf-token'] ?? '' });
+        current = { ...current, content: (body['content'] as string | undefined) ?? current.content, dueAt: (body['dueAt'] as string | undefined) ?? current.dueAt, version: current.version + 1 };
+        return route.fulfill({ json: current });
+      }
+      return undefined;
+    });
+
+    await page.goto('/reminders');
+    await page.getByRole('link', { name: new RegExp(target.content) }).click();
+    await expect(page).toHaveURL(/\/reminders\/plumber$/);
+    const drawer = page.getByRole('dialog', { name: 'Reminder' });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit reminder' });
+    await expect(editor.getByLabel('Message', { exact: true })).toHaveValue(target.content);
+    await editor.getByLabel('Message', { exact: true }).fill('Call the plumber about the boiler and the radiator');
+    await editor.getByLabel('Time', { exact: true }).fill('17:30');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => updates.length).toBe(1);
+    expect(updates[0].body).toMatchObject({ expectedVersion: 1, content: 'Call the plumber about the boiler and the radiator' });
+    expect(localTime(updates[0].body['dueAt'] as string)).toBe('17:30');
+    expect(updates[0].key).toBeTruthy();
+    expect(updates[0].csrf).toBe('fixture-csrf');
+    await expect(toast(page, /Reminder updated for .+ 17:30\./)).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Reminder' })).toContainText('Call the plumber about the boiler and the radiator');
+  });
+
+  test('pauses a repeating reminder from its row with Undo', async ({ page }) => {
+    let series = seriesFixture('plants', 'Water the plants');
+    const commands: string[] = [];
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [series], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+      const command = /\/reminder-series\/plants\/(pause|resume)$/.exec(url.pathname);
+      if (command && isPost(route)) {
+        commands.push(command[1]);
+        series = { ...series, status: command[1] === 'pause' ? 'paused' : 'active', version: (series['version'] as number) + 1 };
+        return route.fulfill({ json: series });
+      }
+      return undefined;
+    });
+
+    await page.goto('/reminders');
+    await page.getByRole('button', { name: 'More options for Water the plants' }).click();
+    await page.getByRole('menuitem', { name: 'Pause' }).click();
+    await expect(toast(page, 'Paused. No reminders until you resume.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Paused', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => commands).toEqual(['pause', 'resume']);
+  });
+
+  test('shows the session banner on 401 and the unavailable banner with Try again on 503', async ({ page }) => {
+    let status = 401;
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return status === 200 ? route.fulfill({ json: { items: [reminder('back', 'Back again', isoAt(1, 9))], nextCursor: null } }) : route.fulfill({ status, json: { detail: 'fixture' } });
+      return undefined;
+    });
+
+    await page.goto('/reminders');
+    await expect(page.getByText('Your session ended')).toBeVisible();
+    await expect(page.getByText('Sign in again to see your reminders. Nothing was changed.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+
+    status = 503;
+    await page.goto('/reminders');
+    await expect(page.getByText('Reminders are temporarily unavailable')).toBeVisible();
+    status = 200;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('Back again', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('reminders: composer', () => {
+  test('creates a reminder from the example chip with a toast and Undo', async ({ page }) => {
+    const posts: Array<{ content?: string; dueAt?: string }> = [];
+    const cancels: string[] = [];
+    let items: ReminderFixture[] = [];
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [], nextCursor: null } : { items, nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isPost(route)) {
+        const body = route.request().postDataJSON() as { content?: string; dueAt?: string };
+        posts.push(body);
+        const created = { ...reminder('created', body.content ?? '', body.dueAt ?? isoAt(1)), createdAt: new Date().toISOString() };
+        items = [created];
+        return route.fulfill({ json: created });
+      }
+      if (url.pathname.endsWith('/reminders/created/cancel') && isPost(route)) { cancels.push('created'); items = []; return route.fulfill({ json: { ...reminder('created', 'Call the landlord', isoAt(1), 'canceled'), version: 2 } }); }
+      return undefined;
+    });
+
+    await page.goto('/reminders');
+    await expect(page.getByRole('heading', { name: 'No reminders yet' })).toBeVisible();
+    await page.getByRole('button', { name: /^Try: Call the landlord/ }).click();
+    await expect(page.getByLabel('What should Aura remind you about?', { exact: true })).toHaveValue('Call the landlord');
+    await expect(page.getByText('17 / 2,000')).toBeVisible();
     await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
-    await expect.poll(() => createAttempts).toBe(1);
-    await expect(page.getByRole('alert').filter({ hasText: 'temporarily unavailable' })).toBeVisible();
-    await expect(page.getByLabel('Message')).toHaveValue('Keep this draft while the service recovers');
+    await expect(toast(page, /Reminder set for .+\./)).toBeVisible();
+    expect(posts[0].content).toBe('Call the landlord');
+    expect(posts[0].dueAt).toMatch(/Z$/);
+    await expect(page.getByRole('link', { name: /Call the landlord/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => cancels).toEqual(['created']);
+    await expect(toast(page, 'Removed.')).toBeVisible();
   });
 
-  test('does not let an older direct-detail response replace the current route', async ({ page }) => {
-    const first = reminder('detail-a', 'First detail', isoAt(0, 14));
-    const second = reminder('detail-b', 'Second detail', isoAt(0, 15));
-    let resolveFirst: (() => void) | undefined;
-    let resolveSecond: (() => void) | undefined;
-    const firstReady = new Promise<void>((resolve) => { resolveFirst = resolve; });
-    const secondReady = new Promise<void>((resolve) => { resolveSecond = resolve; });
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders/detail-a') && request.method() === 'GET') { await firstReady; return route.fulfill({ json: first }); }
-      if (url.pathname.endsWith('/reminders/detail-b') && request.method() === 'GET') { await secondReady; return route.fulfill({ json: second }); }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto('/reminders/detail-a');
-    await expect(page.getByRole('status').filter({ hasText: 'Loading reminder…' })).toBeVisible();
-    await page.goto('/reminders/detail-b');
-    await expect(page.getByRole('status').filter({ hasText: 'Loading reminder…' })).toBeVisible();
-    resolveSecond?.();
-    await expect(page.getByRole('dialog', { name: second.content })).toBeVisible();
-    resolveFirst?.();
-    await page.waitForTimeout(50);
-    await expect(page.getByRole('dialog', { name: second.content })).toBeVisible();
-    await expect(page.getByRole('dialog', { name: first.content })).toHaveCount(0);
-  });
-
-  test('clears an unavailable reminder collection and retries it in place', async ({ page }) => {
-    const recovered = reminder('collection-retry', 'Recovered reminder', isoAt(1, 10));
-    let upcomingAttempts = 0;
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') {
-        if (url.searchParams.get('view') === 'history') return route.fulfill({ json: { items: [], nextCursor: null } });
-        upcomingAttempts += 1;
-        return upcomingAttempts === 1 ? route.fulfill({ status: 503, json: { detail: 'collection unavailable' } }) : route.fulfill({ json: { items: [recovered], nextCursor: null } });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
+  test('validates the message, past times and repeat fields, and asks before discarding typed text', async ({ page }) => {
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+      return undefined;
     });
 
     await page.goto('/reminders');
-    await expect(page.getByRole('alert').filter({ hasText: 'temporarily unavailable' })).toBeVisible();
-    await expect(page.getByText(recovered.content, { exact: true })).toHaveCount(0);
-    await page.getByRole('alert').filter({ hasText: 'temporarily unavailable' }).getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.getByText(recovered.content, { exact: true })).toBeVisible();
-  });
-
-  test('does not apply a delayed transition after the detail route changes', async ({ page }) => {
-    const first = reminder('mutation-a', 'First transition', isoAt(0, 14));
-    const second = reminder('mutation-b', 'Second transition', isoAt(0, 15));
-    let releaseMutation: (() => void) | undefined;
-    const mutationReady = new Promise<void>((resolve) => { releaseMutation = resolve; });
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: { items: [first, second], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders/mutation-a') && request.method() === 'GET') return route.fulfill({ json: first });
-      if (url.pathname.endsWith('/reminders/mutation-b') && request.method() === 'GET') return route.fulfill({ json: second });
-      if (url.pathname.endsWith('/reminders/mutation-a/complete') && request.method() === 'POST') { await mutationReady; return route.fulfill({ json: { ...first, status: 'completed', version: 2, completedAt: isoAt(0, 16) } }); }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto('/reminders');
-    await page.getByRole('button', { name: `Inspect reminder: ${first.content}`, exact: true }).click();
-    const firstDetail = page.getByRole('dialog', { name: first.content });
-    await expect(firstDetail).toBeVisible();
-    await firstDetail.getByRole('button', { name: 'Mark complete', exact: true }).click();
-    await expect(firstDetail.getByRole('button', { name: 'Mark complete', exact: true })).toBeDisabled();
-    await firstDetail.getByRole('button', { name: 'Close reminder details', exact: true }).click();
-    await page.getByRole('button', { name: `Inspect reminder: ${second.content}`, exact: true }).click();
-    const secondDetail = page.getByRole('dialog', { name: second.content });
-    await expect(secondDetail).toBeVisible();
-    await expect(secondDetail.getByRole('button', { name: 'Mark complete', exact: true })).toBeEnabled();
-    await expect(secondDetail.getByRole('button', { name: 'Cancel reminder', exact: true })).toBeEnabled();
-    releaseMutation?.();
-    await page.waitForTimeout(50);
-    await expect(secondDetail).toBeVisible();
-    await expect(secondDetail.getByText('Second transition', { exact: true })).toBeVisible();
-    await expect(secondDetail.getByRole('button', { name: 'Mark complete', exact: true })).toBeEnabled();
-    await expect(secondDetail.getByRole('button', { name: 'Cancel reminder', exact: true })).toBeEnabled();
-  });
-
-  test('keeps one idempotency key for an uncertain create and reconciles it after a list refresh', async ({ page }) => {
-    const created = reminder('uncertain-create', 'Reconcile this reminder', isoAt(1, 15));
-    let createRequests = 0;
-    const createKeys: string[] = [];
-    let reconciled = false;
-    let reconciledDueAt = created.dueAt;
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: reconciled ? { items: [{ ...created, dueAt: reconciledDueAt }], nextCursor: null } : { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'POST') {
-        createRequests += 1;
-        createKeys.push(request.headers()['idempotency-key'] ?? '');
-        const body = request.postDataJSON() as { content?: string; dueAt?: string };
-        reconciledDueAt = body.dueAt ?? created.dueAt;
-        if (createRequests === 1) return route.abort('failed');
-        return route.fulfill({ json: { ...created, content: body.content ?? created.content, dueAt: reconciledDueAt } });
-      }
-      if (url.pathname.endsWith('/notifications/stream')) return route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: 'event: heartbeat\ndata: {"schemaVersion":1,"eventType":"heartbeat","occurredAt":"2099-10-08T09:00:00Z"}\n\n' });
-      if (url.pathname.endsWith('/notifications') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null, unacknowledgedCount: 0 } });
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto('/reminders');
-    await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await page.getByLabel('Message').fill(created.content);
+    await page.getByRole('button', { name: 'New reminder', exact: true }).first().click();
     await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
-    await expect.poll(() => createRequests).toBe(1);
-    await expect(page.getByRole('button', { name: 'Reconcile before retrying', exact: true })).toBeDisabled();
-    const unknownOutcome = page.getByRole('alert').filter({ hasText: 'outcome is unknown' });
-    await expect(unknownOutcome).toBeVisible();
-    await expect(page.getByLabel('Message')).toHaveValue(created.content);
-    reconciled = true;
-    await unknownOutcome.getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'safely retry with the same save request' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry save safely', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Retry save safely', exact: true }).click();
-    await expect.poll(() => createRequests).toBe(2);
-    await expect(page.getByText(created.content, { exact: true })).toBeVisible();
-    expect(createKeys[0]).toBeTruthy();
-    expect(createKeys[0]).toBe(createKeys[1]);
+    await expect(page.getByText('Enter what Aura should remind you about.')).toBeVisible();
+
+    await page.getByLabel('What should Aura remind you about?', { exact: true }).fill('x'.repeat(2104));
+    await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
+    await expect(page.getByText("Keep it under 2,000 characters. It's 2,104 now.")).toBeVisible();
+
+    await page.getByLabel('What should Aura remind you about?', { exact: true }).fill('Put the bins out');
+    await page.getByLabel('Date', { exact: true }).fill(localDate(isoAt(-1, 9)));
+    await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
+    await expect(page.getByText('Pick a time in the future.')).toBeVisible();
+
+    await page.getByLabel('Date', { exact: true }).fill(localDate(isoAt(2, 9)));
+    await page.getByLabel('Repeat', { exact: true }).selectOption({ label: 'Every week' });
+    await expect(page.getByRole('button', { name: /day$/, pressed: true })).toHaveCount(1);
+    await page.getByRole('button', { name: /day$/, pressed: true }).click();
+    await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
+    await expect(page.getByText('Pick at least one day.')).toBeVisible();
+    await page.getByRole('button', { name: 'Saturday' }).click();
+    await page.getByLabel('Every', { exact: true }).fill('400');
+    await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
+    await expect(page.getByText('Use a number from 1 to 365.')).toBeVisible();
+    await page.getByLabel('Every', { exact: true }).fill('2');
+    await page.getByRole('radio', { name: /After/ }).check();
+    await page.getByLabel('Number of times', { exact: true }).fill('0');
+    await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
+    await expect(page.getByText('Enter 1 or more times.')).toBeVisible();
+    await page.getByLabel('Number of times', { exact: true }).fill('10');
+    await expect(page.getByText(/^Every 2 weeks on Saturday at .+\. Ends after 10 times\.$/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByText('Discard this reminder?')).toBeVisible();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page.getByLabel('What should Aura remind you about?', { exact: true })).toHaveValue('Put the bins out');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(page.getByLabel('What should Aura remind you about?', { exact: true })).toHaveCount(0);
   });
 
-  test('does not auto-confirm an identical pre-existing reminder and offers an explicit same-key retry', async ({ page }) => {
+  test('keeps one idempotency key for an uncertain create and does not auto-confirm an identical pre-existing reminder', async ({ page }) => {
     const existing = reminder('pre-existing-identical', 'Already on the agenda', isoAt(1, 15));
-    const created = reminder('created-after-retry', existing.content, existing.dueAt);
     let createAttempts = 0;
     const createKeys: string[] = [];
-    const localDateTime = (value: string): string => {
-      const date = new Date(value);
-      const pad = (part: number): string => String(part).padStart(2, '0');
-      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    };
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [], nextCursor: null } : { items: [existing], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'POST') {
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [], nextCursor: null } : { items: [existing], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isPost(route)) {
         createAttempts += 1;
-        createKeys.push(request.headers()['idempotency-key'] ?? '');
+        createKeys.push(route.request().headers()['idempotency-key'] ?? '');
         if (createAttempts === 1) return route.abort('failed');
-        const body = request.postDataJSON() as { content?: string; dueAt?: string };
-        return route.fulfill({ json: { ...created, content: body.content ?? created.content, dueAt: body.dueAt ?? created.dueAt } });
+        const body = route.request().postDataJSON() as { content?: string; dueAt?: string };
+        return route.fulfill({ json: { ...reminder('created-after-retry', body.content ?? '', body.dueAt ?? existing.dueAt), createdAt: new Date().toISOString() } });
       }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
+      return undefined;
     });
 
     await page.goto('/reminders');
     await expect(page.getByText(existing.content, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await page.getByLabel('Message').fill(existing.content);
-    await page.getByLabel('When').fill(localDateTime(existing.dueAt));
+    await page.getByLabel('What should Aura remind you about?', { exact: true }).fill(existing.content);
+    await page.getByLabel('Date', { exact: true }).fill(localDate(existing.dueAt));
+    await page.getByLabel('Time', { exact: true }).fill(localTime(existing.dueAt));
     await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
     await expect.poll(() => createAttempts).toBe(1);
-    await expect(page.getByRole('alert').filter({ hasText: 'outcome is unknown' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reconcile before retrying', exact: true })).toBeDisabled();
+    // The automatic check must not treat the identical reminder that was already there as this save.
+    await expect(page.getByText("We're not sure your reminder saved")).toBeVisible();
+    await expect(page.getByLabel('What should Aura remind you about?', { exact: true })).toHaveValue(existing.content);
+    await expect(page.getByRole('button', { name: 'Save reminder', exact: true })).toBeVisible();
+    await page.getByText('Advanced').click();
+    await expect(page.getByRole('button', { name: 'Check if it saved' })).toBeVisible();
 
-    const notice = page.getByRole('alert').filter({ hasText: 'outcome is unknown' });
-    await notice.getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'safely retry with the same save request' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry save safely', exact: true })).toBeEnabled();
-    await expect(page.getByText(existing.content, { exact: true })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Retry save safely', exact: true }).click();
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect.poll(() => createAttempts).toBe(2);
-    await expect(page.getByRole('button', { name: `Inspect reminder: ${created.content}`, exact: true })).toHaveCount(2);
+    await expect(toast(page, /Reminder set for .+\./)).toBeVisible();
     expect(createKeys[0]).toBeTruthy();
     expect(createKeys[0]).toBe(createKeys[1]);
   });
 
-  test('merges a series next occurrence into one agenda row and validates recurring fields', async ({ page }) => {
-    const nextReminder = reminder('series-next-reminder', 'Water the plants', isoAt(1, 9));
-    const series = {
-      id: 'series-water-plants', content: nextReminder.content, recurrence: { frequency: 'daily', interval: 1 },
-      readableRule: 'Every day', timeZone: 'Europe/Brussels', localStart: '2099-10-09T09:00:00',
-      nextOccurrence: nextReminder.dueAt, nextReminderId: nextReminder.id, status: 'active', version: 1,
-      missedCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z',
-    };
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [series], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: { items: [nextReminder], nextCursor: null } });
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
+  test('creates a repeating reminder with day toggles, merges its next occurrence into one row, and replays validation with the same key', async ({ page }) => {
+    const nextReminder = reminder('series-next', 'Water the plants', isoAt(1, 9));
+    let series: Array<Record<string, unknown>> = [];
+    const createKeys: string[] = [];
+    const bodies: Array<{ content: string; recurrence: Record<string, unknown> }> = [];
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: series, nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: url.searchParams.get('view') === 'history' ? { items: [], nextCursor: null } : { items: series.length ? [nextReminder] : [], nextCursor: null } });
+      if (url.pathname.endsWith('/reminder-series') && isPost(route)) {
+        createKeys.push(route.request().headers()['idempotency-key'] ?? '');
+        bodies.push(route.request().postDataJSON() as { content: string; recurrence: Record<string, unknown> });
+        if (createKeys.length === 1) return route.fulfill({ status: 503, json: { detail: 'Try again shortly.' } });
+        const created = seriesFixture('series-water', 'Water the plants', { nextOccurrence: nextReminder.dueAt, nextReminderId: nextReminder.id, readableRule: 'Every 2 weeks on Saturday', createdAt: new Date().toISOString() });
+        series = [created];
+        return route.fulfill({ json: created });
+      }
+      return undefined;
     });
 
     await page.goto('/reminders');
-    const seriesOpener = page.getByRole('button', { name: `Inspect recurring reminder: ${nextReminder.content}`, exact: true });
-    await expect(seriesOpener).toHaveCount(1);
-    await expect(seriesOpener.locator('.reminder-content')).toContainText(nextReminder.content, { exact: false });
-    await expect(seriesOpener.locator('.repeat-badge')).toContainText(/Every day|Daily/);
-    await expect(page.locator('.agenda .count')).toHaveText('1');
-    await expect(page.getByRole('button', { name: /Upcoming/ })).toHaveAttribute('aria-current', 'page');
-    await page.getByRole('button', { name: /History/ }).click();
-    await expect(page.getByRole('button', { name: /History/ })).toHaveAttribute('aria-current', 'page');
-    await page.getByRole('button', { name: /Upcoming/ }).click();
-    await expect(page.getByText(/Every day|Daily/, { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await expect(page.getByLabel('Repeat schedule')).toBeVisible();
-    await page.getByLabel('Repeat schedule').selectOption('daily');
-    await page.getByLabel(/Interval/).fill('0');
-    await page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: /interval|at least 1|valid/i })).toBeVisible();
-    await expect(page.getByLabel(/Interval/)).toHaveAttribute('aria-describedby', 'recurrence-error');
-    await page.setViewportSize({ width: 320, height: 640 });
-    await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
-    const saveAtZoom = page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true });
-    await expect(saveAtZoom).toBeVisible();
-    await expect(saveAtZoom).toBeEnabled();
-    expect(await page.evaluate(() => { const root = document.documentElement; const zoom = Number.parseFloat(getComputedStyle(root).zoom || '1'); return root.scrollWidth / zoom <= root.clientWidth + 1; })).toBe(true);
-    await page.evaluate(() => { document.documentElement.style.zoom = ''; });
+    await page.getByRole('button', { name: 'New reminder', exact: true }).first().click();
+    await page.getByLabel('What should Aura remind you about?', { exact: true }).fill('Water the plants');
+    await page.getByLabel('Date', { exact: true }).fill(localDate(isoAt(2, 10)));
+    await page.getByLabel('Time', { exact: true }).fill('10:00');
+    await page.getByLabel('Repeat', { exact: true }).selectOption({ label: 'Every week' });
+    await page.getByLabel('Every', { exact: true }).fill('2');
+    for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']) {
+      const toggle = page.getByRole('button', { name: day, exact: true });
+      if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
+    }
+    await page.getByRole('button', { name: 'Saturday', exact: true }).click();
+    await page.getByText('Advanced').click();
+    await expect(page.getByLabel('Timezone', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
+    await expect(page.getByText("We couldn't save your reminder")).toBeVisible();
+    await expect(page.getByLabel('What should Aura remind you about?', { exact: true })).toHaveValue('Water the plants');
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(toast(page, /Reminder set for .+\./)).toBeVisible();
+
+    expect(createKeys).toHaveLength(2);
+    expect(createKeys[0]).toBe(createKeys[1]);
+    expect(bodies[0].recurrence).toMatchObject({ frequency: 'weekly', interval: 2, weekdays: [6], count: null, endDate: null });
+    expect(bodies[0].recurrence['localStart']).toBe(`${localDate(isoAt(2, 10))}T10:00`);
+    await expect(page.getByRole('link', { name: /Water the plants/ })).toHaveCount(1);
+    await expect(page.getByRole('link', { name: /Water the plants/ })).toHaveAttribute('href', '/reminders/series/series-water');
   });
 
-  test('opens route-backed series detail and sends versioned lifecycle commands once', async ({ page }) => {
-    const series = {
-      id: 'series-detail', content: 'Take vitamins', recurrence: { frequency: 'weekly', interval: 1, weekdays: [1, 3] },
-      readableRule: 'Every Monday and Wednesday', timeZone: 'Europe/Brussels', localStart: '2099-10-09T09:00:00',
-      nextOccurrence: '2099-10-09T07:00:00Z', nextReminderId: 'next-series-reminder', status: 'active', version: 4,
-      missedCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z',
-    };
-    const occurrence = { id: 'occurrence-1', seriesId: series.id, reminderId: series.nextReminderId, sequence: 1, dueAt: series.nextOccurrence, outcome: 'scheduled', occurredAt: null };
-    const commands: Array<{ path: string; expectedVersion: number; key: string }> = [];
+  test('opens as a full-width sheet on a phone without horizontal scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await mockApi(page, (route, url) => {
+      if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [seriesFixture('bins', 'Put the bins out and leave the spare key under the blue flower pot by the back door')], nextCursor: null } });
+      if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: { items: [reminder('long', 'Book the heat pump installer visit before the winter price change and ask whether the outdoor unit can go on the side wall', isoAt(3, 14))], nextCursor: null } });
+      return undefined;
+    });
+
+    await page.goto('/reminders');
+    expect(await noOverflow(page)).toBe(true);
+    await page.getByRole('button', { name: 'New reminder', exact: true }).first().click();
+    const sheet = page.getByRole('dialog', { name: 'New reminder' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByLabel('What should Aura remind you about?', { exact: true })).toBeVisible();
+    expect(await noOverflow(page)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    const results = await new AxeBuilder({ page }).include('main').analyze();
+    expect(results.violations).toEqual([]);
+  });
+});
+
+// Repeating reminder page (REM-12 to REM-17): aura-reminder-series-view at /reminders/series/:id.
+// Header per the boards: h1 "Automations" + hub tabs, the "Back to Reminders" crumb, then the
+// reminder text as an h2 with its status pill and actions. `?action=skip|edit|stop` opens a dialog.
+type SeriesRoutes = {
+  series: Record<string, unknown>;
+  occurrences?: Array<Record<string, unknown>>;
+  getStatus?: number;
+  command?: (name: string, body: Record<string, unknown>, route: Route) => Promise<unknown> | unknown;
+};
+type SeriesCall = { name: string; body: Record<string, unknown>; key: string };
+
+/** Mocks one repeating reminder: GET, its occurrences, and POST pause|resume|skip-next|cancel|update. */
+async function mockSeries(page: Page, routes: SeriesRoutes): Promise<{ calls: SeriesCall[]; gets: () => number }> {
+  const calls: SeriesCall[] = [];
+  let gets = 0;
+  const id = routes.series['id'] as string;
+  await mockApi(page, async (route, url) => {
+    if (url.pathname.endsWith('/reminder-series') && isGet(route)) return route.fulfill({ json: { items: [routes.series], nextCursor: null } });
+    if (url.pathname.endsWith('/reminders') && isGet(route)) return route.fulfill({ json: { items: [], nextCursor: null } });
+    if (url.pathname.endsWith(`/reminder-series/${id}`) && isGet(route)) {
+      gets += 1;
+      return routes.getStatus ? route.fulfill({ status: routes.getStatus, json: { detail: 'fixture' } }) : route.fulfill({ json: routes.series });
+    }
+    if (url.pathname.endsWith(`/reminder-series/${id}/occurrences`)) return route.fulfill({ json: { items: routes.occurrences ?? [], nextCursor: null } });
+    const command = new RegExp(`/reminder-series/${id}/(pause|resume|skip-next|cancel|update)$`).exec(url.pathname);
+    if (command && isPost(route)) {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      calls.push({ name: command[1], body, key: route.request().headers()['idempotency-key'] ?? '' });
+      const handled = routes.command ? await routes.command(command[1], body, route) : undefined;
+      if (handled !== undefined) return handled;
+      const version = (routes.series['version'] as number) + 1;
+      const status = command[1] === 'pause' ? 'paused' : command[1] === 'cancel' ? 'canceled' : 'active';
+      routes.series = { ...routes.series, version, status, ...(command[1] === 'update' ? { content: body['content'] } : {}), ...(status === 'paused' ? { pausedAt: isoAt(0, 9) } : {}), ...(status === 'canceled' ? { canceledAt: isoAt(0, 9), nextOccurrence: null } : {}), ...(command[1] === 'skip-next' ? { nextOccurrence: isoAt(8, 7) } : {}) };
+      return route.fulfill({ json: routes.series });
+    }
+    return undefined;
+  });
+  return { calls, gets: () => gets };
+}
+
+const uuid = /^[0-9a-f-]{36}$/i;
+const occurrenceFixture = (outcome: string, dayOffset: number): Record<string, unknown> => ({
+  id: `occ-${outcome}`, seriesId: 'plants', reminderId: `rem-${outcome}`, sequence: 1, outcome, localDueAt: '2099-10-02T07:00', dueAt: isoAt(dayOffset, 7),
+  occurredAt: isoAt(dayOffset, 7), createdAt: isoAt(dayOffset, 7), updatedAt: isoAt(dayOffset, 7), skippedAt: null, firedAt: isoAt(dayOffset, 7), completedAt: outcome === 'completed' ? isoAt(dayOffset, 8) : null,
+});
+
+test.describe('reminders: repeating reminder page', () => {
+  test('opens under the Automations hub and sends a versioned pause once', async ({ page }) => {
     let releasePause: (() => void) | undefined;
     const pauseReady = new Promise<void>((resolve) => { releasePause = resolve; });
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [series], nextCursor: null } });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}`) && request.method() === 'GET') return route.fulfill({ json: series });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}/occurrences`)) return route.fulfill({ json: { items: [occurrence], nextCursor: null } });
-      if (url.pathname.includes(`/reminder-series/${series.id}/pause`) && request.method() === 'POST') {
-        const body = request.postDataJSON() as { expectedVersion?: number };
-        commands.push({ path: url.pathname, expectedVersion: body.expectedVersion ?? 0, key: request.headers()['idempotency-key'] ?? '' });
-        await pauseReady;
-        return route.fulfill({ json: { ...series, status: 'paused', version: 5 } });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
+    const mocked = await mockSeries(page, {
+      series: seriesFixture('plants', 'Water the plants'),
+      occurrences: [occurrenceFixture('completed', -7)],
+      command: async (name) => { if (name === 'pause') await pauseReady; return undefined; },
     });
 
-    await page.goto(`/reminders/series/${series.id}`);
-    await expect(page).toHaveURL(new RegExp(`/reminders/series/${series.id}$`));
-    await expect(page.getByText(series.readableRule, { exact: true })).toBeVisible();
-    await expect(page.getByText(series.timeZone, { exact: true })).toBeVisible();
-    await expect(page.getByText('scheduled', { exact: true })).toBeVisible();
-    const pauseButton = page.getByRole('button', { name: /Pause series|Pause/, exact: true });
-    await expect(pauseButton).toBeVisible();
+    await page.goto('/reminders/series/plants');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Automations');
+    await expect(page.getByRole('link', { name: 'Reminders', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: 'Back to Reminders' })).toHaveAttribute('href', '/reminders');
+    await expect(page.getByRole('heading', { level: 2, name: 'Water the plants' })).toBeVisible();
+    await expect(page.getByText('Every Friday at 07:00 · next one tomorrow at 07:00')).toBeVisible();
+    await expect(page.locator('.item-title').getByText('Active', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Past reminders' }).getByText('Done', { exact: true })).toBeVisible();
+    await page.locator('details.advanced > summary').click();
+    await expect(page.locator('details.advanced').getByText('Europe/Brussels', { exact: true })).toBeVisible();
+
+    const pause = page.getByRole('button', { name: 'Pause', exact: true });
     await page.setViewportSize({ width: 320, height: 640 });
     await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
-    await expect(pauseButton).toBeVisible();
-    await expect(pauseButton).toBeEnabled();
+    await expect(pause).toBeVisible();
     expect(await page.evaluate(() => { const root = document.documentElement; const zoom = Number.parseFloat(getComputedStyle(root).zoom || '1'); return root.scrollWidth / zoom <= root.clientWidth + 1; })).toBe(true);
     await page.evaluate(() => { document.documentElement.style.zoom = ''; });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await pauseButton.click();
-    await expect.poll(() => commands.length).toBe(1);
-    await expect(pauseButton).toBeDisabled();
-    expect(commands[0].expectedVersion).toBe(series.version);
-    expect(commands[0].key).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(commands).toHaveLength(1);
-    releasePause?.();
-    await expect(page.getByText(/^Paused/)).toBeVisible();
-  });
 
-  test('preserves recurring drafts for conflicts and requires reconciliation after unknown command outcomes', async ({ page }) => {
-    let createRequests = 0;
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'POST') {
-        createRequests += 1;
-        return createRequests === 1
-          ? route.fulfill({ status: 409, json: { detail: 'series changed elsewhere' } })
-          : route.abort('failed');
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto('/reminders');
-    await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await page.getByLabel('Message').fill('Keep my recurring draft');
-    await page.getByLabel('Repeat schedule').selectOption('daily');
-    await page.getByLabel('Timezone').fill('Europe/Brussels');
-    await page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true }).click();
-    await expect.poll(() => createRequests).toBe(1);
-    await expect(page.getByLabel('Message')).toHaveValue('Keep my recurring draft');
-    await expect(page.getByRole('alert').filter({ hasText: /changed|conflict/i })).toBeVisible();
-    const save = page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true });
-    await expect(save).toBeEnabled();
-    // A transport abort after the conflict is a true unknown-outcome branch,
-    // not another HTTP conflict. The same draft remains available, but retry
-    // is locked until the user explicitly reconciles it.
-    await save.click();
-    await expect.poll(() => createRequests).toBe(2);
-    await expect(page.getByRole('alert').filter({ hasText: /unknown|reconcile/i })).toBeVisible();
-    await expect(save).toBeDisabled();
-    await expect(page.getByLabel('Message')).toHaveValue('Keep my recurring draft');
-  });
-
-  test('does not reconcile an aborted recurring create to an identical pre-existing series', async ({ page }) => {
-    const existing = {
-      id: 'pre-existing-series', content: 'Already recurring', recurrence: { frequency: 'daily', interval: 1, weekdays: [], monthDay: null, localStart: '2099-10-09T09:00', timeZone: 'Europe/Brussels', count: null, endDate: null },
-      readableRule: 'Every day', timeZone: 'Europe/Brussels', localStart: '2099-10-09T09:00', nextOccurrence: '2099-10-09T07:00:00Z', nextReminderId: 'pre-existing-occurrence', status: 'active', version: 1,
-      missedCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z',
-    };
-    let createRequests = 0;
-    const createKeys: string[] = [];
-    let seriesListRequests = 0;
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') { seriesListRequests += 1; return route.fulfill({ json: { items: [existing], nextCursor: null } }); }
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'POST') {
-        createRequests += 1;
-        createKeys.push(request.headers()['idempotency-key'] ?? '');
-        if (createRequests === 1) return route.abort('failed');
-        return route.fulfill({ status: 201, json: { ...existing, id: 'series-after-explicit-replay', version: 2 } });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto('/reminders');
-    await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await page.getByLabel('Message').fill(existing.content);
-    await page.getByLabel('When').fill('2099-10-09T09:00');
-    await page.getByLabel('Repeat schedule').selectOption('daily');
-    await page.getByLabel('Timezone').fill(existing.timeZone);
-    await page.getByRole('button', { name: 'Save reminder', exact: true }).click();
-    await expect.poll(() => createRequests).toBe(1);
-    const unknown = page.getByRole('alert').filter({ hasText: /unknown|reconcile/i });
-    await expect(unknown).toBeVisible();
-    const reconcile = page.getByRole('button', { name: 'Reconcile with same request', exact: true });
-    await expect(reconcile).toBeEnabled();
-    const listsBeforeRefresh = seriesListRequests;
-    await unknown.getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect.poll(() => seriesListRequests).toBeGreaterThan(listsBeforeRefresh);
-    await expect(page.getByRole('alert').filter({ hasText: /unknown|reconcile/i })).toBeVisible();
-    await expect(reconcile).toBeEnabled();
-    expect(createRequests).toBe(1);
-    await expect(page.getByLabel('Message')).toHaveValue(existing.content);
-    await reconcile.click();
-    await expect.poll(() => createRequests).toBe(2);
-    expect(createKeys[0]).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(createKeys[1]).toBe(createKeys[0]);
-  });
-
-  test('shows recurring-create transport validation, preserves the draft, and replays with the original key', async ({ page }) => {
-    const created = {
-      id: 'series-after-validation', content: 'Corrected recurring draft', recurrence: { frequency: 'daily', interval: 1, weekdays: [], monthDay: null, localStart: '2099-10-09T09:00', timeZone: 'Europe/Brussels', count: null, endDate: null },
-      readableRule: 'Every day', timeZone: 'Europe/Brussels', localStart: '2099-10-09T09:00', nextOccurrence: '2099-10-09T07:00:00Z', nextReminderId: 'series-after-validation-occurrence', status: 'active', version: 1,
-      missedCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z',
-    };
-    let createRequests = 0;
-    const createKeys: string[] = [];
-    let createdSeries: typeof created | null = null;
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: createdSeries ? [createdSeries] : [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'POST') {
-        createRequests += 1;
-        createKeys.push(request.headers()['idempotency-key'] ?? '');
-        if (createRequests === 1) return route.fulfill({ status: 422, json: { detail: 'invalid recurrence' } });
-        createdSeries = { ...created, content: (request.postDataJSON() as { content?: string }).content ?? created.content };
-        return route.fulfill({ status: 201, json: createdSeries });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto('/reminders');
-    await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await page.getByLabel('Message').fill('Needs server-side validation');
-    await page.getByLabel('Repeat schedule').selectOption('daily');
-    await page.getByLabel('Timezone').fill('Europe/Brussels');
-    const save = page.getByRole('button', { name: 'Save reminder', exact: true });
-    await save.click();
-    await expect.poll(() => createRequests).toBe(1);
-    await expect(page.getByRole('alert').filter({ hasText: /Check the recurring reminder details|validation/i })).toBeVisible();
-    await expect(page.getByLabel('Message')).toHaveValue('Needs server-side validation');
-    await expect(save).toBeEnabled();
-    await page.waitForTimeout(100);
-    expect(createRequests).toBe(1);
-
-    await page.getByLabel('Message').fill(created.content);
-    await save.click();
-    await expect.poll(() => createRequests).toBe(2);
-    expect(createKeys[0]).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(createKeys[1]).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(createKeys[1]).not.toBe(createKeys[0]);
-    await expect(page.getByRole('button', { name: `Inspect recurring reminder: ${created.content}`, exact: true })).toBeVisible();
-  });
-
-  test('shows recurring-update transport validation, preserves the edit, and waits for explicit correction', async ({ page }) => {
-    const series = {
-      id: 'series-update-validation', content: 'Edit with validation', recurrence: { frequency: 'daily', interval: 1, weekdays: [], monthDay: null, localStart: '2099-10-09T09:00', timeZone: 'Europe/Brussels', count: null, endDate: null },
-      readableRule: 'Every day', timeZone: 'Europe/Brussels', localStart: '2099-10-09T09:00', nextOccurrence: '2099-10-09T07:00:00Z', nextReminderId: 'series-update-validation-occurrence', status: 'active', version: 4,
-      missedCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z',
-    };
-    let updateRequests = 0;
-    const updateKeys: string[] = [];
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [series], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}`) && request.method() === 'GET') return route.fulfill({ json: series });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}/occurrences`)) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}/update`) && request.method() === 'POST') {
-        updateRequests += 1;
-        updateKeys.push(request.headers()['idempotency-key'] ?? '');
-        if (updateRequests === 1) return route.fulfill({ status: 422, json: { detail: 'invalid recurrence' } });
-        return route.fulfill({ json: { ...series, content: 'Corrected series edit', version: 5 } });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto(`/reminders/series/${series.id}`);
-    await page.getByRole('button', { name: 'Edit series', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: /Edit recurring reminder/i });
-    await editor.getByLabel('Message').fill('Invalid edit from server perspective');
-    await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect.poll(() => updateRequests).toBe(1);
-    await expect(page.getByRole('alert').filter({ hasText: /Check the recurring reminder details|validation/i })).toBeVisible();
-    await expect(editor.getByLabel('Message')).toHaveValue('Invalid edit from server perspective');
-    await page.waitForTimeout(100);
-    expect(updateRequests).toBe(1);
-
-    await editor.getByLabel('Message').fill('Corrected series edit');
-    await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect.poll(() => updateRequests).toBe(2);
-    expect(updateKeys[0]).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(updateKeys[1]).toMatch(/^[0-9a-f-]{36}$/i);
-    await expect(page.getByText('Corrected series edit', { exact: true })).toBeVisible();
-  });
-
-  test('requires termination values and binds recurrence validation to the offending fields', async ({ page }) => {
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto('/reminders');
-    await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await page.getByLabel('Message').fill('Validate recurring termination');
-    await page.getByLabel('Repeat schedule').selectOption('weekday');
-    await page.getByLabel('Weekdays').fill('');
-    await page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true }).click();
-    const recurrenceError = page.getByText('Choose a valid interval, recurrence day, and IANA timezone.', { exact: true });
-    await expect(recurrenceError).toBeVisible();
-    await expect(page.getByLabel('Weekdays')).toBeFocused();
-
-    await page.getByLabel('Weekdays').fill('Monday');
-    await page.getByLabel('Ends').selectOption('count');
-    const endCount = page.getByLabel('Occurrences');
-    await expect(endCount).toHaveAttribute('required', '');
-    await endCount.fill('');
-    await page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true }).click();
-    await expect(endCount).toBeFocused();
-
-    await endCount.fill('3');
-    await page.getByLabel('Ends').selectOption('date');
-    const endDate = page.getByLabel('End date');
-    await expect(endDate).toHaveAttribute('required', '');
-    await endDate.fill('');
-    await page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true }).click();
-    await expect(endDate).toBeFocused();
-  });
-
-  test('serializes recurring creation and preserves a draft when the request is known offline', async ({ page, context }) => {
-    let createRequests = 0;
-    let releaseCreate: (() => void) | undefined;
-    const createReady = new Promise<void>((resolve) => { releaseCreate = resolve; });
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'POST') {
-        createRequests += 1;
-        await createReady;
-        return route.fulfill({ status: 201, json: {} });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-
-    await page.goto('/reminders');
-    await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await page.getByLabel('Message').fill('Keep this recurring draft');
-    await page.getByLabel('Repeat schedule').selectOption('daily');
-    await page.getByLabel('Timezone').fill('Europe/Brussels');
-    const save = page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true });
-    await save.click();
-    await expect.poll(() => createRequests).toBe(1);
-    await expect(save).toBeDisabled();
-    await expect(page.getByLabel('Message')).toHaveValue('Keep this recurring draft');
-    releaseCreate?.();
-    await expect(page.getByRole('alert')).toHaveCount(0);
-
-    // The offline attempt must be rejected before dispatch and must not retry
-    // when the browser reconnects.
-    await page.getByRole('button', { name: 'New reminder', exact: true }).click();
-    await page.getByLabel('Message').fill('Do not dispatch while offline');
-    await page.getByLabel('Repeat schedule').selectOption('daily');
-    await context.setOffline(true);
-    try {
-      await page.getByRole('button', { name: /Save reminder|Create reminder/, exact: true }).click();
-      await expect(page.getByRole('alert').filter({ hasText: /offline|reconnect/i })).toBeVisible();
-      await expect.poll(() => createRequests).toBe(1);
-      await expect(page.getByLabel('Message')).toHaveValue('Do not dispatch while offline');
-    } finally {
-      await context.setOffline(false);
-    }
-  });
-
-  test('locks a recurring command after an aborted response until reconciliation', async ({ page }) => {
-    const series = {
-      id: 'series-unknown-command', content: 'Reconcile this series', recurrence: { frequency: 'daily', interval: 1, weekdays: [], monthDay: null },
-      readableRule: 'Every day', timeZone: 'Europe/Brussels', localStart: '2099-10-09T09:00:00', nextOccurrence: '2099-10-09T07:00:00Z', nextReminderId: 'series-reminder', status: 'active', version: 3,
-      missedCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z',
-    };
-    let pauseRequests = 0;
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [series], nextCursor: null } });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}`) && request.method() === 'GET') return route.fulfill({ json: series });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}/occurrences`)) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}/pause`) && request.method() === 'POST') { pauseRequests += 1; return route.abort('failed'); }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-    await page.goto(`/reminders/series/${series.id}`);
-    const pause = page.getByRole('button', { name: /Pause series|Pause/, exact: true });
     await pause.click();
-    await expect.poll(() => pauseRequests).toBe(1);
-    await expect(page.getByRole('alert').filter({ hasText: /unknown|reconcile/i })).toBeVisible();
+    await expect.poll(() => mocked.calls.length).toBe(1);
+    await expect(page.getByRole('button', { name: 'Pausing…' })).toBeVisible();
+    expect(mocked.calls[0]).toMatchObject({ name: 'pause', body: { expectedVersion: 1 } });
+    expect(mocked.calls[0].key).toMatch(uuid);
+    releasePause?.();
+    await expect(toast(page, 'Paused. No reminders until you resume.')).toBeVisible();
+    await expect(page.locator('.item-title').getByText('Paused', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+    expect(mocked.calls).toHaveLength(1);
+  });
+
+  test('shows a conflict banner with Refresh, then pauses after reloading', async ({ page }) => {
+    let conflict = true;
+    const mocked = await mockSeries(page, {
+      series: seriesFixture('plants', 'Water the plants'),
+      command: (name, _body, route) => (name === 'pause' && conflict ? route.fulfill({ status: 409, json: { detail: 'changed elsewhere' } }) : undefined),
+    });
+    await page.goto('/reminders/series/plants');
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    const banner = page.getByRole('alert').filter({ hasText: 'This reminder changed somewhere else' });
+    await expect(banner).toContainText('Refresh to see the latest version, then try again.');
+    conflict = false;
+    const before = mocked.gets();
+    await banner.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect.poll(() => mocked.gets()).toBeGreaterThan(before);
+    await expect(banner).toHaveCount(0);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(toast(page, 'Paused. No reminders until you resume.')).toBeVisible();
+    expect(mocked.calls.map((call) => call.name)).toEqual(['pause', 'pause']);
+  });
+
+  test('keeps the edit after a validation error and saves only after an explicit correction', async ({ page }) => {
+    let attempts = 0;
+    const mocked = await mockSeries(page, {
+      series: seriesFixture('plants', 'Water the plants'),
+      command: (name, _body, route) => { if (name !== 'update') return undefined; attempts += 1; return attempts === 1 ? route.fulfill({ status: 422, json: { detail: 'invalid recurrence' } }) : undefined; },
+    });
+    await page.goto('/reminders/series/plants?action=edit');
+    const editor = page.getByRole('dialog', { name: 'Edit repeat' });
+    await expect(editor).toBeVisible();
+    await editor.getByLabel('Message', { exact: true }).fill('Water the plants on the balcony');
+    await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect.poll(() => attempts).toBe(1);
+    await expect(editor.getByRole('alert').filter({ hasText: 'Some details need fixing' })).toBeVisible();
+    await expect(editor.getByLabel('Message', { exact: true })).toHaveValue('Water the plants on the balcony');
+    await page.waitForTimeout(100);
+    expect(attempts).toBe(1);
+
+    await editor.getByLabel('Message', { exact: true }).fill('Water the balcony plants');
+    await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect.poll(() => attempts).toBe(2);
+    const update = mocked.calls[1];
+    expect(update.body['expectedVersion']).toBe(1);
+    expect(update.body['content']).toBe('Water the balcony plants');
+    expect(update.body['recurrence']).toMatchObject({ frequency: 'weekly', interval: 1, weekdays: [5] });
+    expect(mocked.calls[0].key).toMatch(uuid);
+    expect(update.key).toMatch(uuid);
+    await expect(toast(page, 'Repeat updated: every Friday at 07:00.')).toBeVisible();
+    await expect(editor).toBeHidden();
+    await expect(page.getByRole('heading', { level: 2, name: 'Water the balcony plants' })).toBeVisible();
+  });
+
+  test('locks commands after an aborted response until Check again reads the reminder', async ({ page }) => {
+    const mocked = await mockSeries(page, {
+      series: seriesFixture('plants', 'Water the plants'),
+      command: (name, _body, route) => (name === 'pause' ? route.abort('failed') : undefined),
+    });
+    await page.goto('/reminders/series/plants');
+    const pause = page.getByRole('button', { name: 'Pause', exact: true });
+    await pause.click();
+    await expect.poll(() => mocked.calls.length).toBe(1);
+    await expect(page.getByRole('alert').filter({ hasText: "We're not sure your change saved" })).toBeVisible();
     await expect(pause).toBeDisabled();
     await pause.click({ force: true }).catch(() => undefined);
     await page.waitForTimeout(50);
-    expect(pauseRequests).toBe(1);
+    expect(mocked.calls).toHaveLength(1);
+
+    await page.getByRole('button', { name: 'Check again', exact: true }).click();
+    await expect(page.getByText("Checked: your change didn't go through")).toBeVisible();
+    await expect(pause).toBeEnabled();
+    expect(mocked.calls).toHaveLength(1);
   });
 
-  test('edits a series from its named detail surface and pins version and idempotency', async ({ page }) => {
-    const series = {
-      id: 'series-edit', content: 'Edit this series', recurrence: { frequency: 'daily', interval: 1, weekdays: [], monthDay: null },
-      readableRule: 'Every day', timeZone: 'Europe/Brussels', localStart: '2099-10-09T09:00:00', nextOccurrence: '2099-10-09T07:00:00Z', nextReminderId: 'series-edit-reminder', status: 'active', version: 2,
-      missedCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z',
-    };
-    let update: { body: Record<string, unknown>; key: string } | undefined;
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [series], nextCursor: null } });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}`) && request.method() === 'GET') return route.fulfill({ json: series });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}/occurrences`)) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}/update`) && request.method() === 'POST') {
-        update = { body: request.postDataJSON() as Record<string, unknown>, key: request.headers()['idempotency-key'] ?? '' };
-        return route.fulfill({ json: { ...series, content: 'Edited series', version: 3 } });
-      }
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-    await page.goto(`/reminders/series/${series.id}`);
-    await page.getByRole('button', { name: /Edit series|Edit/, exact: true }).click();
-    const editor = page.locator('.series-edit-card');
-    await expect(editor).toBeVisible();
-    await editor.getByLabel('Message').fill('Edited series');
-    await editor.getByRole('button', { name: /Save|Update/, exact: true }).click();
-    await expect.poll(() => update).toBeTruthy();
-    expect(update?.body.expectedVersion).toBe(series.version);
-    expect(update?.key).toMatch(/^[0-9a-f-]{36}$/i);
-    await expect(page.getByText('Edited series', { exact: true })).toBeVisible();
+  test('asks before skipping the next reminder and returns focus to Skip next', async ({ page }) => {
+    const mocked = await mockSeries(page, { series: seriesFixture('plants', 'Water the plants') });
+    await page.goto('/reminders/series/plants');
+    const skip = page.getByRole('button', { name: /^Skip next \(tomorrow 07:00\)$/ });
+    await skip.click();
+    const confirm = page.getByRole('alertdialog', { name: "Skip tomorrow's reminder?" });
+    await expect(confirm).toBeVisible();
+    await expect.poll(() => confirm.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeHidden();
+    await expect(skip).toBeFocused();
+    expect(mocked.calls).toHaveLength(0);
+
+    await skip.click();
+    await confirm.getByRole('button', { name: 'Skip it', exact: true }).click();
+    await expect.poll(() => mocked.calls.length).toBe(1);
+    expect(mocked.calls[0]).toMatchObject({ name: 'skip-next', body: { expectedVersion: 1 } });
+    await expect(toast(page, /Skipped the next reminder\. Next one: /)).toBeVisible();
   });
 
-  test('requires confirmation for skip and cancel and returns focus from the series surface', async ({ page }) => {
-    const series = {
-      id: 'series-confirm', content: 'Confirm this series', recurrence: { frequency: 'daily', interval: 1, weekdays: [], monthDay: null },
-      readableRule: 'Every day', timeZone: 'Europe/Brussels', localStart: '2099-10-09T09:00:00', nextOccurrence: '2099-10-09T07:00:00Z', nextReminderId: 'series-confirm-reminder', status: 'active', version: 2,
-      missedCount: 0, count: null, endDate: null, createdAt: '2099-10-08T09:00:00Z', updatedAt: '2099-10-08T09:00:00Z',
-    };
-    await page.route('**/api/v1/**', async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: session });
-      if (url.pathname.endsWith('/conversations')) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { items: [] } });
-      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [], defaultModelId: null, observedAt: isoAt(0, 8) } });
-      if (url.pathname.endsWith('/reminder-series') && request.method() === 'GET') return route.fulfill({ json: { items: [series], nextCursor: null } });
-      if (url.pathname.endsWith('/reminders') && request.method() === 'GET') return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}`) && request.method() === 'GET') return route.fulfill({ json: series });
-      if (url.pathname.endsWith(`/reminder-series/${series.id}/occurrences`)) return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (url.pathname.includes(`/reminder-series/${series.id}/`) && request.method() === 'POST') return route.fulfill({ json: { ...series, version: 3 } });
-      return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
-    });
-    await page.goto('/reminders');
-    const opener = page.getByRole('button', { name: `Inspect recurring reminder: ${series.content}`, exact: true });
-    await opener.click();
-    await expect(page).toHaveURL(new RegExp(`/reminders/series/${series.id}$`));
-    const detail = page.getByRole('dialog', { name: series.content });
-    await expect(detail).toBeVisible();
-    await page.keyboard.press('Tab');
-    await expect.poll(() => detail.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-    await page.keyboard.press('Shift+Tab');
-    await expect.poll(() => detail.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-    await page.getByRole('button', { name: 'Edit series', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: 'Edit recurring reminder' });
-    await expect(editor).toBeVisible();
-    await expect.poll(() => editor.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-    await page.keyboard.press('Tab');
-    await expect.poll(() => editor.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(editor).toBeHidden();
-    await expect(detail).toBeVisible();
-    await expect.poll(() => detail.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(page).toHaveURL(/\/reminders$/);
-    await expect(opener).toBeFocused();
-    await opener.click();
-    const skipButton = page.getByRole('button', { name: 'Skip next', exact: true });
-    await skipButton.click();
-    const confirmation = page.getByRole('alertdialog', { name: /Skip the next occurrence/i });
-    await expect(confirmation).toBeVisible();
-    await expect.poll(() => confirmation.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-    await page.keyboard.press('Tab');
-    await expect.poll(() => confirmation.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(confirmation).toBeHidden();
-    await expect(skipButton).toBeFocused();
-    await skipButton.click();
-    await expect(confirmation).toBeVisible();
-    await confirmation.getByRole('button', { name: /Confirm|Continue/, exact: true }).click();
-    await expect(confirmation).toBeHidden();
-    await page.getByRole('button', { name: 'Cancel series', exact: true }).click();
-    await expect(page.getByRole('alertdialog', { name: /Cancel this recurring reminder/i })).toBeVisible();
+  test('opens Stop repeating from ?action=stop and keeps past reminders after stopping', async ({ page }) => {
+    const mocked = await mockSeries(page, { series: seriesFixture('plants', 'Water the plants'), occurrences: [occurrenceFixture('fired', -7)] });
+    await page.goto('/reminders/series/plants?action=stop');
+    const confirm = page.getByRole('alertdialog', { name: 'Stop repeating "Water the plants"?' });
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText('Your past reminders stay here.');
+    await confirm.getByRole('button', { name: 'Keep it', exact: true }).click();
+    await expect(confirm).toBeHidden();
+    expect(mocked.calls).toHaveLength(0);
+
+    await page.getByRole('button', { name: 'Stop repeating', exact: true }).click();
+    await confirm.getByRole('button', { name: 'Stop repeating', exact: true }).click();
+    await expect.poll(() => mocked.calls.length).toBe(1);
+    expect(mocked.calls[0]).toMatchObject({ name: 'cancel', body: { expectedVersion: 1 } });
+    await expect(toast(page, 'Stopped repeating. Past reminders are kept.')).toBeVisible();
+    await expect(page.locator('.item-title').getByText('Stopped', { exact: true })).toBeVisible();
+    await expect(page.getByText(/No more reminders\. Your past reminders are kept below\./)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Past reminders' }).getByText('Not marked done', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
+  });
+
+  test('shows the not-found page for a missing repeating reminder', async ({ page }) => {
+    await mockSeries(page, { series: seriesFixture('gone', 'Gone'), getStatus: 404 });
+    await page.goto('/reminders/series/gone');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Automations');
+    await expect(page.getByRole('heading', { name: "We can't find this reminder" })).toBeVisible();
+    await expect(page.getByText('It may have been deleted, or the link is wrong.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to Reminders' })).toHaveCount(1);
   });
 });

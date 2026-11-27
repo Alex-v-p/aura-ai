@@ -1,0 +1,84 @@
+<section class="composer" [class.panel]="mode === 'panel'" aria-labelledby="reminder-composer-heading" [attr.aria-busy]="busy() ? 'true' : null">
+  @if (mode === 'panel') {
+    <div class="head">
+      <h2 id="reminder-composer-heading">New reminder</h2>
+      <button auraIconButton type="button" icon="x" aria-label="Close new reminder" [disabled]="busy()" (click)="requestClose()"></button>
+    </div>
+  } @else {
+    <h2 id="reminder-composer-heading" class="sr-only">New reminder</h2>
+  }
+
+  @switch (saveState()) {
+    @case ('checking') {
+      <aura-status-message tone="info" title="Checking that your reminder saved…" live="polite">The connection dropped while saving. Aura is checking so it is not saved twice.</aura-status-message>
+    }
+    @case ('unsure') {
+      <aura-status-message tone="warning" title="We're not sure your reminder saved" live="assertive">
+        Aura will check it wasn't saved twice before trying again.
+        <div class="banner-actions"><button auraButton size="sm" type="button" (click)="tryAgain()">Try again</button></div>
+      </aura-status-message>
+    }
+    @case ('failed') {
+      <aura-status-message tone="danger" title="We couldn't save your reminder" live="assertive">
+        {{ saveMessage() }}
+        <div class="banner-actions"><button auraButton size="sm" type="button" (click)="tryAgain()">Try again</button></div>
+      </aura-status-message>
+    }
+  }
+
+  <form class="form" novalidate (ngSubmit)="save()">
+    <aura-field label="What should Aura remind you about?" for="reminder-content" [error]="contentError()">
+      <textarea auraInput id="reminder-content" name="content" rows="3" required placeholder="e.g. Put the bins out" [(ngModel)]="content" (ngModelChange)="draftChanged()" [disabled]="busy()"></textarea>
+    </aura-field>
+    <p class="counter" [attr.data-tone]="counterTone()" aria-hidden="true">{{ counterText() }}</p>
+    <span class="sr-only" aria-live="polite">{{ counterTone() === 'ok' ? '' : counterText() + ' characters' }}</span>
+
+    <div class="when">
+      <aura-field label="Date" for="reminder-date">
+        <input auraInput id="reminder-date" name="date" type="date" required [min]="minDate" [(ngModel)]="date" (ngModelChange)="dateChanged()" [disabled]="busy()" [attr.aria-invalid]="whenError() ? 'true' : null" [attr.aria-describedby]="whenError() ? 'reminder-when-error' : null" />
+      </aura-field>
+      <aura-field label="Time" for="reminder-time">
+        <input auraInput id="reminder-time" name="time" type="time" required [(ngModel)]="time" (ngModelChange)="draftChanged()" [disabled]="busy()" [attr.aria-invalid]="whenError() ? 'true' : null" [attr.aria-describedby]="whenError() ? 'reminder-when-error' : null" />
+      </aura-field>
+    </div>
+    @if (whenError(); as error) { <p class="error" id="reminder-when-error" role="alert"><aura-icon name="circle-alert" [size]="15" />{{ error }}</p> }
+
+    <aura-reminder-repeat-options idPrefix="reminder" [draft]="repeat()" [startDate]="date" [time]="time" [problem]="repeatProblem()" [disabled]="busy()" (draftChange)="setRepeat($event)" />
+
+    <details class="advanced" [open]="saveState() === 'unsure'">
+      <summary>Advanced</summary>
+      <div class="advanced-body">
+        <aura-field label="Timezone" for="reminder-time-zone" help="Only change this if the reminder belongs to another place.">
+          <select auraInput id="reminder-time-zone" name="timeZone" [(ngModel)]="timeZone" (ngModelChange)="draftChanged()" [disabled]="busy()">
+            @for (zone of zones; track zone) { <option [value]="zone">{{ zone === deviceZone ? zone + ' (this device)' : zone }}</option> }
+          </select>
+        </aura-field>
+        @if (saveState() === 'unsure') {
+          <div class="check">
+            <p>Ask Aura again whether this exact save went through. It uses the same request, so it can never create a second copy.</p>
+            <button auraButton size="sm" type="button" icon="refresh" (click)="checkIfSaved()">Check if it saved</button>
+            @if (checkNote(); as note) { <p class="note" role="status">{{ note }}</p> }
+          </div>
+        }
+      </div>
+    </details>
+
+    @if (confirmingDiscard()) {
+      <aura-status-message tone="warning" title="Discard this reminder?" live="assertive">
+        What you typed will be lost.
+        <div class="banner-actions">
+          <button auraButton size="sm" variant="secondary" type="button" (click)="keepEditing()">Keep editing</button>
+          <button auraButton size="sm" variant="danger" type="button" (click)="discard()">Discard</button>
+        </div>
+      </aura-status-message>
+    }
+
+    <div class="footer">
+      <span class="meta">You'll get it in Updates and on Today.</span>
+      <div class="buttons">
+        <button auraButton variant="ghost" type="button" [disabled]="busy()" (click)="requestClose()">Cancel</button>
+        <button auraButton variant="primary" type="submit" [busy]="saveState() === 'saving'" [disabled]="busy()">{{ saveState() === 'saving' ? 'Saving…' : 'Save reminder' }}</button>
+      </div>
+    </div>
+  </form>
+</section>

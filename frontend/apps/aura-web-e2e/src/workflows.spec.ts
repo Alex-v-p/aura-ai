@@ -28,6 +28,8 @@ type FixtureState = {
   streamMode: 'normal' | 'invalid-eof' | 'overflow' | 'heartbeat' | 'coalesced' | 'unrelated' | 'workflow-only' | 'eof-in-flight';
   streamStatuses: number[];
   listFailureOnce: boolean;
+  /** With listFailureOnce: the first list request after this many succeeds fails once. */
+  listFailureOnceAfter: number;
   listFailureConsumed: boolean;
   startMode: 'success' | 'unknown-once';
   draftUpdateRequests: Array<{ readonly pathname: string; readonly body: unknown; readonly idempotencyKey: string }>;
@@ -36,6 +38,8 @@ type FixtureState = {
   publishDelayMs: number;
   listDelayAfter: number | null;
   listDelayMs: number;
+  /** Overrides the list response items; null keeps the single fixture workflow. */
+  listItems: Array<Record<string, unknown>> | null;
 };
 
 const step = (ordinal: number, kind: 'agent_run' | 'owner_approval' | 'owner_notification' | 'wait_until') => ({
@@ -90,6 +94,7 @@ function workflowFixture(): FixtureState {
     streamMode: 'normal',
     streamStatuses: [],
     listFailureOnce: false,
+    listFailureOnceAfter: 1,
     listFailureConsumed: false,
     startMode: 'success',
     draftUpdateRequests: [],
@@ -98,6 +103,7 @@ function workflowFixture(): FixtureState {
     publishDelayMs: 0,
     listDelayAfter: null,
     listDelayMs: 0,
+    listItems: null,
   };
 }
 
@@ -155,10 +161,10 @@ async function installFixtures(page: Page, state = workflowFixture()): Promise<F
     }
     if (url.pathname === '/api/v1/workflows' && method === 'GET') {
       state.listRequests += 1;
-      if (state.listFailureOnce && !state.listFailureConsumed && state.listRequests > 1) { state.listFailureConsumed = true; return json(route, { detail: 'authoritative refresh unavailable' }, state.listFailureStatus); }
+      if (state.listFailureOnce && !state.listFailureConsumed && state.listRequests > state.listFailureOnceAfter) { state.listFailureConsumed = true; return json(route, { detail: 'authoritative refresh unavailable' }, state.listFailureStatus); }
       if (state.listFailureAfter !== null && state.listRequests >= state.listFailureAfter) return json(route, { detail: 'authoritative refresh unavailable' }, state.listFailureStatus);
       if (state.listDelayAfter !== null && state.listRequests >= state.listDelayAfter && state.listDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, state.listDelayMs));
-      return json(route, { items: [state.workflow], nextCursor: null });
+      return json(route, { items: state.listItems ?? [state.workflow], nextCursor: null });
     }
     if (url.pathname === '/api/v1/workflows' && method === 'POST') {
       state.createRequests += 1;
@@ -190,7 +196,11 @@ async function installFixtures(page: Page, state = workflowFixture()): Promise<F
       Object.assign(state.revision, { status: 'retired', retiredAt: now, version: 2 });
       return json(route, state.revision);
     }
-    if (url.pathname.endsWith('/retire') && method === 'POST') return json(route, { ...state.workflow, status: 'retired', retiredAt: now, version: 4 });
+    if (url.pathname.endsWith('/retire') && method === 'POST') {
+      // Later reads see the stopped workflow too, as the real service does.
+      Object.assign(state.workflow, { status: 'retired', retiredAt: now, version: 4 });
+      return json(route, state.workflow);
+    }
     if (url.pathname.endsWith('/publish') && method === 'POST') {
       if (state.publishDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, state.publishDelayMs));
       return json(route, state.revision);
@@ -212,141 +222,132 @@ async function installFixtures(page: Page, state = workflowFixture()): Promise<F
   return state;
 }
 
+// The editor, run view and dialogs are UI4 FW-B / FW-C components. Selectors follow their roles,
+// labels and the exported editor ids (`wf-name`, `wf-step-N-assistant`, `wf-step-N-source`,
+// `wf-input-N-name`, `wf-input-N-type`, `wf-add-step`).
+const stepKindButton: Record<'agent_run' | 'owner_approval' | 'owner_notification' | 'wait_until', RegExp> = {
+  agent_run: /^An assistant does a task/,
+  owner_approval: /^Ask me first/,
+  owner_notification: /^Send me an update/,
+  wait_until: /^Wait until/,
+};
+
 async function openNewWorkflow(page: Page): Promise<void> {
   await page.goto('/workflows/new');
-  await expect(page.getByRole('heading', { name: 'Workflow studio', exact: true })).toBeVisible();
-  await page.locator('header.page-header').getByRole('button', { name: 'New workflow', exact: true }).click();
-  await expect(page.getByLabel('Workflow name', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Automations', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
+}
+
+async function addStep(page: Page, kind: keyof typeof stepKindButton): Promise<void> {
+  await page.locator('#wf-add-step').click();
+  await page.getByRole('button', { name: stepKindButton[kind] }).click();
 }
 
 async function fillMinimumDraft(page: Page): Promise<void> {
-  await page.getByLabel('Workflow name', { exact: true }).fill('Prepare owner update');
-  await page.getByRole('button', { name: 'Owner approval', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Prepare owner update');
+  await addStep(page, 'owner_approval');
 }
 
+/** Makes every later stream connection answer with this status. */
+function failLaterStreams(state: FixtureState, status: number): void {
+  state.streamStatuses = [...Array.from({ length: state.streamRequests }, () => 0), ...Array.from({ length: 20 }, () => status)];
+}
+
+const sourceValues = (page: Page, index: number) => page.locator(`#wf-step-${index}-source option`).evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+
 test.describe('workflow studio authoring and privacy', () => {
-  test('authors all four step kinds, enforces eight ordered steps, revalidates mappings, and stays accessible', async ({ page }) => {
+  test('authors all four step kinds, enforces eight ordered steps, revalidates mappings, and stays accessible', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile', 'The phone editor shows one step at a time; covered by the mobile test below.');
     const state = await installFixtures(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openNewWorkflow(page);
-    await expect(page.getByRole('heading', { name: 'Your workflows', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Ordered steps', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Steps', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Run inputs', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Add input', exact: true }).click();
     await page.getByRole('button', { name: 'Add input', exact: true }).click();
-    await expect(page.getByLabel('Input 1 name', { exact: true })).toHaveAttribute('autocomplete', 'off');
-    await expect(page.getByLabel('Input 1 type', { exact: true })).toHaveAttribute('aria-label', 'Input 1 type');
-    await page.getByLabel('Input 2 type', { exact: true }).selectOption('instant');
-    await page.getByRole('button', { name: 'Agent run', exact: true }).click();
-    await page.getByRole('button', { name: 'Owner approval', exact: true }).click();
-    await page.getByRole('button', { name: 'Owner notification', exact: true }).click();
-    await page.getByRole('button', { name: 'Wait until', exact: true }).click();
-    await expect(page.locator('.step-card')).toHaveCount(4);
-    const mobileStepNavigation = page.getByRole('navigation', { name: 'Step editor navigation', exact: true });
-    if (await mobileStepNavigation.count()) {
-      for (let count = 0; count < 3; count += 1) await mobileStepNavigation.getByRole('button', { name: 'Previous step', exact: true }).click();
-    }
-    await expect(page.locator('.step-card').first().getByLabel('Authorized agent revision').locator('option')).toHaveText(['Choose an authorized revision', 'Owner update agent · 3']);
-    await page.locator('.step-card').first().getByLabel('Authorized agent revision').selectOption('agent-revision-e2e');
-    await page.locator('.step-card').first().getByLabel('Instructions').fill('Prepare the bounded owner update.');
-    await expect(page.locator('.step-card').first().getByLabel('Input or prior-step mapping').locator('option')).toHaveText(['Choose a mapping', 'input1']);
-    await page.locator('.step-card').first().getByLabel('Input or prior-step mapping').selectOption('input1');
-    if (await mobileStepNavigation.count()) {
-      await mobileStepNavigation.getByRole('button', { name: 'Next step', exact: true }).click();
-      await mobileStepNavigation.getByRole('button', { name: 'Next step', exact: true }).click();
-      await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-step-index]')?.getAttribute('data-step-index'))).toBe('2');
-    }
-    if ((await page.evaluate(() => window.innerWidth)) <= 960) {
-      const workflowList = await page.locator('.workflow-list').first().boundingBox();
-      const workspace = await page.locator('.workspace').boundingBox();
-      expect(workspace?.y ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(workflowList?.y ?? Number.NEGATIVE_INFINITY);
-    }
-    expect(await page.locator('.step-card').nth(2).getByLabel('Notification content mapping').locator('option').evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).toEqual(['', 'input1', 'step:1:output', 'step:2:decision', 'step:2:status']);
-    expect(await page.locator('.step-card').nth(3).getByLabel('Wait-until instant mapping').locator('option').evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).toEqual(['', 'input2']);
-    const notificationMapping = page.locator('.step-card').nth(2).getByLabel('Notification content mapping');
-    const waitMapping = page.locator('.step-card').nth(3).getByLabel('Wait-until instant mapping');
-    await notificationMapping.scrollIntoViewIfNeeded();
-    await notificationMapping.selectOption('input1');
-    if (await mobileStepNavigation.count()) await mobileStepNavigation.getByRole('button', { name: 'Next step', exact: true }).click();
-    await waitMapping.scrollIntoViewIfNeeded();
-    await waitMapping.selectOption('input2');
-    if (await mobileStepNavigation.count()) {
-      await mobileStepNavigation.getByRole('button', { name: 'Previous step', exact: true }).click();
-      await mobileStepNavigation.getByRole('button', { name: 'Previous step', exact: true }).click();
-      await mobileStepNavigation.getByRole('button', { name: 'Previous step', exact: true }).click();
-    }
+    await expect(page.locator('#wf-input-0-name')).toHaveAttribute('autocomplete', 'off');
+    await page.locator('#wf-input-0-name').fill('owner note');
+    await page.locator('#wf-input-1-name').fill('send at');
+    await page.locator('#wf-input-1-type').selectOption('instant');
+    await addStep(page, 'agent_run');
+    await expect(page.locator('#wf-step-0-assistant')).toContainText('Owner update agent');
+    await page.locator('#wf-step-0-assistant').selectOption('agent-revision-e2e');
+    await page.locator('#wf-step-0-instructions').fill('Prepare the bounded owner update.');
+    expect(await sourceValues(page, 0)).toEqual(['', 'input:owner_note']);
+    await page.locator('#wf-step-0-source').selectOption('input:owner_note');
+    await addStep(page, 'owner_approval');
+    await addStep(page, 'owner_notification');
+    expect(await sourceValues(page, 2)).toEqual(['', 'input:owner_note', 'step:1:output', 'step:2:decision', 'step:2:status']);
+    await page.locator('#wf-step-2-source').selectOption('input:owner_note');
+    await addStep(page, 'wait_until');
+    // Wait until only offers date-and-time answers or an earlier wait.
+    expect(await sourceValues(page, 3)).toEqual(['', 'input:send_at']);
+    await page.locator('#wf-step-3-source').selectOption('input:send_at');
+    // Only one assistant task per workflow.
+    await page.locator('#wf-add-step').click();
+    await expect(page.getByRole('button', { name: stepKindButton.agent_run })).toBeDisabled();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
 
-    for (let count = 0; count < 4; count += 1) await page.locator('.step-card').first().getByRole('button', { name: 'Clone', exact: true }).click();
-    await expect(page.locator('.step-card')).toHaveCount(8);
-    await expect(page.getByText('8 / 8', { exact: true })).toBeVisible();
-    await expect(page.locator('.step-card').first().getByRole('button', { name: 'Clone', exact: true })).toBeDisabled();
-    if (await mobileStepNavigation.count()) {
-      for (let count = 0; count < 7; count += 1) await mobileStepNavigation.getByRole('button', { name: 'Next step', exact: true }).click();
+    for (let count = 0; count < 4; count += 1) {
+      await page.getByRole('button', { name: 'More for step 2: move, duplicate, remove', exact: true }).click();
+      await page.getByRole('menuitem', { name: /Duplicate/ }).click();
     }
-    const dialogs: string[] = [];
-    page.on('dialog', async (dialog) => { dialogs.push(dialog.message()); await dialog.accept(); });
-    await page.locator('.step-card').last().getByRole('button', { name: /Remove step 8/ }).click();
-    await expect(page.locator('.step-card')).toHaveCount(7);
-    if (await mobileStepNavigation.count()) {
-      for (let count = 0; count < 6; count += 1) await mobileStepNavigation.getByRole('button', { name: 'Previous step', exact: true }).click();
-    }
-    await page.getByRole('button', { name: 'Remove input input1', exact: true }).click();
-    await expect(page.getByText('Choose an input field that exists.', { exact: true })).toHaveCount(6);
-    expect(dialogs).toEqual([expect.stringContaining('Remove step 8')]);
+    await expect(page.locator('aura-workflow-step-card')).toHaveCount(8);
+    await expect(page.locator('#wf-add-step')).toBeDisabled();
+    await expect(page.getByText('8 of 8 steps. Remove a step to add another.', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'More for step 8: move, duplicate, remove', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Remove step', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Remove step 8?', exact: true }).getByRole('button', { name: 'Remove step', exact: true }).click();
+    await expect(page.locator('aura-workflow-step-card')).toHaveCount(7);
+
+    // Removing a question the steps use is caught when saving, never silently dropped.
+    await page.getByRole('button', { name: 'Remove input Owner note', exact: true }).click();
+    if (await page.getByRole('dialog').count()) await page.getByRole('dialog').getByRole('button').last().click();
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
+    await expect(page.getByText(/things? to fix before saving/)).toBeVisible();
+    expect(state.createRequests).toBe(0);
 
     expect(page.url()).not.toContain('Prepare');
     expect(await page.evaluate(() => Object.keys(localStorage).concat(Object.keys(sessionStorage)).join(' '))).not.toMatch(/workflow|owner update|agent-revision/i);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    const results = await new AxeBuilder({ page }).include('.workflow-studio').analyze();
+    const results = await new AxeBuilder({ page }).include('main').analyze();
     expect(results.violations).toEqual([]);
     expect(state.streamRequests).toBeGreaterThan(0);
   });
 
-  test('opens an accessible publish review with ordered provenance and bounded limits before publishing', async ({ page }) => {
+  test('checks the draft in an accessible dialog before Save and use publishes it', async ({ page }) => {
     const state = await installFixtures(page);
     await openNewWorkflow(page);
-    await page.getByLabel('Workflow name', { exact: true }).fill('Prepare owner update');
+    await page.getByLabel('Name', { exact: true }).fill('Prepare owner update');
     await page.getByRole('button', { name: 'Add input', exact: true }).click();
-    await page.getByLabel('Input 1 name', { exact: true }).fill('owner_note');
-    await page.getByRole('button', { name: 'Agent run', exact: true }).click();
-    await page.locator('.step-card').first().getByLabel('Authorized agent revision').selectOption('agent-revision-e2e');
-    await page.locator('.step-card').first().getByLabel('Instructions').fill('Prepare the bounded owner update.');
-    await page.locator('.step-card').first().getByLabel('Input or prior-step mapping').selectOption('owner_note');
-    await page.getByRole('button', { name: 'Owner approval', exact: true }).click();
-    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-    await expect(page.getByText('Draft definition', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Validate and publish', exact: true }).click();
-    const review = page.getByRole('dialog', { name: 'Review before publishing', exact: true });
+    await page.locator('#wf-input-0-name').fill('owner note');
+    await addStep(page, 'agent_run');
+    await page.locator('#wf-step-0-assistant').selectOption('agent-revision-e2e');
+    await page.locator('#wf-step-0-instructions').fill('Prepare the bounded owner update.');
+    await page.locator('#wf-step-0-source').selectOption('input:owner_note');
+    await addStep(page, 'owner_approval');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
+    await expect.poll(() => state.createRequests).toBe(1);
+    await expect(page).toHaveURL(new RegExp(`/workflows/${workflowId}$`));
+    const saveAndUse = page.getByRole('button', { name: 'Save and use', exact: true });
+    await saveAndUse.click();
+    const review = page.getByRole('dialog', { name: 'Check before saving', exact: true });
     await expect(review).toBeVisible();
-    await expect(review).toBeFocused();
-    await expect(review).toContainText('Publishing creates an immutable revision');
-    await expect(review).toContainText('Ordered steps');
-    await expect(review).toContainText('owner_note');
-    await expect(review).toContainText('Owner update agent · 3');
-    await expect(review).toContainText('Instance input “owner_note” (bounded text).');
-    await expect(review).toContainText('Owner approval');
-    await expect(review).toContainText('Maximum steps: 8');
-    const backgroundIsInert = await page.locator('.workflow-studio > :not(.publish-review-backdrop)').evaluateAll((elements) => elements.length > 0 && elements.every((element) => (element as HTMLElement).inert));
-    expect(backgroundIsInert).toBe(true);
-    const dialogAxe = await new AxeBuilder({ page }).include('#publish-review-dialog').analyze();
+    await expect(review).toContainText('Owner update agent');
+    await expect(review).toContainText('Ask me first');
+    const dialogAxe = await new AxeBuilder({ page }).include('dialog[open]').analyze();
     expect(dialogAxe.violations).toEqual([]);
-    const closeButton = review.getByRole('button', { name: 'Cancel publish review', exact: true });
-    const confirmButton = review.getByRole('button', { name: 'Publish immutable revision', exact: true });
-    await page.keyboard.press('Tab');
-    await expect(closeButton).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await expect(confirmButton).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(closeButton).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.keyboard.press('Escape');
-    await expect(review).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Validate and publish', exact: true })).toBeFocused();
-    await page.getByRole('button', { name: 'Validate and publish', exact: true }).click();
+    await expect(review).toBeHidden();
+    await expect(saveAndUse).toBeFocused();
+    await saveAndUse.click();
     state.publishDelayMs = 1_000;
-    await page.getByRole('dialog', { name: 'Review before publishing', exact: true }).getByRole('button', { name: 'Publish immutable revision', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Validate and publish', exact: true })).toBeFocused();
+    await review.getByRole('button', { name: 'Save and use', exact: true }).click();
     await expect.poll(() => state.mutationRequests.some((request) => request.pathname.endsWith('/publish'))).toBe(true);
     expect(state.mutationRequests.find((request) => request.pathname.endsWith('/publish'))?.body).toEqual({ expectedVersion: 1 });
+    await expect(page.getByText('Saved and in use', { exact: true })).toBeVisible();
   });
 
   test('preserves an unsaved draft and stable idempotency key through an unknown outcome', async ({ page }) => {
@@ -354,38 +355,37 @@ test.describe('workflow studio authoring and privacy', () => {
     state.createMode = 'unknown-once';
     await openNewWorkflow(page);
     await fillMinimumDraft(page);
-    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('unknown outcome');
-    await expect(page.getByLabel('Workflow name', { exact: true })).toHaveValue('Prepare owner update');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
+    await expect(page.getByText("We're not sure your last change went through", { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Prepare owner update');
     state.streamMode = 'unrelated';
     await expect.poll(() => state.streamRequests, { timeout: 10_000 }).toBeGreaterThan(1);
-    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
     await expect.poll(() => state.createRequests).toBe(2);
     expect(state.createKeys[0]).toBeTruthy();
     expect(state.createKeys[0]).toBe(state.createKeys[1]);
     expect(await page.evaluate(() => document.body.innerText)).not.toContain('private owner input');
-    state.listFailureAfter = state.listRequests + 1;
-    state.listFailureStatus = 401;
-    await page.reload();
-    await expect(page.getByRole('alert')).toContainText(/session has expired|authorized/i);
-    await expect(page.getByLabel('Workflow name', { exact: true })).toHaveValue('');
-    state.listFailureStatus = 403;
-    state.listFailureAfter = state.listRequests + 1;
-    await page.reload();
-    await expect(page.getByRole('alert')).toContainText(/permission|authorized/i);
-    await expect(page.getByLabel('Workflow name', { exact: true })).toHaveValue('');
+    failLaterStreams(state, 401);
+    await page.goto('/workflows/new');
+    await expect(page.getByText('Your session ended', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('');
+    failLaterStreams(state, 403);
+    await page.goto('/workflows/new');
+    await expect(page.getByRole('heading', { name: "You don't have access to this workflow", exact: true })).toBeVisible();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0);
   });
 
   test('adopts the authoritative parent after create and rebinds draft saves to that parent', async ({ page }) => {
     const state = await installFixtures(page);
     await openNewWorkflow(page);
-    await page.getByLabel('Workflow name', { exact: true }).fill('Created owner workflow');
-    await page.getByRole('button', { name: 'Owner approval', exact: true }).click();
-    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Created owner workflow');
+    await addStep(page, 'owner_approval');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
     await expect.poll(() => state.createRequests).toBe(1);
-    await expect(page.getByText('Draft definition', { exact: true })).toBeVisible();
-    await page.getByLabel('Workflow name', { exact: true }).fill('Created owner workflow v2');
-    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/workflows/${workflowId}$`));
+    await expect(page.getByText('Draft not in use yet', { exact: true })).toBeVisible();
+    await page.getByLabel('Name', { exact: true }).fill('Created owner workflow v2');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
     await expect.poll(() => state.draftUpdateRequests.length).toBe(1);
     expect(state.draftUpdateRequests[0].pathname).toBe(`/api/v1/workflows/${workflowId}/drafts/draft-e2e`);
     expect(state.draftUpdateRequests[0].body).toMatchObject({ expectedVersion: 1, displayName: 'Created owner workflow v2' });
@@ -397,24 +397,25 @@ test.describe('workflow studio authoring and privacy', () => {
     state.streamMode = 'invalid-eof';
     state.listFailureAfter = 3;
     await page.goto('/workflows');
-    await expect(page.getByText('Prepare owner update', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
     await expect.poll(() => state.listRequests).toBeGreaterThanOrEqual(2);
     await expect.poll(() => state.streamRequests).toBeGreaterThan(0);
     expect(state.streamLastEventIds[0]).toBe('');
-    await expect(page.getByRole('alert')).toContainText(/unavailable|refresh/i);
-    await expect(page.getByText('Prepare owner update', { exact: true })).toBeVisible();
+    // The failed background refresh keeps the last good cards and says live updates are catching up.
+    await expect(page.getByRole('status').filter({ hasText: /Reconnecting|Live updates stopped/ }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
+    await expect(page.getByText('Workflows are unavailable', { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.body.innerText)).not.toContain('private owner input');
-    await expect(page.getByRole('status').filter({ hasText: /Live updates|Reconnecting/ }).first()).toBeVisible();
   });
 
   test('resumes an EOF retry after a delayed authoritative refresh with the committed cursor', async ({ page }) => {
     const state = await installFixtures(page);
     state.streamMode = 'eof-in-flight';
-    state.listDelayAfter = 2;
+    state.listDelayAfter = 1;
     state.listDelayMs = 750;
     await page.goto(`/workflows/${workflowId}/instances/${instanceId}`);
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toBeVisible();
-    await expect.poll(() => state.listRequests).toBeGreaterThanOrEqual(2);
+    await expect(page.getByRole('heading', { name: /^Run from / })).toBeVisible();
+    await expect.poll(() => state.listRequests).toBeGreaterThanOrEqual(1);
     await expect.poll(() => state.streamRequests, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
     expect(state.streamLastEventIds[0]).toBe('');
     expect(state.streamLastEventIds[1]).toBe(streamEventId);
@@ -425,12 +426,13 @@ test.describe('workflow studio authoring and privacy', () => {
     const state = await installFixtures(page);
     state.streamMode = 'coalesced';
     state.listFailureOnce = true;
+    state.listFailureOnceAfter = 0;
     await page.goto(`/workflows/${workflowId}/instances/${instanceId}`);
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toBeVisible();
-    const runHeadings = await page.locator('.workspace h2, .workspace h3').allTextContents();
-    expect(runHeadings.indexOf(`Run ${instanceId}`)).toBeGreaterThanOrEqual(0);
-    expect(runHeadings.indexOf(`Run ${instanceId}`)).toBeLessThan(runHeadings.indexOf('Step execution details'));
-    expect(runHeadings.indexOf('Step execution details')).toBeLessThan(runHeadings.indexOf('Run history and evidence'));
+    await expect(page.getByRole('heading', { name: /^Run from / })).toBeVisible();
+    const runHeadings = await page.locator('aura-workflow-run-view').locator('h2, h3').allTextContents();
+    const runHeading = runHeadings.findIndex((text) => text.startsWith('Run from '));
+    expect(runHeading).toBeGreaterThanOrEqual(0);
+    expect(runHeading).toBeLessThan(runHeadings.indexOf('Steps'));
     await expect.poll(() => state.streamRequests).toBeGreaterThan(0);
     await expect.poll(() => state.streamLastEventIds.includes(streamEventId2), { timeout: 10_000 }).toBe(true);
     expect(state.streamLastEventIds[0]).toBe('');
@@ -444,7 +446,9 @@ test.describe('workflow studio authoring and privacy', () => {
     state.streamMode = 'heartbeat';
     await page.goto('/workflows');
     await expect.poll(() => state.streamRequests).toBeGreaterThan(0);
-    await expect(page.getByRole('status').filter({ hasText: /Live updates|Reconnecting/ }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
+    // Working live updates show nothing; heartbeats never trigger a refresh.
+    await expect(page.getByText('Live updates stopped', { exact: true })).toHaveCount(0);
     await expect.poll(() => state.listRequests).toBe(1);
     expect(await page.evaluate(() => document.body.innerText)).not.toContain('privateContent');
   });
@@ -459,26 +463,26 @@ test.describe('workflow studio authoring and privacy', () => {
     expect(await page.evaluate(() => document.body.innerText)).not.toContain('private owner input');
   });
 
-  for (const [status, message] of [[401, /session has expired/i], [403, /permission/i]] as const) {
+  for (const status of [401, 403] as const) {
     test(`clears private state and advances the session epoch on stream ${status}`, async ({ page }) => {
       const state = await installFixtures(page);
       state.streamStatuses = [0, status];
       await page.goto(`/workflows/${workflowId}`);
-      await expect(page.getByLabel('owner_note (bounded text)', { exact: true })).toBeVisible();
-      await page.getByLabel('owner_note (bounded text)', { exact: true }).fill('must clear after reset');
+      await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Run history', exact: true })).toBeVisible();
       await expect.poll(() => state.streamRequests, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-      await expect(page.getByRole('alert')).toContainText(message);
       if (status === 401) {
+        await expect(page.getByText('Your session ended', { exact: true })).toBeVisible();
         await expect(page.getByRole('link', { name: 'Sign in again', exact: true })).toHaveAttribute('href', /\/api\/v1\/auth\/login\?return_to=/);
       } else {
-        await expect(page.getByText(/Ask the workspace owner for workflow access/i)).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Check permission again', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: "You don't have access to this workflow", exact: true })).toBeVisible();
+        await expect(page.getByText('Ask the owner of this Aura to give you access, then check again.', { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Check again', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'All workflows', exact: true })).toHaveAttribute('href', '/workflows');
       }
-      await expect(page.getByRole('heading', { name: 'Choose a workflow', exact: true })).toBeVisible();
-      await page.locator('header.page-header').getByRole('button', { name: 'New workflow', exact: true }).click();
-      await page.getByRole('button', { name: 'Agent run', exact: true }).click();
-      await expect(page.getByLabel('Authorized agent revision').locator('option')).toHaveCount(1);
-      expect(await page.locator('input[value="must clear after reset"]').count()).toBe(0);
+      // The reset store holds no workflow, revision or run data from the old session.
+      if (status === 403) await expect(page.locator('aura-workflow-editor')).toHaveCount(0);
+      expect(await page.evaluate(() => document.body.innerText)).not.toContain('private owner input');
     });
   }
 
@@ -495,26 +499,23 @@ test.describe('workflow studio authoring and privacy', () => {
       ],
     };
     await page.goto(`/workflows/${workflowId}/instances/${instanceId}`);
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toBeVisible();
-    await expect(page.getByText('Owner approval', { exact: true })).toBeVisible();
-    await expect(page.getByText('Waiting For Approval', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Run from / })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to Prepare owner update', exact: true })).toHaveAttribute('href', `/workflows/${workflowId}`);
+    await expect(page.getByText('Waiting for your OK', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open in Inbox', exact: true }).first()).toHaveAttribute('href', /approvals/);
     await expect(page.getByRole('button', { name: 'Cancel run', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Request Replay step 1', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reconcile completed step 2', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reconcile failed step 2', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Settle Failed step 1', exact: true })).toHaveCount(0);
-    await expect(page.getByText('2099-10-28T09:01:00.000Z', { exact: true })).toBeVisible();
-    await expect(page.getByText('2099-10-28T09:02:00.000Z', { exact: true })).toBeVisible();
-    await expect(page.getByText(/bounded result/)).toBeVisible();
-    await expect(page.getByRole('link', { name: /Approvals workspace|Open approvals/i })).toHaveAttribute('href', /approvals/);
-    page.once('dialog', async (dialog) => { expect(dialog.message()).toBe(`request replay: Apply request_replay to step execution execution-1 in run ${instanceId} at authoritative version 1?`); await dialog.accept(); });
-    await page.getByRole('button', { name: 'Request Replay step 1', exact: true }).click();
-    const recovery = state.mutationRequests.find((request) => request.pathname.endsWith('/resolve'));
-    expect(recovery?.body).toEqual({ action: 'request_replay', stepExecutionId: 'execution-1', expectedVersion: 1 });
-    page.once('dialog', async (dialog) => { expect(dialog.message()).toBe(`Cancel workflow run: Cancel action for run ${instanceId} at authoritative version 1?`); await dialog.accept(); });
+    await expect(page.getByRole('button', { name: 'Try step 1 again', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Stop at step 1', exact: true })).toHaveCount(0);
+    await expect(page.getByText(/bounded result/).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Try step 1 again', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button').last().click();
+    await expect.poll(() => state.mutationRequests.some((request) => request.pathname.endsWith('/resolve'))).toBe(true);
+    expect(state.mutationRequests.find((request) => request.pathname.endsWith('/resolve'))?.body).toEqual({ action: 'request_replay', stepExecutionId: 'execution-1', expectedVersion: 1 });
     await page.getByRole('button', { name: 'Cancel run', exact: true }).click();
-    await expect(page.getByText('Canceled', { exact: true })).toBeVisible();
-    expect(state.listRequests).toBeGreaterThan(0);
+    const cancel = page.getByRole('dialog', { name: 'Cancel this run?', exact: true });
+    await cancel.getByRole('button', { name: 'Cancel run', exact: true }).click();
+    await expect.poll(() => state.mutationRequests.some((request) => request.pathname.endsWith('/cancel'))).toBe(true);
+    await expect(page.getByText(/Cancel(l)?ed/).first()).toBeVisible();
   });
 });
 
@@ -523,83 +524,79 @@ test.describe('workflow studio responsive and lifecycle affordances', () => {
     const state = await installFixtures(page);
     state.streamMode = 'workflow-only';
     await page.goto(`/workflows/${workflowId}/instances/${instanceId}`);
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Run from / })).toBeVisible();
     await expect.poll(() => state.streamRequests).toBeGreaterThan(0);
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Run from / })).toBeVisible();
     expect(state.streamLastEventIds).toContain('');
-    await page.goto(`/workflows/${workflowId}`);
+    await page.getByRole('link', { name: 'Back to Prepare owner update', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /^Run from / })).toHaveCount(0);
   });
 
   test('rebinds route selection from an instance to its parent definition without stale run state', async ({ page }) => {
     await installFixtures(page);
     await page.goto(`/workflows/${workflowId}/instances/${instanceId}`);
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Run from / })).toBeVisible();
     await page.goto(`/workflows/${workflowId}`);
     await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Runs', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Run from / })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Run history', exact: true })).toBeVisible();
   });
 
   test('gates an unknown start until reconciliation, then adopts the authoritative run', async ({ page }) => {
     const state = await installFixtures(page);
     state.startMode = 'unknown-once';
     await page.goto(`/workflows/${workflowId}`);
-    await page.getByLabel('owner_note (bounded text)', { exact: true }).fill('start once');
-    await page.getByRole('button', { name: 'Start manual run', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText(/unknown outcome|reconcile/i);
+    await page.getByRole('button', { name: 'Run now', exact: true }).first().click();
+    const runNow = page.getByRole('dialog', { name: 'Run Prepare owner update now', exact: true });
+    await runNow.getByLabel('Owner note', { exact: true }).fill('start once');
+    await runNow.getByRole('button', { name: 'Start run', exact: true }).click();
+    await expect(runNow.getByText("We're not sure the run started", { exact: true })).toBeVisible();
     await expect.poll(() => state.startRequests.length).toBe(1);
-    await page.getByRole('button', { name: 'Start manual run', exact: true }).click();
+    await runNow.getByRole('button', { name: 'Start run', exact: true }).click();
     await expect.poll(() => state.startRequests.length).toBe(1);
     state.startMode = 'success';
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Start manual run', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Start manual run', exact: true }).click();
+    await runNow.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await runNow.getByRole('button', { name: 'Start run', exact: true }).click();
     await expect.poll(() => state.startRequests.length).toBe(2);
     await expect(page).toHaveURL(new RegExp(`/workflows/${workflowId}/instances/${instanceId}$`));
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Run from / })).toBeVisible();
     expect(state.startRequests[0].idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     expect(state.startRequests[1].idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  test('gates published-revision deletion until retirement and uses exact version confirmations', async ({ page }) => {
+  test('gates version deletion until it is no longer in use and sends exact versions', async ({ page }) => {
     const state = await installFixtures(page);
     await page.goto(`/workflows/${workflowId}`);
-    await expect(page.getByRole('button', { name: 'Retire revision', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Delete published revision', exact: true })).toHaveCount(0);
-    const confirmations: string[] = [];
-    page.on('dialog', async (dialog) => { confirmations.push(dialog.message()); await dialog.accept(); });
-    await page.getByRole('button', { name: 'Retire revision', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Delete published revision', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Delete published revision', exact: true }).click();
+    await page.getByText('Advanced', { exact: true }).first().click();
+    await expect(page.getByRole('button', { name: 'Stop using version 1', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete saved version 1', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Stop using version 1', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Stop using version 1?', exact: true }).getByRole('button', { name: 'Stop using it', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Delete saved version 1', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Delete saved version 1', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Delete version 1?', exact: true }).getByRole('button', { name: 'Delete version', exact: true }).click();
+    await expect.poll(() => state.mutationRequests.some((request) => request.pathname.endsWith(`/revisions/${revisionId}/deletions`))).toBe(true);
     const retirement = state.mutationRequests.find((request) => request.pathname.endsWith(`/revisions/${revisionId}/retire`));
     const deletion = state.mutationRequests.find((request) => request.pathname.endsWith(`/revisions/${revisionId}/deletions`));
     expect(retirement?.body).toEqual({ expectedVersion: 1 });
     expect(deletion?.body).toEqual({ scope: 'published_revision', expectedVersion: 2 });
-    expect(confirmations).toEqual(expect.arrayContaining([expect.stringContaining(`Retire revision ${revisionId} at authoritative version 1`), expect.stringContaining(`Delete exact scope published_revision for ${revisionId} v2`)]));
   });
 
-  test('retains a content-free tombstone target after terminal state deletion for remaining scopes', async ({ page }) => {
+  test('clears a finished run part by part, the run itself last, without showing its content afterwards', async ({ page }) => {
     const state = await installFixtures(page);
     state.instance = { ...instance('terminal'), result: { summary: 'private result must not be in the tombstone' } };
     await page.goto(`/workflows/${workflowId}/instances/${instanceId}`);
-    await expect(page.getByRole('heading', { name: `Run ${instanceId}`, exact: true })).toBeVisible();
-    await expect(page.getByText('Terminal result', { exact: true })).toBeVisible();
-    await expect(page.getByText('private result must not be in the tombstone', { exact: true })).toBeVisible();
-    const confirmations: string[] = [];
-    page.on('dialog', async (dialog) => { confirmations.push(dialog.message()); await dialog.accept(); });
-    await page.getByRole('button', { name: 'Delete terminal instance state', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Remaining terminal instance deletion scopes', exact: true })).toBeVisible();
-    await expect(page.getByText(`State was deleted for instance ${instanceId}`, { exact: false })).toBeVisible();
-    for (const label of ['Delete terminal instance history', 'Delete terminal instance result', 'Delete terminal instance checkpoints']) {
-      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
-    }
-    expect(confirmations[0]).toContain(`Delete exact scope terminal_instance_state for ${instanceId} v3`);
-    expect(state.deletionScopes).toContain('terminal_instance_state');
-    await page.getByRole('button', { name: 'Delete terminal instance result', exact: true }).click();
-    expect(confirmations.at(-1)).toContain(`Delete exact scope terminal_instance_result for ${instanceId} v3`);
-    expect(state.deletionScopes).toContain('terminal_instance_result');
+    await expect(page.getByRole('heading', { name: /^Run from / })).toBeVisible();
+    await expect(page.getByText('private result must not be in the tombstone').first()).toBeVisible();
+    await page.getByText('Advanced', { exact: true }).first().click();
+    await page.getByRole('button', { name: 'Clear this run…', exact: true }).click();
+    const clear = page.getByRole('dialog', { name: 'Clear this run?', exact: true });
+    await expect(clear.getByRole('checkbox')).toHaveCount(4);
+    await clear.getByRole('button', { name: /^Clear / }).click();
+    await expect.poll(() => state.deletionScopes.length).toBe(4);
+    expect(state.deletionScopes).toEqual(['terminal_instance_result', 'terminal_instance_history', 'terminal_instance_checkpoints', 'terminal_instance_state']);
+    expect(state.mutationRequests.filter((request) => request.pathname.includes('deletions')).every((request) => (request.body as { expectedVersion?: number }).expectedVersion === 3)).toBe(true);
   });
 
   test('keeps mobile and tablet authoring usable at 200% zoom and reduced motion', async ({ page }, testInfo) => {
@@ -607,98 +604,216 @@ test.describe('workflow studio responsive and lifecycle affordances', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/workflows/new');
     await page.evaluate(() => document.documentElement.style.zoom = '2');
-    await page.locator('header.page-header').getByRole('button', { name: 'New workflow', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Workflow studio', exact: true })).toBeVisible();
-    await expect(page.getByLabel('Workflow name', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Automations', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'New workflow', exact: true })).toBeVisible();
+    if (testInfo.project.name === 'mobile') await page.getByRole('tab', { name: 'Details', exact: true }).click();
+    await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2)).toBe(true);
-    const results = await new AxeBuilder({ page }).include('.workflow-studio').analyze();
+    const results = await new AxeBuilder({ page }).include('main').analyze();
     expect(results.violations).toEqual([]);
     testInfo.annotations.push({ type: 'responsive-project', description: testInfo.project.name });
   });
 
-  test('keeps focus inside the active mobile step through navigation, clone, move, and remove', async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'mobile', 'Mobile focus contract');
+  test('shows one step at a time on a phone with Previous and Next', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile', 'Phone step navigation');
     await installFixtures(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openNewWorkflow(page);
-    await page.getByRole('button', { name: 'Owner approval', exact: true }).click();
-    await page.getByRole('button', { name: 'Agent run', exact: true }).click();
-    await page.getByRole('button', { name: 'Owner notification', exact: true }).click();
-    const navigation = page.getByRole('navigation', { name: 'Step editor navigation', exact: true });
-    const expectFocusedStep = async (index: number): Promise<void> => {
-      await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-step-index]')?.getAttribute('data-step-index'))).toBe(String(index));
-      const card = page.locator(`[data-step-index="${index}"]`);
-      await expect(card).toBeVisible();
-      await expect(card).toHaveAttribute('aria-current', 'step');
-      await expect(card).toHaveClass(/is-active/);
-      await expect(card.locator(':focus')).toBeVisible();
-      const visibleIndexes = await page.locator('.step-card').evaluateAll((cards) => cards.filter((candidate) => {
-        const style = getComputedStyle(candidate);
-        return style.display !== 'none' && style.visibility !== 'hidden';
-      }).map((candidate) => candidate.getAttribute('data-step-index')));
-      expect(visibleIndexes).toEqual(index === 0 ? ['0'] : [String(index - 1), String(index)]);
-    };
-    await expectFocusedStep(2);
-    await navigation.getByRole('button', { name: 'Previous step', exact: true }).click();
-    await expectFocusedStep(1);
-    await navigation.getByRole('button', { name: 'Previous step', exact: true }).click();
-    await expectFocusedStep(0);
-    await navigation.getByRole('button', { name: 'Next step', exact: true }).click();
-    await expectFocusedStep(1);
-    await navigation.getByRole('button', { name: 'Next step', exact: true }).click();
-    await expectFocusedStep(2);
-    const finalNext = navigation.getByRole('button', { name: 'Next step', exact: true });
-    await expect(finalNext).toHaveAttribute('title', 'Already on the final step');
-    await finalNext.click();
-    await expect(page.locator('.studio-grid p[role="status"]')).toContainText('Step 3 is the final step.');
-    await expectFocusedStep(2);
-    await page.locator('[data-step-index="2"]').getByRole('button', { name: 'Clone', exact: true }).click();
-    await expect(page.locator('.step-card')).toHaveCount(4);
-    await expectFocusedStep(3);
-    await page.locator('[data-step-index="3"]').getByRole('button', { name: 'Move step 4 earlier', exact: true }).click();
-    await expectFocusedStep(2);
-    page.once('dialog', async (dialog) => { await dialog.accept(); });
-    await page.locator('[data-step-index="2"]').getByRole('button', { name: 'Remove step 3', exact: true }).click();
-    await expect(page.locator('.step-card')).toHaveCount(3);
-    await expectFocusedStep(2);
-    await expect(page.locator('.studio-grid p[role="status"]')).toContainText('Focus returned to step 3');
+    await addStep(page, 'owner_approval');
+    await addStep(page, 'agent_run');
+    await addStep(page, 'owner_notification');
+    const navigation = page.getByRole('navigation', { name: 'Step by step', exact: true });
+    await expect(navigation).toContainText('Step 3 of 3');
+    await expect(page.getByText('This is the last step.', { exact: true })).toBeVisible();
+    await expect(page.locator('aura-workflow-step-card')).toHaveCount(1);
+    await navigation.getByRole('button', { name: 'Previous', exact: true }).click();
+    await expect(navigation).toContainText('Step 2 of 3');
+    await navigation.getByRole('button', { name: 'Previous', exact: true }).click();
+    await expect(navigation).toContainText('Step 1 of 3');
+    await expect(navigation.getByRole('button', { name: 'Previous', exact: true })).toBeDisabled();
+    await navigation.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(navigation).toContainText('Step 2 of 3');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    const results = await new AxeBuilder({ page }).include('.workflow-studio').analyze();
+    const results = await new AxeBuilder({ page }).include('main').analyze();
     expect(results.violations).toEqual([]);
   });
 
-  test('exposes publish/start/retire and every explicit deletion scope with version-aware mutation controls', async ({ page }) => {
+  test('runs a saved workflow, stops it for good and keeps it in the list as Stopped', async ({ page }) => {
     const state = await installFixtures(page);
     await page.goto(`/workflows/${workflowId}`);
     await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Edit new draft', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retire definition', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Publish/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Start manual run|Start workflow/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Delete draft', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Delete retired definition', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Delete terminal instance state', exact: true })).toHaveCount(0);
-    await expect(page.getByLabel('owner_note (bounded text)', { exact: true })).toHaveAttribute('required', '');
-    await page.getByLabel('owner_note (bounded text)', { exact: true }).fill('bounded owner input');
-    await page.getByRole('button', { name: 'Start manual run', exact: true }).click();
+    await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Run now', exact: true }).first().click();
+    const runNow = page.getByRole('dialog', { name: 'Run Prepare owner update now', exact: true });
+    await runNow.getByLabel('Owner note', { exact: true }).fill('bounded owner input');
+    await runNow.getByRole('button', { name: 'Start run', exact: true }).click();
     await expect.poll(() => state.startRequests.length).toBe(1);
     expect(state.startRequests[0].body).toEqual({ revisionId, input: { owner_note: 'bounded owner input' } });
     expect(state.startRequests[0].idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
-    const dialogs: string[] = [];
-    page.on('dialog', async (dialog) => { dialogs.push(dialog.message()); await dialog.accept(); });
-    await page.getByRole('button', { name: 'Retire definition', exact: true }).click();
-    await expect(page.getByText('Retired', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Delete retired definition', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Delete retired definition', exact: true }).click();
-    expect(dialogs).toEqual([
-      `Retire workflow definition: Retire definition ${workflowId} at authoritative version 3? Published revisions remain immutable.`,
-      `Delete retired definition: Delete exact scope retired_definition for ${workflowId} v4. The tombstone is retained; revision history survives.`,
-    ]);
-    const retirement = state.mutationRequests.find((request) => request.pathname.endsWith('/retire'));
+    await page.goto(`/workflows/${workflowId}`);
+    await page.getByText('Advanced', { exact: true }).first().click();
+    await page.getByRole('button', { name: 'Stop this workflow for good', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Stop Prepare owner update for good?', exact: true }).getByRole('button', { name: 'Stop for good', exact: true }).click();
+    await expect.poll(() => state.mutationRequests.some((request) => request.pathname === `/api/v1/workflows/${workflowId}/retire`)).toBe(true);
+    const retirement = state.mutationRequests.find((request) => request.pathname === `/api/v1/workflows/${workflowId}/retire`);
     expect(retirement?.body).toEqual({ expectedVersion: 3 });
     expect(retirement?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(page.getByText('Stopped', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit as new draft', exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Delete this workflow', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Delete Prepare owner update?', exact: true }).getByRole('button', { name: 'Delete workflow', exact: true }).click();
+    await expect.poll(() => state.deletionScopes).toContain('retired_definition');
     const deletion = state.mutationRequests.find((request) => request.pathname.endsWith('/deletions'));
     expect(deletion?.body).toEqual({ scope: 'retired_definition', expectedVersion: 4 });
     expect(deletion?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+test.describe('workflows list, templates and page-wide states', () => {
+  const otherWorkflowId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+  test('lists workflows as cards under the Automations hub, newest first and stopped last', async ({ page }) => {
+    const state = await installFixtures(page);
+    state.listItems = [
+      { ...state.workflow, id: otherWorkflowId, displayName: 'Birthday nudge', status: 'retired', updatedAt: '2099-10-28T10:00:00.000Z', retiredAt: now },
+      { ...state.workflow, id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', displayName: 'Heat pump follow-up', latestRevisionId: null, updatedAt: '2099-10-27T09:00:00.000Z' },
+      { ...state.workflow, updatedAt: '2099-10-28T09:30:00.000Z' },
+    ];
+    await page.goto('/workflows');
+    await expect(page.getByRole('heading', { level: 1, name: 'Automations', exact: true })).toBeVisible();
+    for (const tab of ['Reminders', 'Briefings', 'Workflows']) await expect(page.getByRole('link', { name: tab, exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Workflows', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: 'New workflow', exact: true }).first()).toHaveAttribute('href', '/workflows/new');
+    const cards = page.locator('.wf-card');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.locator('h3')).toHaveText(['Prepare owner update', 'Heat pump follow-up', 'Birthday nudge']);
+    await expect(cards.nth(0)).toContainText('Active');
+    await expect(cards.nth(0)).toContainText('You start it with Run now');
+    await expect(cards.nth(1)).toContainText('Draft');
+    await expect(cards.nth(2)).toContainText('Stopped');
+    // The list endpoint has no step counts or runs, so the cards never invent them.
+    await expect(page.locator('.wf-grid')).not.toContainText(/Last run|Never run|\d+ steps/);
+    await expect(page.getByRole('heading', { name: 'Start from a template', exact: true })).toBeVisible();
+    await expect(page.locator('.wf-template')).toHaveCount(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await cards.nth(0).click();
+    await expect(page).toHaveURL(new RegExp(`/workflows/${workflowId}$`));
+    await expect(page.getByRole('link', { name: 'Workflows', exact: true })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('offers templates in the empty state and opens a prefilled new workflow', async ({ page }) => {
+    const state = await installFixtures(page);
+    state.listItems = [];
+    await page.goto('/workflows');
+    await expect(page.getByRole('heading', { name: 'No workflows yet', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Start from a template', exact: true })).toBeVisible();
+    for (const name of ['Weekly summary', 'Bill check before payday', 'Ask me before sending a note', 'Follow up later']) {
+      await expect(page.getByRole('link', { name: `Use template: ${name}`, exact: true })).toBeVisible();
+    }
+    expect(await page.locator('main').innerText()).not.toMatch(/e-?mail|download|news/i);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const results = await new AxeBuilder({ page }).include('main').analyze();
+    expect(results.violations).toEqual([]);
+    await page.getByRole('link', { name: 'Use template: Follow up later', exact: true }).click();
+    await expect(page).toHaveURL(/\/workflows\/new\?template=follow-up-later$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Automations', exact: true })).toBeVisible();
+    if (test.info().project.name === 'mobile') await page.getByRole('tab', { name: 'Details', exact: true }).click();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Follow up later');
+    if (test.info().project.name !== 'mobile') await expect(page.locator('aura-workflow-step-card')).toHaveCount(2);
+    // Using a template saves nothing until Save draft.
+    expect(state.createRequests).toBe(0);
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
+    await expect.poll(() => state.createRequests).toBe(1);
+    expect(state.draft).toMatchObject({
+      displayName: 'Follow up later',
+      inputFields: [{ name: 'follow_up_date', valueType: 'instant' }, { name: 'what_to_follow_up_on', valueType: 'bounded_text' }],
+      steps: [
+        { kind: 'wait_until', dueAt: { source: 'instance_input', field: 'follow_up_date' } },
+        { kind: 'owner_notification', content: { source: 'instance_input', field: 'what_to_follow_up_on' } },
+      ],
+    });
+    expect(state.createKeys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(page).toHaveURL(new RegExp(`/workflows/${workflowId}$`));
+  });
+
+  test('never picks an assistant for a template: the assistant task asks for one before saving', async ({ page }) => {
+    test.skip(test.info().project.name === 'mobile', 'The phone editor shows one step at a time.');
+    const state = await installFixtures(page);
+    await page.goto('/workflows');
+    await expect(page.getByRole('heading', { name: 'Start from a template', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Use template: Weekly summary', exact: true }).click();
+    await expect(page).toHaveURL(/\/workflows\/new\?template=weekly-summary$/);
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Weekly summary');
+    await expect(page.locator('#wf-step-0-assistant')).toHaveValue('');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
+    await expect(page.getByText(/things? to fix before saving/)).toBeVisible();
+    expect(state.createRequests).toBe(0);
+    await page.locator('#wf-step-0-assistant').selectOption('agent-revision-e2e');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).first().click();
+    await expect.poll(() => state.createRequests).toBe(1);
+    expect((state.draft?.['steps'] as Array<Record<string, unknown>>)[0]).toMatchObject({ kind: 'agent_run', agentRevisionId: 'agent-revision-e2e' });
+  });
+
+  test('replaces the cards with an error and recovers on Try again', async ({ page }) => {
+    const state = await installFixtures(page);
+    state.listFailureAfter = 1;
+    await page.goto('/workflows');
+    await expect(page.getByRole('heading', { name: 'Workflows are unavailable', exact: true })).toBeVisible();
+    await expect(page.getByText("Aura can't reach your workflows right now. Nothing was lost.", { exact: true })).toBeVisible();
+    await expect(page.locator('.wf-template')).toHaveCount(0);
+    state.listFailureAfter = null;
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
+  });
+
+  test('shows the session banner with a sign-in link back to the list after a 401', async ({ page }) => {
+    const state = await installFixtures(page);
+    state.listFailureAfter = 1;
+    state.listFailureStatus = 401;
+    await page.goto('/workflows');
+    await expect(page.getByText('Your session ended', { exact: true })).toBeVisible();
+    await expect(page.getByText('Sign in again to see your workflows. Nothing was changed.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign in again', exact: true })).toHaveAttribute('href', /\/api\/v1\/auth\/login\?return_to=%2Fworkflows$/);
+    await expect(page.locator('.wf-card')).toHaveCount(0);
+    await expect(page.locator('.wf-template')).toHaveCount(0);
+  });
+
+  test('shows no access after a 403 and checks again', async ({ page }) => {
+    const state = await installFixtures(page);
+    state.listFailureAfter = 1;
+    state.listFailureStatus = 403;
+    await page.goto('/workflows');
+    await expect(page.getByRole('heading', { name: "You don't have access to workflows", exact: true })).toBeVisible();
+    await expect(page.getByText('Ask the owner of this Aura to give you access, then check again.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'New workflow', exact: true })).toHaveCount(0);
+    state.listFailureAfter = null;
+    await page.getByRole('button', { name: 'Check again', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
+  });
+
+  test('shows not-found pages for a missing workflow and a missing run', async ({ page }) => {
+    await installFixtures(page);
+    await page.goto(`/workflows/${otherWorkflowId}`);
+    await expect(page.getByRole('heading', { name: "We can't find this workflow", exact: true })).toBeVisible();
+    await expect(page.getByText('It may have been deleted, or the link is wrong.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'All workflows', exact: true })).toHaveAttribute('href', '/workflows');
+    await page.goto(`/workflows/${workflowId}/instances/ffffffff-ffff-4fff-8fff-ffffffffffff`);
+    await expect(page.getByRole('heading', { name: "We can't find this run", exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Back to / }).last()).toHaveAttribute('href', `/workflows/${workflowId}`);
+  });
+
+  test('shows Live updates stopped after repeated stream failures and reconnects on request', async ({ page }) => {
+    test.setTimeout(60_000);
+    const state = await installFixtures(page);
+    state.streamStatuses = [500, 500, 500, 500, 500, 500];
+    await page.goto('/workflows');
+    await expect(page.getByRole('heading', { name: 'Prepare owner update', exact: true })).toBeVisible();
+    await expect(page.getByText('Live updates stopped', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("This page won't update on its own. Your work is safe.", { exact: true })).toBeVisible();
+    const before = state.streamRequests;
+    state.streamStatuses = [];
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    await expect.poll(() => state.streamRequests).toBeGreaterThan(before);
+    await expect(page.getByText('Live updates stopped', { exact: true })).toHaveCount(0);
   });
 });

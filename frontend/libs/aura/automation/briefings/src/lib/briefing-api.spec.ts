@@ -57,6 +57,28 @@ describe('AuraBriefingApi', () => {
     expect(generatedKey).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('requests a briefing now with the expected version, CSRF token and idempotency key', async () => {
+    const occurrence = { id: 'o1', scheduleId: 's1', status: 'scheduled' };
+    const fetchMock = stubFetch(() => json(occurrence, 202));
+
+    const result = await new AuraBriefingApi().requestNow('s1', { expectedVersion: 7 }, 'key-now');
+
+    expect(result).toEqual(occurrence);
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('/api/v1/briefing-schedules/s1/manual-occurrences');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toMatchObject({ 'X-CSRF-Token': 'csrf-1', 'Idempotency-Key': 'key-now' });
+    expect(JSON.parse(init.body as string)).toEqual({ expectedVersion: 7 });
+  });
+
+  it('surfaces a 409 when a briefing is already being prepared', async () => {
+    stubFetch(() => json({ detail: 'An occurrence is already queued.' }, 409));
+    await expect(new AuraBriefingApi().requestNow('s1', { expectedVersion: 1 })).rejects.toMatchObject({
+      status: 409,
+      message: 'An occurrence is already queued.',
+    });
+  });
+
   it('uses message, then detail, then the fallback for failures', async () => {
     stubFetch(() => json({ message: 'Schedule is paused.', detail: 'ignored' }, 409));
     const error = await new AuraBriefingApi().get('s1').catch((caught: unknown) => caught);

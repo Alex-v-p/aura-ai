@@ -262,3 +262,58 @@ Lower level:
   - The "Default model for new chats" select, because there is no endpoint for it.
   - The Observatory link: **ADR_REQUIRED**. ADR-0017 and `docs/architecture/module-boundaries.md` forbid any Observatory link or label in Aura Web, so the design's "Open Observatory" needs an ADR amendment or Alex's explicit decision first. The same applies to "Open in Observatory" in chat details (CHAT-20/21).
 - **Dependency added:** `lucide@1.69.0` (exact, ISC, no peer dependencies) in `frontend/package.json`.
+
+## Reminders API additions (owned by UI4)
+
+Library `@aura/aura/automation/reminders` (`frontend/libs/aura/automation/reminders/src/index.ts` exports `RemindersApi`, `AuraRemindersApi`, `ReminderStore`). Transport is the generated `updateReminder` operation; CSRF comes from the existing session hydrator.
+
+### Endpoint: `POST /api/v1/reminders/{reminder_id}/update` (`updateReminder`)
+
+Headers `X-CSRF-Token` and `Idempotency-Key`. Body `ReminderUpdateRequest = { expectedVersion: number; content?: string; dueAt?: string }` (`dueAt` is RFC 3339 with an offset). Used by Edit reminder and Snooze.
+
+| Status | Meaning |
+| --- | --- |
+| 200 | the updated `Reminder` |
+| 404 | no such reminder for this owner |
+| 409 | version changed; already done or deleted; a different body for the same idempotency key; moving the time of a repeating series' pending reminder |
+| 422 | empty text, more than 2,000 characters, `dueAt` without an offset, `dueAt` not in the future |
+
+### Client
+
+```ts
+// RemindersApi (AuraRemindersApi)
+update(id: string, body: { expectedVersion: number; content?: string; dueAt?: string }, idempotencyKey?: string): Promise<Reminder>;
+snooze(reminderId: string, until: string /* ISO-8601 UTC */): Promise<Reminder>;
+// Standalone (no loaded store, e.g. a Today card): GETs the reminder for its version, then calls
+// update with { expectedVersion, dueAt: until } and a fresh key. Errors are ReminderApiError
+// (an ApiError); 409 when the reminder changed in between, and always 409 for the pending
+// reminder of a repeating series (its time belongs to the series: snooze or edit the series instead).
+
+// ReminderStore
+updateReminder(reminder: Reminder, change: { content?: string; dueAt?: string }, requestId?: string): Promise<Reminder | null>;
+snooze(reminder: Reminder, dueAt: string): Promise<Reminder | null>; // = updateReminder with dueAt
+// Replace the item in Upcoming/History/selected and re-sort; on 404/409/422 set notice + errorStatus
+// (404 also drops the item) and return null; 401/403 reset the session like other store calls.
+// Pass the same requestId to retry one edit safely (default: a fresh key per call).
+markDone(reminder: Reminder): Promise<Reminder | null>;   // complete from a list row; moves it to History
+discard(reminder: Reminder): Promise<Reminder | null>;    // cancel ("delete") from a list row, e.g. Undo of a create
+pauseSeriesItem / resumeSeriesItem / cancelSeriesItem(series: ReminderSeries): Promise<boolean>; // any listed series, not only the selected one
+busyIds: Signal<ReadonlySet<string>>; isBusy(id: string): boolean; rowBusy: Signal<boolean>; // row changes in flight; they never set `saving`
+loadMoreOccurrences(): Promise<boolean>; // "Show older" on the repeating reminder page
+```
+
+Also exported:
+
+- `ReminderActions` (root service; row actions with their toasts):
+  - `markDone(reminder: Reminder): Promise<Reminder | null>`: shows "Marked done. Moved to History. Undo" and sends nothing for `MARK_DONE_UNDO_MS` (5000). Resolves with the completed reminder, or `null` when undone, failed or the session changed.
+  - `snooze(reminder, at: Date, option?)`: toast "Snoozed until 17:00. Undo".
+  - `pauseSeries(series)`, `resumeSeries(series)`.
+  - `isPendingDone(id)`, `isSnoozing(id)`.
+  - No answer from the server: toast "We're not sure it went through" with Refresh, never a blind retry.
+- `<aura-reminder-snooze-button [reminder]="r" variant="button|menu-items" />`: In 1 hour / Tonight 20:00 (hidden after 20:00) / Tomorrow morning 09:00 / Pick a date and time…
+- `<aura-reminder-snooze-dialog [open] (picked) (closed) />`: the date + time picker.
+- `snoozeOptions(now)`: pure; returns the snooze choices.
+
+### Briefings: get one now
+
+`POST /api/v1/briefing-schedules/{schedule_id}/manual-occurrences` (`requestBriefingNow`), same headers, body `{ expectedVersion }` → 202 `BriefingOccurrence` (queued); 409 when deleted, version changed, or one is already queued or running. Store: `BriefingStore.requestNow(scheduleId: string): Promise<BriefingOccurrence | null>`.
