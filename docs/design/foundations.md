@@ -71,7 +71,7 @@ the intended text and non-text contrast requirements in the final context.
 Use Inter Variable when the web implementation is ready, self-hosted under the
 application's asset policy. Until then, use a system sans fallback such as
 `Inter, ui-sans-serif, system-ui, sans-serif`; the fallback is part of the
-design intent, not a requirement to add a font dependency in this work item.
+design intent, not a requirement to add a font dependency.
 
 Use a readable text measure (normally 60–75 characters for long prose), 1.5
 line height for body copy, and visibly larger headings without relying on thin

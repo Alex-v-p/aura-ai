@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, Input, OnChanges, inject } from '@angular/core';
 import {
   Archive, ArrowLeft, Bell, BookOpen, Bot, Brain, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
@@ -51,6 +52,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 })
 export class IconComponent implements OnChanges {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly document = inject(DOCUMENT);
   @Input() name?: AuraIconName;
   /** Any Lucide icon node (`import { Rocket } from 'lucide'`), used when `name` is not set. */
   @Input() icon?: IconNode;
@@ -65,14 +67,14 @@ export class IconComponent implements OnChanges {
     const node = this.icon ?? (this.name ? AURA_ICONS[this.name] : undefined);
     element.replaceChildren();
     if (!node) return;
-    const svg = document.createElementNS(SVG_NS, 'svg');
+    const svg = this.document.createElementNS(SVG_NS, 'svg');
     const attributes: Record<string, string> = {
       viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': String(this.strokeWidth),
       'stroke-linecap': 'round', 'stroke-linejoin': 'round', focusable: 'false', 'aria-hidden': 'true',
     };
     for (const [key, value] of Object.entries(attributes)) svg.setAttribute(key, value);
     for (const [tag, attrs] of node) {
-      const child = document.createElementNS(SVG_NS, tag);
+      const child = this.document.createElementNS(SVG_NS, tag);
       for (const [key, value] of Object.entries(attrs)) if (value !== undefined) child.setAttribute(key, String(value));
       svg.appendChild(child);
     }

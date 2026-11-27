@@ -39,4 +39,12 @@ describe('EmptyStateComponent', () => {
     expect(el.querySelector('section')?.className).not.toContain('danger');
     expect(el.querySelector('section')?.hasAttribute('role')).toBe(false);
   });
+
+  it('does not turn a static title into a host tooltip', () => {
+    const fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('aura-empty-state')?.hasAttribute('title')).toBe(false);
+    expect(el.querySelector('aura-state-panel')?.hasAttribute('title')).toBe(false);
+  });
 });

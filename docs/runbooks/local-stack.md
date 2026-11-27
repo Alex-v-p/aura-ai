@@ -108,8 +108,10 @@ password goes to `.secrets/test-user-password` and is never printed.
   Linux and macOS keep the strict checks.
 - `C:/...` and `C:\...` paths are accepted in `*_FILE` settings.
 - `.gitattributes` forces LF for scripts and everything under `deploy/`. If a
-  container fails with `/bin/sh^M` or `exec format error`, your checkout has
-  CRLF files: run `git add --renormalize .` or re-clone.
+  container fails with `/bin/sh^M` or `exec format error`, your checkout still
+  has CRLF working copies from before `.gitattributes` existed. `git add
+  --renormalize .` does not fix that (it only rewrites the index); follow the
+  safe re-checkout in [Windows line endings](../development/getting-started.md#windows-line-endings).
 - The relay is a detached Python process (no `systemd-run`/`socat`); its PID is
   in `.local-ollama-relay.pid` and `down`/`reset` kill it.
 
