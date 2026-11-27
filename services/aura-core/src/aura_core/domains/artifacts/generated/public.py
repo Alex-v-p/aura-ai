@@ -69,6 +69,8 @@ from aura_core.platform.logging import log_swallowed
 
 LOGGER = logging.getLogger(__name__)
 ARTIFACT_ID_NAMESPACE = UUID("3c6d24c6-8707-4e31-a403-2bd9d8f6ed7f")
+#: Creator component recorded on a revision that restores an earlier revision's content.
+RESTORE_COMPONENT = "aura.artifacts.restore@1"
 
 
 class GeneratedArtifactLifecycle(StrEnum):
@@ -570,6 +572,51 @@ class GeneratedArtifactService:
                 **_trace_kwargs(trace_context),
                 operation=phase, error_class=error_class,
             )
+
+    async def restore_revision(
+        self,
+        issuer: str,
+        subject: str,
+        artifact_id: UUID,
+        *,
+        revision: int,
+        expected_version: int,
+        idempotency_key: str,
+        trace_context: GeneratedArtifactTraceContext | None = None,
+    ) -> GeneratedArtifact:
+        """Publish an earlier revision's verified bytes as a new latest revision; history is never rewritten."""
+        started = monotonic()
+
+        def rejected(outcome: str, error_class: str, dependency: str = "core_postgresql") -> None:
+            self._metric("artifact.revision_write", outcome, (monotonic() - started) * 1000, operation="restore", error_class=error_class, dependency=dependency, **_trace_kwargs(trace_context))
+
+        try:
+            _owner(issuer, subject)
+            if revision < 1 or expected_version < 1 or not idempotency_key:
+                raise GeneratedArtifactValidationError("restore revision, expected version and idempotency key are required")
+            item, source, content = await self._verified_content(issuer, subject, artifact_id, revision)
+            if revision == item.current_revision and item.version == expected_version:
+                raise GeneratedArtifactConflict("revision is already current")
+        except GeneratedArtifactValidationError:
+            rejected("rejected", "validation_failed")
+            raise
+        except (GeneratedArtifactConflict, GeneratedArtifactNotFound):
+            rejected("rejected", "conflict")
+            raise
+        except GeneratedArtifactStorageError:
+            rejected("failed", "storage_unavailable", "garage_port")
+            raise
+        except GeneratedArtifactObjectStoreError as exc:
+            rejected("failed", "storage_unavailable", "garage_port")
+            raise GeneratedArtifactStorageError("artifact storage unavailable") from exc
+        except TimeoutError:
+            rejected("timeout", "timeout")
+            raise
+        return await self.append_revision(
+            issuer, subject, artifact_id, expected_version=expected_version,
+            media_type=source.media_type, content=content, creator_component=RESTORE_COMPONENT,
+            idempotency_key=idempotency_key, trace_context=trace_context,
+        )
 
     async def get(self, issuer: str, subject: str, artifact_id: UUID) -> GeneratedArtifact:
         item = cast(GeneratedArtifact | None, await self.repository.get(_owner(issuer, subject), artifact_id))
