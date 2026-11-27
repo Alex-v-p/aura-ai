@@ -167,10 +167,11 @@ test.describe('AURA-0153 governed product UX', () => {
     await taskLink.focus();
     await taskLink.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/tasks/${TASK_ID}$`));
-    await expect(page.getByRole('status').filter({ hasText: /Live updates are reconnecting/ })).toBeVisible();
+    // An empty event stream keeps dropping; after 3s the drawer says so in plain words.
+    await expect(page.getByRole('status').filter({ hasText: /Reconnecting…|Live updates are paused/ })).toBeVisible({ timeout: 10_000 });
     await expect.poll(() => fixture.requests.filter((request) => request.path === `/api/v1/tasks/${TASK_ID}`).length).toBeGreaterThan(1);
     await assertPrivacy(page);
-    await page.getByRole('button', { name: /Back to tasks/ }).press('Enter');
+    await page.locator('aside[role="dialog"]').getByRole('button', { name: 'Close', exact: true }).press('Enter');
     await expect(page).toHaveURL(/\/tasks$/);
     await page.goto(`/conversation/${CONVERSATION_ID}`);
     const artifactLink = page.getByRole('link', { name: `Open generated artifact ${ARTIFACT_ID}` });
@@ -194,7 +195,7 @@ test.describe('AURA-0153 governed product UX', () => {
     await installFixture(page, { taskHasSourceDetail: false, workflowTask: true });
     await page.goto(`/tasks/${TASK_ID}`);
     await expect(page.getByRole('heading', { name: PRIVATE_SOURCE_LABEL_CANARY })).toBeVisible();
-    await expect(page.getByText(/does not expose a direct detail view/)).toBeVisible();
+    await expect(page.getByText(/Workflow runs don't open from here/)).toBeVisible();
     await expect(page.getByRole('link', { name: /Open source/ })).toHaveCount(0);
     const result = await new AxeBuilder({ page }).analyze();
     expect(result.violations, 'Task detail has accessibility violations').toEqual([]);
