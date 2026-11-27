@@ -61,6 +61,7 @@
 - 05:08 — weekly 63%, 5-hour 63% (watchdog; normal). Orchestrator context 80%: keeping turns short.
 - 05:20 — weekly 64%, 5-hour 68% (check-in; normal). Plan to 08:30: ~05:45 merge Phase 2 fix wave → if Phase 2 has no majors left, start Phase 3 item 1 (global search + Ctrl+K) as one slice with cutoff 07:45; ~07:00 final stack rebuild + after-screenshots agent; HANDOFF.md + morning summary artifact; final gitleaks/grep; cleanup.
 - 05:23 — weekly 65%, 5-hour 68% (watchdog; normal)
+- 05:38 — weekly 66%, 5-hour 72% (watchdog; normal). Orchestrator context 84% → HANDOFF/summary writing will be delegated to agents.
 
 ## Decisions
 - 16:54 orchestrator: an earlier attempt in this session family stopped at minute 0 because usage was 97%. The prompt says the thresholds do not apply before the reset, so this run proceeds. Alternative (stop) rejected.
