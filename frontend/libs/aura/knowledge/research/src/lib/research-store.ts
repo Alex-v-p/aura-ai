@@ -25,6 +25,9 @@ export interface ResearchReportView {
 export type ResearchCancelTarget = Pick<ResearchSummary, 'id' | 'version'> & { readonly capabilities: Pick<ResearchCapabilities, 'canCancel'> };
 
 const PAGE_SIZE = 20;
+/** Inline copy for a 403 on one research (its detail or an action on it). */
+export const RESEARCH_NO_ACCESS_MESSAGE = "You don't have access to this research.";
+const SINGLE_RESEARCH_CONTEXTS: ReadonlySet<ResearchErrorContext> = new Set(['detail', 'action', 'stale']);
 const ROW_POLL_MS = 10_000;
 const EVIDENCE_PAGE_LIMIT = 10;
 
@@ -171,7 +174,9 @@ export class ResearchStore {
     this.settingsController = controller;
     this.settingsLoading.set(true);
     this.clearError('settings');
-    const request = (async () => {
+    // Declared first so the finally block can compare against it (definite assignment).
+    let request: Promise<void> | null = null;
+    request = (async () => {
       try {
         const response = await this.api.getSettings(controller.signal);
         if (generation === this.settingsGeneration) this.settings.set(response);
@@ -238,8 +243,7 @@ export class ResearchStore {
         this.detailErrorStatus.set(status);
         // A 403 on one research means "no access to this research", not a sign-out: keep the
         // session, the start draft and the list.
-        if (status === 403) this.setError('detail', "You don't have access to this research.");
-        else this.handleError(error, 'Research details are unavailable.', 'detail');
+        this.handleError(error, 'Research details are unavailable.', 'detail');
       }
     } finally {
       if (this.isCurrent(id, generation)) this.loading.set(false);
@@ -433,6 +437,8 @@ export class ResearchStore {
     this.detailErrorStatus.set(null);
     this.disconnected.set(false); this.unauthorized.set(false); this.streamState.set(null);
     this.saving.set(false);
+    // The closed research is back to being a plain row: poll it again if it is still running.
+    this.syncRowPolling();
   }
 
   clearRouteState(): void {
@@ -569,8 +575,10 @@ export class ResearchStore {
     this.rowPollTimer = null;
   }
 
+  /** Running rows, except the research open in the drawer (its live stream already covers it). */
   private runningRowIds(): string[] {
-    return this.page().items.filter((item) => item.contentState === 'active' && item.outcome === null).map((item) => item.id);
+    const open = this.selectedId();
+    return this.page().items.filter((item) => item.contentState === 'active' && item.outcome === null && item.id !== open).map((item) => item.id);
   }
 
   /** One poll: refresh each running row's detail and patch its summary (pill, stage). Skipped while the tab is hidden. */
@@ -600,6 +608,9 @@ export class ResearchStore {
 
   private handleError(error: unknown, fallback: string, context: ResearchErrorContext): void {
     const status = statusOf(error);
+    // A 403 on one research (its detail, a refresh or an action on it) means no access to that
+    // research: show it next to the research and keep the session, the draft and the list.
+    if (status === 403 && SINGLE_RESEARCH_CONTEXTS.has(context)) { this.setError(context, RESEARCH_NO_ACCESS_MESSAGE); return; }
     if (status === 401 || status === 403) { this.resetSessionState(); this.unauthorized.set(true); this.signedOut.set(true); this.lastAuthStatus.set(status); return; }
     if (isKnownRejection(error)) this.mutationKeys.clear();
     this.setError(context, error instanceof Error && error.message ? error.message : fallback);

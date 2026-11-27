@@ -7,7 +7,7 @@ import { AuraToastService } from '@aura/shared/ui';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ResearchDeleteDialogComponent, ResearchStopDialogComponent, stopDialogMessage } from './research-dialogs.component';
 import { RESEARCH_API, type ResearchApi } from './research-models';
-import { ResearchStore, type ResearchCancelTarget } from './research-store';
+import { RESEARCH_NO_ACCESS_MESSAGE, ResearchStore, type ResearchCancelTarget } from './research-store';
 
 const budget: ResearchBudget = { wallTimeSeconds: 300, fetchedSources: 12, searchRequests: 16, browserPages: 0, modelCalls: 4 };
 function active(overrides: Partial<ActiveResearchDetail> = {}): ActiveResearchDetail {
@@ -166,5 +166,28 @@ describe('Research dialogs', () => {
     expect(host.deleteClosed).toEqual([]);
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Deleting failed. Nothing changed.');
     expect(button(dialog, 'Try again')).toBeTruthy();
+  });
+
+  it('names a 403 on Stop or Delete as no access, with no retry and no sign-out', async () => {
+    const { fixture, store, host, dialogs, button, settle } = setup();
+    const deny = async () => { store.errors.set({ action: RESEARCH_NO_ACCESS_MESSAGE }); return false; };
+    vi.spyOn(store, 'cancelResearch').mockImplementation(deny);
+    vi.spyOn(store, 'delete').mockImplementation(deny);
+    host.stopTarget.set(target);
+    fixture.detectChanges();
+    button(dialogs()[0], 'Stop research')!.click();
+    await settle();
+    expect(dialogs()[0].querySelector('[role="alert"]')?.textContent).toContain("You don't have access to this research.");
+    expect(button(dialogs()[0], 'Try again')).toBeUndefined();
+    expect(button(dialogs()[0], 'Keep running')).toBeTruthy();
+    host.stopTarget.set(null);
+    store.selected.set(active());
+    host.deleteOpen.set(true);
+    fixture.detectChanges();
+    button(dialogs()[1], 'Delete research')!.click();
+    await settle();
+    expect(dialogs()[1].querySelector('[role="alert"]')?.textContent).toContain("You don't have access to this research.");
+    expect(button(dialogs()[1], 'Try again')).toBeUndefined();
+    expect(store.signedOut()).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, computed, inject, signal } from '@angular/core';
 import { AuraToastService, BadgeComponent, ButtonComponent, DialogComponent, StatusMessageComponent } from '@aura/shared/ui';
-import { ResearchStore, type ResearchCancelTarget } from './research-store';
+import { RESEARCH_NO_ACCESS_MESSAGE, ResearchStore, type ResearchCancelTarget } from './research-store';
 import { isActiveResearch, plural } from './research-view';
 
 /** "Aura stops searching now. The 6 sources it already read are kept, …" (count unknown: without the number). */
@@ -24,15 +24,19 @@ export function stopDialogMessage(sourceCount: number | null): string {
     <aura-dialog [open]="!!target" title="Stop this research?" size="sm" [dismissible]="!store.saving()" (closed)="dismiss()">
       <div class="body">
         <p class="text">{{ message() }}</p>
-        @if (failed()) {
+        @if (denied()) {
+          <aura-status-message tone="danger" live="assertive">{{ noAccess }}</aura-status-message>
+        } @else if (failed()) {
           <aura-status-message tone="danger" live="assertive">Aura couldn't stop it. It's still running.</aura-status-message>
         }
       </div>
       <div dialogActions>
         <button auraButton type="button" variant="secondary" [disabled]="store.saving()" (click)="dismiss()">Keep running</button>
-        <button auraButton type="button" variant="danger" [busy]="store.saving()" [disabled]="store.saving()" (click)="confirm()">
-          {{ store.saving() ? 'Stopping…' : failed() ? 'Try again' : 'Stop research' }}
-        </button>
+        @if (!denied()) {
+          <button auraButton type="button" variant="danger" [busy]="store.saving()" [disabled]="store.saving()" (click)="confirm()">
+            {{ store.saving() ? 'Stopping…' : failed() ? 'Try again' : 'Stop research' }}
+          </button>
+        }
       </div>
     </aura-dialog>
   `,
@@ -52,28 +56,34 @@ export class ResearchStopDialogComponent implements OnChanges {
   @Output() readonly closed = new EventEmitter<boolean>();
 
   protected readonly failed = signal(false);
+  /** A 403: no access to this research. Name it and offer no retry. */
+  protected readonly denied = signal(false);
+  protected readonly noAccess = RESEARCH_NO_ACCESS_MESSAGE;
   private readonly count = signal<number | null>(null);
   protected readonly message = computed(() => stopDialogMessage(this.count()));
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['sourceCount']) this.count.set(this.sourceCount);
-    if (changes['target'] && changes['target'].previousValue?.id !== changes['target'].currentValue?.id) this.failed.set(false);
+    if (changes['target'] && changes['target'].previousValue?.id !== changes['target'].currentValue?.id) { this.failed.set(false); this.denied.set(false); }
   }
 
   async confirm(): Promise<void> {
     const target = this.target;
     if (!target || this.store.saving()) return;
     this.failed.set(false);
+    this.denied.set(false);
     const stopped = await this.store.cancelResearch(target);
     if (stopped) { this.closed.emit(true); return; }
     // A lost session is shown by the page's signed-out state; close instead of offering a retry.
     if (this.store.signedOut()) { this.closed.emit(false); return; }
+    this.denied.set(this.store.errorFor('action') === RESEARCH_NO_ACCESS_MESSAGE);
     this.failed.set(true);
   }
 
   dismiss(): void {
     if (this.store.saving()) return;
     this.failed.set(false);
+    this.denied.set(false);
     this.closed.emit(false);
   }
 }
@@ -103,15 +113,19 @@ export class ResearchStopDialogComponent implements OnChanges {
             </div>
           </div>
         }
-        @if (failed()) {
+        @if (denied()) {
+          <aura-status-message tone="danger" live="assertive">{{ noAccess }}</aura-status-message>
+        } @else if (failed()) {
           <aura-status-message tone="danger" live="assertive">Deleting failed. Nothing changed.</aura-status-message>
         }
       </div>
       <div dialogActions>
         <button auraButton type="button" variant="secondary" [disabled]="store.saving()" (click)="dismiss()">Keep research</button>
-        <button auraButton type="button" variant="danger" [busy]="store.saving()" [disabled]="store.saving()" (click)="confirm()">
-          {{ store.saving() ? 'Deleting…' : failed() ? 'Try again' : 'Delete research' }}
-        </button>
+        @if (!denied()) {
+          <button auraButton type="button" variant="danger" [busy]="store.saving()" [disabled]="store.saving()" (click)="confirm()">
+            {{ store.saving() ? 'Deleting…' : failed() ? 'Try again' : 'Delete research' }}
+          </button>
+        }
       </div>
     </aura-dialog>
   `,
@@ -140,6 +154,9 @@ export class ResearchDeleteDialogComponent implements OnChanges {
 
   protected readonly alsoReport = signal(false);
   protected readonly failed = signal(false);
+  /** A 403: no access to this research. Name it and offer no retry. */
+  protected readonly denied = signal(false);
+  protected readonly noAccess = RESEARCH_NO_ACCESS_MESSAGE;
   /** Kept from when the dialog opened: the store clears the report while it deletes. */
   private readonly reportTitle = signal<string | null>(null);
   private readonly linked = signal(false);
@@ -157,6 +174,7 @@ export class ResearchDeleteDialogComponent implements OnChanges {
     if (changes['open'] && this.open && !changes['open'].previousValue) {
       this.alsoReport.set(false);
       this.failed.set(false);
+    this.denied.set(false);
       const selected = this.store.selected();
       this.linked.set(isActiveResearch(selected) && (selected.artifactRefs?.length ?? 0) > 0);
       this.reportTitle.set(this.store.report()?.title ?? null);
@@ -166,6 +184,7 @@ export class ResearchDeleteDialogComponent implements OnChanges {
   async confirm(): Promise<void> {
     if (this.store.saving()) return;
     this.failed.set(false);
+    this.denied.set(false);
     const deleted = await this.store.delete(this.hasReport() && this.alsoReport());
     if (deleted) {
       this.toast.show({ message: 'Research deleted.', tone: 'success' });
@@ -173,12 +192,14 @@ export class ResearchDeleteDialogComponent implements OnChanges {
       return;
     }
     if (this.store.signedOut()) { this.closed.emit(false); return; }
+    this.denied.set(this.store.errorFor('action') === RESEARCH_NO_ACCESS_MESSAGE);
     this.failed.set(true);
   }
 
   dismiss(): void {
     if (this.store.saving()) return;
     this.failed.set(false);
+    this.denied.set(false);
     this.closed.emit(false);
   }
 }
