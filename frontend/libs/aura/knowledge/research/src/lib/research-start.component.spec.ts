@@ -206,7 +206,8 @@ describe('ResearchStartComponent', () => {
     h.store.rowDetails.set({ 'r-1': detail });
     h.fixture.detectChanges();
     expect(h.root.textContent).toContain('Web research is turned off');
-    expect(h.root.textContent).toContain('The person who runs your Aura server can turn it on.');
+    expect(h.root.textContent).toContain("Your last research couldn't use the web because web research is turned off.");
+    expect(h.root.textContent).toContain('New research may fail until the person who runs your Aura server turns it on.');
     const link = Array.from(h.root.querySelectorAll('a')).find((a) => a.textContent?.includes('Open Settings › Advanced')) as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/settings/advanced');
     const banner = h.root.querySelector('aura-status-message') as HTMLElement;

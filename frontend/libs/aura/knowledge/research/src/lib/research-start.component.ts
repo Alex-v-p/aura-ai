@@ -36,7 +36,7 @@ export function splitSeeds(value: string): string[] { return value.split(/[\s,]+
   template: `
     @if (webOff()) {
       <aura-status-message class="web-off" tone="warning" title="Web research is turned off">
-        Aura can't search the web right now, so new research can't start. Your past research is still here. The person who runs your Aura server can turn it on.
+        Your last research couldn't use the web because web research is turned off. New research may fail until the person who runs your Aura server turns it on. Your past research is still here.
         <div class="banner-actions"><a auraButton size="sm" routerLink="/settings/advanced">Open Settings › Advanced</a></div>
       </aura-status-message>
     }

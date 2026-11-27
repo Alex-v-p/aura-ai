@@ -72,7 +72,11 @@ export class ResearchDrawerComponent implements OnChanges {
     if (this.store.signedOut()) return this.store.lastAuthStatus() === 403 ? 'no-access' : 'signed-out';
     const detail = this.current();
     if (detail) return !isActiveResearch(detail) ? 'deleted' : detail.outcome === null ? 'running' : 'report';
-    if (this.store.errorFor('detail')) return this.store.detailErrorStatus() === 404 ? 'not-found' : 'error';
+    if (this.store.errorFor('detail')) {
+      const status = this.store.detailErrorStatus();
+      // 403 on one research: no access to it (the session and the list stay).
+      return status === 404 ? 'not-found' : status === 403 ? 'no-access' : 'error';
+    }
     return 'loading';
   });
   readonly title = computed(() => this.view() === 'report' ? 'Report' : 'Research');

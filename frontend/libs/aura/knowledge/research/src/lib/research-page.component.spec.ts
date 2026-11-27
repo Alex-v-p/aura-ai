@@ -23,7 +23,7 @@ const pageSource = readFileSync('libs/aura/knowledge/research/src/lib/research-p
 // their selectors and inputs.
 @Component({ selector: 'aura-research-start', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '<p>start box</p>' })
 class StartStub {}
-@Component({ selector: 'aura-research-list', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '<p>list</p>' })
+@Component({ selector: 'aura-research-list', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '<p>list</p><a class="t" href="/research/11111111-1111-4111-8111-111111111111">row</a>' })
 class ListStub { @Input() selectedId: string | null = null; }
 @Component({ selector: 'aura-research-drawer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
 class DrawerStub { @Input() researchId: string | null = null; }
@@ -202,5 +202,23 @@ describe('ResearchPageComponent', () => {
     expect(el.querySelector('aura-research-start')).toBeNull();
     expect(el.querySelector('aura-research-list')).toBeNull();
     expect(el.querySelector('h1')?.textContent?.trim()).toBe('Library');
+  });
+
+  it('moves focus to the closed research row when the drawer closes, else to the page heading', async () => {
+    const { harness } = await setup(`/research/${RESEARCH_ID}`);
+    document.body.appendChild(harness.fixture.nativeElement);
+    await settle(harness);
+    await harness.navigateByUrl('/research');
+    harness.detectChanges();
+    await vi.waitFor(() => expect((document.activeElement as HTMLElement | null)?.getAttribute('href')).toBe(`/research/${RESEARCH_ID}`));
+
+    const other = '22222222-2222-4222-8222-222222222222';
+    await harness.navigateByUrl(`/research/${other}`);
+    await settle(harness);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await harness.navigateByUrl('/research');
+    harness.detectChanges();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('library-research-heading'), { timeout: 2_000 });
+    harness.fixture.nativeElement.remove();
   });
 });

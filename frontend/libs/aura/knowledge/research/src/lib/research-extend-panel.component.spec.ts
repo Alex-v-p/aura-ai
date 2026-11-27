@@ -92,7 +92,7 @@ describe('ResearchExtendPanelComponent', () => {
     button('Keep going').click();
     await flush();
     fixture.detectChanges();
-    expect(root.textContent).toContain('Needs to be more than the 12 already used.');
+    expect(root.textContent).toContain("Can't be less than the 12 already used.");
     expect(root.textContent).toContain("Can't be more than 15 for Standard.");
     expect(api.extend).not.toHaveBeenCalled();
     expect((root.querySelector('details') as HTMLDetailsElement).open).toBe(true);

@@ -91,7 +91,10 @@ describe('steps and progress', () => {
   });
 
   it('never shows more sources read than admitted', () => {
-    expect(researchProgress('fetching', active({ consumedBudget: { ...zero, fetchedSources: 15 } }))).toMatchObject({ headline: 'Reading sources · 12 of 12', percent: 100 });
+    expect(researchProgress('fetching', active({ consumedBudget: { ...zero, fetchedSources: 15 } }))).toMatchObject({ headline: 'Reading sources · 12 of 12', percent: 60 });
+    // The bar never goes backwards: reading interpolates inside its own step slot.
+    const order = [researchProgress('searching').percent, researchProgress('fetching', active({ consumedBudget: { ...zero, fetchedSources: 0 } })).percent, researchProgress('fetching', active({ consumedBudget: { ...zero, fetchedSources: 12 } })).percent, researchProgress('validating_evidence').percent];
+    expect(order).toEqual([20, 40, 60, 60]);
   });
 
   it('falls back to the step number when there is no source count', () => {
@@ -266,8 +269,8 @@ describe('budget fields', () => {
   });
 
   it('does not allow going below what Keep going already used', () => {
-    expect(budgetError('fetchedSources', 10, 30, 'auto', 12)).toBe('Needs to be more than the 12 already used.');
-    expect(budgetError('wallTimeSeconds', 240, 1800, 'auto', 300)).toBe('Needs to be more than the 5 already used.');
+    expect(budgetError('fetchedSources', 10, 30, 'auto', 12)).toBe("Can't be less than the 12 already used.");
+    expect(budgetError('wallTimeSeconds', 240, 1800, 'auto', 300)).toBe("Can't be less than the 5 already used.");
     expect(budgetError('fetchedSources', 12, 30, 'auto', 12)).toBeUndefined();
   });
 
