@@ -208,9 +208,23 @@ export class ReminderDetailDrawerComponent implements OnChanges {
     this.refreshing.set(true);
     try {
       const latest = await this.store.inspect(id);
-      if (latest) { this.editBase.set(latest); this.editProblem.set(null); this.pendingEdit = null; }
+      if (latest) { this.rebaseEdit(latest); this.editProblem.set(null); this.pendingEdit = null; }
       else this.handleLoadFailure();
     } finally { this.refreshing.set(false); }
+  }
+
+  /** Take the latest server copy into every field the person hasn't changed; keep their own edits. */
+  private rebaseEdit(latest: Reminder): void {
+    const before = this.initialEdit();
+    const due = new Date(latest.dueAt);
+    const fresh = { content: latest.content, date: localDate(due), time: localTime(due) };
+    const next = { ...before };
+    if (this.editContent() === before.content) { this.editContent.set(fresh.content); next.content = fresh.content; }
+    if (this.editDate() === before.date && this.editTime() === before.time) {
+      this.editDate.set(fresh.date); this.editTime.set(fresh.time); next.date = fresh.date; next.time = fresh.time;
+    }
+    this.initialEdit.set(next);
+    this.editBase.set(latest);
   }
 
   // ---- delete (REM-09) ----------------------------------------------------------------------

@@ -40,7 +40,7 @@ from aura_core.domains.automation.reminders.repository import SqlReminderReposit
 from aura_core.platform.auth import Settings
 
 MIGRATION_HEAD_BEFORE = "0034_workflow_revision_updated"
-MIGRATION = "0036_briefing_manual_occurrence"
+MIGRATION = "0036_briefing_manual_occurrences"
 ISSUER = "https://authentik.dev.example"
 
 

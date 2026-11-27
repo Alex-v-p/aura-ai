@@ -220,6 +220,59 @@ describe('ReminderDetailDrawerComponent', () => {
     expect((api.update as ReturnType<typeof vi.fn>).mock.calls[1][1]).toMatchObject({ expectedVersion: 4, content: 'New words' });
   });
 
+  it('on Refresh after a 409, takes the latest value into untouched fields and does not send them back', async () => {
+    const newerDue = new Date(Date.now() + 2 * 86_400_000); newerDue.setSeconds(0, 0);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const get = vi.fn().mockResolvedValueOnce(reminder()).mockResolvedValueOnce(reminder({ version: 4, content: 'Changed elsewhere', dueAt: newerDue.toISOString() }));
+    const { fixture, root, api } = setup({ get, update: vi.fn(async () => { throw statusError(409); }) });
+    await open(fixture);
+    button(root, 'Edit').click();
+    await settle(fixture);
+    const mine = new Date(Date.now() + 5 * 86_400_000);
+    type(root.querySelector('#reminder-edit-date') as HTMLInputElement, `${mine.getFullYear()}-${pad(mine.getMonth() + 1)}-${pad(mine.getDate())}`);
+    type(root.querySelector('#reminder-edit-time') as HTMLInputElement, '23:45');
+    fixture.detectChanges();
+    button(root, 'Save').click();
+    await settle(fixture);
+    expect(root.textContent).toContain('This reminder changed somewhere else');
+    button(root, 'Refresh').click();
+    await settle(fixture);
+    // Text was untouched: it now shows the other tab's newer text; the time keeps the person's edit.
+    expect((root.querySelector('#reminder-edit-content') as HTMLTextAreaElement).value).toBe('Changed elsewhere');
+    expect((root.querySelector('#reminder-edit-time') as HTMLInputElement).value).toBe('23:45');
+    expect((root.querySelector('#reminder-edit-date') as HTMLInputElement).value).not.toBe(`${newerDue.getFullYear()}-${pad(newerDue.getMonth() + 1)}-${pad(newerDue.getDate())}`);
+    (api.update as ReturnType<typeof vi.fn>).mockResolvedValueOnce(reminder({ content: 'Changed elsewhere', version: 5 }));
+    button(root, 'Save').click();
+    await settle(fixture);
+    const body = (api.update as ReturnType<typeof vi.fn>).mock.calls[1][1];
+    expect(body).toMatchObject({ expectedVersion: 4 });
+    expect(body.content).toBeUndefined();
+    expect(body.dueAt).toBeDefined();
+  });
+
+  it('on Refresh after a 409, moves an untouched date and time to the latest due time', async () => {
+    const newerDue = new Date(Date.now() + 2 * 86_400_000); newerDue.setSeconds(0, 0);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const get = vi.fn().mockResolvedValueOnce(reminder()).mockResolvedValueOnce(reminder({ version: 4, dueAt: newerDue.toISOString() }));
+    const { fixture, root, api } = setup({ get, update: vi.fn(async () => { throw statusError(409); }) });
+    await open(fixture);
+    button(root, 'Edit').click();
+    await settle(fixture);
+    type(root.querySelector('#reminder-edit-content') as HTMLTextAreaElement, 'New words');
+    fixture.detectChanges();
+    button(root, 'Save').click();
+    await settle(fixture);
+    button(root, 'Refresh').click();
+    await settle(fixture);
+    expect((root.querySelector('#reminder-edit-time') as HTMLInputElement).value).toBe(`${pad(newerDue.getHours())}:${pad(newerDue.getMinutes())}`);
+    (api.update as ReturnType<typeof vi.fn>).mockResolvedValueOnce(reminder({ content: 'New words', version: 5 }));
+    button(root, 'Save').click();
+    await settle(fixture);
+    const body = (api.update as ReturnType<typeof vi.fn>).mock.calls[1][1];
+    expect(body).toMatchObject({ expectedVersion: 4, content: 'New words' });
+    expect(body.dueAt).toBeUndefined();
+  });
+
   it('replays the same request after an unknown outcome', async () => {
     const update = vi.fn().mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(reminder({ content: 'Again', version: 4 }));
     const { fixture, root } = setup({ update });

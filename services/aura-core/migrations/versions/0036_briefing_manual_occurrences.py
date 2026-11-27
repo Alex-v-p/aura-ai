@@ -11,7 +11,7 @@ number, and the cadence always materializes ``max(sequence) + 1``.
 from alembic import op
 from sqlalchemy import text
 
-revision = "0036_briefing_manual_occurrence"
+revision = "0036_briefing_manual_occurrences"
 down_revision = "0034_workflow_revision_updated"
 branch_labels = None
 depends_on = None

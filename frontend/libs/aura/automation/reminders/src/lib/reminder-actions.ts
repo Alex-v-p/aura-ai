@@ -47,7 +47,10 @@ export class ReminderActions {
         });
         return null;
       }
-      this.toasts.undo(`Snoozed until ${shortWhen(updated.dueAt)}.`, () => void this.undoSnooze(updated, previousDueAt));
+      // Undo moves it back to the old time, which only works while that time is still ahead
+      // (never for a reminder that has already fired).
+      if (new Date(previousDueAt).getTime() > Date.now()) this.toasts.undo(`Snoozed until ${shortWhen(updated.dueAt)}.`, () => void this.undoSnooze(updated, previousDueAt));
+      else this.toasts.show({ message: `Snoozed until ${shortWhen(updated.dueAt)}.`, tone: 'success' });
       return updated;
     } finally { this.snoozing.update((ids) => without(ids, reminder.id)); }
   }

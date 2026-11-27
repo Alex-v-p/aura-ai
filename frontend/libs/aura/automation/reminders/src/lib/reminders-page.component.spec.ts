@@ -242,6 +242,20 @@ describe('RemindersPageComponent', () => {
     expect(api.update).toHaveBeenLastCalledWith('landlord', { expectedVersion: 2, dueAt: target.dueAt }, expect.any(String));
   });
 
+  it('offers no Undo when snoozing a reminder whose old time has passed', async () => {
+    const { api, actions, toasts, store } = setup();
+    const harness = await RouterTestingHarness.create('/reminders');
+    await settle(harness);
+    const fired = store.upcoming().items.find((item) => item.id === 'late') as Reminder;
+    const later = new Date(Date.now() + 3_600_000);
+
+    await actions.snooze(fired, later);
+    expect(api.update).toHaveBeenCalledWith('late', expect.objectContaining({ dueAt: later.toISOString() }), expect.any(String));
+    const toast = toasts.toasts().at(-1);
+    expect(toast?.message).toMatch(/^Snoozed until .+\.$/);
+    expect(toast?.actionLabel).toBeUndefined();
+  });
+
   it('says "not sure" with Refresh, never "Nothing changed", when a snooze gets no answer', async () => {
     const { api, actions, toasts, store } = setup({ update: vi.fn(async () => { throw statusError(null); }) });
     const harness = await RouterTestingHarness.create('/reminders');
