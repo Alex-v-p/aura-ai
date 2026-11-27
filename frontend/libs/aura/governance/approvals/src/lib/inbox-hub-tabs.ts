@@ -5,7 +5,7 @@ import { ApprovalStore } from './approval-store';
 /** Accessible name of the Inbox hub tab strip (Needs you · Updates · Tasks). */
 export const INBOX_TABS_LABEL = 'Inbox sections';
 export const INBOX_TITLE = 'Inbox';
-export const INBOX_DESCRIPTION = 'Things that need you, updates from Aura and work running in the background.';
+export const INBOX_DESCRIPTION = "What's waiting for your OK, and what Aura has been up to.";
 export const INBOX_TASKS_HINT = 'Work Aura is doing in the background';
 
 /**
@@ -21,8 +21,8 @@ export class InboxHubTabs {
   private readonly approvals = inject(ApprovalStore);
   private readonly unreadSource = signal<Signal<number | null> | null>(null);
 
-  /** Pending approvals, or null while unknown. */
-  readonly pendingCount = computed<number | null>(() => (this.approvals.pendingCountReconciled() ? this.approvals.pendingCount() : null));
+  /** Pending approvals, or null while unknown or only partly loaded (more pages exist). */
+  readonly pendingCount = computed<number | null>(() => (this.approvals.pendingCountExact() ? this.approvals.pendingCount() : null));
   /** Unread updates, or null while unknown. */
   readonly unreadCount = computed<number | null>(() => this.unreadSource()?.() ?? null);
 

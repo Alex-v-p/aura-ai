@@ -19,7 +19,7 @@ const cancelOccurrence = { ...summary('cancel-occurrence'), id: '00000000-0000-4
 const cancelOccurrenceDetail: ApprovalDetail = { ...cancelOccurrence, proposal: { id: cancelOccurrence.proposalId, operation: 'cancel', summary: 'Cancel the next occurrence of the recurring reminder.', targetType: 'occurrence', targetId: '00000000-0000-4000-8000-000000000023', expectedVersion: 4 } };
 const terminalCommand = { ...commandPending, id: '00000000-0000-4000-8000-000000000031', proposalId: '00000000-0000-4000-8000-000000000032', status: 'approved' as const, executionStatus: 'completed' as const, version: 2, decidedAt: now };
 const terminalCommandDetail: ApprovalDetail = { ...terminalCommand, proposal: { id: terminalCommand.proposalId, operation: 'series.update', summary: 'Update future occurrences on the recurring reminder.', targetType: 'series', targetId: '00000000-0000-4000-8000-000000000033', expectedVersion: 1 } };
-const detailFor = (approval: ApprovalSummary, content = 'Create a reminder to bring the library books back.'): ApprovalDetail => ({ ...approval, proposal: { id: approval.proposalId, content, dueAt: '2026-10-11T16:30:00.000Z' } });
+const detailFor = (approval: ApprovalSummary, content = 'Bring the library books back'): ApprovalDetail => ({ ...approval, proposal: { id: approval.proposalId, content, dueAt: '2026-10-11T16:30:00.000Z' } });
 const commandDetail: ApprovalDetail = { ...commandPending, proposal: { id: commandPending.proposalId, operation: 'series.create', summary: 'Create this recurring reminder on the configured schedule.', targetType: 'series', targetId: null, expectedVersion: null } };
 
 type DecisionResponse = { readonly status?: number; readonly abort?: boolean };
@@ -56,7 +56,7 @@ async function installFixtures(page: Page): Promise<ApprovalFixtureState> {
     historyRows: [approved, rejected],
     pendingNextCursor: null,
     historyNextCursor: null,
-    details: { [pending.id]: detailFor(pending), [pendingB.id]: detailFor(pendingB, 'Create a second reminder.'), [approved.id]: detailFor(approved, 'The approved reminder is already complete.'), [rejected.id]: detailFor(rejected, 'The rejected reminder was not created.'), [commandPending.id]: commandDetail, [cancelOccurrence.id]: cancelOccurrenceDetail, [terminalCommand.id]: terminalCommandDetail },
+    details: { [pending.id]: detailFor(pending), [pendingB.id]: detailFor(pendingB, 'Water the plants'), [approved.id]: detailFor(approved, 'The approved reminder is already complete.'), [rejected.id]: detailFor(rejected, 'The rejected reminder was not created.'), [commandPending.id]: commandDetail, [cancelOccurrence.id]: cancelOccurrenceDetail, [terminalCommand.id]: terminalCommandDetail },
     detailErrors: {},
     decisionResponses: [],
     decisionCalls: 0,
@@ -153,34 +153,45 @@ async function openApproval(page: Page, id = pending.id): Promise<Locator> {
   return detail;
 }
 
-test.describe('approval decision inbox', () => {
-  test('keeps pending decisions separate, hides decision actions from rows, and manages detail focus', async ({ page }) => {
+const rowFor = (page: Page, id: string): Locator => page.locator('li.request-row', { has: page.locator(`#approval-${id}`) });
+const waitingChip = (page: Page): Locator => page.getByRole('group', { name: 'Show requests' }).getByRole('button', { name: /^Waiting/ });
+const decidedChip = (page: Page): Locator => page.getByRole('group', { name: 'Show requests' }).getByRole('button', { name: 'Decided', exact: true });
+const toasts = (page: Page): Locator => page.getByRole('region', { name: 'Notifications' });
+
+test.describe('Inbox › Needs you', () => {
+  test('lists waiting requests without decision buttons and opens the request panel with focus return', async ({ page }) => {
     const state = await installFixtures(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/approvals');
-    await expect(page.getByRole('heading', { name: 'Approvals', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Inbox', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Inbox sections' }).getByRole('link', { name: /Needs you/ })).toHaveAttribute('aria-current', 'page');
     const row = page.locator(`#approval-${pending.id}`);
     await expect(row).toBeVisible();
-    await expect(row).toHaveAttribute('aria-label', 'Review approval: Create a reminder');
+    await expect(rowFor(page, pending.id).locator('.row-title')).toHaveText('Add a reminder');
+    await expect(rowFor(page, pending.id)).toContainText('From a chat · expires');
+    await expect(rowFor(page, pending.id).locator('.row-pill')).toHaveText('Needs you');
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
-    await expect(page.getByText(`Conversation ${pending.conversationId}`)).toBeVisible();
-    await expect(page.getByText('reminder.create', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
+    await expect(page.getByText('reminder.create', { exact: false })).toHaveCount(0);
 
     const detail = await openApproval(page);
-    await expect(detail.getByRole('heading', { name: 'Create a reminder', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/approvals/${pending.id}$`));
+    await expect(detail.getByRole('heading', { name: 'Add a reminder: “Bring the library books back”', exact: true })).toBeVisible();
+    await expect(detail.getByText('Aura is waiting for your OK before it does this.', { exact: true })).toBeVisible();
     await expect(detail.getByText('What will happen', { exact: true })).toBeVisible();
-    await expect(detail.getByText(detailFor(pending).proposal.content, { exact: true })).toBeVisible();
-    await expect(detail.getByText('Origin', { exact: true })).toBeVisible();
-    await expect(detail.getByText('Expires', { exact: true })).toBeVisible();
-    await expect(detail.getByText('reminder.create v1', { exact: true })).not.toBeVisible();
-    await detail.getByText('Technical details', { exact: true }).click();
-    await expect(detail.getByText('reminder.create v1', { exact: true })).toBeVisible();
+    await expect(detail.getByText('Bring the library books back', { exact: true })).toBeVisible();
+    await expect(detail.getByText('Who asked', { exact: true })).toBeVisible();
+    await expect(detail.getByText('reminder.create · version 1', { exact: true })).not.toBeVisible();
+    await detail.getByText('Advanced', { exact: true }).click();
+    await expect(detail.getByText('reminder.create · version 1', { exact: true })).toBeVisible();
+    await expect(detail.getByRole('button', { name: 'Copy approval ID', exact: true })).toBeVisible();
     await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-    await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
+    await expect(detail.getByRole('button', { name: 'Decline', exact: true })).toBeVisible();
+    await expect(detail.getByRole('link', { name: 'Open the chat it came from', exact: true })).toHaveAttribute('href', `/conversation/${pending.conversationId}`);
     await page.keyboard.press('Escape');
     await expect(detail).toBeHidden();
+    await expect(page).toHaveURL(/\/approvals$/);
     await expect(row).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const results = await new AxeBuilder({ page }).include('.approvals-page').analyze();
@@ -188,47 +199,72 @@ test.describe('approval decision inbox', () => {
     expect(state.decisionCalls).toBe(0);
   });
 
+  test('row menu opens the panel before deciding, then the toast and the next waiting request follow', async ({ page }) => {
+    const state = await installFixtures(page);
+    const soon = { ...pendingB, expiresAt: '2026-10-10T09:30:00.000Z' };
+    state.pendingRows = [pending, soon];
+    state.details[soon.id] = detailFor(soon, 'Water the plants');
+    await page.goto('/approvals');
+    await expect(page.locator('li.request-row').first().locator(`#approval-${soon.id}`)).toBeVisible();
+    await rowFor(page, pending.id).getByRole('button', { name: 'More actions for Add a reminder', exact: true }).click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem')).toHaveText(['See details', 'Approve…', 'Decline…']);
+    await menu.getByRole('menuitem', { name: 'Approve…', exact: true }).click();
+    const detail = page.getByRole('dialog');
+    await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toBeFocused();
+    expect(state.decisionCalls).toBe(0);
+    await detail.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect.poll(() => state.decisionCalls).toBe(1);
+    await expect(toasts(page).getByText('Approved. Aura is adding the reminder.', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/approvals/${soon.id}$`));
+    await expect(detail.getByRole('heading', { name: 'Add a reminder: “Water the plants”', exact: true })).toBeVisible();
+    await toasts(page).getByRole('button', { name: 'See decided', exact: true }).click();
+    await expect(page).toHaveURL(/\/approvals$/);
+    await expect(decidedChip(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(rowFor(page, pending.id).locator('.row-pill')).toHaveText('Approved');
+  });
+
   test('accepts a recurring reminder lifecycle event and renders its typed command detail', async ({ page }) => {
     const state = await installFixtures(page);
     state.pendingRows = [];
     state.streamMode = 'command';
     await page.goto('/approvals');
-    const row = page.locator(`#approval-${commandPending.id}`);
-    await expect(row).toBeVisible();
-    await expect(row).toHaveAttribute('aria-label', 'Review approval: Create a recurring reminder');
+    await expect(page.locator(`#approval-${commandPending.id}`)).toBeVisible();
+    await expect(rowFor(page, commandPending.id).locator('.row-title')).toHaveText('Add a repeating reminder');
     const detail = await openApproval(page, commandPending.id);
-    await expect(detail.getByRole('heading', { name: 'Create a recurring reminder', exact: true })).toBeVisible();
-    await expect(detail.getByText(commandDetail.proposal.summary, { exact: true })).toBeVisible();
-    const technicalDetails = detail.locator('details.technical-disclosure');
+    await expect(detail.getByRole('heading', { name: 'Add a repeating reminder', exact: true })).toBeVisible();
+    await expect(detail.getByText((commandDetail.proposal as { summary: string }).summary, { exact: true })).toBeVisible();
+    const advanced = detail.locator('details.advanced');
     await expect(detail.getByText('series.create', { exact: true })).toBeHidden();
     await expect(detail.getByText('series', { exact: true })).toBeHidden();
-    await technicalDetails.getByText('Technical details', { exact: true }).click();
+    await advanced.getByText('Advanced', { exact: true }).click();
     await expect(detail.getByText('series.create', { exact: true })).toBeVisible();
     await expect(detail.getByText('series', { exact: true })).toBeVisible();
     await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
     expect(state.streamRequests).toBe(1);
   });
 
-  test('renders cancel scope in plain language and keeps protocol fields in technical details', async ({ page }) => {
+  test('renders cancel scope in plain language and keeps protocol fields under Advanced', async ({ page }) => {
     const state = await installFixtures(page);
     state.pendingRows = [cancelOccurrence];
     await page.goto('/approvals');
     const detail = await openApproval(page, cancelOccurrence.id);
-    await expect(detail.getByRole('heading', { name: 'Cancel this reminder occurrence', exact: true })).toBeVisible();
-    await expect(detail.locator('.proposal-card').getByText('future recurring occurrences remain scheduled', { exact: false })).toBeVisible();
-    await expect(detail.locator('.proposal-card').getByText('cancel', { exact: true })).toHaveCount(0);
-    await detail.getByText('Technical details', { exact: true }).click();
+    await expect(detail.getByRole('heading', { name: 'Skip one time of a repeating reminder', exact: true })).toBeVisible();
+    await expect(detail.locator('.what').getByText('Only this time is skipped', { exact: false })).toBeVisible();
+    await expect(detail.locator('.what').getByText('cancel', { exact: true })).toHaveCount(0);
+    await detail.getByText('Advanced', { exact: true }).click();
     await expect(detail.getByText('cancel', { exact: true })).toBeVisible();
     await expect(detail.getByText('occurrence', { exact: true })).toBeVisible();
   });
 
-  test('uses terminal copy for an approved recurring command', async ({ page }) => {
+  test('uses final copy for an approved recurring command', async ({ page }) => {
     const state = await installFixtures(page);
     state.pendingRows = [terminalCommand];
     await page.goto('/approvals');
     const detail = await openApproval(page, terminalCommand.id);
-    await expect(detail.getByText('Approved and completed. This action is no longer awaiting authorization.', { exact: true })).toBeVisible();
-    await expect(detail.getByText('Aura is waiting for your authorization before it takes this action.', { exact: true })).toHaveCount(0);
+    await expect(detail.getByText(/^You approved this .*Aura made the change\.$/)).toBeVisible();
+    await expect(detail.getByText('Aura is waiting for your OK before it does this.', { exact: true })).toHaveCount(0);
+    await expect(detail.getByText("This decision is final and can't be changed.", { exact: true })).toBeVisible();
     await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   });
 
@@ -249,7 +285,7 @@ test.describe('approval decision inbox', () => {
     await approve.click();
     await expect.poll(() => state.decisionCalls).toBe(1);
     releaseDetailRefresh?.();
-    await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   });
 
   test('sends a UUID idempotency key when the browser has no randomUUID', async ({ page }) => {
@@ -266,46 +302,45 @@ test.describe('approval decision inbox', () => {
     expect(state.decisionIdempotencyKeys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   });
 
-  test('keeps the authoritative pending badge independent of History and pagination', async ({ page }) => {
+  test('keeps the authoritative waiting count independent of Decided and pagination', async ({ page }) => {
     const state = await installFixtures(page);
     state.pendingRows = [pending, pendingB];
     state.pendingNextCursor = 'pending-next';
     await page.goto('/approvals');
-    await expect(page.getByRole('button', { name: 'Pending Several', exact: true })).toBeVisible();
-    await expect(page.locator('.approval-card').first().getByText('Create a reminder', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: /History/ }).click();
-    await expect(page.getByRole('button', { name: 'Pending Several', exact: true })).toBeVisible();
-    await expect(page.getByText('Approved', { exact: true })).toBeVisible();
-    await expect(page.getByText('Rejected', { exact: true })).toBeVisible();
+    await expect(waitingChip(page)).toHaveText('Waiting');
+    await expect(rowFor(page, pending.id).locator('.row-title')).toHaveText('Add a reminder');
+    await decidedChip(page).click();
+    await expect(waitingChip(page)).toHaveText('Waiting');
+    await expect(rowFor(page, approved.id).locator('.row-pill')).toHaveText('Approved');
+    await expect(rowFor(page, rejected.id).locator('.row-pill')).toHaveText('Declined');
+    await expect(rowFor(page, approved.id)).toContainText('Result: Done');
     await expect(page.locator(`#approval-${pending.id}`)).toHaveCount(0);
     await expect(page.locator(`#approval-${pendingB.id}`)).toHaveCount(0);
-    await expect(page.locator(`#approval-${approved.id}`)).toBeVisible();
-    await expect(page.locator(`#approval-${rejected.id}`)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
   });
 
-  test('advances unfiltered history past a pending-only page and preserves continuation', async ({ page }) => {
+  test('advances Decided past a pending-only page and preserves continuation', async ({ page }) => {
     const state = await installFixtures(page);
     state.historyRows = [pending];
     state.historyNextCursor = 'history-next';
     state.historyPages['history-next'] = { items: [approved], nextCursor: 'history-final' };
     state.historyPages['history-final'] = { items: [rejected, historyThree], nextCursor: null };
     await page.goto('/approvals');
-    await page.getByRole('button', { name: /History/ }).click();
-    await expect(page.getByRole('button', { name: 'History', exact: false })).toHaveAttribute('aria-current', 'page');
+    await decidedChip(page).click();
+    await expect(decidedChip(page)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator(`#approval-${pending.id}`)).toHaveCount(0);
     await expect(page.locator(`#approval-${approved.id}`)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Load more approvals', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Load more', exact: true })).toBeVisible();
     const historyContinuationRequests = state.listRequests;
-    await page.getByRole('button', { name: 'Load more approvals', exact: true }).dispatchEvent('click');
+    await page.getByRole('button', { name: 'Load more', exact: true }).dispatchEvent('click');
     await expect.poll(() => state.listRequests).toBe(historyContinuationRequests + 1);
     await expect(page.locator(`#approval-${rejected.id}`)).toBeVisible();
     await expect(page.locator(`#approval-${historyThree.id}`)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Load more approvals', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Load more', exact: true })).toHaveCount(0);
   });
 
-  test('requires detail review, updates terminal state, and removes impossible actions', async ({ page }) => {
+  test('requires detail review, shows Saving…, then closes the panel when nothing else waits', async ({ page }) => {
     const state = await installFixtures(page);
     let releaseDecision: (() => void) | undefined;
     let decisionRequests = 0;
@@ -320,55 +355,59 @@ test.describe('approval decision inbox', () => {
       return route.fulfill({ json: updated });
     });
     await page.goto('/approvals');
-    await expect(page.getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(0);
     const detail = await openApproval(page);
-    const approve = detail.locator('button.primary-button');
+    const approve = detail.locator('#approval-approve-button');
     await approve.click();
     await expect.poll(() => decisionRequests).toBe(1);
     await expect(approve).toBeDisabled();
     await expect(approve).toHaveText('Saving…');
+    await expect(detail.locator('#approval-decline-button')).toHaveText('Saving…');
     releaseDecision?.();
-    await expect(detail.locator('.detail-meta dd').filter({ hasText: 'Approved', exact: true })).toBeVisible();
-    await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Pending 0', exact: true })).toBeVisible();
+    await expect(toasts(page).getByText('Approved. Aura is adding the reminder.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/approvals$/);
+    await expect(page.getByText('Nothing needs you', { exact: true })).toBeVisible();
+    await expect(waitingChip(page)).toHaveText('Waiting');
     expect(decisionRequests).toBe(1);
   });
 
-  test('renders terminal deep links without decision controls', async ({ page }) => {
+  test('renders decided deep links read-only', async ({ page }) => {
     await installFixtures(page);
     await page.goto(`/approvals/${approved.id}`);
     const detail = page.getByRole('dialog');
-    await expect(detail.getByRole('heading', { name: 'Create a reminder', exact: true })).toBeVisible();
-    await expect(detail.getByRole('status').filter({ hasText: 'durable' })).toBeVisible();
+    await expect(detail.getByRole('heading', { name: /^Add a reminder: / })).toBeVisible();
+    await expect(detail.getByRole('status').filter({ hasText: "This decision is final and can't be changed." })).toBeVisible();
     await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
-    await detail.getByRole('button', { name: 'Close approval details', exact: true }).click();
+    await expect(detail.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
+    await detail.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page).toHaveURL(/\/approvals$/);
   });
 
-  test('handles delayed detail loading, not-found, permission, and conflict states', async ({ page }) => {
+  test('handles delayed loading, not found, permission and conflict states', async ({ page }) => {
     const state = await installFixtures(page);
     let releaseDetail: (() => void) | undefined;
     state.detailGate = new Promise<void>((resolve) => { releaseDetail = resolve; });
     await page.goto(`/approvals/${pending.id}`);
-    await expect(page.getByRole('status').filter({ hasText: 'Loading approval' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Loading request' })).toBeVisible();
     releaseDetail?.();
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Create a reminder', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('heading', { name: /^Add a reminder: / })).toBeVisible();
 
     state.detailErrors[pending.id] = 404;
     await page.goto(`/approvals/${pending.id}`);
-    await expect(page.getByRole('alert').filter({ hasText: 'Approval details are unavailable' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry details', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByText("We can't find this request", { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Needs you', exact: true }).click();
+    await expect(page).toHaveURL(/\/approvals$/);
+
     state.detailErrors[pending.id] = 403;
-    await page.getByRole('button', { name: 'Retry details', exact: true }).click();
-    const permissionAlert = page.getByRole('alert').filter({ hasText: 'permission' });
-    await expect(permissionAlert).toHaveCount(1);
-    await expect(permissionAlert).toBeVisible();
+    await page.goto(`/approvals/${pending.id}`);
+    await expect(page.getByText("You can't see this inbox", { exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+
     state.detailErrors[pending.id] = 409;
     await page.goto(`/approvals/${pending.id}`);
-    await expect(page.getByRole('alert').filter({ hasText: 'changed elsewhere' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'changed somewhere else' })).toBeVisible();
   });
 
   test('does not present an unknown decision outcome as success or retry automatically', async ({ page }) => {
@@ -377,11 +416,12 @@ test.describe('approval decision inbox', () => {
     await page.goto('/approvals');
     const detail = await openApproval(page);
     await detail.getByRole('button', { name: 'Approve', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'outcome is unknown' })).toBeVisible();
-    await expect(detail.getByText('Pending', { exact: true })).toBeVisible();
+    const unsure = detail.getByRole('alert').filter({ hasText: "We're not sure your decision went through" });
+    await expect(unsure).toBeVisible();
+    await expect(detail.locator('aura-pill').filter({ hasText: 'Needs you' })).toBeVisible();
     await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
-    await expect(detail.getByRole('status').filter({ hasText: 'outcome is unconfirmed' })).toBeVisible();
+    await expect(detail.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
+    await expect(toasts(page).getByText(/^Approved\./)).toHaveCount(0);
 
     const listRequestsBeforeRetry = state.listRequests;
     const detailRequestsBeforeRetry = state.detailRequests;
@@ -391,35 +431,35 @@ test.describe('approval decision inbox', () => {
     state.details[pending.id] = { ...state.details[pending.id], ...terminal };
     let releaseDetail: (() => void) | undefined;
     state.detailGate = new Promise<void>((resolve) => { releaseDetail = resolve; });
-    await detail.getByRole('alert').filter({ hasText: 'outcome is unknown' }).getByRole('button', { name: 'Retry', exact: true }).click();
+    await unsure.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect.poll(() => state.listRequests).toBe(listRequestsBeforeRetry + 1);
     await expect.poll(() => state.detailRequests).toBe(detailRequestsBeforeRetry + 1);
     await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('#approval-detail-panel')))).toBe(true);
     releaseDetail?.();
     state.detailGate = undefined;
-    await expect(detail.getByRole('status').filter({ hasText: 'Approved. This decision is durable' })).toBeVisible();
-    await expect(detail).toBeFocused();
+    await expect(detail.getByRole('status').filter({ hasText: "This decision is final and can't be changed." })).toBeVisible();
+    await expect(page.locator('#approval-detail-panel')).toBeFocused();
     await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(detail.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
     expect(state.decisionCalls).toBe(1);
   });
 
-  test('does not expose a second decision after an unknown outcome and detail close', async ({ page }) => {
+  test('does not expose a second decision after an unknown outcome and panel close', async ({ page }) => {
     const state = await installFixtures(page);
     state.decisionResponses = [{ abort: true }];
     await page.goto('/approvals');
     const detail = await openApproval(page);
     await detail.getByRole('button', { name: 'Approve', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'outcome is unknown' })).toBeVisible();
-    await detail.getByRole('button', { name: 'Close approval details', exact: true }).click();
+    await expect(detail.getByRole('alert').filter({ hasText: "We're not sure your decision went through" })).toBeVisible();
+    await detail.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page).toHaveURL(/\/approvals$/);
     const reopened = await openApproval(page);
     await expect(reopened.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(reopened.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
+    await expect(reopened.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
     expect(state.decisionCalls).toBe(1);
   });
 
-  test('ignores a delayed decision failure after navigating to another approval', async ({ page }) => {
+  test('ignores a delayed decision failure after navigating to another request', async ({ page }) => {
     const state = await installFixtures(page);
     state.pendingRows = [pending, pendingB];
     let releaseDecision: (() => void) | undefined;
@@ -428,18 +468,18 @@ test.describe('approval decision inbox', () => {
     await page.goto('/approvals');
     const first = await openApproval(page, pending.id);
     await first.getByRole('button', { name: 'Approve', exact: true }).click();
-    await first.getByRole('button', { name: 'Close approval details', exact: true }).click();
+    await first.getByRole('button', { name: 'Close', exact: true }).click();
     const second = await openApproval(page, pendingB.id);
     await expect(second.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
     releaseDecision?.();
     await page.waitForTimeout(50);
-    await expect(second.getByRole('heading', { name: 'Create a reminder', exact: true })).toBeVisible();
+    await expect(second.getByRole('heading', { name: 'Add a reminder: “Water the plants”', exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Saving…', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('alert').filter({ hasText: 'could not be approved' })).toHaveCount(0);
+    await expect(page.getByRole('alert').filter({ hasText: "We're not sure your decision went through" })).toHaveCount(0);
   });
 
-  test('does not republish a delayed decision after closing and reopening the same approval', async ({ page }) => {
+  test('does not republish a delayed decision after closing and reopening the same request', async ({ page }) => {
     const state = await installFixtures(page);
     let releaseDecision: (() => void) | undefined;
     state.decisionGate = new Promise<void>((resolve) => { releaseDecision = resolve; });
@@ -448,20 +488,19 @@ test.describe('approval decision inbox', () => {
     const first = await openApproval(page, pending.id);
     await first.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect.poll(() => state.decisionCalls).toBe(1);
-    await first.getByRole('button', { name: 'Close approval details', exact: true }).click();
+    await first.getByRole('button', { name: 'Close', exact: true }).click();
     const reopened = await openApproval(page, pending.id);
     await expect(reopened.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(reopened.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
+    await expect(reopened.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
     releaseDecision?.();
     state.decisionGate = undefined;
     await expect.poll(() => state.decisionCalls).toBe(1);
-    await expect(reopened.getByRole('heading', { name: 'Create a reminder', exact: true })).toBeVisible();
+    await expect(reopened.getByRole('heading', { name: /^Add a reminder: / })).toBeVisible();
     await expect(reopened.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(reopened.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('alert').filter({ hasText: 'could not be approved' })).toHaveCount(0);
+    await expect(reopened.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
   });
 
-  test('keeps two unresolved approvals independently confirmation-gated across navigation', async ({ page }) => {
+  test('keeps two unresolved requests independently confirmation-gated across navigation', async ({ page }) => {
     const state = await installFixtures(page);
     state.pendingRows = [pending, pendingB];
     let releaseDecisions: (() => void) | undefined;
@@ -472,52 +511,52 @@ test.describe('approval decision inbox', () => {
     const first = await openApproval(page, pending.id);
     await first.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect.poll(() => state.decisionCalls).toBe(1);
-    await first.getByRole('button', { name: 'Close approval details', exact: true }).click();
+    await first.getByRole('button', { name: 'Close', exact: true }).click();
 
     const second = await openApproval(page, pendingB.id);
     await second.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect.poll(() => state.decisionCalls).toBe(2);
-    await second.getByRole('button', { name: 'Close approval details', exact: true }).click();
+    await second.getByRole('button', { name: 'Close', exact: true }).click();
 
     const firstAgain = await openApproval(page, pending.id);
     await expect(firstAgain.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(firstAgain.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
+    await expect(firstAgain.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
     expect(state.decisionCalls).toBe(2);
 
     releaseDecisions?.();
     state.decisionGate = undefined;
     await page.waitForTimeout(100);
     await expect(firstAgain.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(firstAgain.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
+    await expect(firstAgain.getByRole('button', { name: 'Decline', exact: true })).toHaveCount(0);
     expect(state.decisionCalls).toBe(2);
   });
 
-  test('clears owner-scoped approval state after an authorization failure', async ({ page }) => {
+  test('clears owner-scoped state and offers Sign in again after a 401', async ({ page }) => {
     const state = await installFixtures(page);
     state.pendingListResponses = [401];
     await page.goto('/approvals');
-    await expect(page.getByRole('alert').filter({ hasText: 'session has expired' })).toBeVisible();
-    await expect(page.getByText('Create a reminder', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('alert').filter({ hasText: 'Your session ended' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in again', exact: true })).toBeVisible();
+    await expect(page.locator(`#approval-${pending.id}`)).toHaveCount(0);
     await page.reload();
     await expect(page.locator(`#approval-${pending.id}`)).toBeVisible();
   });
 
-  test('clears owner state when a current-session auth failure settles after detail navigation changes', async ({ page }) => {
+  test('clears owner state when a current-session auth failure settles after the panel closes', async ({ page }) => {
     const state = await installFixtures(page);
     let releaseDetail: (() => void) | undefined;
     state.detailGate = new Promise<void>((resolve) => { releaseDetail = resolve; });
     state.detailErrors[pending.id] = 401;
     await page.goto(`/approvals/${pending.id}`);
-    await expect(page.getByRole('status').filter({ hasText: 'Loading approval' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Loading request' })).toBeVisible();
     await expect.poll(() => state.streamRequests).toBeGreaterThan(0);
     const streamRequestsBeforeReset = state.streamRequests;
-    await page.getByRole('button', { name: 'Close approval details', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page).toHaveURL(/\/approvals$/);
     state.detailGate = undefined;
     releaseDetail?.();
-    await expect(page.getByRole('alert').filter({ hasText: 'session has expired' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Your session ended' })).toBeVisible();
     await expect(page.locator(`#approval-${pending.id}`)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Pending Several', exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.waitForTimeout(100);
     expect(state.streamRequests).toBe(streamRequestsBeforeReset);
@@ -526,7 +565,7 @@ test.describe('approval decision inbox', () => {
     await expect(page.locator(`#approval-${pending.id}`)).toBeVisible();
   });
 
-  test('clears owner state when a decision settles with authorization failure after detail closes', async ({ page }) => {
+  test('clears owner state when a decision settles with a 403 after the panel closes', async ({ page }) => {
     const state = await installFixtures(page);
     let releaseDecision: (() => void) | undefined;
     state.decisionGate = new Promise<void>((resolve) => { releaseDecision = resolve; });
@@ -534,13 +573,12 @@ test.describe('approval decision inbox', () => {
     await page.goto('/approvals');
     const detail = await openApproval(page);
     await detail.getByRole('button', { name: 'Approve', exact: true }).click();
-    await expect(detail.locator('button.primary-button')).toBeDisabled();
-    await detail.getByRole('button', { name: 'Close approval details', exact: true }).click();
+    await expect(detail.locator('#approval-approve-button')).toBeDisabled();
+    await detail.getByRole('button', { name: 'Close', exact: true }).click();
     state.decisionGate = undefined;
     releaseDecision?.();
-    await expect(page.getByRole('alert').filter({ hasText: 'permission' })).toBeVisible();
+    await expect(page.getByText("You can't see this inbox", { exact: true })).toBeVisible();
     await expect(page.locator(`#approval-${pending.id}`)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Pending Several', exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(state.decisionCalls).toBe(1);
     await page.reload();
@@ -579,18 +617,19 @@ test.describe('approval decision inbox', () => {
     const state = await installFixtures(page);
     state.streamMode = 'invalid-valid';
     await page.goto('/approvals');
-    await expect(page.getByText('Create a reminder', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Pending 0', exact: true })).toBeVisible();
+    await expect(page.getByText('Nothing needs you', { exact: true })).toBeVisible();
+    await expect(page.locator(`#approval-${pending.id}`)).toHaveCount(0);
+    await expect(waitingChip(page)).toHaveText('Waiting');
     expect(state.streamRequests).toBe(1);
   });
 
-  test('keeps the pending badge unknown during reconciliation and exact after recovery', async ({ page }) => {
+  test('keeps the waiting count unknown during reconciliation and exact after recovery', async ({ page }) => {
     const state = await installFixtures(page);
     state.streamMode = 'pending-refresh';
     let releaseStreamEvent: (() => void) | undefined;
     state.streamEventGate = new Promise<void>((resolve) => { releaseStreamEvent = resolve; });
     await page.goto('/approvals');
-    await expect(page.getByRole('button', { name: 'Pending 1', exact: true })).toBeVisible();
+    await expect(waitingChip(page)).toHaveText('Waiting 1');
 
     let releasePendingList: (() => void) | undefined;
     state.pendingListGate = new Promise<void>((resolve) => { releasePendingList = resolve; });
@@ -598,16 +637,17 @@ test.describe('approval decision inbox', () => {
     state.streamEventGate = undefined;
     releaseStreamEvent?.();
     await expect.poll(() => state.listRequests).toBe(2);
-    await expect(page.getByRole('button', { name: 'Pending Several', exact: true })).toBeVisible();
+    await expect(waitingChip(page)).toHaveText('Waiting');
     state.pendingListGate = undefined;
     releasePendingList?.();
-    await expect(page.getByRole('alert').filter({ hasText: 'temporarily unavailable' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Pending Several', exact: true })).toBeVisible();
+    const failed = page.getByRole('alert').filter({ hasText: 'Waiting requests are unavailable' });
+    await expect(failed).toBeVisible();
+    await expect(waitingChip(page)).toHaveText('Waiting');
 
     state.pendingRows = [];
     state.pendingListResponses = [0];
-    await page.getByRole('alert').filter({ hasText: 'temporarily unavailable' }).getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Pending 0', exact: true })).toBeVisible();
+    await failed.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(page.getByText('Nothing needs you', { exact: true })).toBeVisible();
   });
 
   test('caps reconnect attempts and exposes manual recovery', async ({ page }, testInfo) => {
@@ -623,11 +663,11 @@ test.describe('approval decision inbox', () => {
       await page.evaluate(() => undefined);
       await expect.poll(() => state.streamRequests).toBe(index + 2);
     }
-    await expect(page.getByRole('alert').filter({ hasText: 'Live approvals stopped after several attempts' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Live updates stopped' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry live updates', exact: true })).toBeVisible();
   });
 
-  test('renders a workflow approval with the immutable exact-step consequence and no conversation link', async ({ page }) => {
+  test('renders a workflow step with its plain next step, the exact consequence under Advanced and no chat link', async ({ page }) => {
     const workflow = {
       id: '00000000-0000-4000-8000-000000000041', proposalId: '00000000-0000-4000-8000-000000000042', origin: 'manual_workflow_instance', runId: null, conversationId: null, toolCallId: null, toolId: 'workflow.owner_approval', toolVersion: 1,
       workflowId: '00000000-0000-4000-8000-000000000043', workflowRevisionId: '00000000-0000-4000-8000-000000000044', workflowInstanceId: '00000000-0000-4000-8000-000000000045', workflowStepOrdinal: 2, workflowStepExecutionId: '00000000-0000-4000-8000-000000000046', status: 'pending', executionStatus: 'not_started', version: 1, expiresAt: now, createdAt: now, updatedAt: now, decidedAt: null,
@@ -643,11 +683,16 @@ test.describe('approval decision inbox', () => {
       return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
     });
     await page.goto('/approvals');
-    await expect(page.getByRole('button', { name: 'Review approval: Approve workflow step 2', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Review approval: Approve workflow step 2', exact: true }).click();
+    await expect(rowFor(page, workflow.id).locator('.row-title')).toHaveText('Continue workflow step 2?');
+    await expect(rowFor(page, workflow.id)).toContainText('Workflow step 2');
+    await page.locator(`#approval-${workflow.id}`).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: 'Approve Morning plan · step 2', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Continue “Morning plan”?', exact: true })).toBeVisible();
+    await expect(dialog.getByText('The workflow paused at step 2 and is waiting for your OK.', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('If you approve, Aura sends you an update in Updates.', { exact: true })).toBeVisible();
+    await dialog.getByText('Advanced', { exact: true }).click();
     await expect(dialog.getByText('Approve this step to continue to the private notification.', { exact: true })).toBeVisible();
-    await expect(dialog.getByRole('link', { name: 'Open originating conversation', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('link', { name: 'Open workflow run', exact: true })).toHaveAttribute('href', `/workflows/${workflow.workflowId}/instances/${workflow.workflowInstanceId}`);
+    await expect(dialog.getByRole('link', { name: 'Open the chat it came from', exact: true })).toHaveCount(0);
   });
 });

@@ -1,44 +1,206 @@
-<main class="calendar-page" aria-labelledby="calendar-status-heading">
-  <a class="back-link" routerLink="/integrations">← Connect</a>
-  <header class="calendar-header">
-    <p class="eyebrow">Aura · Google Calendar</p>
-    <h1 id="calendar-status-heading" tabindex="-1">Calendar connection</h1>
-    <p class="lede">Choose which readable calendars can appear in your private Today agenda. Aura never writes calendar changes.</p>
-  </header>
+<aura-page class="calendar-page" width="narrow">
+  <aura-page-header [title]="title" [description]="description" [tabs]="tabs" [tabsLabel]="tabsLabel" headingId="calendar-page-title" />
+  <a class="back-link" routerLink="/integrations"><aura-icon name="arrow-left" [size]="16" />Connections</a>
 
-  @if (store.requestState() === 'loading') { <p class="status" role="status">Loading calendar connection…</p> }
-  @if (store.requestState() === 'refreshing') { <p class="status" role="status">Refreshing your calendar agenda…</p> }
-  @if (store.notice(); as notice) { <p class="notice" role="status">{{ notice }}</p> }
-  @if (store.error(); as error) { <section class="recovery" role="alert" aria-live="assertive"><strong>{{ error.message }}</strong><span>{{ error.recovery === 'reauthorize' ? 'Authorize Aura again to restore read access.' : 'Your other Today sections remain available.' }}</span>@if (error.retryable && error.recovery !== 'wait' && error.recovery !== 'connect') { <button type="button" (click)="retry()">Retry</button> }</section> }
-
-  <section class="connection-panel" aria-labelledby="connection-heading">
-    <div class="section-heading"><div><p class="eyebrow">Connection</p><h2 id="connection-heading">{{ statusLabel(store.connection()?.status ?? null) }}</h2></div><span class="status-dot" [attr.data-status]="store.connection()?.status ?? 'disconnected'" aria-hidden="true"></span></div>
-    @if (store.connection()?.lastError; as lastError) { <p class="connection-error" role="status"><strong>{{ lastError.message }}</strong><span>{{ connectionRecoveryGuidance(lastError.recoveryAction) }}</span></p> }
-    <p class="connection-copy">Calendar reads are {{ store.connection()?.readsEnabled ? 'enabled' : 'disabled' }}. @if (store.connected()) { {{ store.connection()?.selectedCalendarCount }} calendar(s) are selected. } @else if (store.connection()?.status === 'reauthorization_required') { Calendar access needs your attention. } @else if (store.connection()?.status === 'revocation_uncertain') { Access is safely disabled while disconnect status is confirmed. } @else { Connect to show a read-only calendar agenda. }</p>
-    <p class="helper">Available actions: {{ store.connection()?.availableActions?.join(', ') || 'none' }}</p>
-    <div class="actions">
-      @if (store.canConnect() && !store.connected()) { <button class="primary-action" type="button" (click)="connect()" [disabled]="busy()">Connect Google Calendar</button> }
-      @if (store.canComplete()) { <button class="primary-action" type="button" (click)="complete()" [disabled]="busy()">Complete connection</button> }
-      @if (store.canReauthorize()) { <button class="secondary-action" type="button" (click)="reauthorize()" [disabled]="busy()">Reauthorize</button> }
-      @if (store.canDisconnect() && !confirmingDisconnect()) { <button id="disconnect-calendar" class="secondary-action" type="button" (click)="requestDisconnectConfirmation()" [disabled]="busy()">Disconnect</button> }
-      @if (confirmingDisconnect()) { <div class="disconnect-confirmation" role="alert"><strong>Disconnect Calendar?</strong><span>Private calendar content will be cleared from this session.</span><div class="actions"><button id="confirm-disconnect" class="primary-action" type="button" (click)="disconnect()" [disabled]="busy()">Confirm disconnect</button><button id="cancel-disconnect" class="secondary-action" type="button" (click)="cancelDisconnect()" [disabled]="busy()">Cancel</button></div></div> }
-      @if (busy()) { <span class="busy-status" role="status" aria-live="polite">{{ store.requestState() === 'saving' ? 'Saving calendar changes…' : 'Loading calendar…' }}</span> }
-    </div>
-  </section>
-
-  @if (store.connected()) {
-    <section class="selection-panel" aria-labelledby="selection-heading">
-      <div class="section-heading"><div><p class="eyebrow">Explicit selection</p><h2 id="selection-heading">Readable calendars</h2></div><button class="secondary-action" type="button" (click)="store.discoverCalendars()" [disabled]="busy()">Refresh calendars</button></div>
-      <p class="helper">Newly discovered calendars stay off until you select them. Empty selection is allowed.</p>
-      @if (!store.calendars().length) { <p class="empty" role="status">No readable calendars were found.</p> } @else { <div class="calendar-list">@for (calendar of store.calendars(); track calendar.id) { <label class="calendar-row"><input type="checkbox" [checked]="isSelected(calendar)" (change)="toggleCalendar(calendar)" /><span><strong>{{ calendar.displayName }}</strong><small>{{ calendar.timeZone }}</small></span></label> }</div> }
-      <button class="primary-action" type="button" (click)="saveSelection()" [disabled]="busy() || !store.calendarsComplete()">{{ store.calendarsComplete() ? 'Save selection' : 'Continue discovery before saving' }}</button>
-    </section>
-    <section class="agenda-panel" aria-labelledby="agenda-heading">
-      <div class="section-heading"><div><p class="eyebrow">Read-only preview</p><h2 id="agenda-heading">Today’s agenda</h2></div><button id="refresh-agenda" class="secondary-action" type="button" (click)="retryAgenda()" [disabled]="busy()">Refresh agenda</button></div>
-      <p class="helper">{{ store.selectedDate() }} · {{ store.displayTimeZone() }}</p>
-      @if (!store.agenda().events.length) { <p class="empty">No calendar events for this day.</p> } @else { <div class="agenda-list">@for (event of store.agenda().events; track event.id) { <article class="agenda-row"><span class="source-icon" aria-hidden="true">◷</span><div><strong>{{ event.title }}</strong><span>Calendar · {{ event.timeZoneLabel }}</span>@if (event.kind === 'timed') { <small>{{ event.startInstant }} – {{ event.endInstant }}</small> } @else { <small>All day · {{ event.startDate }}</small> }</div></article> }</div> }
-      @if (store.agenda().partial) { <p class="warning" role="status">Some calendars could not be read. Retry to complete this view.</p> }
-      @for (warning of store.agenda().warnings; track warning.calendarId + warning.category) { <p class="warning">A calendar could not be read. {{ warning.recoveryAction.replaceAll('_', ' ') }}.</p> }
-    </section>
+  @if (connectedBanner()) {
+    <aura-status-message class="connected-banner" tone="success" dismissible (dismissed)="dismissBanner()">Calendar connected. Pick the calendars Aura can read.</aura-status-message>
   }
-</main>
+  @if (status() === 'reauthorization_required' && !statusOnly()) {
+    <aura-status-message tone="warning" live="off">Aura lost access to your calendar. Briefings skip it until you reconnect. Your selection is kept.</aura-status-message>
+  }
+  @if (accessError(); as copy) {
+    <aura-status-message class="access-error" [tone]="store.error()?.status === 401 ? 'info' : 'warning'" [title]="copy.title" live="assertive">{{ copy.message }}</aura-status-message>
+  }
+
+  @if (initialLoading()) {
+    <aura-loading-state class="status" label="Loading calendar…" skeleton="card" [count]="1" />
+  } @else if (!accessError() || store.connection()) {
+    <aura-card class="connection-panel" role="region" aria-labelledby="calendar-status-heading connection-status" [attr.data-status]="status()">
+      <div class="panel-row">
+        <span class="integration-icon" aria-hidden="true"><aura-icon name="calendar" [size]="20" /></span>
+        <div class="panel-copy">
+          <div class="title-row"><h2 id="calendar-status-heading" tabindex="-1">Google Calendar</h2><aura-pill id="connection-status" [tone]="view().tone">{{ view().label }}</aura-pill></div>
+          @if (status() === 'revocation_uncertain' && busy()) {
+            <p class="connection-copy" role="status">Checking that Google removed access…</p>
+            <p class="helper">This usually takes a few seconds.</p>
+          } @else {
+            <p class="connection-copy">{{ summary() }}</p>
+          }
+          @if (store.connected() && store.connection()?.lastError; as lastError) {
+            <p class="connection-error" role="status">{{ lastError.message }} {{ connectionRecoveryGuidance(lastError.recoveryAction) }}</p>
+          }
+        </div>
+      </div>
+
+      @if (statusOnly()) {
+        <p class="helper panel-indent">Only the owner can change this connection.</p>
+      } @else if (store.connection() || !store.error()) {
+        <div class="actions panel-indent">
+          @switch (status()) {
+            @case ('connecting') {
+              @if (store.canComplete()) {
+                <button auraButton variant="primary" type="button" (click)="complete()" [busy]="busy()" [disabled]="busy()">Finish connecting</button>
+                <a auraButton routerLink="/integrations">Cancel</a>
+              } @else if (store.canConnect()) {
+                <button auraButton variant="primary" type="button" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button>
+              }
+            }
+            @case ('disconnected') {
+              @if (store.canConnect()) { <button auraButton variant="primary" type="button" (click)="connect()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Connect Google Calendar' }}</button> }
+            }
+            @case ('reauthorization_required') {
+              @if (store.canReauthorize()) { <button auraButton variant="primary" type="button" (click)="reauthorize()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Reconnect' }}</button> }
+            }
+            @case ('revocation_uncertain') {
+              @if (store.canDisconnect()) { <span class="recovery recovery-inline"><button auraButton type="button" (click)="disconnect()" [busy]="busy()" [disabled]="busy()">Try again</button></span> }
+            }
+            @case ('unavailable') {
+              <button auraButton type="button" (click)="retryAfterWait()" [disabled]="retryLocked() || busy()">Try again</button>
+              @if (retryLocked()) { <span class="helper">You can try again in a minute</span> }
+            }
+            @default {
+              @if (store.canReauthorize()) { <button auraButton size="sm" type="button" (click)="reauthorize()" [busy]="opening()" [disabled]="busy() || opening()">{{ opening() ? 'Opening Google…' : 'Reconnect' }}</button> }
+            }
+          }
+          @if (store.canDisconnect() && status() !== 'revocation_uncertain') {
+            <button id="disconnect-calendar" auraButton variant="ghost" size="sm" type="button" (click)="requestDisconnectConfirmation()" [disabled]="busy()">Disconnect</button>
+          }
+          @if (opening()) { <span class="helper" role="status">You'll continue on Google's sign-in page.</span> }
+          @if (busy() && store.requestState() === 'saving' && !opening() && !confirmingDisconnect()) { <span class="busy-status" role="status" aria-live="polite">Saving…</span> }
+        </div>
+      }
+
+      @if (panelError(); as copy) {
+        <aura-status-message class="recovery" tone="danger" [title]="copy.title" live="assertive">
+          {{ copy.message }}
+          <div class="status-actions">
+            @if (store.error()?.recovery === 'wait') {
+              <button auraButton size="sm" type="button" (click)="retryAfterWait()" [disabled]="retryLocked() || busy()">Try again</button>
+              @if (retryLocked()) { <span class="helper">You can try again in a minute</span> }
+            } @else if (errorAction() === 'connect' || errorAction() === 'reauthorize' || errorAction() === 'complete') {
+              <button auraButton size="sm" type="button" (click)="retryAuthorization()" [disabled]="busy()">Try again</button>
+            } @else if (store.error()?.retryable && store.error()?.recovery !== 'connect') {
+              <button auraButton size="sm" type="button" (click)="retry()" [disabled]="busy()">Try again</button>
+            }
+          </div>
+        </aura-status-message>
+      }
+    </aura-card>
+
+    @if (status() === 'revocation_uncertain') {
+      <p class="helper">Your calendar choices and agenda are hidden until the disconnect is confirmed. Today and briefings work without the calendar.</p>
+    }
+
+    @if (showsSections()) {
+      <div class="calendar-sections">
+        <aura-card class="selection-panel" role="region" aria-labelledby="selection-heading">
+          <div class="section-heading">
+            <h2 id="selection-heading" tabindex="-1">Calendars Aura can read</h2>
+            @if (store.connected() && !statusOnly()) { <button auraButton variant="ghost" size="sm" icon="refresh" type="button" (click)="refreshCalendars()" [disabled]="busy()">Refresh calendars</button> }
+          </div>
+          @if (!store.connected()) {
+            <p class="helper">{{ status() === 'unavailable' ? 'Your selection is kept. You can change it again when Google responds.' : 'Your selection is kept. You can change it again after you reconnect.' }}</p>
+          } @else {
+            <p class="helper">New calendars stay off until you turn them on. You can leave them all off.</p>
+            @if (discovering() && !store.calendars().length) {
+              <aura-loading-state label="Finding your calendars…" skeleton="row" [count]="3" />
+            } @else if (!store.calendars().length && store.calendarsComplete()) {
+              <aura-empty-state icon="calendar" title="No calendars found" message="Your Google account didn't share any calendars yet. Add one in Google Calendar, then refresh." [headingLevel]="3" />
+            } @else {
+              @if (store.calendars().length > searchThreshold) {
+                <aura-field label="Search calendars" for="calendar-search"><input auraInput id="calendar-search" type="search" [value]="search()" (input)="onSearch($event)" /></aura-field>
+              }
+              <div class="calendar-list" role="group" aria-labelledby="selection-heading">
+                @for (calendar of filteredCalendars(); track calendar.id) {
+                  <label class="calendar-row"><input type="checkbox" [checked]="isSelected(calendar)" [disabled]="statusOnly() || busy()" (change)="toggleCalendar(calendar)" /><span class="calendar-name">{{ calendar.displayName }}</span></label>
+                } @empty {
+                  <p class="helper calendar-row-empty">No calendars match "{{ search() }}".</p>
+                }
+              </div>
+            }
+            @if (statusOnly()) {
+              <p class="helper">Only the owner can change which calendars Aura reads.</p>
+            } @else {
+              <div class="save-row">
+                <button auraButton variant="primary" type="button" (click)="saveSelection()" [busy]="store.requestState() === 'saving'" [disabled]="busy() || !store.calendarsComplete() || selectionConflict()">{{ store.requestState() === 'saving' ? 'Saving…' : 'Save selection' }}</button>
+                @if (checklistError(); as copy) {
+                  @if (selectionConflict()) {
+                    <aura-status-message class="recovery save-message" tone="warning" [title]="copy.title" live="assertive">{{ copy.message }}<div class="status-actions"><button auraButton size="sm" type="button" (click)="refreshCalendars()" [disabled]="busy()">Refresh calendars</button></div></aura-status-message>
+                  } @else {
+                    <span class="save-note error-note recovery" role="alert">{{ copy.title }} <button auraButton variant="ghost" size="sm" type="button" (click)="errorAction() === 'save' ? saveSelection() : refreshCalendars()" [disabled]="busy()">Try again</button></span>
+                  }
+                } @else if (!store.calendarsComplete() && store.calendars().length && !busy()) {
+                  <span class="save-note" role="status">Some calendars aren't shown yet. Refresh calendars to load the rest before saving.</span>
+                } @else if (saved()) {
+                  <span class="save-note saved-note" role="status"><aura-icon name="check" [size]="16" />Saved</span>
+                } @else if (store.calendars().length > searchThreshold) {
+                  <span class="save-note">{{ store.selectedCalendarIds().length }} of {{ store.calendars().length }} shared</span>
+                }
+              </div>
+            }
+          }
+        </aura-card>
+
+        <div class="side-column">
+          <aura-card class="agenda-panel" role="region" aria-labelledby="agenda-heading">
+            <div class="section-heading">
+              <h2 id="agenda-heading">Today's agenda</h2>
+              @if (store.connected()) { <button id="refresh-agenda" auraIconButton icon="refresh" type="button" aria-label="Refresh agenda" title="Refresh agenda" (click)="retryAgenda()" [disabled]="busy()"></button> }
+            </div>
+            @if (!store.connected()) {
+              <p class="helper">{{ status() === 'unavailable' ? 'Agenda will show again when Google responds.' : 'Agenda paused until you reconnect.' }}</p>
+            } @else {
+              <p class="helper">{{ dateLine() }}</p>
+              @if (agendaError(); as copy) {
+                <aura-status-message class="recovery" tone="danger" [title]="copy.title" live="assertive">{{ copy.message }}@if (store.agenda().stale) { Showing the last loaded agenda. }<div class="status-actions"><button auraButton size="sm" type="button" (click)="retryAgenda()" [disabled]="busy() || store.error()?.recovery === 'wait'">Try again</button></div></aura-status-message>
+              }
+              @if (store.agenda().partial && !agendaError()) {
+                <aura-status-message class="recovery" tone="warning" title="Some calendars couldn't be read">{{ unreadCalendars() }} The rest is up to date.<div class="status-actions"><button auraButton size="sm" type="button" (click)="retryAgenda()" [disabled]="busy()">Try again</button></div></aura-status-message>
+              }
+              @if (agendaLoading()) {
+                <aura-loading-state label="Refreshing agenda…" skeleton="row" [count]="3" />
+              } @else if (!store.selectedCalendarIds().length) {
+                <p class="empty">Turn on a calendar to preview today's events here.</p>
+              } @else if (!store.agenda().events.length && store.events() !== null) {
+                <div class="empty"><strong>No events today</strong><span>Nothing on the calendars you shared. Enjoy the free day.</span></div>
+              } @else if (store.agenda().events.length) {
+                <ul class="agenda-list" aria-labelledby="agenda-heading">
+                  @for (event of store.agenda().events; track event.id) {
+                    <li class="agenda-row">
+                      <span class="agenda-time">{{ timeLabel(event) }}</span>
+                      <div class="agenda-copy">
+                        <aura-truncate class="agenda-title" [text]="event.title" />
+                        <span class="agenda-meta">{{ eventMeta(event) }}</span>
+                        @if (overlapLabel(event); as overlap) { <span class="agenda-overlap">{{ overlap }}</span> }
+                      </div>
+                    </li>
+                  }
+                </ul>
+                @if (store.agenda().events.length > 8) { <p class="helper">{{ store.agenda().events.length }} events · scroll for more</p> }
+              }
+            }
+          </aura-card>
+
+          <aura-card class="used-by" variant="flat" role="region" aria-labelledby="used-by-heading">
+            <h2 id="used-by-heading"><aura-icon name="sparkles" [size]="16" />Used by</h2>
+            <p class="helper">Briefings can read the calendars you share here.</p>
+            <a class="used-by-link" routerLink="/briefings">See your briefings<aura-icon name="chevron-right" [size]="16" /></a>
+          </aura-card>
+        </div>
+      </div>
+    }
+
+    @if (store.connection() && !statusOnly()) {
+      <details class="advanced">
+        <summary><aura-icon name="chevron-right" [size]="16" class="advanced-chevron" />Advanced</summary>
+        <dl class="kv">
+          @for (row of advancedRows(); track row.label) {
+            <dt>{{ row.label }}</dt><dd [class.mono]="row.mono">{{ row.value }}</dd>
+          }
+        </dl>
+      </details>
+    }
+  }
+
+  <aura-calendar-disconnect-dialog [open]="confirmingDisconnect()" (closed)="cancelDisconnect()" (disconnected)="onDisconnected($event)" />
+</aura-page>
