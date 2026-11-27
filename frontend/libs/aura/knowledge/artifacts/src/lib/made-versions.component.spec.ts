@@ -148,7 +148,7 @@ describe('MadeVersionsComponent', () => {
     await flush();
     await render();
     expect(fixture.componentInstance.compare().status).toBe('error');
-    expect(text(root.querySelector('dialog'))).toContain("The versions couldn't be loaded");
+    expect(text(root.querySelector('dialog'))).toContain("This version couldn't be loaded");
   });
 
   it('asks before restoring, then toasts the new version number without Undo', async () => {
@@ -167,20 +167,31 @@ describe('MadeVersionsComponent', () => {
     expect(component.restoreTarget()).toBeNull();
   });
 
-  it('keeps the confirmation open with Try again when the restore fails or is unconfirmed', async () => {
-    const { store, fixture } = await setup();
+  it("shows 'Version N wasn't restored' with Try again after a refused or unanswered restore", async () => {
+    const { root, store, fixture, render } = await setup();
     const component = fixture.componentInstance;
-    vi.spyOn(store, 'restore').mockResolvedValueOnce({ status: 'failed' }).mockResolvedValueOnce({ status: 'unknown' });
+    const restore = vi.spyOn(store, 'restore')
+      .mockResolvedValueOnce({ status: 'failed' })
+      .mockResolvedValueOnce({ status: 'unknown' })
+      .mockResolvedValueOnce({ status: 'restored', revision: 3 });
     component.askRestore(1);
     await component.confirmRestore();
-    expect(component.restoreTarget()).toBe(1);
-    expect(component.restoreProblem()).toBe('failed');
-    expect(component.restoreLabel()).toBe('Try again');
-    await component.confirmRestore();
-    expect(component.restoreProblem()).toBe('unknown');
+    await render();
+    expect(component.restoreTarget()).toBeNull();
+    const banner = () => text(root.querySelector('.problem'));
+    expect(banner()).toContain("Version 1 wasn't restored");
+    expect(banner()).toContain("Aura couldn't save it right now. Nothing changed.");
+    button(root.querySelector('.problem') as HTMLElement, 'Try again')?.click();
+    await flush();
+    await render();
+    expect(banner()).toContain("it won't restore twice");
+    await component.retryRestore();
+    await render();
+    expect(root.querySelector('.problem')).toBeNull();
+    expect(restore.mock.calls.map((call) => call[0])).toEqual([1, 1, 1]);
   });
 
-  it('closes the confirmation and explains a version conflict', async () => {
+  it('explains a version conflict without Try again', async () => {
     const { root, store, fixture, render } = await setup();
     vi.spyOn(store, 'restore').mockResolvedValue({ status: 'conflict' });
     const component = fixture.componentInstance;
@@ -188,7 +199,25 @@ describe('MadeVersionsComponent', () => {
     await component.confirmRestore();
     await render();
     expect(component.restoreTarget()).toBeNull();
-    expect(text(root)).toContain('This item changed since you opened it');
+    expect(text(root.querySelector('.problem'))).toContain('This item changed since you opened it. Aura reloaded it; try again.');
+    expect(button(root.querySelector('.problem') as HTMLElement, 'Try again')).toBeUndefined();
+  });
+
+  it('keeps the confirmation open while another save is still running', async () => {
+    const { store, fixture } = await setup();
+    vi.spyOn(store, 'restore').mockResolvedValue({ status: 'busy' });
+    const component = fixture.componentInstance;
+    component.askRestore(1);
+    await component.confirmRestore();
+    expect(component.restoreTarget()).toBe(1);
+    expect(component.problem()).toBeNull();
+  });
+
+  it('puts Compare and the never-deletes note below the list', async () => {
+    const { root } = await setup();
+    const children = Array.from(root.querySelector('.versions')?.children ?? []).map((node) => node.tagName.toLowerCase() + (node.className ? '.' + String(node.className).split(' ')[0] : ''));
+    expect(children.indexOf('ol.list')).toBeLessThan(children.findIndex((entry) => entry.startsWith('button')));
+    expect(text(root)).toContain('Restoring never deletes anything: Aura adds the old content as a new version.');
   });
 
   it('never asks to restore the current version', async () => {

@@ -1,18 +1,18 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Input, ViewChild, computed, inject, signal } from '@angular/core';
 import { diffSides, type DiffSides } from '@aura/aura/interaction/personas';
 import {
+  AuraInputDirective,
   AuraToastService,
   ButtonComponent,
   DialogComponent,
   FieldComponent,
-  IconComponent,
-  AuraInputDirective,
   PillComponent,
+  SkeletonComponent,
   StatusMessageComponent,
 } from '@aura/shared/ui';
 import type { ActiveGeneratedArtifactDetail, GeneratedArtifactRevision } from '@aura/aura-api-client';
 import { ArtifactsStore } from './artifacts-store';
-import { formatBytes, friendlyDate, kindNoun, revisionOrigin } from './artifacts-view';
+import { formatBytes, friendlyDate, revisionOrigin } from './artifacts-view';
 
 /** Versions listed before 'Show N older versions'. */
 export const VERSIONS_PAGE = 10;
@@ -38,6 +38,18 @@ type CompareState =
   | { readonly status: 'error' }
   | { readonly status: 'ready'; readonly comparison: Comparison };
 
+/** A restore that didn't happen: refused, unanswered, or met a newer version (the item was reloaded). */
+export interface RestoreProblem {
+  readonly revision: number;
+  readonly kind: 'failed' | 'unknown' | 'conflict';
+}
+
+export const RESTORE_PROBLEM_TEXT: Record<RestoreProblem['kind'], string> = {
+  failed: "Aura couldn't save it right now. Nothing changed.",
+  unknown: "Aura couldn't confirm the restore. Try again; it won't restore twice.",
+  conflict: 'This item changed since you opened it. Aura reloaded it; try again.',
+};
+
 let nextVersionsId = 0;
 
 /** Every version of an item with its date and what made it, newest first (current version included). */
@@ -56,27 +68,26 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
 }
 
 /**
- * Made by Aura › item › Versions (MADE-10): every version with when and what made it, View,
- * Compare any two (word diff, shared with Personalities), and "Restore this version", which
- * saves that content as a new latest version. Nothing in the history is ever removed.
+ * Made by Aura › item › Versions (MADE-10, board MadeByAuraVersions): every version with when and
+ * what made it, View, Compare any two (word diff shared with Personalities), and "Restore this
+ * version", which saves that content as a new latest version. Nothing in the history is removed.
  */
 @Component({
   selector: 'aura-made-versions',
   standalone: true,
-  imports: [ButtonComponent, DialogComponent, AuraInputDirective, FieldComponent, IconComponent, PillComponent, StatusMessageComponent],
+  imports: [AuraInputDirective, ButtonComponent, DialogComponent, FieldComponent, PillComponent, SkeletonComponent, StatusMessageComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="versions">
-      <p class="intro">Each time this {{ noun() }} changes, the earlier version stays here. Restoring one saves it as a new version.</p>
-
-      @if (conflict()) {
-        <aura-status-message tone="warning" live="assertive" title="This item changed since you opened it">
-          <p class="banner-text">Aura reloaded it. Check the versions, then try again.</p>
+      @if (problem(); as issue) {
+        <aura-status-message class="problem" tone="danger" live="assertive" [title]="problemTitle(issue)">
+          <p class="banner-text">{{ problemText[issue.kind] }}</p>
+          @if (issue.kind !== 'conflict') {
+            <div class="inline-actions">
+              <button auraButton type="button" size="sm" [disabled]="store.saving()" [busy]="store.saving()" (click)="retryRestore()">Try again</button>
+            </div>
+          }
         </aura-status-message>
-      }
-
-      @if (rows().length > 1) {
-        <div><button auraButton type="button" variant="secondary" size="sm" (click)="openCompare()">Compare versions</button></div>
       }
 
       <ol class="list" [attr.aria-label]="'Versions of ' + (detail.title || 'this item')">
@@ -90,10 +101,10 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
             @if (detail.capabilities.canPreview || (!row.current && canRestore())) {
               <div class="row-actions">
                 @if (detail.capabilities.canPreview) {
-                  <button auraButton type="button" variant="ghost" size="sm" [attr.aria-label]="'View version ' + row.revision" (click)="view(row.revision)">View</button>
+                  <button type="button" class="linkbtn" [attr.aria-label]="'View version ' + row.revision" (click)="view(row.revision)">View</button>
                 }
                 @if (!row.current && canRestore()) {
-                  <button auraButton type="button" variant="secondary" size="sm" icon="history" [attr.aria-label]="'Restore this version (version ' + row.revision + ')'" [disabled]="store.saving()" (click)="askRestore(row.revision)">Restore this version</button>
+                  <button type="button" class="linkbtn" [attr.aria-label]="'Restore this version (version ' + row.revision + ')'" [disabled]="store.saving()" (click)="askRestore(row.revision)">Restore this version</button>
                 }
               </div>
             }
@@ -106,6 +117,10 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
           Show {{ hidden() }} older {{ hidden() === 1 ? 'version' : 'versions' }}
         </button>
       }
+      @if (rows().length > 1) {
+        <button auraButton type="button" variant="secondary" size="sm" class="start" (click)="openCompare()">Compare versions</button>
+      }
+      <p class="fine">Restoring never deletes anything: Aura adds the old content as a new version.</p>
     </div>
 
     <aura-dialog [open]="compareOpen()" title="Compare versions" size="lg" (closed)="closeCompare()">
@@ -122,9 +137,16 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
         </aura-field>
       </div>
       @switch (compare().status) {
-        @case ('loading') { <p class="fine" role="status">Loading both versions…</p> }
+        @case ('loading') {
+          <div class="diff" aria-busy="true">
+            @for (column of [0, 1]; track column) {
+              <div class="colx skeletons"><aura-skeleton width="40%" height="14px" /><aura-skeleton width="90%" /><aura-skeleton width="75%" /></div>
+            }
+            <span class="sr-only" role="status">Loading both versions</span>
+          </div>
+        }
         @case ('error') {
-          <aura-status-message tone="danger" title="The versions couldn't be loaded">
+          <aura-status-message tone="danger" title="This version couldn't be loaded">
             <p class="banner-text">The item itself is fine. Try again.</p>
             <div class="inline-actions"><button auraButton type="button" size="sm" (click)="loadComparison()">Try again</button></div>
           </aura-status-message>
@@ -132,11 +154,11 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
         @case ('ready') {
           @if (comparison(); as cmp) {
             <div class="diff">
-              <section class="colx" role="region" tabindex="0" [attr.aria-labelledby]="leftId + '-h'">
+              <section class="colx" tabindex="0" [attr.aria-labelledby]="leftId + '-h'">
                 <h3 class="colx-title" [id]="leftId + '-h'">Version {{ cmp.left }} @if (cmp.left === detail.currentRevision) { <aura-pill tone="accent" [dot]="false">Current</aura-pill> }</h3>
                 <p class="diff-text">@for (seg of cmp.diff.before; track $index) {@if (seg.kind === 'removed') {<del><span class="sr-only">[Removed: </span>{{ seg.text }}<span class="sr-only">]</span></del>} @else {<span>{{ seg.text }}</span>}}</p>
               </section>
-              <section class="colx" role="region" tabindex="0" [attr.aria-labelledby]="rightId + '-h'">
+              <section class="colx" tabindex="0" [attr.aria-labelledby]="rightId + '-h'">
                 <h3 class="colx-title" [id]="rightId + '-h'">Version {{ cmp.right }} @if (cmp.right === detail.currentRevision) { <aura-pill tone="accent" [dot]="false">Current</aura-pill> }</h3>
                 <p class="diff-text">@for (seg of cmp.diff.after; track $index) {@if (seg.kind === 'added') {<ins><span class="sr-only">[Added: </span>{{ seg.text }}<span class="sr-only">]</span></ins>} @else {<span>{{ seg.text }}</span>}}</p>
               </section>
@@ -147,7 +169,7 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
               } @else {
                 The two versions are the same.
               }
-              @if (cmp.partial) { Comparing the first part only: one of them is too long to show in full. }
+              @if (cmp.partial) { Comparing the first part only: one version is too long to show in full. }
             </p>
           }
         }
@@ -157,9 +179,6 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
 
     <aura-dialog [open]="restoreTarget() !== null" role="alertdialog" size="sm" [title]="'Restore version ' + (restoreTarget() ?? '') + '?'" [dismissible]="!store.saving()" (closed)="cancelRestore()">
       <p class="body">{{ restoreBody() }}</p>
-      @if (restoreProblem(); as problem) {
-        <p class="error" role="alert"><aura-icon name="circle-alert" [size]="16" />{{ problem === 'unknown' ? RESTORE_UNKNOWN : RESTORE_FAILED }}</p>
-      }
       <div dialogActions>
         <button auraButton type="button" variant="secondary" #cancelButton [disabled]="store.saving()" (click)="cancelRestore()">Cancel</button>
         <button auraButton type="button" variant="primary" [disabled]="store.saving()" [busy]="store.saving()" (click)="confirmRestore()">{{ restoreLabel() }}</button>
@@ -169,7 +188,7 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
   styles: [`
     :host { display: block; min-width: 0; }
     .versions { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-    .intro, .fine { color: var(--text-muted); font: var(--text-meta); margin: 0; }
+    .fine { color: var(--text-muted); font: var(--text-meta); margin: 0; }
     .banner-text { margin: 0; }
     .list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
     .row { border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; padding: var(--space-3) 0; }
@@ -177,16 +196,21 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
     .top { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
     .top b { font: var(--text-label); }
     .meta { color: var(--text-muted); font: var(--text-meta); margin: 0; overflow-wrap: anywhere; }
-    .row-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
-    .row-actions button:first-child { margin-left: -12px; }
+    .row-actions { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
     .start { align-self: flex-start; }
     .inline-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+
+    .linkbtn { background: none; border: 0; border-radius: 4px; color: var(--accent-text); cursor: pointer; font: var(--text-meta); min-height: 24px; min-width: 24px; padding: 0 2px; text-decoration: underline; text-underline-offset: 2px; }
+    .linkbtn:hover { color: var(--accent-hover); }
+    .linkbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .linkbtn:disabled { color: var(--text-muted); cursor: not-allowed; }
 
     .pickers { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
     .pickers aura-field { flex: 1 1 14rem; }
     .diff { display: grid; gap: var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .colx { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); box-sizing: border-box; max-height: 360px; min-width: 0; overflow: auto; padding: 14px 16px; }
     .colx:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .skeletons { display: flex; flex-direction: column; gap: var(--space-2); }
     .colx-title { align-items: center; display: flex; flex-wrap: wrap; font: var(--text-label); gap: var(--space-2); margin: 0 0 var(--space-2); }
     .diff-text { font: var(--text-body); font-size: .875rem; line-height: 1.6; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
     ins { background: var(--success-surface); border-radius: 3px; color: var(--success-text); padding: 0 2px; text-decoration: underline dotted; }
@@ -194,10 +218,9 @@ export function versionRows(detail: ActiveGeneratedArtifactDetail, revisions: Re
     .legend { margin-top: var(--space-3); }
 
     .body { font: var(--text-body); margin: 0; overflow-wrap: anywhere; }
-    .error { align-items: flex-start; color: var(--danger-text); display: flex; font: var(--text-label); gap: 6px; margin: 12px 0 0; }
-    .error aura-icon { margin-top: 2px; }
     .sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
-    @media (max-width: 760px) { .diff { grid-template-columns: minmax(0, 1fr); } .colx { max-height: 260px; } }
+    @media (pointer: coarse) { .linkbtn { min-height: 44px; } }
+    @media (max-width: 760px) { .diff { grid-template-columns: minmax(0, 1fr); } .colx { max-height: 260px; } .linkbtn { min-height: 44px; } }
   `],
 })
 export class MadeVersionsComponent {
@@ -207,16 +230,15 @@ export class MadeVersionsComponent {
   private readonly uid = `made-versions-${nextVersionsId++}`;
   readonly leftId = `${this.uid}-left`;
   readonly rightId = `${this.uid}-right`;
-  readonly RESTORE_FAILED = "Restoring didn't work. Nothing changed.";
-  readonly RESTORE_UNKNOWN = "Aura couldn't confirm the restore. Try again; it won't restore twice.";
+  readonly problemText = RESTORE_PROBLEM_TEXT;
 
   @Input({ required: true })
   set detail(value: ActiveGeneratedArtifactDetail) {
     if (this.item()?.id !== value.id) {
       this.limit.set(VERSIONS_PAGE);
-      this.compareOpen.set(false);
+      this.closeCompare();
       this.restoreTarget.set(null);
-      this.conflict.set(false);
+      this.problem.set(null);
     }
     this.item.set(value);
   }
@@ -230,16 +252,13 @@ export class MadeVersionsComponent {
   readonly rightPick = signal(0);
   readonly compare = signal<CompareState>({ status: 'idle' });
   readonly restoreTarget = signal<number | null>(null);
-  readonly restoreProblem = signal<'failed' | 'unknown' | null>(null);
-  /** The last restore met a newer version (409); the list was reloaded. */
-  readonly conflict = signal(false);
+  readonly problem = signal<RestoreProblem | null>(null);
   private compareRun = 0;
 
-  readonly noun = computed(() => { const item = this.item(); return item ? kindNoun(item.kind) : 'item'; });
   readonly rows = computed(() => { const item = this.item(); return item ? versionRows(item, this.store.revisions()) : []; });
   readonly shown = computed(() => this.rows().slice(0, this.limit()));
   readonly hidden = computed(() => Math.max(0, this.rows().length - this.limit()));
-  /** Restoring writes a new version, so it needs the same write access as Delete. */
+  /** Restoring writes a new version, so it needs the same write access as Delete, and readable content. */
   readonly canRestore = computed(() => { const caps = this.item()?.capabilities; return !!caps?.canDelete && !!caps.canPreview; });
   readonly comparison = computed(() => { const state = this.compare(); return state.status === 'ready' ? state.comparison : null; });
 
@@ -249,6 +268,8 @@ export class MadeVersionsComponent {
     if (target === null || !item) return '';
     return `Aura saves a copy of version ${target} as a new version ${item.currentRevision + 1}. Nothing is lost: every version stays in this list.`;
   });
+
+  problemTitle(issue: RestoreProblem): string { return `Version ${issue.revision} wasn't restored`; }
 
   metaLine(row: VersionListRow): string { return [row.when, row.origin, row.size].filter(Boolean).join(' · '); }
 
@@ -267,7 +288,12 @@ export class MadeVersionsComponent {
     void this.loadComparison();
   }
 
-  closeCompare(): void { this.compareRun++; this.compareOpen.set(false); this.compare.set({ status: 'idle' }); }
+  closeCompare(): void {
+    this.compareRun++;
+    this.store.cancelComparisons();
+    this.compareOpen.set(false);
+    this.compare.set({ status: 'idle' });
+  }
 
   pick(side: 'left' | 'right', event: Event): void {
     const value = Number((event.target as HTMLSelectElement).value);
@@ -279,6 +305,7 @@ export class MadeVersionsComponent {
     const left = this.leftPick();
     const right = this.rightPick();
     const run = ++this.compareRun;
+    this.store.cancelComparisons();
     if (!left || !right || left === right) { this.compare.set({ status: 'idle' }); return; }
     this.compare.set({ status: 'loading' });
     const [before, after] = await Promise.all([this.store.revisionPreview(left), this.store.revisionPreview(right)]);
@@ -289,8 +316,7 @@ export class MadeVersionsComponent {
 
   askRestore(revision: number): void {
     if (this.store.saving() || revision === this.detail.currentRevision) return;
-    this.restoreProblem.set(null);
-    this.conflict.set(false);
+    this.problem.set(null);
     this.restoreTarget.set(revision);
     // "Cancel" takes initial focus (the safe choice), like the delete confirmation.
     setTimeout(() => this.cancelButton?.nativeElement.focus(), 0);
@@ -298,26 +324,32 @@ export class MadeVersionsComponent {
 
   cancelRestore(): void { if (!this.store.saving()) this.restoreTarget.set(null); }
 
-  restoreLabel(): string {
-    if (this.store.saving()) return 'Restoring…';
-    return this.restoreProblem() ? 'Try again' : `Restore version ${this.restoreTarget() ?? ''}`;
-  }
+  restoreLabel(): string { return this.store.saving() ? 'Restoring…' : `Restore version ${this.restoreTarget() ?? ''}`; }
 
   async confirmRestore(): Promise<void> {
     const target = this.restoreTarget();
     if (target === null || this.store.saving()) return;
-    this.restoreProblem.set(null);
-    const outcome = await this.store.restore(target);
+    await this.runRestore(target);
+  }
+
+  /** "Try again" on the problem banner: the person already confirmed, so it restores directly. */
+  async retryRestore(): Promise<void> {
+    const issue = this.problem();
+    if (!issue || issue.kind === 'conflict' || this.store.saving()) return;
+    await this.runRestore(issue.revision);
+  }
+
+  private async runRestore(revision: number): Promise<void> {
+    const outcome = await this.store.restore(revision);
+    if (outcome.status === 'busy') return;
+    this.restoreTarget.set(null);
     if (outcome.status === 'restored') {
-      this.restoreTarget.set(null);
-      this.toast.show({ message: `Restored version ${target}. It's now version ${outcome.revision}.`, tone: 'success' });
-    } else if (outcome.status === 'conflict') {
-      this.restoreTarget.set(null);
-      this.conflict.set(true);
+      this.problem.set(null);
+      this.toast.show({ message: `Restored version ${revision}. It's now version ${outcome.revision}.`, tone: 'success' });
     } else if (this.store.signedOut() || this.store.noAccess()) {
-      this.restoreTarget.set(null);
+      this.problem.set(null);
     } else {
-      this.restoreProblem.set(outcome.status);
+      this.problem.set({ revision, kind: outcome.status });
     }
   }
 }

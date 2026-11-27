@@ -27,11 +27,12 @@ export type ArtifactCleanupOutcome = 'ok' | 'failed';
 /**
  * Restore an earlier version. `restored` carries the new latest version number; `conflict`: the
  * item changed since it was opened (Aura reloaded it); `failed`: refused, nothing changed;
- * `unknown`: no answer came back (a retry reuses the idempotency key, so it never restores twice).
+ * `unknown`: no answer came back (a retry reuses the idempotency key, so it never restores twice);
+ * `busy`: another command is still saving, so nothing was sent.
  */
 export type ArtifactRestoreOutcome =
   | { readonly status: 'restored'; readonly revision: number }
-  | { readonly status: 'conflict' | 'failed' | 'unknown' };
+  | { readonly status: 'conflict' | 'failed' | 'unknown' | 'busy' };
 export interface ArtifactDownloadResult { readonly ok: boolean; readonly filename: string | null }
 export interface ArtifactReaderState {
   readonly revision: number;
@@ -332,7 +333,8 @@ export class ArtifactsStore {
     const detail = this.selected();
     if (!detail || detail.contentState !== 'active' || !detail.capabilities.canPreview) return null;
     const id = detail.id;
-    if (revision === detail.currentRevision && this.preview()?.artifactId === id) return this.preview();
+    const loaded = this.preview();
+    if (loaded && loaded.artifactId === id && loaded.revision === revision) return loaded;
     const cacheKey = `${id}:${revision}`;
     const cached = this.revisionPreviews.get(cacheKey);
     if (cached) return cached;
@@ -352,6 +354,12 @@ export class ArtifactsStore {
     }
   }
 
+  /** Compare closed or changed its picks: stop the version requests still loading. */
+  cancelComparisons(): void {
+    this.compareControllers.forEach((controller) => controller.abort());
+    this.compareControllers.clear();
+  }
+
   /** Save an earlier version's content as the new latest version. Every version stays. */
   async restore(revision: number): Promise<ArtifactRestoreOutcome> {
     const item = this.selected();
@@ -365,10 +373,12 @@ export class ArtifactsStore {
         throw error;
       }
     });
-    if (result === 'busy') return { status: 'failed' };
+    if (result === 'busy') return { status: 'busy' };
     if (result === 'unknown') return { status: 'unknown' };
     if (result === 'failed') {
-      if (refused.status === 409 && !this.signedOut() && !this.noAccess()) {
+      // 409: a newer version exists; 404: that version or the item is gone. Either way the open
+      // item is stale, so reload it (a gone item then shows "not found").
+      if ((refused.status === 409 || refused.status === 404) && !this.signedOut() && !this.noAccess()) {
         await this.loadDetail(item.id, { refresh: true });
         return { status: 'conflict' };
       }
@@ -386,8 +396,7 @@ export class ArtifactsStore {
     this.detailController = null;
     this.closeReader();
     this.cancelDownload();
-    this.compareControllers.forEach((controller) => controller.abort());
-    this.compareControllers.clear();
+    this.cancelComparisons();
     this.revisionPreviews.clear();
     this.selected.set(null);
     this.preview.set(null);
