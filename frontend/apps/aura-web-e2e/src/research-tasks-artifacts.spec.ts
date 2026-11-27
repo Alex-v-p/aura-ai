@@ -1351,21 +1351,36 @@ test.describe('Aura Web governed research, Task Center, and artifacts', () => {
     expect(eventRequests[1]?.headers['last-event-id']).toBeTruthy();
   });
 
-  test('keeps unknown command receipts non-repeatable until reconciliation', async ({ page }) => {
+  test('blocks Stop after an unknown receipt until Refresh, then sends a new idempotency key', async ({
+    page,
+  }) => {
     const fixture = await installFixture(page, { commandState: 'unknown' });
+    const cancels = () =>
+      fixture.requests.filter((request) => request.pathname === `/api/v1/tasks/${TASK_ID}/cancel`);
     await page.goto(`/tasks/${TASK_ID}`);
-    const cancel = page.getByRole('button', { name: /^stop task$/i });
-    await expect(cancel).toBeVisible();
+    const detail = page.locator('aura-task-detail');
+    const cancel = detail.getByRole('button', { name: /^stop task$/i });
+    await expect(cancel).toBeEnabled();
     await cancel.click();
     const confirm = page.getByRole('alertdialog').getByRole('button', { name: /^stop task$/i });
     await expect(confirm).toBeVisible();
     await confirm.click();
     await expect(page.getByText("We're not sure the task stopped")).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    // Stop waits for Refresh instead of a confirm that silently does nothing.
+    await expect(cancel).toBeDisabled();
+    expect(cancels()).toHaveLength(1);
+    await detail.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByText("We're not sure the task stopped")).toHaveCount(0);
+    await expect(cancel).toBeEnabled();
     await cancel.click();
-    expect(
-      fixture.requests.filter((request) => request.pathname === `/api/v1/tasks/${TASK_ID}/cancel`)
-        .length,
-    ).toBe(1);
+    await page.getByRole('alertdialog').getByRole('button', { name: /^stop task$/i }).click();
+    await expect.poll(() => cancels().length).toBe(2);
+    // The service stored the unknown receipt under the first key, so the new attempt uses a new one.
+    const [first, second] = cancels().map((request) => request.headers['idempotency-key']);
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
   });
 
   test('rejects unsafe, missing-length, and oversized artifact downloads', async ({ page }) => {

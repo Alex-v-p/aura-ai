@@ -101,18 +101,68 @@ describe('Task Center list initialization', () => {
     expect(harness.store.loadedListKey()).toBe(harness.store.listKey());
   });
 
-  it('turns a retried row back to Running at once and reuses the key after an unknown outcome', async () => {
+  it('turns a retried row back to Running at once; a stored receipt retires the key, a transport failure keeps it', async () => {
     const harness = apiHarness([task(1)], { taskId: 'f', command: 'retry', state: 'unknown', sourceVersion: 1 });
     const failed = { ...row('f', 'failed'), capabilities: { canCancel: false, canRetry: true, hasSourceDetail: true } };
     vi.mocked(harness.api.list).mockResolvedValue({ items: [failed], nextCursor: null });
     await harness.store.loadTasks();
+    // The service stores unknown receipts under the key, so the next attempt needs a new key.
+    await expect(harness.store.runTaskCommand('retry', failed)).resolves.toBe('unknown');
+    // No receipt at all: the same key must be replayed.
+    vi.mocked(harness.api.retry).mockRejectedValueOnce(new TypeError('network down'));
     await expect(harness.store.runTaskCommand('retry', failed)).resolves.toBe('unknown');
     vi.mocked(harness.api.retry).mockResolvedValueOnce({ taskId: 'f', command: 'retry', state: 'accepted', sourceVersion: 2 });
     vi.mocked(harness.api.list).mockImplementation(() => new Promise(() => undefined));
     await expect(harness.store.runTaskCommand('retry', failed)).resolves.toBe('accepted');
     const keys = vi.mocked(harness.api.retry).mock.calls.map((call) => call[2]);
-    expect(keys[0]).toBe(keys[1]);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[1]);
     expect(harness.store.items()[0]?.status).toBe('running');
+  });
+
+  it('lets Try again run after an unknown receipt and a reload, with a new key', async () => {
+    const failed: DurableTaskDetail = { ...task(1), status: 'failed', capabilities: { canCancel: false, canRetry: true, hasSourceDetail: true } };
+    const harness = apiHarness([failed], { taskId: 'task-1', command: 'retry', state: 'unknown', sourceVersion: 1 });
+    await harness.store.loadDetail('task-1');
+    await harness.store.retry();
+    expect(harness.store.commandState()).toBe('unknown');
+    await harness.store.retry();
+    expect(harness.api.retry).toHaveBeenCalledTimes(1);
+    await harness.store.loadDetail('task-1');
+    expect(harness.store.commandState()).toBe('idle');
+    await harness.store.retry();
+    const keys = vi.mocked(harness.api.retry).mock.calls.map((call) => call[2]);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it('replays the key after a transport failure until a reload shows the task moved on', async () => {
+    const failed = (version: number): DurableTaskDetail => ({ ...task(version), status: 'failed', capabilities: { canCancel: false, canRetry: true, hasSourceDetail: true } });
+    const harness = apiHarness([failed(1)], { taskId: 'task-1', command: 'retry', state: 'accepted', sourceVersion: 2 });
+    await harness.store.loadDetail('task-1');
+    vi.mocked(harness.api.retry).mockRejectedValueOnce(new TypeError('network down'));
+    await harness.store.retry();
+    expect(harness.store.commandState()).toBe('unknown');
+    await harness.store.loadDetail('task-1');
+    vi.mocked(harness.api.retry).mockRejectedValueOnce(new TypeError('network down'));
+    await harness.store.retry();
+    vi.mocked(harness.api.get).mockResolvedValue(failed(3));
+    await harness.store.loadDetail('task-1');
+    await harness.store.retry();
+    const keys = vi.mocked(harness.api.retry).mock.calls.map((call) => call[2]);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it('keeps the newer opened task when an older list response lands after it', async () => {
+    const harness = apiHarness([task(5)], { taskId: 'task-1', command: 'cancel', state: 'accepted', sourceVersion: 5 });
+    let resolve: ((value: { items: DurableTaskSummary[]; nextCursor: null }) => void) | undefined;
+    vi.mocked(harness.api.list).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    const list = harness.store.loadTasks();
+    await harness.store.loadDetail('task-1');
+    resolve?.({ items: [{ ...row('task-1', 'queued'), sourceVersion: 3 }], nextCursor: null });
+    await list;
+    expect(harness.store.items()[0]).toMatchObject({ id: 'task-1', sourceVersion: 5, status: 'running' });
   });
 
   it('signs out on a 401 list and treats a missing task as not found', async () => {

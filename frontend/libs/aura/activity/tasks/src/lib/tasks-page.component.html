@@ -75,10 +75,10 @@
                   </div>
                   <div class="row-actions">
                     @if (row.canRetry) {
-                      <button auraButton size="sm" type="button" [variant]="row.retryVariant" [busy]="row.pending" [disabled]="row.pending"
+                      <button auraButton size="sm" type="button" [variant]="row.retryVariant" [busy]="row.pending" [disabled]="row.pending || row.blocked"
                         [attr.aria-label]="'Try again: ' + row.title" (click)="retryRow(row)">Try again</button>
                     } @else if (row.canStop) {
-                      <button auraButton class="row-stop" size="sm" variant="ghost" type="button" [disabled]="row.pending"
+                      <button auraButton class="row-stop" size="sm" variant="ghost" type="button" [disabled]="row.pending || row.blocked"
                         [attr.aria-label]="'Stop ' + row.title" (click)="askStop(row.task)">Stop</button>
                     }
                     @if (row.menu.length) {
@@ -87,7 +87,7 @@
                         <aura-menu [attr.aria-label]="'Actions for ' + row.title">
                           <aura-menu-label>{{ row.title }}</aura-menu-label>
                           @for (item of row.menu; track item.label) {
-                            <button auraMenuItem type="button" [icon]="item.icon" [disabled]="row.pending && item.action !== 'link'" (triggered)="menuAction(row, item)">{{ item.label }}</button>
+                            <button auraMenuItem type="button" [icon]="item.icon" [disabled]="(row.pending || row.blocked) && item.action !== 'link'" (triggered)="menuAction(row, item)">{{ item.label }}</button>
                           }
                         </aura-menu>
                       </ng-template>

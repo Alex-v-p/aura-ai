@@ -287,19 +287,19 @@ for (const story of calendarStories) {
       await expect(page.locator('.calendar-page').first()).toBeVisible();
       await applyAndSettleStoryTheme(page, theme);
       if (story === 'connected') {
-        await expect(page.getByRole('heading', { name: 'Readable calendars' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Calendars Aura can read' })).toBeVisible();
         await expect(page.getByText('Planning day', { exact: true })).toBeVisible();
         await expect(page.getByText('Focus block', { exact: true })).toBeVisible();
       }
       if (story === 'partial-read') {
-        await expect(page.locator('.calendar-page .notice')).toContainText(
-          /Some calendars could not be read/i,
+        await expect(page.locator('.calendar-page .agenda-panel')).toContainText(
+          "Some calendars couldn't be read",
         );
       }
       if (story === 'stale-snapshot') await expect(page.getByRole('alert')).toBeVisible();
       if (story === 'empty-selection') {
-        await expect(page.locator('.calendar-page .notice')).toContainText(
-          /Empty selection is allowed/i,
+        await expect(page.locator('.calendar-page .selection-panel')).toContainText(
+          'You can leave them all off.',
         );
       }
       if (story === 'long-titles') {
@@ -852,9 +852,9 @@ for (const story of researchTasksArtifactsStories) {
         await expect(modeRadio).toBeChecked();
       }
       if (story === 'task-recovery') {
-        await expect(page.getByRole('heading', { name: 'Task Center', exact: true })).toBeVisible();
-        await expect(page.getByText(/unknown/i).first()).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Retry task', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+        await expect(page.getByText('Checking…', { exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Stop task', exact: true })).toBeVisible();
       }
       if (story === 'artifact-preview') {
         await expect(page.getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible();

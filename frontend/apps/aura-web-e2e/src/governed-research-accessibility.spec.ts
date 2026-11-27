@@ -287,8 +287,8 @@ test.describe('Aura governed research accessibility', () => {
     for (const [path, heading] of [
       ['/research', /research/i],
       [`/research/${RESEARCH_ID}`, /research/i],
-      ['/tasks', /task center/i],
-      [`/tasks/${TASK_ID}`, /task/i],
+      ['/tasks', /^inbox$/i],
+      [`/tasks/${TASK_ID}`, /synthetic research/i],
       ['/artifacts', /artifact/i],
       [`/artifacts/${ARTIFACT_ID}`, /artifact/i],
       [`/conversation/${CONVERSATION_ID}`, /conversation/i],

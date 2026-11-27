@@ -36,7 +36,7 @@ export function tasksLoginHref(returnTo = '/tasks'): string {
   const path = returnTo.startsWith('/') && !returnTo.startsWith('//') && returnTo.length <= 2048 ? returnTo : '/tasks';
   return `${AURA_API_OPERATIONS.startLogin.pathTemplate}?${new URLSearchParams({ return_to: path }).toString()}`;
 }
-const SESSION_DENIED = 'Your session no longer has access to Task Center.';
+const SESSION_DENIED = 'Your session ended. Sign in again to see your tasks.';
 
 @Injectable({ providedIn: 'root' })
 export class AuraTasksApi implements TasksApi {
@@ -146,7 +146,7 @@ export class TaskTransport {
         response.status,
         response.status === 401 || response.status === 403
           ? SESSION_DENIED
-          : 'Aura could not load Task Center.',
+          : "Aura couldn't load your tasks.",
       ),
   });
 
