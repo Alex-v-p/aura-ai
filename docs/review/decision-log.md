@@ -145,6 +145,7 @@
 - 03:21 UI2 WIP commit 0ffe289 carries an agent-added Protected-Change-Ack trailer (backend/contract). Not rewritten (no history rewrites); session told not to add more. HANDOFF: list every agent-added ack trailer so Alex can ignore them — CI accepts only his label.
 
 - 03:40 Merged Core logging follow-up af8071b (own registry modules for platform.logging/clock, configure_logging in lifespan, shared conftest fixture; 103 tests pass).
+- 03:49 UI3 Library MERGED (99ac4bb). Three in-slice independent review rounds (last found no new must-fix); orchestrator checked scope (only Library libs, e2e, stories) and the public/Observatory grep (0 hits) instead of a fourth review, to save budget. Partly done per design: the two chat actions (no endpoint), no time estimates. Stack rebuild on 99ac4bb started (foundation + Library + all backend), then logged-in Library check by the UI3 session.
 
 ## State snapshots
 - 16:56 — integration branch created; stack worktree at `.claude/worktrees/stack` (detached, origin/dev). Next: push, draft PR, crons, auditor, stack build, Phase 0 / 0.1 / 0.2.
