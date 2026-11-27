@@ -677,6 +677,17 @@ modules:
   - aura_core.domains.knowledge.documents.persistence
   dependencies:
   - aura-core.platform.database.base
+- id: aura-core.domains.knowledge.documents.passage-chunks
+  root: services/aura-core/src/aura_core/domains/knowledge/documents/passage_chunks.py
+  kind: python
+  public_api: services/aura-core/src/aura_core/domains/knowledge/documents/passage_chunks.py
+  python_modules:
+  - aura_core.domains.knowledge.documents.passage_chunks
+  dependencies:
+  - aura-core.domains.knowledge.documents.persistence
+  - aura-core.domains.knowledge.documents.ports
+  - aura-core.domains.knowledge.documents.public
+  - aura-core.domains.knowledge.documents.repository
 - id: aura-core.domains.knowledge.documents.passages
   root: services/aura-core/src/aura_core/domains/knowledge/documents/passages.py
   kind: python
@@ -684,6 +695,7 @@ modules:
   python_modules:
   - aura_core.domains.knowledge.documents.passages
   dependencies:
+  - aura-core.domains.knowledge.documents.passage-chunks
   - aura-core.domains.knowledge.documents.ports
   - aura-core.domains.knowledge.documents.public
   - aura-core.runtime.models.ports

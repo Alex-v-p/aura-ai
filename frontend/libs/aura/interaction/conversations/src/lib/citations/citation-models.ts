@@ -33,6 +33,13 @@ export interface CitationSource {
   readonly retrievedAt?: string | null;
   /** Memory text already loaded by the caller (undefined: not applicable, null: still loading). */
   readonly inlinePassage?: string | null;
+  /**
+   * Memory sources only: why `inlinePassage` isn't there yet. 'pending': Aura is still saving the
+   * memory (the panel says "Aura is still saving this memory." with no retry). 'error': the caller
+   * couldn't load the memory text; the panel shows "Try again", which emits `retryInline` with this
+   * source so the caller reloads it. Wins over `inlinePassage` when set.
+   */
+  readonly inlineState?: 'pending' | 'error' | null;
 }
 
 /** The passage behind one source, as the panel shows it. */

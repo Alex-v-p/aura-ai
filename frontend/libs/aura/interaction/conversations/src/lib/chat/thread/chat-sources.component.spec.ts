@@ -60,6 +60,32 @@ describe('ChatSourcesComponent', () => {
   });
 });
 
+describe('ChatSourcesComponent open source and repeats', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('shows the source the panel is open at as on', () => {
+    const { fixture, el } = render({ id: 'm', role: 'assistant', text: '', citations: [{ documentId: 'doc-1', displayLabel: 'Our contract.pdf', locator: 'page:2' }], webCitations: [web(1)] });
+    const chip = el.querySelector<HTMLButtonElement>('button.chip')!;
+    const [row] = webRows(el);
+    expect(chip.classList.contains('is-on') || row.classList.contains('is-on')).toBe(false);
+    expect(row.hasAttribute('aria-expanded')).toBe(false);
+    fixture.componentRef.setInput('activeKey', 'web:s1');
+    fixture.detectChanges();
+    expect(row.classList.contains('is-on')).toBe(true);
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    expect(chip.classList.contains('is-on')).toBe(false);
+    fixture.componentRef.setInput('activeKey', 'file:doc-1:page:2');
+    fixture.detectChanges();
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
+    expect(row.classList.contains('is-on')).toBe(false);
+  });
+
+  it('lists a repeated web source once, numbered like the markers', () => {
+    const { el } = render({ id: 'm', role: 'assistant', text: '', webCitations: [web(1), { ...web(1), sourceId: 'S1', label: 'Copy' }, web(2)] });
+    expect(webRows(el).map((row) => [row.querySelector('.cite')?.textContent, row.querySelector('.web-title')?.textContent])).toEqual([['1', 'Source 1'], ['2', 'Source 2']]);
+  });
+});
+
 describe('ChatSourcesComponent link names and focus', () => {
   afterEach(() => TestBed.resetTestingModule());
 

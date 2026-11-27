@@ -25,7 +25,8 @@ const memorySource: CitationSource = { key: 'memory:a1', number: null, title: 'S
     <button type="button" id="opener">Sources</button>
     <div tabindex="-1" (keydown.escape)="outerEscapes = outerEscapes + 1">
       <aura-citations-panel [open]="open()" [sources]="sources()" [activeKey]="active()" heading="Sources"
-        (activeKeyChange)="activeChanges.push($event); active.set($event)" (closed)="closes = closes + 1; open.set(false)" />
+        (activeKeyChange)="activeChanges.push($event); active.set($event)" (closed)="closes = closes + 1; open.set(false)"
+        (retryInline)="inlineRetries.push($event.key)" />
     </div>
   `,
 })
@@ -34,6 +35,7 @@ class HostComponent {
   readonly sources = signal<ReadonlyArray<CitationSource>>([fileSource, webSource, removedLink, memorySource]);
   readonly active = signal<string | null>(null);
   readonly activeChanges: string[] = [];
+  readonly inlineRetries: string[] = [];
   closes = 0;
   outerEscapes = 0;
 }
@@ -95,6 +97,68 @@ describe('CitationsPanelComponent', () => {
     expect(memories?.querySelector('h3')?.textContent).toBe('Also used: what Aura remembers');
     expect(memories?.querySelectorAll('li')).toHaveLength(1);
     expect(memories?.querySelector('.cite')).toBeNull();
+    expect(memories?.querySelector('.cp-tile')).not.toBeNull();
+    expect(memories?.textContent).toContain('Saved memory');
+    expect(el.querySelector('.cp-item.is-active')?.getAttribute('data-citation-key')).toBe('file:doc-1:section:3');
+    expect(toggles(el).map((b) => b.getAttribute('aria-controls') !== null)).toEqual([true, false, false, false]);
+  });
+
+  it('moves focus to the active source header on open, keeps it inside, and returns it to the opener on close', async () => {
+    const { fixture, el } = await render(fakeApi(), 'web:src-1');
+    expect(document.activeElement).toBe(toggles(el)[1]);
+    // Clicking passage text lands focus on the dialog itself, so Escape still works.
+    expect((el.querySelector('[role="dialog"]') as HTMLElement).tabIndex).toBe(-1);
+    (el.querySelector('button[aria-label="Close sources"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await Promise.resolve();
+    expect(document.activeElement?.id).toBe('opener');
+  });
+
+  it('fetches the passage again each time the panel opens', async () => {
+    const { fixture, api } = await render();
+    expect(api.documentPassage).toHaveBeenCalledTimes(1);
+    fixture.componentInstance.open.set(false);
+    await settle(fixture);
+    fixture.componentInstance.open.set(true);
+    await settle(fixture);
+    expect(api.documentPassage).toHaveBeenCalledTimes(2);
+  });
+
+  it('scrolls once per change of active source, not when the list is rebuilt or the parent echoes the key', async () => {
+    const scroll = vi.fn();
+    const proto = HTMLElement.prototype as unknown as { scrollIntoView?: unknown };
+    const original = proto.scrollIntoView;
+    proto.scrollIntoView = scroll;
+    try {
+      const { fixture, el } = await render();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      toggles(el)[1].click();
+      await settle(fixture);
+      expect(fixture.componentInstance.active()).toBe('web:src-1');
+      expect(scroll).toHaveBeenCalledTimes(2);
+      fixture.componentInstance.sources.set([...fixture.componentInstance.sources()]);
+      await settle(fixture);
+      expect(scroll).toHaveBeenCalledTimes(2);
+      fixture.componentInstance.active.set('web:src-2');
+      await settle(fixture);
+      expect(scroll).toHaveBeenCalledTimes(3);
+    } finally {
+      if (original === undefined) delete proto.scrollIntoView;
+      else proto.scrollIntoView = original;
+    }
+  });
+
+  it('says when a memory is still being saved, and asks the caller to reload a memory that failed', async () => {
+    const { fixture, el } = await render(fakeApi(), 'memory:a1');
+    fixture.componentInstance.sources.set([{ ...memorySource, inlinePassage: null, inlineState: 'pending' }]);
+    await settle(fixture);
+    expect(el.querySelector('.cp-detail')?.textContent).toContain('Aura is still saving this memory.');
+    expect(buttonNamed(el, 'Try again')).toBeUndefined();
+
+    fixture.componentInstance.sources.set([{ ...memorySource, inlinePassage: null, inlineState: 'error' }]);
+    await settle(fixture);
+    (buttonNamed(el, 'Try again') as HTMLButtonElement).click();
+    expect(fixture.componentInstance.inlineRetries).toEqual(['memory:a1']);
   });
 
   it('expands the first source by default and highlights its passage in context', async () => {
@@ -178,6 +242,17 @@ describe('CitationsPanelComponent', () => {
     expect(document.activeElement).toBe(warning);
 
     (buttonNamed(warning, 'Cancel') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(el.querySelector('[role="group"]')).toBeNull();
+    expect(document.activeElement).toBe(buttonNamed(el, 'Open web page'));
+
+    // Following "Open page" closes the warning after the click (jsdom can't open the tab, so stop it).
+    (buttonNamed(el, 'Open web page') as HTMLButtonElement).click();
+    await settle(fixture);
+    const pageLink = el.querySelector('[role="group"] a[target="_blank"]') as HTMLAnchorElement;
+    pageLink.addEventListener('click', (event) => event.preventDefault());
+    pageLink.click();
+    expect(el.querySelector('[role="group"]')).not.toBeNull();
     await settle(fixture);
     expect(el.querySelector('[role="group"]')).toBeNull();
     expect(document.activeElement).toBe(buttonNamed(el, 'Open web page'));

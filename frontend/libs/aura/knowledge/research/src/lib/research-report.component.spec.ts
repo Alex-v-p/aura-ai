@@ -33,7 +33,7 @@ function setup(kind: 'report' | 'running' = 'report') {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]), { provide: RESEARCH_API, useValue: api },
-      { provide: CitationPassageService, useValue: { passage: () => signal({ status: 'idle' }), load: () => undefined, retry: () => undefined } },
+      { provide: CitationPassageService, useValue: { passage: () => signal({ status: 'idle' }), load: () => undefined, refresh: () => undefined, retry: () => undefined, clear: () => undefined } },
     ],
   });
   const store = TestBed.inject(ResearchStore);

@@ -2,7 +2,7 @@ import { A11yModule } from '@angular/cdk/a11y';
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Injector, Input, OnChanges, OnDestroy, Output, SimpleChanges,
-  afterNextRender, computed, inject, signal,
+  afterNextRender, computed, effect, inject, signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ButtonComponent, IconButtonComponent, IconComponent, SkeletonComponent, type AuraIconName } from '@aura/shared/ui';
@@ -11,6 +11,8 @@ import { CitationPassageService } from './citation-passage.service';
 import { citationHost, citationOriginLabel, endsMidText, safeCitationUrl, startsMidText } from './citation-text';
 
 let nextPanelId = 0;
+/** Loading longer than this shows "Still loading…" (design-summary loading rule). */
+const STILL_LOADING_MS = 8000;
 
 /**
  * Side panel (bottom sheet at 760px and below) listing the sources behind an answer or report,
@@ -27,7 +29,7 @@ let nextPanelId = 0;
   template: `
     @if (open) {
       <div class="cp-scrim" aria-hidden="true" (click)="closed.emit()"></div>
-      <section class="cp" role="dialog" aria-modal="true" [attr.aria-labelledby]="ids.heading" [attr.aria-describedby]="ids.heading + '-count'"
+      <section class="cp" role="dialog" aria-modal="true" tabindex="-1" [attr.aria-labelledby]="ids.heading" [attr.aria-describedby]="ids.heading + '-count'"
         (keydown.escape)="onEscape($event)" cdkTrapFocus>
         <div class="cp-handle" aria-hidden="true"></div>
         <header class="cp-header">
@@ -66,10 +68,12 @@ let nextPanelId = 0;
       @let id = itemId(source);
       <article class="cp-item" [class.is-active]="expanded" [attr.data-citation-key]="source.key">
         <div role="heading" [attr.aria-level]="level" class="cp-item-heading">
-          <button type="button" class="cp-toggle" [id]="id + '-toggle'" [attr.aria-expanded]="expanded" [attr.aria-controls]="id + '-detail'"
+          <button type="button" class="cp-toggle" [id]="id + '-toggle'" [attr.aria-expanded]="expanded" [attr.aria-controls]="expanded ? id + '-detail' : null"
             (click)="toggle(source)">
             @if (source.number !== null) {
               <span class="cite" aria-hidden="true">{{ source.number }}</span><span class="sr-only">Source {{ source.number }}: </span>
+            } @else {
+              <span class="cp-tile" aria-hidden="true"><aura-icon [name]="iconOf(source)" [size]="16" /></span>
             }
             <span class="cp-toggle-text">
               <span class="cp-title">{{ titleOf(source, state) }}</span>
@@ -103,12 +107,15 @@ let nextPanelId = 0;
                 </div>
               }
               @case ('gone') { <p class="cp-state">This source was deleted, so its passage can't be shown.</p> }
-              @case ('unavailable') { <p class="cp-state">Aura didn't keep a passage for this source.</p> }
+              @case ('unavailable') {
+                <p class="cp-state">{{ source.inlineState === 'pending' ? 'Aura is still saving this memory.' : "Aura didn't keep a passage for this source." }}</p>
+              }
               @default {
                 <div class="cp-quote is-loading" aria-busy="true">
                   <aura-skeleton variant="line" [count]="3" />
                   <span class="sr-only">Loading the passage…</span>
                 </div>
+                @if (stillLoading()) { <p class="cp-note" role="status">Still loading…</p> }
               }
             }
 
@@ -144,7 +151,7 @@ let nextPanelId = 0;
                 <p [id]="id + '-warning-text'">Web pages aren't checked by Aura. Only continue if you trust this site.</p>
                 <div class="cp-warning-actions">
                   <button auraButton type="button" size="sm" (click)="cancelWarning(source)">Cancel</button>
-                  <a auraButton variant="primary" size="sm" iconEnd="external-link" [href]="warnUrl" target="_blank" rel="noopener noreferrer">Open page<span class="sr-only"> (opens in a new tab)</span></a>
+                  <a auraButton variant="primary" size="sm" iconEnd="external-link" [href]="warnUrl" target="_blank" rel="noopener noreferrer" (click)="pageOpened(source)">Open page<span class="sr-only"> (opens in a new tab)</span></a>
                 </div>
               </div>
             }
@@ -158,6 +165,8 @@ let nextPanelId = 0;
     .sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
     .cp-scrim { background: var(--scrim); inset: 0; position: fixed; z-index: 50; }
     .cp { background: var(--surface-raised); border-left: 1px solid var(--border); box-shadow: var(--shadow-md); box-sizing: border-box; color: var(--text); display: flex; flex-direction: column; height: 100dvh; max-width: 92vw; position: fixed; right: 0; top: 0; width: 420px; z-index: 51; }
+    .cp:focus { outline: none; }
+    .cp:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
     .cp-handle { display: none; }
     .cp-header { align-items: flex-start; border-bottom: 1px solid var(--border); display: flex; flex: 0 0 auto; gap: 12px; justify-content: space-between; padding: 16px 16px 16px 20px; }
     .cp-heading { min-width: 0; padding-top: 6px; }
@@ -169,7 +178,9 @@ let nextPanelId = 0;
     .cp-group-label { color: var(--text-muted); font: var(--text-nav-section); margin: 0 4px; }
     .cp-empty { color: var(--text-muted); font: var(--text-meta); margin: 0; }
     .cp-item { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); scroll-margin: 12px; }
-    .cp-item.is-active { border-color: var(--control-border); }
+    .cp-item.is-active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+    .is-active .cite { background: var(--accent); color: var(--on-accent); }
+    .cp-tile { align-items: center; background: var(--surface-sunken); border-radius: var(--r-sm); color: var(--text-muted); display: flex; flex: 0 0 32px; height: 32px; justify-content: center; width: 32px; }
     .cp-item-heading { margin: 0; }
     .cp-toggle { align-items: flex-start; background: none; border: 0; border-radius: var(--r-md); box-sizing: border-box; color: var(--text); cursor: pointer; display: flex; font: inherit; gap: 10px; min-height: 44px; padding: 12px; text-align: left; width: 100%; }
     .cp-toggle:hover { background: var(--surface-subtle); }
@@ -219,6 +230,7 @@ let nextPanelId = 0;
     @media (forced-colors: active) {
       .cp { border: 1px solid CanvasText; }
       .cp-item, .cp-warning { border-color: CanvasText; }
+      .cp-item.is-active { border-color: Highlight; border-width: 2px; }
       mark { background: Mark; color: MarkText; forced-color-adjust: none; }
       .cp-quote { border-left-color: CanvasText; }
     }
@@ -236,8 +248,14 @@ export class CitationsPanelComponent implements OnChanges, OnDestroy {
   private readonly requestedKey = signal<string | null>(null);
   private readonly collapsed = signal(false);
   private readonly warnings = signal<ReadonlySet<string>>(new Set());
+  private readonly isOpen = signal(false);
+  /** The key last loaded, scrolled to and (on open) focused, so each change happens once. */
+  private shownKey: string | null = null;
+  /** True after the active passage has been loading for 8 seconds. */
+  protected readonly stillLoading = signal(false);
 
-  @Input() open = false;
+  @Input() set open(value: boolean) { this.isOpen.set(value); }
+  get open(): boolean { return this.isOpen(); }
   @Input() set sources(value: ReadonlyArray<CitationSource> | null | undefined) { this.sourceList.set(value ?? []); }
   get sources(): ReadonlyArray<CitationSource> { return this.sourceList(); }
   /** The source to show expanded; falls back to the first source when null or not in the list. */
@@ -248,6 +266,8 @@ export class CitationsPanelComponent implements OnChanges, OnDestroy {
   @Input() subject: 'answer' | 'report' = 'answer';
   @Output() readonly closed = new EventEmitter<void>();
   @Output() readonly activeKeyChange = new EventEmitter<string>();
+  /** "Try again" on a memory source whose `inlineState` is 'error': the caller reloads the memory text. */
+  @Output() readonly retryInline = new EventEmitter<CitationSource>();
 
   protected readonly numbered = computed(() => this.sourceList().filter((source) => source.number !== null));
   protected readonly unnumbered = computed(() => this.sourceList().filter((source) => source.number === null));
@@ -271,18 +291,42 @@ export class CitationsPanelComponent implements OnChanges, OnDestroy {
   protected readonly endsMid = endsMidText;
   protected readonly hostOf = citationHost;
 
+  /** Status of the expanded passage while the panel is open; drives "Still loading…". */
+  private readonly activeStatus = computed(() => {
+    if (!this.isOpen() || this.collapsed()) return null;
+    const key = this.activeSourceKey();
+    const source = this.sourceList().find((item) => item.key === key);
+    return source ? this.passages.passage(source)().status : null;
+  });
+
+  constructor() {
+    effect((onCleanup) => {
+      const status = this.activeStatus();
+      this.stillLoading.set(false);
+      if (status !== 'loading' && status !== 'idle') return;
+      const timer = setTimeout(() => this.stillLoading.set(true), STILL_LOADING_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['open']) {
       if (this.open) {
         const active = this.document.activeElement as HTMLElement | null;
         this.opener = active && typeof active.focus === 'function' ? active : null;
         this.collapsed.set(false);
-      } else if (!changes['open'].firstChange) {
+        this.shownKey = null;
+        this.showActive({ focus: true, refresh: true });
+        return;
+      }
+      if (!changes['open'].firstChange) {
         this.warnings.set(new Set());
+        this.shownKey = null;
         this.restoreFocus();
       }
     }
-    if (this.open && (changes['open'] || changes['sources'] || changes['activeKey'])) this.showActive(false, !!changes['open']);
+    // A rebuilt `sources` list or the parent echoing a key the panel already shows must not scroll again.
+    if (this.open && (changes['sources'] || changes['activeKey']) && this.activeSourceKey() !== this.shownKey) this.showActive({});
   }
 
   ngOnDestroy(): void { if (this.open) this.restoreFocus(); }
@@ -304,8 +348,8 @@ export class CitationsPanelComponent implements OnChanges, OnDestroy {
     }
     this.requestedKey.set(source.key);
     this.collapsed.set(false);
+    this.showActive({ smooth: true });
     this.activeKeyChange.emit(source.key);
-    this.showActive(true);
   }
 
   /** A Library or Memory link was followed: close without pulling focus back to the opener the route may replace. */
@@ -314,7 +358,11 @@ export class CitationsPanelComponent implements OnChanges, OnDestroy {
     this.closed.emit();
   }
 
-  protected retry(source: CitationSource): void { this.passages.retry(source); }
+  /** Memory text is the caller's to reload; files and web pages reload here. */
+  protected retry(source: CitationSource): void {
+    if (source.ref.kind === 'memory') this.retryInline.emit(source);
+    else this.passages.retry(source);
+  }
 
   protected passageOf(source: CitationSource): CitationPassage { return this.passages.passage(source)(); }
 
@@ -351,19 +399,33 @@ export class CitationsPanelComponent implements OnChanges, OnDestroy {
   }
 
   protected cancelWarning(source: CitationSource): void {
+    this.hideWarning(source);
+  }
+
+  /** "Open page" was followed: close the warning once the click has opened the new tab. */
+  protected pageOpened(source: CitationSource): void {
+    setTimeout(() => this.hideWarning(source), 0);
+  }
+
+  private hideWarning(source: CitationSource): void {
     this.warnings.update((keys) => { const next = new Set(keys); next.delete(source.key); return next; });
     this.focusById(`${this.itemId(source)}-open`);
   }
 
   /**
-   * Loads the active passage and scrolls it into view after the next render; on open, also moves
-   * focus to its header (the focus trap only wraps Tab, so closing after a link click doesn't pull
-   * focus back to an opener the new route is about to replace).
+   * Loads the active passage (`refresh`: fetch it again, as on every opening) and scrolls it into
+   * view after the next render, once per active key; on open, also moves focus to its header (the
+   * focus trap only wraps Tab, so closing after a link click doesn't pull focus back to an opener
+   * the new route is about to replace).
    */
-  private showActive(smooth: boolean, focus = false): void {
+  private showActive({ smooth = false, focus = false, refresh = false }: { smooth?: boolean; focus?: boolean; refresh?: boolean }): void {
     const key = this.activeSourceKey();
+    this.shownKey = key;
     const source = this.sourceList().find((item) => item.key === key);
-    if (source) this.passages.load(source);
+    if (source) {
+      if (refresh) this.passages.refresh(source);
+      else this.passages.load(source);
+    }
     afterNextRender(() => {
       const root = this.host.nativeElement;
       const item = source ? root.querySelector<HTMLElement>(`[data-citation-key="${cssEscape(source.key)}"]`) : null;

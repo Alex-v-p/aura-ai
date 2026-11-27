@@ -7,11 +7,8 @@ import { citationMarkerPattern, stripCitationMarkers } from '../../safe-markdown
  * numbers the answer text and the sources under it show. Pure functions so they are easy to test.
  *
  * Numbering: files 1..F in `citations` order, then web sources F+1.. in `webCitations` order.
- * Memories Aura used are listed after them, unnumbered.
+ * Memories Aura used are listed after them, unnumbered. Repeated web sources are listed once.
  */
-
-/** A fresh global matcher for "[source:<uuid>]" markers in research answers; group 1 is the source id. */
-export const CITATION_MARKER = citationMarkerPattern;
 
 export const MEMORY_SOURCE_TITLE = 'Something Aura remembers';
 export const GONE_SOURCE_TITLE = 'Source no longer available';
@@ -66,34 +63,61 @@ export function citationClaims(text: string): Map<string, string> {
   return claims;
 }
 
+/**
+ * The answer's web sources without repeats (the first of each lowercased source id wins).
+ * Every number, key and list below is built from this, so they always agree.
+ */
+export function uniqueWebCitations(turn: ConversationTurn): ReadonlyArray<ConversationWebCitation> {
+  const seen = new Set<string>();
+  return (turn.webCitations ?? []).filter((citation) => {
+    const id = citation.sourceId.toLowerCase();
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 /** Marker number per lowercased web source id, for the "[source:<uuid>]" markers in the answer text. */
 export function citationNumbers(turn: ConversationTurn): ReadonlyMap<string, number> {
   const offset = turn.citations?.length ?? 0;
-  const numbers = new Map<string, number>();
-  (turn.webCitations ?? []).forEach((citation, index) => {
-    const id = citation.sourceId.toLowerCase();
-    if (!numbers.has(id)) numbers.set(id, offset + index + 1);
-  });
-  return numbers;
+  return new Map(uniqueWebCitations(turn).map((citation, index) => [citation.sourceId.toLowerCase(), offset + index + 1]));
 }
 
 /** The panel key of the web source a marker points at, or null when the answer doesn't list it. */
 export function citationKeyForMarker(turn: ConversationTurn, sourceId: string): string | null {
   const id = sourceId.toLowerCase();
-  const citation = (turn.webCitations ?? []).find((item) => item.sourceId.toLowerCase() === id);
+  const citation = uniqueWebCitations(turn).find((item) => item.sourceId.toLowerCase() === id);
   return citation ? webCitationKey(citation) : null;
+}
+
+/** A recalled memory as the caller has it: its text once loaded, or why there is none yet. */
+export interface MemoryPassage {
+  /** The memory's text; null while it is loading or when it can't be shown. */
+  readonly text: string | null;
+  /** 'pending': still being saved; 'error': loading failed (the panel offers to try again). */
+  readonly state?: 'pending' | 'error';
+}
+
+const MEMORY_TITLE_LENGTH = 80;
+
+/** The memory itself, shortened, as its title; the generic title while it is loading. */
+function memoryTitle(text: string | null): string {
+  const plain = (text ?? '').replace(/\s+/gu, ' ').trim();
+  if (!plain) return MEMORY_SOURCE_TITLE;
+  const characters = Array.from(plain);
+  return characters.length <= MEMORY_TITLE_LENGTH ? plain : `${characters.slice(0, MEMORY_TITLE_LENGTH - 1).join('').trimEnd()}…`;
 }
 
 /**
  * Every source of one answer, in marker order: files, web sources, then memories Aura used.
- * `memoryText` gives a recalled memory's loaded text (null or undefined: still loading).
+ * `memory` gives what the caller has loaded for a recalled memory activity.
  */
-export function chatCitationSources(
-  turn: ConversationTurn,
-  memoryText: (activityId: string) => string | null | undefined,
-): CitationSource[] {
+export function chatCitationSources(turn: ConversationTurn, memory: (activityId: string) => MemoryPassage): CitationSource[] {
   const files = turn.citations ?? [];
-  const claims = (turn.webCitations?.length ?? 0) > 0 ? citationClaims(turn.text) : new Map<string, string>();
+  const web = uniqueWebCitations(turn);
+  const claims = web.length > 0 ? citationClaims(turn.text) : new Map<string, string>();
+  // A research answer delivered to chat carries exactly one task ref: the research task whose
+  // sourceId is the research id. Its sourceKind isn't known without fetching, so the first is used.
   const taskId = turn.taskRefs?.[0]?.taskId ?? null;
   const fileSources = files.map((citation, index): CitationSource => ({
     key: fileCitationKey(citation),
@@ -101,7 +125,7 @@ export function chatCitationSources(
     title: citation.displayLabel,
     ref: { kind: 'file', documentId: citation.documentId, locator: citation.locator },
   }));
-  const webSources = (turn.webCitations ?? []).map((citation, index): CitationSource => {
+  const webSources = web.map((citation, index): CitationSource => {
     const number = files.length + index + 1;
     if (citation.kind !== 'web') return { key: webCitationKey(citation), number, title: GONE_SOURCE_TITLE, ref: { kind: 'gone' } };
     return {
@@ -116,17 +140,16 @@ export function chatCitationSources(
   });
   const memorySources = visibleMemoryActivities(turn.memoryActivities ?? [])
     .filter((activity) => activity.action === 'recalled')
-    .map((activity): CitationSource => ({
-      key: `memory:${activity.id}`,
-      number: null,
-      title: MEMORY_SOURCE_TITLE,
-      ref: { kind: 'memory', memoryId: activity.memoryId, candidateId: activity.candidateId },
-      inlinePassage: memoryText(activity.id) ?? null,
-    }));
+    .map((activity): CitationSource => {
+      const passage = memory(activity.id);
+      return {
+        key: `memory:${activity.id}`,
+        number: null,
+        title: memoryTitle(passage.text),
+        ref: { kind: 'memory', memoryId: activity.memoryId, candidateId: activity.candidateId },
+        inlinePassage: passage.text,
+        ...(passage.state ? { inlineState: passage.state } : {}),
+      };
+    });
   return [...fileSources, ...webSources, ...memorySources];
-}
-
-/** True when the answer has anything the citations panel can show. */
-export function hasCitationSources(turn: ConversationTurn): boolean {
-  return Boolean(turn.citations?.length || turn.webCitations?.length || (turn.memoryActivities ?? []).some((activity) => activity.action === 'recalled'));
 }

@@ -70,9 +70,49 @@ describe('CitationPassageService', () => {
 
   it('uses the research id directly when given', async () => {
     fetchMock.mockResolvedValue(json(evidence));
-    service.load(web({ researchId: 'res-1', taskId: 'task-1' }));
-    await settled(service.passage(web()));
+    const source = web({ researchId: 'res-1', taskId: 'task-1' });
+    service.load(source);
+    await settled(service.passage(source));
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/research/res-1/evidence/src-1']);
+  });
+
+  it('highlights the same cached web excerpts differently for a different claim', async () => {
+    fetchMock.mockImplementation(async () => json({ ...evidence, excerpts: ['Ferries leave hourly. The crossing takes forty minutes. Bikes travel free.'] }));
+    const crossing = web({ researchId: 'res-1' });
+    const bikes: CitationSource = { ...crossing, key: 'web:src-1:report', claim: 'Bikes travel free on the ferry.' };
+    service.load(crossing);
+    await settled(service.passage(crossing));
+    service.load(bikes);
+    expect(service.passage(crossing)()).toMatchObject({ status: 'ready', passage: 'The crossing takes forty minutes.' });
+    expect(service.passage(bikes)()).toMatchObject({ status: 'ready', passage: 'Bikes travel free.', after: '' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes a passage again (keeping it shown meanwhile), dedupes while in flight, and shows a deletion', async () => {
+    fetchMock.mockResolvedValueOnce(json({ documentId: 'doc-1', filename: 'f', locator: 'section:3', before: '', text: 'Plant in March.', after: '' }));
+    service.load(file);
+    await settled(service.passage(file));
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    service.refresh(file);
+    service.refresh(file);
+    service.load(file);
+    expect(service.passage(file)()).toMatchObject({ status: 'ready', passage: 'Plant in March.' });
+    await vi.waitFor(() => expect(service.passage(file)()).toEqual({ status: 'gone' }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps at most 50 sources and forgets everything on clear', async () => {
+    fetchMock.mockImplementation(async (url: string) => json({ documentId: url, filename: 'f', locator: 'section:1', before: '', text: 't', after: '' }));
+    const doc = (i: number): CitationSource => ({ key: `file:d${i}`, number: i, title: 't', ref: { kind: 'file', documentId: `d${i}`, locator: 'section:1' } });
+    for (let i = 0; i < 51; i++) {
+      service.load(doc(i));
+      await settled(service.passage(doc(i)));
+    }
+    expect(service.passage(doc(0))()).toEqual({ status: 'idle' });
+    expect(service.passage(doc(50))()).toMatchObject({ status: 'ready' });
+    service.clear();
+    expect(service.passage(doc(50))()).toEqual({ status: 'idle' });
   });
 
   it('is unavailable for a web source without research or task, or a task that isn\'t research', async () => {
@@ -132,6 +172,8 @@ describe('CitationPassageService', () => {
     service.load(loaded);
     expect(service.passage(loaded)()).toEqual({ status: 'ready', before: '', passage: 'Prefers the morning ferry.', after: '' });
     expect(service.passage({ ...loaded })).toBe(service.passage(loaded));
+    expect(service.passage({ ...memory, inlineState: 'pending' })()).toEqual({ status: 'unavailable' });
+    expect(service.passage({ ...loaded, inlineState: 'error' })()).toEqual({ status: 'error' });
     expect(service.passage({ key: 'gone:1', number: 3, title: 'Research source deleted', ref: { kind: 'gone' } })()).toEqual({ status: 'gone' });
     expect(fetchMock).not.toHaveBeenCalled();
   });

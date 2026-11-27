@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { ConversationTurn, ConversationWebCitation, DocumentCitation } from '../../conversation-store';
-import { fileCitationKey, webCitationKey } from './chat-citations';
+import { fileCitationKey, uniqueWebCitations, webCitationKey } from './chat-citations';
 import { citationLocator, webHost } from './thread-copy';
 
 const VISIBLE_WEB_SOURCES = 5;
@@ -23,7 +23,7 @@ const VISIBLE_WEB_SOURCES = 5;
         <ul class="chips">
           @for (citation of files(); track fileKey(citation); let i = $index) {
             <li>
-              <button type="button" class="chip" aria-haspopup="dialog" [attr.aria-label]="fileLabel(citation, i + 1)" [title]="citation.displayLabel + ' · ' + locator(citation)" (click)="openSource.emit(fileKey(citation))">
+              <button type="button" class="chip" aria-haspopup="dialog" [class.is-on]="isOn(fileKey(citation))" [attr.aria-expanded]="isOn(fileKey(citation)) ? 'true' : null" [attr.aria-label]="fileLabel(citation, i + 1)" [title]="citation.displayLabel + ' · ' + locator(citation)" (click)="openSource.emit(fileKey(citation))">
                 <span class="cite" aria-hidden="true">{{ i + 1 }}</span><span class="chip-text">{{ citation.displayLabel }}</span>
               </button>
             </li>
@@ -38,7 +38,7 @@ const VISIBLE_WEB_SOURCES = 5;
           @for (citation of visibleWeb(); track citation.sourceId; let i = $index) {
             <li>
               @if (citation.kind === 'web') {
-                <button type="button" class="web-row" aria-haspopup="dialog" [attr.aria-label]="webLabel(citation, webNumber(i))" (click)="openSource.emit(webKey(citation))">
+                <button type="button" class="web-row" aria-haspopup="dialog" [class.is-on]="isOn(webKey(citation))" [attr.aria-expanded]="isOn(webKey(citation)) ? 'true' : null" [attr.aria-label]="webLabel(citation, webNumber(i))" (click)="openSource.emit(webKey(citation))">
                   <span class="cite" aria-hidden="true">{{ webNumber(i) }}</span>
                   <span class="web-title">{{ citation.label }}</span>
                   @if (citation.locator) { <span class="web-locator">{{ citation.locator }}</span> }
@@ -77,6 +77,7 @@ const VISIBLE_WEB_SOURCES = 5;
     .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
     .chip { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 260px; min-height: 32px; padding: 0 var(--space-3) 0 var(--space-1); border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); text-decoration: none; font: var(--text-meta); cursor: pointer; }
     .chip:hover { background: var(--surface-subtle); }
+    .chip.is-on { border-color: var(--accent); }
     .chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cite { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 6px; background: var(--accent-subtle); color: var(--accent-text); font-size: 11px; font-weight: 700; }
     .web { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
@@ -87,6 +88,7 @@ const VISIBLE_WEB_SOURCES = 5;
     .web-locator { color: var(--text-muted); }
     .web-host { color: var(--text-muted); }
     .is-gone .web-title { color: var(--text-muted); }
+    button:hover .cite, .is-on .cite { background: var(--accent); color: var(--on-accent); }
     .is-gone .cite { background: var(--surface-subtle); color: var(--text-muted); }
     .results { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     .link-button { align-self: flex-start; display: inline-flex; align-items: center; min-height: 24px; padding: 2px var(--space-1); border: 0; border-radius: var(--r-sm); background: none; font: var(--text-meta); color: var(--accent-text); cursor: pointer; text-decoration: none; }
@@ -100,16 +102,22 @@ export class ChatSourcesComponent {
   @Input({ required: true }) set turn(value: ConversationTurn) { this.turnValue.set(value); }
   /** Emits the key of the file or web source to show in the sources panel. */
   @Output() readonly openSource = new EventEmitter<string>();
+  /** The key of the source the panel is showing, if it is open for this answer; that chip or row looks "on". */
+  @Input() set activeKey(value: string | null) { this.activeKeyValue.set(value); }
+  readonly activeKeyValue = signal<string | null>(null);
   readonly turnValue = signal<ConversationTurn>({ id: '', role: 'assistant', text: '' });
   readonly showAllWeb = signal(false);
   readonly files = computed(() => this.turnValue().citations ?? []);
-  readonly web = computed(() => this.turnValue().webCitations ?? []);
+  /** Repeated web sources are listed once, numbered as the markers in the answer are. */
+  readonly web = computed(() => uniqueWebCitations(this.turnValue()));
   readonly visibleWeb = computed(() => this.showAllWeb() ? this.web() : this.web().slice(0, VISIBLE_WEB_SOURCES));
   readonly hiddenWeb = computed(() => this.web().length - this.visibleWeb().length);
   readonly locator = citationLocator;
   readonly host = webHost;
   readonly fileKey = fileCitationKey;
   readonly webKey = webCitationKey;
+
+  isOn(key: string): boolean { return this.activeKeyValue() === key; }
 
   /** Web sources are numbered after the files, the same way the markers in the answer are. */
   webNumber(index: number): number { return this.files().length + index + 1; }

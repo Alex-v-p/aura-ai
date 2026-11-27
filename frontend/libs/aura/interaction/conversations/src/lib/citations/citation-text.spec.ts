@@ -96,6 +96,7 @@ describe('text helpers', () => {
     expect(citationHost('not a url')).toBe('');
     expect(citationHost(null)).toBe('');
     expect(safeCitationUrl('https://example.org/page')).toBe('https://example.org/page');
+    expect(safeCitationUrl('http://example.org/page')).toBeNull();
     expect(safeCitationUrl('javascript:alert(1)')).toBeNull();
     expect(safeCitationUrl('data:text/html,hi')).toBeNull();
     expect(citationLocatorLabel('section:3')).toBe('section 3');
@@ -122,8 +123,9 @@ describe('citationOriginLabel', () => {
     expect(citationOriginLabel(source({ kind: 'web', sourceId: 's', url: 'https://www.example.org/x', researchId: 'r', taskId: null }, { retrievedAt: new Date(2026, 10, 23, 9).toISOString() }), now))
       .toBe('Web page · example.org · read Monday 23 Nov');
     expect(citationOriginLabel(source({ kind: 'web', sourceId: 's', url: null, researchId: 'r', taskId: null }), now)).toBe('Web page');
-    expect(citationOriginLabel(source({ kind: 'memory', memoryId: 'm', candidateId: null }), now)).toBe('Something Aura remembers');
-    expect(citationOriginLabel(source({ kind: 'memory', memoryId: null, candidateId: 'c' }), now)).toBe('Something Aura suggested remembering');
+    expect(citationOriginLabel(source({ kind: 'memory', memoryId: 'm', candidateId: 'c' }), now)).toBe('Saved memory');
+    expect(citationOriginLabel(source({ kind: 'memory', memoryId: null, candidateId: 'c' }), now)).toBe('Suggested memory');
+    expect(citationOriginLabel(source({ kind: 'memory', memoryId: null, candidateId: null }), now)).toBe('Something Aura remembers');
     expect(citationOriginLabel(source({ kind: 'gone' }), now)).toBe('No longer available');
   });
 });
