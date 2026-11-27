@@ -51,6 +51,65 @@ describe('AuraRemindersApi', () => {
     });
   });
 
+  it('updates a reminder with the expected version, only the changed fields and the mutation headers', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(session))
+      .mockResolvedValueOnce(json({ id: 'r1' }))
+      .mockResolvedValueOnce(json({ id: 'r1' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new AuraRemindersApi();
+
+    await api.update('r1', { expectedVersion: 4, dueAt: '2026-11-27T17:00:00+01:00' }, 'snooze-1');
+    await api.update('r1', { expectedVersion: 5, content: 'Call Sam' });
+
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe('/api/v1/reminders/r1/update');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('{"expectedVersion":4,"dueAt":"2026-11-27T17:00:00+01:00"}');
+    expect(init.headers).toMatchObject({ 'X-CSRF-Token': 'csrf-r', 'Idempotency-Key': 'snooze-1' });
+    const [, second] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(second.body).toBe('{"expectedVersion":5,"content":"Call Sam"}');
+    expect((second.headers as Record<string, string>)['Idempotency-Key']).toMatch(/\S+/);
+  });
+
+  it('snoozes standalone: reads the current version, then updates dueAt with a fresh key', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(session))
+      .mockResolvedValueOnce(json({ id: 'r1', version: 7 }))
+      .mockResolvedValueOnce(json({ id: 'r1', version: 8, dueAt: '2026-11-27T17:00:00Z' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const updated = await new AuraRemindersApi().snooze('r1', '2026-11-27T17:00:00Z');
+
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/reminders/r1');
+    const [url, init] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(url).toBe('/api/v1/reminders/r1/update');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('{"expectedVersion":7,"dueAt":"2026-11-27T17:00:00Z"}');
+    expect(init.headers).toMatchObject({ 'X-CSRF-Token': 'csrf-r' });
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toMatch(/\S+/);
+    expect(updated).toMatchObject({ version: 8, dueAt: '2026-11-27T17:00:00Z' });
+  });
+
+  it('surfaces a 409 from a standalone snooze as ReminderApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(json(session))
+        .mockResolvedValueOnce(json({ id: 'r1', version: 7 }))
+        .mockResolvedValueOnce(new Response('', { status: 409 })),
+    );
+
+    const error = await new AuraRemindersApi().snooze('r1', '2026-11-27T17:00:00Z').catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(ReminderApiError);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 409 });
+  });
+
   it('sends series commands with the expected version only', async () => {
     const fetchMock = vi
       .fn()

@@ -1,0 +1,43 @@
+<p class="sr-only" role="status" aria-live="polite">{{ announcement() }}</p>
+<aura-dialog [open]="showDialog()" [title]="title()" [description]="revision() && fields().length ? 'Aura asks you these each time ' + workflowName() + ' runs.' : null" size="lg" [dismissible]="!starting()" (closed)="close()">
+  @if (!revision()) {
+    <p class="note">Can't run yet. Save the draft, then press Save and use.</p>
+  } @else {
+    <form class="run-now-form" novalidate (submit)="$event.preventDefault(); submit()">
+      @if (failure(); as failed) {
+        <aura-status-message [tone]="failed.unknown ? 'warning' : 'danger'" [title]="failed.unknown ? 'We\'re not sure the run started' : 'Couldn\'t start the run'" live="assertive">
+          <p>{{ failed.message }}</p>
+          @if (failed.unknown) { <button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button> }
+        </aura-status-message>
+      }
+      @for (field of fields(); track field.name) {
+        @if (field.valueType === 'instant') {
+          <aura-field [label]="label(field.name)" [for]="fieldId(field.name) + '-date'" [help]="'Your time (' + zone + '). Up to ' + horizonDays() + ' days from now.'" [error]="errors()[field.name] ?? null">
+            <div class="date-time">
+              <input auraInput type="date" [id]="fieldId(field.name) + '-date'" [attr.aria-label]="label(field.name) + ', date'" [value]="dates()[field.name] ?? ''" [disabled]="starting()" (input)="setDate(field.name, $event)">
+              <input auraInput type="time" class="time" [id]="fieldId(field.name) + '-time'" [attr.aria-label]="label(field.name) + ', time'" [value]="times()[field.name] ?? ''" [disabled]="starting()" [attr.aria-invalid]="errors()[field.name] ? 'true' : null" [attr.aria-describedby]="errors()[field.name] ? fieldId(field.name) + '-date-error' : fieldId(field.name) + '-date-help'" (input)="setTime(field.name, $event)">
+            </div>
+          </aura-field>
+        } @else {
+          <aura-field [label]="label(field.name)" [for]="fieldId(field.name)" [error]="errors()[field.name] ?? null">
+            <textarea auraInput rows="3" [id]="fieldId(field.name)" [value]="texts()[field.name] ?? ''" [disabled]="starting()" (input)="setText(field.name, $event)"></textarea>
+            <p class="count" [class.over]="bytes(texts()[field.name]) > maxBytes" aria-live="off">{{ bytes(texts()[field.name]).toLocaleString('en') }} / {{ maxBytes.toLocaleString('en') }}</p>
+          </aura-field>
+        }
+      }
+      <p class="note">This run uses version {{ revision()?.revision }}, the one you saved last.</p>
+    </form>
+  }
+  <div dialogActions>
+    @if (!revision()) {
+      <button auraButton type="button" variant="primary" (click)="close()">Close</button>
+    } @else {
+      <button auraButton type="button" [disabled]="starting()" (click)="close()">Cancel</button>
+      @if (fields().length) {
+        <button auraButton type="button" variant="primary" icon="play" [busy]="starting()" [disabled]="starting()" (click)="submit()">{{ starting() ? 'Starting…' : 'Start run' }}</button>
+      } @else {
+        <button auraButton type="button" variant="primary" icon="play" [busy]="starting()" [disabled]="starting() || failure()?.unknown" (click)="retryStart()">{{ starting() ? 'Starting…' : 'Try again' }}</button>
+      }
+    }
+  </div>
+</aura-dialog>

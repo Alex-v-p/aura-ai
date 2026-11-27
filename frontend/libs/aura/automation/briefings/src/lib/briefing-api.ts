@@ -97,6 +97,21 @@ export class AuraBriefingApi implements BriefingApiContract {
     return this.transition('resumeBriefingSchedule', id, expectedVersion, idempotencyKey);
   }
 
+  /** Queues a one-off occurrence now (202, status `scheduled`); works for active and paused schedules. */
+  async requestNow(
+    scheduleId: string,
+    command: { readonly expectedVersion: number },
+    idempotencyKey?: string,
+  ): Promise<BriefingOccurrence> {
+    await this.session.ensure();
+    return this.client.execute('requestBriefingNow', {
+      ...emptyInput(),
+      path: { schedule_id: scheduleId },
+      headers: this.mutationHeaders(idempotencyKey),
+      body: { expectedVersion: command.expectedVersion },
+    });
+  }
+
   async deleteSchedule(
     id: string,
     expectedVersion: number,
@@ -111,11 +126,12 @@ export class AuraBriefingApi implements BriefingApiContract {
     });
   }
 
-  async occurrences(id: string) {
+  /** One page of a schedule's history, newest first. `cursor` continues from a previous page's `nextCursor`. */
+  async occurrences(id: string, options: { readonly cursor?: string; readonly limit?: number } = {}) {
     return this.client.execute('listBriefingOccurrences', {
       ...emptyInput(),
       path: { schedule_id: id },
-      query: { limit: 100 },
+      query: { limit: options.limit ?? 100, ...(options.cursor ? { cursor: options.cursor } : {}) },
     });
   }
 

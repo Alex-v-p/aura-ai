@@ -60,17 +60,32 @@ export class WorkflowStore {
     try { const page = await this.api.list(); if (session !== this.sessionEpoch || generation !== this.listEpoch) return false; this.workflows.set(page); this.status.set('idle'); this.errorStatus.set(null); return true; }
     catch (error: unknown) { if (session === this.sessionEpoch && generation === this.listEpoch) this.fail(error, 'Workflows are temporarily unavailable.'); return false; }
   }
+  /** The assistant list is loading (editor's assistant picker). */
+  readonly agentsLoading = signal(false);
+  /** The assistant list could not be loaded; the picker offers a retry. Page state is left alone. */
+  readonly agentsFailed = signal(false);
   async loadAgents(): Promise<void> {
     const session = this.sessionEpoch;
     if (session > 0 && !this.agentsSessionEstablished) return;
     const generation = ++this.agentLoadEpoch;
+    const current = (): boolean => this.active(session) && generation === this.agentLoadEpoch;
+    this.agentsLoading.set(true); this.agentsFailed.set(false);
     try {
       if (this.api.establishSession) await this.api.establishSession();
-      if (!this.active(session) || generation !== this.agentLoadEpoch) return;
+      if (!current()) return;
       this.agentsSessionEstablished = true;
       const page = await this.api.listAgents?.();
       if (page && shouldCommitWorkflowAgentLoad(session, this.sessionEpoch, generation, this.agentLoadEpoch, this.agentsSessionEstablished)) this.agents.set(page.items);
-    } catch (error: unknown) { if (this.active(session) && generation === this.agentLoadEpoch) this.fail(error, 'Authorized agent revisions are temporarily unavailable.'); }
+    } catch (error: unknown) {
+      if (!current()) return;
+      // Only an ended session or lost access changes the page; any other failure stays local to the picker,
+      // so it never trips page-level states such as "runs didn't load".
+      const status = statusOf(error);
+      if (status === 401 || status === 403) this.fail(error, 'Authorized agent revisions are temporarily unavailable.');
+      else this.agentsFailed.set(true);
+    } finally {
+      if (current()) this.agentsLoading.set(false);
+    }
   }
 
   async inspect(id: string, preserveDraft = false, preserveInstance = false, preserveTerminalTarget = false): Promise<WorkflowDefinition | null> {
@@ -133,7 +148,7 @@ export class WorkflowStore {
   }
   stopLive(): void { this.stopStream?.(); this.stopStream = null; if (this.streamRetry) { clearTimeout(this.streamRetry); this.streamRetry = null; } this.streamRetryCount = 0; this.connectionState.set('paused'); }
   async reconcile(): Promise<void> { await this.reconcileVisible({ ...visibleWorkflowInvalidation(Boolean(this.selectedWorkflow()), Boolean(this.selectedInstance())), cursor: null }); }
-  resetSessionState(): void { this.sessionEpoch += 1; this.listEpoch += 1; this.detailEpoch += 1; this.agentLoadEpoch += 1; this.agentsSessionEstablished = false; this.mutationEpoch += 1; this.mutations.clear(); this.pendingEventIds.clear(); this.processedEventIds.clear(); this.queuedInvalidation = null; this.refreshInFlight = null; this.api.clearSession?.(); this.stopLive(); this.workflows.set(emptyPage()); this.agents.set([]); this.selectedWorkflow.set(null); this.draft.set(null); this.authoring.set(emptyWorkflowDraft()); this.revision.set(null); this.instances.set([]); this.selectedInstance.set(null); this.terminalDeletionTarget.set(null); this.cancellationRequested.set(false); this.validation.set(null); this.fieldErrors.set({}); this.status.set('idle'); this.notice.set(null); this.errorStatus.set(null); this.mutationOutcome.set('idle'); this.lastEventId.set(null); this.resetEpoch.update((value) => value + 1); }
+  resetSessionState(): void { this.sessionEpoch += 1; this.listEpoch += 1; this.detailEpoch += 1; this.agentLoadEpoch += 1; this.agentsSessionEstablished = false; this.mutationEpoch += 1; this.mutations.clear(); this.pendingEventIds.clear(); this.processedEventIds.clear(); this.queuedInvalidation = null; this.refreshInFlight = null; this.api.clearSession?.(); this.stopLive(); this.workflows.set(emptyPage()); this.agents.set([]); this.agentsLoading.set(false); this.agentsFailed.set(false); this.selectedWorkflow.set(null); this.draft.set(null); this.authoring.set(emptyWorkflowDraft()); this.revision.set(null); this.instances.set([]); this.selectedInstance.set(null); this.terminalDeletionTarget.set(null); this.cancellationRequested.set(false); this.validation.set(null); this.fieldErrors.set({}); this.status.set('idle'); this.notice.set(null); this.errorStatus.set(null); this.mutationOutcome.set('idle'); this.lastEventId.set(null); this.resetEpoch.update((value) => value + 1); }
 
   private onEvent(event: WorkflowStreamEvent): void {
     if (event.eventType === 'heartbeat') { this.connectionState.set('live'); return; }
@@ -202,4 +217,58 @@ export class WorkflowStore {
   private fail(error: unknown, fallback: string): void { const status = statusOf(error); if (status === 401 || status === 403) { this.resetSessionState(); this.status.set('error'); this.errorStatus.set(status); this.notice.set(this.message(error, fallback)); return; } this.status.set(status === 503 ? 'unavailable' : 'error'); this.errorStatus.set(status); this.notice.set(this.message(error, fallback)); }
   private active(session: number, generation?: number): boolean { return session === this.sessionEpoch && (generation === undefined || generation === this.detailEpoch); }
   private message(error: unknown, fallback: string): string { const status = statusOf(error); if (status === 401) return 'Your session has expired. Sign in again.'; if (status === 403) return 'You do not have permission to view this workflow.'; if (status === 404) return 'This workflow is no longer available.'; if (status === 409) return 'This workflow changed elsewhere. Refresh before trying again.'; if (status === 503) return 'Workflow publishing or starting is temporarily unavailable.'; return fallback; }
+
+  // ---- Run history and run view (UI4 FW-C). Appended members; existing members are unchanged. ----
+  /** Runs whose state ("the run itself") was cleared in this session while other parts are still kept. In memory only, like terminalDeletionTarget. */
+  readonly partlyClearedRuns = signal<ReadonlyArray<WorkflowPartlyClearedRun>>([]);
+  private readonly clearedRunParts = new Map<string, Set<WorkflowRunClearScope>>();
+
+  /** Partly cleared runs of one workflow that belong to the current session. */
+  partlyClearedRunsFor(workflowId: string): ReadonlyArray<WorkflowPartlyClearedRun> { const epoch = this.resetEpoch(); return this.partlyClearedRuns().filter((run) => run.workflowId === workflowId && run.epoch === epoch); }
+
+  /** Reads one run without selecting it (Run history rows). Never changes store state; failures return null. */
+  async peekInstance(workflowId: string, instanceId: string): Promise<WorkflowInstance | null> { const session = this.sessionEpoch; try { const value = await this.api.getInstance(workflowId, instanceId); return this.active(session) ? value : null; } catch { return null; } }
+
+  /** Cancels a run that is not necessarily selected (Run history rows). Shares cancel()'s idempotency slot. */
+  async cancelRun(workflowId: string, run: { readonly id: string; readonly version: number }): Promise<WorkflowInstance | null> { const session = this.sessionEpoch; const value = await this.mutate(`cancel:${run.id}`, String(run.version), (key) => this.api.cancelInstance(workflowId, run.id, run.version, key)); if (value && this.active(session)) this.applyRunUpdate(value); return value; }
+
+  /** Step recovery for a run that is not necessarily selected (Run history rows). Shares recover()'s idempotency slot. */
+  async recoverRun(workflowId: string, run: { readonly id: string; readonly version: number }, action: 'request_replay' | 'settle_failed' | 'reconcile_completed' | 'reconcile_failed', stepExecutionId: string): Promise<WorkflowInstance | null> { const session = this.sessionEpoch; const value = await this.mutate(`recover:${run.id}:${stepExecutionId}`, `${action}:${run.version}`, (key) => this.api.resolveInstance(workflowId, run.id, { action, stepExecutionId, expectedVersion: run.version }, key)); if (value && this.active(session)) this.applyRunUpdate(value); return value; }
+
+  /**
+   * "Clear this run": runs the separate deletion scopes one after another (results, step details,
+   * saved progress points, then the run itself last). There is no single call, so a failure partway
+   * leaves a partly cleared run; the result says what was cleared and what failed.
+   */
+  async clearRunParts(target: { readonly workflowId: string; readonly instanceId: string; readonly version: number; readonly admittedAt: string | null }, scopes: ReadonlyArray<WorkflowRunClearScope>): Promise<WorkflowRunClearResult> {
+    const session = this.sessionEpoch; const cleared: WorkflowRunClearScope[] = []; let failed: WorkflowRunClearScope | null = null;
+    for (const scope of WORKFLOW_RUN_CLEAR_ORDER.filter((item) => scopes.includes(item))) {
+      const receipt = await this.mutate(`delete:${scope}:${target.instanceId}`, String(target.version), (key) => this.api.delete(scope, target.workflowId, target.instanceId, target.version, key));
+      if (!this.active(session)) return { cleared, failed: scope, unknown: false, message: null };
+      if (!receipt) { failed = scope; break; }
+      cleared.push(scope);
+    }
+    const unknown = failed !== null && this.mutationOutcome() === 'unknown'; const message = failed ? this.notice() : null;
+    const everCleared = this.clearedRunParts.get(target.instanceId) ?? new Set<WorkflowRunClearScope>(); cleared.forEach((scope) => everCleared.add(scope)); this.clearedRunParts.set(target.instanceId, everCleared);
+    const known = this.partlyClearedRuns().find((run) => run.instanceId === target.instanceId);
+    const stateGone = everCleared.has('terminal_instance_state') || Boolean(known) || (this.terminalDeletionTarget()?.instanceId === target.instanceId && !this.instances().some((run) => run.id === target.instanceId));
+    if (stateGone) {
+      const kept = (known?.kept ?? WORKFLOW_RUN_PARTS).filter((scope) => !everCleared.has(scope)); const epoch = this.resetEpoch();
+      this.partlyClearedRuns.update((runs) => [...runs.filter((run) => run.instanceId !== target.instanceId), ...(kept.length ? [{ workflowId: target.workflowId, instanceId: target.instanceId, version: target.version, admittedAt: target.admittedAt, kept, epoch }] : [])]);
+      this.terminalDeletionTarget.set(kept.length ? { workflowId: target.workflowId, instanceId: target.instanceId, version: target.version } : null);
+      if (this.selectedInstance()?.id === target.instanceId) this.selectedInstance.set(null);
+    }
+    if (cleared.length && !failed && this.active(session)) await this.reconcile();
+    return { cleared, failed, unknown, message };
+  }
+
+  private applyRunUpdate(value: WorkflowInstance): void { if (this.selectedInstance()?.id === value.id) this.selectedInstance.set(value); this.instances.update((items) => items.map((item) => item.id === value.id ? value : item)); }
 }
+
+/** Deletion scopes that make up one finished run, in the order "Clear this run" removes them (the run itself last). */
+export type WorkflowRunClearScope = 'terminal_instance_result' | 'terminal_instance_history' | 'terminal_instance_checkpoints' | 'terminal_instance_state';
+export const WORKFLOW_RUN_CLEAR_ORDER: ReadonlyArray<WorkflowRunClearScope> = ['terminal_instance_result', 'terminal_instance_history', 'terminal_instance_checkpoints', 'terminal_instance_state'];
+/** The parts that can still be kept after the run itself is cleared. */
+export const WORKFLOW_RUN_PARTS: ReadonlyArray<Exclude<WorkflowRunClearScope, 'terminal_instance_state'>> = ['terminal_instance_result', 'terminal_instance_history', 'terminal_instance_checkpoints'];
+export interface WorkflowPartlyClearedRun { readonly workflowId: string; readonly instanceId: string; readonly version: number; readonly admittedAt: string | null; readonly kept: ReadonlyArray<WorkflowRunClearScope>; readonly epoch: number }
+export interface WorkflowRunClearResult { readonly cleared: ReadonlyArray<WorkflowRunClearScope>; readonly failed: WorkflowRunClearScope | null; readonly unknown: boolean; readonly message: string | null }

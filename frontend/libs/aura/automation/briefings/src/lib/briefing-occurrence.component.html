@@ -1,0 +1,119 @@
+<aura-page>
+  <aura-page-header [title]="hubTitle" [description]="hubDescription" [tabs]="tabs" tabsLabel="Automations">
+    <a auraButton variant="secondary" icon="plus" routerLink="/briefings/new">New briefing</a>
+  </aura-page-header>
+
+  <div class="item-head">
+    <a auraButton variant="ghost" size="sm" icon="arrow-left" class="back-link" [routerLink]="['/briefings', scheduleIdValue()]">{{ backLabel() }}</a>
+    @if (occurrence(); as head) {
+      <div class="item-title-row">
+        <div class="item-copy">
+          @if (schedule(); as parent) { <p class="item-eyebrow">{{ parent.displayName }}</p> }
+          <div class="item-name">
+            <h2 id="briefing-occurrence-heading" tabindex="-1">{{ itemTitle() }}</h2>
+            @if (plain(); as status) { <aura-pill [tone]="status.tone">{{ status.label }}</aura-pill> }
+          </div>
+          <p class="summary-line">{{ whenLine() }}</p>
+        </div>
+        @if (canDeleteText()) {
+          <div class="item-actions">
+            <button auraButton type="button" variant="secondary" icon="trash" class="danger-text" (click)="openDelete()">Delete this one's text…</button>
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  @switch (pageState()) {
+    @case ('loading') {
+      <aura-loading-state label="Loading briefing…" skeleton="text" [count]="6" />
+    }
+    @case ('not-found') {
+      <aura-state-panel layout="centered" icon="search" title="We can't find this briefing" message="It may have been deleted, or the link is wrong.">
+        <a auraButton variant="secondary" routerLink="/briefings">Back to Briefings</a>
+      </aura-state-panel>
+    }
+    @case ('session') {
+      <aura-state-panel layout="centered" tone="warning" mode="alert" icon="lock" title="Your session ended" message="Sign in again to see your briefings. Nothing was changed.">
+        <button auraButton type="button" variant="primary" (click)="signIn()">Sign in again</button>
+      </aura-state-panel>
+    }
+    @case ('forbidden') {
+      <aura-no-permission action="see this briefing" message="Ask the owner of this Aura for access.">
+        <a auraButton variant="secondary" routerLink="/briefings">All briefings</a>
+      </aura-no-permission>
+    }
+    @case ('error') {
+      <aura-error-state title="This briefing didn't load" [message]="store.notice() || 'Nothing was changed. Try again in a moment.'" (retry)="load()" />
+    }
+    @case ('ready') {
+      @if (occurrence(); as current) {
+        @if (current.status === 'failed') {
+          <aura-status-message tone="danger" live="off" title="This briefing didn't arrive">
+            <span>{{ failureReason(current) }}</span>
+            @if (calendarDisconnected() || current.sourceCompleteness === 'unavailable') {
+              <div class="banner-actions"><a auraButton size="sm" routerLink="/integrations/calendar">Reconnect calendar</a></div>
+            }
+          </aura-status-message>
+        } @else if (current.status === 'partial' && !textRemoved()) {
+          <aura-status-message tone="warning" live="off" title="Some sources were missing">Some of your calendars or files couldn't be read. The rest of your briefing is below.</aura-status-message>
+        } @else if (!delivered()) {
+          <aura-status-message tone="info" live="off" [title]="plain()?.label || ''">
+            <span>{{ plain()?.hint }}</span>
+            @if (current.status === 'unknown' || isPending(current)) {
+              <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" (click)="load()">Refresh</button></div>
+            }
+          </aura-status-message>
+        }
+
+        @if (textRemoved()) {
+          <aura-empty-state icon="eye-off" title="The text was removed" message="You deleted the text of this briefing. The date is kept so you can see when it ran." />
+        } @else if (paragraphs().length) {
+          <article class="prose" aria-labelledby="briefing-occurrence-heading">
+            @for (paragraph of paragraphs(); track $index) { <p>{{ paragraph }}</p> }
+          </article>
+        } @else if (delivered()) {
+          <aura-empty-state icon="file-text" title="No text was kept for this briefing" message="The date is kept so you can see when it ran." />
+        }
+
+        @if (delivered() || textRemoved()) {
+          <section class="used" aria-labelledby="used-heading">
+            <h3 id="used-heading">Used for this briefing</h3>
+            @if (sourceChips().length) {
+              <ul class="chips">
+                @for (chip of sourceChips(); track chip.label) {
+                  <li><a auraButton size="sm" variant="secondary" [icon]="chip.icon" [routerLink]="chip.route">{{ chip.label }}</a></li>
+                }
+              </ul>
+            }
+            <p class="aura-meta">{{ completenessSentence(current) }}</p>
+          </section>
+        }
+
+        <details class="advanced">
+          <summary><aura-icon name="chevron-right" [size]="16" class="chevron" />Advanced</summary>
+          <dl class="kv">
+            <dt>Delivery status</dt><dd class="mono">{{ current.status }}</dd>
+            <dt>Sources</dt><dd class="mono">{{ current.sourceCompleteness }}</dd>
+            <dt>Number</dt><dd class="mono">{{ current.sequence }}</dd>
+            <dt>Timezone</dt><dd>{{ current.timeZone }}</dd>
+            <dt>Past briefing ID</dt><dd class="mono">{{ current.id }}</dd>
+            <dt>Briefing ID</dt><dd class="mono">{{ current.scheduleId }}</dd>
+            <dt>Run</dt><dd class="mono">{{ current.runId || 'none' }}</dd>
+          </dl>
+        </details>
+
+        <aura-dialog [open]="deleteOpen()" title="Delete the text of this briefing?" role="alertdialog" [dismissible]="!deleting()" (closed)="closeDelete()"
+          [description]="deleteDescription()">
+          @if (deleteFailed()) {
+            <aura-status-message tone="danger" live="assertive" title="The text couldn't be deleted">Nothing changed. Try again in a moment.</aura-status-message>
+          }
+          <div dialogActions>
+            <button auraButton type="button" variant="secondary" [disabled]="deleting()" (click)="closeDelete()">Cancel</button>
+            <button auraButton type="button" variant="danger" data-testid="confirm-delete-text" [busy]="deleting()" [disabled]="deleting()" (click)="confirmDelete()">{{ deleting() ? 'Working…' : 'Delete text' }}</button>
+          </div>
+        </aura-dialog>
+      }
+    }
+  }
+</aura-page>

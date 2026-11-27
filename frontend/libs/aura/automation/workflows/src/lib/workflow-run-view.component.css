@@ -1,0 +1,79 @@
+:host { display: block; min-width: 0; }
+.run-view { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+p { margin: 0; }
+h2, h3, h4 { margin: 0; color: var(--text); }
+.muted { color: var(--text-muted); }
+.small { font: var(--text-meta); }
+.tiny { font-size: .75rem; }
+.mono { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.danger-text { color: var(--danger-text); }
+.row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.back-link { align-items: center; align-self: flex-start; color: var(--accent-text); display: inline-flex; font: var(--text-label); gap: 6px; min-height: 24px; text-decoration: none; }
+.back-link:hover { text-decoration: underline; }
+
+.run-header { align-items: flex-start; display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: space-between; }
+.run-title { display: flex; flex: 1 1 20rem; flex-direction: column; gap: 4px; min-width: 0; }
+.title-line { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
+.title-line h2 { font: var(--text-section); font-size: 1.5rem; overflow-wrap: anywhere; }
+aura-status-message p { margin: 0 0 var(--space-2); }
+aura-status-message p:last-child { margin-bottom: 0; }
+
+.result-box { background: var(--surface-subtle); border-radius: var(--r-md); display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
+.result-box h3 { font: var(--text-label); }
+.result-text { color: var(--text); font: var(--text-body); font-size: .875rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.run-grid { align-items: start; display: grid; gap: var(--space-6); grid-template-columns: minmax(0, 1fr) 320px; }
+.run-main, .run-aside { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.section-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; margin-bottom: var(--space-3); }
+.section-head h3, .aside-section h3 { font: var(--text-card-title); }
+
+.timeline { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.timeline.nested { margin-top: var(--space-3); }
+.timeline-item { display: grid; gap: 14px; grid-template-columns: 32px minmax(0, 1fr); padding-bottom: 12px; position: relative; }
+.timeline-item::before { background: var(--border); bottom: 0; content: ''; left: 15px; position: absolute; top: 34px; width: 2px; }
+.timeline-item:last-child::before { display: none; }
+.mark { align-items: center; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 999px; box-sizing: border-box; color: var(--text); display: flex; font-size: .875rem; font-weight: 700; height: 32px; justify-content: center; width: 32px; }
+.mark.is-ok { background: var(--success-surface); border-color: transparent; color: var(--success-text); }
+.mark.is-warn { background: var(--warning-surface); border-color: transparent; color: var(--warning-text); }
+.mark.is-bad { background: var(--danger-surface); border-color: transparent; color: var(--danger-text); }
+.mark.is-info { background: var(--info-surface); border-color: transparent; color: var(--info-text); }
+aura-card.is-error { border-radius: var(--r-lg); box-shadow: 0 0 0 2px var(--danger); }
+aura-card.is-attention { border-radius: var(--r-lg); box-shadow: 0 0 0 2px var(--warning); }
+.step-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.step-head { align-items: flex-start; display: flex; gap: var(--space-3); justify-content: space-between; }
+.step-title { min-width: 0; }
+.step-title h4 { font: var(--text-card-title); margin-top: 2px; }
+.kind { align-items: center; color: var(--text-muted); display: inline-flex; font: var(--text-meta); font-weight: 600; gap: 6px; }
+.inline-link { margin-left: 6px; }
+.fold summary, .made summary, .step-advanced summary, .advanced summary { cursor: pointer; font: var(--text-label); min-height: 24px; }
+.fold summary { padding: 6px 0; }
+.made .result-text { background: var(--surface-subtle); border-radius: var(--r-sm); margin-top: 6px; padding: 12px 14px; }
+.step-advanced-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; align-items: flex-start; }
+
+.advanced { border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px 16px; }
+.advanced-body { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.advanced-group { display: flex; flex-direction: column; gap: 6px; }
+.advanced-group h4 { font: var(--text-label); }
+.plain { font: var(--text-meta); list-style: none; margin: 0; padding: 0; }
+.kv { display: grid; font: var(--text-meta); gap: 6px 16px; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
+.kv dt { color: var(--text-muted); }
+.kv dd { color: var(--text); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.aside-section { display: flex; flex-direction: column; gap: 10px; }
+.answer { display: flex; flex-direction: column; gap: 2px; }
+.answer-value { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.choices { border: 0; display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3) 0 0; min-width: 0; padding: 0; }
+.choice { align-items: flex-start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); box-sizing: border-box; cursor: pointer; display: grid; gap: 10px; grid-template-columns: 20px minmax(0, 1fr); min-height: 44px; padding: 10px 12px; }
+.choice.is-on { background: var(--accent-subtle); border-color: var(--accent); }
+.choice input { accent-color: var(--accent); height: 18px; margin: 2px 0 0; width: 18px; }
+.choice strong { display: block; font: var(--text-label); }
+.choice-help { color: var(--text-muted); display: block; font: var(--text-meta); }
+.sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+
+@media (max-width: 760px) {
+  .run-grid { grid-template-columns: minmax(0, 1fr); }
+  .run-header button { width: 100%; }
+  .step-head { flex-wrap: wrap; }
+}
+@media (pointer: coarse) { .back-link, .fold summary, .advanced summary, .step-advanced summary, .made summary { min-height: 44px; display: flex; align-items: center; } }
