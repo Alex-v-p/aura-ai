@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import secrets
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -61,6 +62,8 @@ from aura_core.domains.knowledge.memory.ports import MemoryTelemetry
 from aura_core.domains.knowledge.memory.repository_ports import (
     MemoryProcessingRepository,
 )
+from aura_core.platform.clock import ensure_aware
+from aura_core.platform.logging import best_effort, log_swallowed
 from aura_core.runtime.models.ports import (
     EmbeddingPort,
     EmbeddingResult,
@@ -69,6 +72,7 @@ from aura_core.runtime.models.ports import (
     StructuredInferenceRequest,
 )
 
+LOGGER = logging.getLogger(__name__)
 _content_free_candidate = content_free_candidate
 _deterministic_create_idempotency_key = deterministic_create_idempotency_key
 _FALLBACK_REINFORCEMENT_MARKER = fallback_reinforcement_marker
@@ -137,7 +141,8 @@ class MemoryProcessingService:
     ) -> None:
         if self._telemetry is None:
             return
-        try:
+        # Telemetry is non-blocking: it cannot alter processing state or provider retries.
+        with best_effort(LOGGER, "memory.processing.telemetry"):
             normalized_outcome = {
                 "received": "ok",
                 "parked": "retryable",
@@ -155,10 +160,6 @@ class MemoryProcessingService:
                 backlog=backlog,
                 progress=progress,
             )
-        except Exception:
-            # Telemetry is explicitly non-blocking and cannot alter durable
-            # processing state or provider retry behavior.
-            return
 
     def _emit_maintenance_transition(
         self,
@@ -204,8 +205,7 @@ class MemoryProcessingService:
             self._telemetry = extraction_telemetry
 
     def _now(self) -> datetime:
-        value = self._clock()
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
+        return ensure_aware(self._clock())
 
     async def _embed(
         self, model_id: str, content: str, context: ProviderTraceContext
@@ -480,7 +480,8 @@ class MemoryProcessingService:
         extraction_started = monotonic()
         try:
             raw = await self.inference.infer(request)
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "memory.extraction.infer", exc)
             self._emit(
                 "memory.extraction",
                 extraction_started,
@@ -1391,7 +1392,8 @@ class MemoryProcessingService:
                     revision_id=record.current_revision_id,
                     backlog=1,
                 )
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "memory.processing.embedding", exc)
             self._emit(
                 "memory.embedding",
                 embedding_started,
@@ -1947,7 +1949,8 @@ class MemoryProcessingService:
                         backlog=len(self.jobs),
                     )
             if prior.state is CandidateState.ACCEPTED and prior.memory_id is not None:
-                try:
+                # The accepted memory stays durable and its embedding job stays retryable.
+                with best_effort(LOGGER, "memory.processing.replay_embedding"):
                     config = await self.model_configuration(job.issuer, job.subject)
                     selected_generation = await self._selected_generation(
                         job.issuer, job.subject, config
@@ -2016,11 +2019,6 @@ class MemoryProcessingService:
                             await self._embedding_jobs.settle(
                                 embedding_job, issuer=job.issuer, subject=job.subject
                             )
-                except Exception:
-                    # The accepted memory remains durable; the embedding job
-                    # remains retryable for maintenance and is not a second
-                    # extraction decision.
-                    pass
             await settle_evidence_rejection()
             return prior
 
