@@ -75,7 +75,16 @@ export class DocumentsPageComponent implements OnDestroy {
     this.store.clearSelection();
     if (closedId) this.focusAfterClose(closedId);
   });
-  private readonly resetEffect = effect(() => { if (this.store.resetEpoch() > 0) untracked(() => this.deleteIntent.set(null)); });
+  private readonly resetEffect = effect(() => {
+    if (this.store.resetEpoch() === 0) return;
+    untracked(() => {
+      this.deleteIntent.set(null);
+      // A session reset from elsewhere (the app's own session check) aborts the list request, which
+      // would leave an empty "No files yet". Load again so a signed-out visit shows "Your session ended".
+      // A reset caused by this page's own 401/403 has already set the gate, so this never loops.
+      if (!this.store.authRequired() && !this.store.permissionDenied()) void this.store.ensureLoaded();
+    });
+  });
   private readonly deletedEffect = effect(() => {
     if (!this.store.lastDeleted()) return;
     untracked(() => {

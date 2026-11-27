@@ -216,7 +216,7 @@ export class ArtifactsStore {
       if (detail.contentState === 'active' && detail.capabilities.canPreview) await this.loadPreview(detail, generation, controller);
     } catch (error) {
       if (this.current(generation, id) && !isAbort(error)) {
-        if (statusOf(error) === 404) { this.notFound.set(true); this.selected.set(null); }
+        if (statusOf(error) === 404 || statusOf(error) === 422) { this.notFound.set(true); this.selected.set(null); }
         else if (!this.selected() || isAuthError(error)) this.handleDetailError(error, 'Artifact details are unavailable.');
       }
     } finally {

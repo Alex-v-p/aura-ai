@@ -240,7 +240,8 @@ export class ResearchStore {
     } catch (error) {
       if (this.isCurrent(id, generation)) {
         const status = statusOf(error);
-        this.detailErrorStatus.set(status);
+        // 422 = the id isn't a valid research id, so to the user it's the same as not found.
+        this.detailErrorStatus.set(status === 422 ? 404 : status);
         // A 403 on one research means "no access to this research", not a sign-out: keep the
         // session, the start draft and the list.
         this.handleError(error, 'Research details are unavailable.', 'detail');

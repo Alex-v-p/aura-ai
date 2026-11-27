@@ -155,7 +155,8 @@
 </aura-drawer>
 
 <aura-dialog [open]="dialogOpen() && !!detail()" role="alertdialog" size="sm" [title]="dialogTitle()" [dismissible]="!store.actionLoading()" (closed)="closeDelete()">
-  <p class="dialog-body">Aura removes the file and the text it read from it. You can't undo this.</p>
+  <p class="dialog-body">Aura removes the file and the text it read from it. It won't show up in search or chats anymore. You can't undo this.</p>
+  <p class="dialog-tip">Tip: Download it first if you want to keep a copy.</p>
   @if (store.deleteError(); as error) {
     <p class="ferr" role="alert"><aura-icon name="circle-alert" [size]="16" />{{ error }}</p>
   }
