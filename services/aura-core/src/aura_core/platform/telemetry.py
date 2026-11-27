@@ -34,6 +34,18 @@ from time import monotonic
 from typing import Protocol, cast
 from uuid import UUID, uuid4, uuid5
 
+# Trace, span and UUID identifier checks live in telemetry_identifiers.py.
+from aura_core.platform.telemetry_identifiers import (
+    _looks_like_uuid,
+    _valid_span_id,
+    _valid_trace_id,
+    _valid_uuid,
+    new_span_id,
+)
+from aura_core.platform.telemetry_identifiers import (
+    root_span_id as root_span_id,  # re-exported for existing callers
+)
+
 # The research vocabulary lives in telemetry_research.py; the code below keeps its previous names.
 from aura_core.platform.telemetry_research import (
     RESEARCH_COMPONENT_DEPENDENCIES as _RESEARCH_COMPONENT_DEPENDENCIES,
@@ -3238,35 +3250,9 @@ class TelemetryLifecycle:
             await self.metrics.flush()
 
 
-def new_span_id() -> str:
-    return secrets.token_hex(8)
-
-
-def root_span_id(trace_id: str) -> str:
-    if not _valid_trace_id(trace_id):
-        raise ValueError("trace id must be 32 lowercase hex characters")
-    return trace_id[:16]
-
-
 def _write_stdout(line: str) -> None:
     sys.stdout.write(f"{line}\n")
     sys.stdout.flush()
-
-
-def _valid_uuid(value: str) -> bool:
-    try:
-        UUID(value)
-    except ValueError, AttributeError:
-        return False
-    return True
-
-
-def _looks_like_uuid(value: str) -> bool:
-    return _valid_uuid(value)
-
-
-def _valid_trace_id(value: str) -> bool:
-    return len(value) == 32 and all(character in "0123456789abcdef" for character in value)
 
 
 def _ensure_workflow_trace_id(component: str, trace_id: str | None) -> str | None:
@@ -3283,10 +3269,6 @@ def _ensure_workflow_trace_id(component: str, trace_id: str | None) -> str | Non
     if trace_id is None or not _valid_trace_id(trace_id) or set(trace_id) == {"0"}:
         return secrets.token_hex(16)
     return trace_id
-
-
-def _valid_span_id(value: str) -> bool:
-    return len(value) == 16 and all(character in "0123456789abcdef" for character in value)
 
 
 class Stopwatch:
