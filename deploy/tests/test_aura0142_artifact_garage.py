@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, cast
 
+import garage_bootstrap_harness as garage
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -29,7 +30,7 @@ def _services() -> dict[str, dict[str, Any]]:
 def test_artifact_bucket_bootstrap_is_private_idempotent_and_fail_closed() -> None:
     services = _services()
     bootstrap = services["aura-artifacts-garage-bootstrap"]
-    command = str(bootstrap["command"])
+    environment = cast(dict[str, Any], bootstrap["environment"])
 
     assert "profiles" not in bootstrap
     assert bootstrap["networks"] == ["aura-object-storage"]
@@ -38,18 +39,47 @@ def test_artifact_bucket_bootstrap_is_private_idempotent_and_fail_closed() -> No
     assert "aura-garage-config" in repr(bootstrap["depends_on"])
     assert "aura-garage-bootstrap" in repr(bootstrap["depends_on"])
     assert bootstrap["secrets"] == sorted(ARTIFACT_SECRETS)
-    assert "key info" in command
-    assert "key import --yes" in command
-    assert "bucket info" in command
-    assert "bucket create" in command
-    assert "bucket allow --read --write --key" in command
-    assert "bucket deny --owner --key" in command
-    assert "unexpected preexisting bucket grant" in command
-    assert "grant verification failed closed" in command
-    assert "permission verification failed closed (expected RW)" in command
-    assert "target_bucket_count" in command
-    assert "unset access_key secret_key" in command
-    assert ">/dev/null 2>&1" in command
+    assert environment["GARAGE_BOOTSTRAP_GRANT"] == "read-write"
+    assert environment["GARAGE_BOOTSTRAP_BUCKET_MODE"] == "create"
+
+    first = garage.run_bootstrap("aura-artifacts-garage-bootstrap")
+    assert first.returncode == 0, first.stderr
+    assert first.final_flags == "RW"
+    for prefix in (
+        "key info",
+        "key import --yes",
+        "bucket info",
+        "bucket create",
+        "bucket allow --read --write --key",
+        "bucket deny --owner --key",
+    ):
+        assert any(op.startswith(prefix) for op in first.operations), prefix
+    again = garage.run_bootstrap(
+        "aura-artifacts-garage-bootstrap", key_exists=True, bucket_exists=True, initial_flags="RW"
+    )
+    assert again.returncode == 0, again.stderr
+    assert not any(op.startswith(("key import", "bucket create")) for op in again.operations)
+    unrelated = garage.run_bootstrap(
+        "aura-artifacts-garage-bootstrap",
+        key_exists=True,
+        extra_rows="RW  fedcba9876543210  aura-documents",
+    )
+    assert unrelated.returncode == 78
+    assert "unexpected preexisting bucket grant" in unrelated.stderr
+    owner = garage.run_bootstrap(
+        "aura-artifacts-garage-bootstrap",
+        key_exists=True,
+        bucket_exists=True,
+        initial_flags="RWO",
+        ignore_deny=True,
+    )
+    assert owner.returncode == 78
+    assert "permission verification failed closed (expected RW)" in owner.stderr
+    library = garage.LIB.read_text(encoding="utf-8")
+    assert "grant verification failed closed" in library
+    assert "target_bucket_count" in library
+    assert "unset access_key secret_key" in library
+    assert ">/dev/null 2>&1" in library
 
 
 def test_artifact_identity_is_exactly_scoped_away_from_all_other_buckets() -> None:
@@ -67,16 +97,26 @@ def test_artifact_identity_is_exactly_scoped_away_from_all_other_buckets() -> No
     assert environment["AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET"] == (
         "${AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET:-aura-observatory-run-evidence}"
     )
-    command = str(bootstrap["command"])
-    assert '"$${AURA_ARTIFACT_STORAGE_BUCKET}" != "aura-artifacts"' in command
-    assert '"$${AURA_ARTIFACT_STORAGE_BUCKET}" = "$${AURA_GARAGE_BUCKET}"' in command
-    assert '"$${AURA_ARTIFACT_STORAGE_BUCKET}" = "$${AURA_OBSERVATORY_GARAGE_BUCKET}"' in command
-    assert (
-        '"$${AURA_ARTIFACT_STORAGE_BUCKET}" = '
-        '"$${AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET}"'
-    ) in command
-    assert "bucket allow --read --write --key" in command
-    assert "bucket deny --owner --key" in command
+    assert environment["GARAGE_BOOTSTRAP_BUCKET_VAR"] == "AURA_ARTIFACT_STORAGE_BUCKET"
+    assert environment["GARAGE_BOOTSTRAP_REQUIRED_BUCKET"] == "aura-artifacts"
+    assert environment["GARAGE_BOOTSTRAP_DISTINCT_BUCKET_VARS"].split() == [
+        "AURA_GARAGE_BUCKET",
+        "AURA_OBSERVATORY_GARAGE_BUCKET",
+        "AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET",
+    ]
+    for override in (
+        {"AURA_ARTIFACT_STORAGE_BUCKET": "aura-documents"},
+        {"AURA_GARAGE_BUCKET": "aura-artifacts"},
+        {"AURA_OBSERVATORY_GARAGE_BUCKET": "aura-artifacts"},
+        {"AURA_OBSERVATORY_RUN_EVIDENCE_OBJECT_BUCKET": "aura-artifacts"},
+    ):
+        refused = garage.run_bootstrap("aura-artifacts-garage-bootstrap", env=override)
+        assert refused.returncode == 78, override
+        assert refused.operations == [], override
+    run = garage.run_bootstrap("aura-artifacts-garage-bootstrap")
+    assert run.returncode == 0, run.stderr
+    assert any(op.startswith("bucket allow --read --write --key") for op in run.operations)
+    assert any(op.startswith("bucket deny --owner --key") for op in run.operations)
 
     # The bootstrap identity receives no other product's secret, and the
     # production services that do not own generated artifacts receive neither
@@ -143,12 +183,25 @@ def test_artifact_environment_examples_are_non_secret_and_separate() -> None:
 
 
 def test_artifact_bootstrap_does_not_print_secret_material() -> None:
-    command = str(_services()["aura-artifacts-garage-bootstrap"]["command"])
+    library = garage.LIB.read_text(encoding="utf-8")
     for forbidden in (
-        "echo \"$${access_key}\"",
-        "echo \"$${secret_key}\"",
-        "printf '%s\\n' \"$${secret_key}\"",
+        'echo "${access_key}"',
+        'echo "${secret_key}"',
+        "printf '%s\\n' \"${secret_key}\"",
         "set -x",
     ):
-        assert forbidden not in command
-    assert "unset access_key secret_key" in command
+        assert forbidden not in library
+    assert "unset access_key secret_key" in library
+    access_value = "GKabcdef0123456789abcdef01"  # gitleaks:allow
+    secret_value = "0123456789abcdef" * 4  # gitleaks:allow
+    for stage in ("key import", "bucket create", "bucket allow", "bucket deny --owner"):
+        run = garage.run_bootstrap(
+            "aura-artifacts-garage-bootstrap",
+            access_key=access_value,
+            secret_key=secret_value,
+            fail=stage,
+        )
+        assert run.returncode == 78
+        assert run.stdout == ""
+        assert access_value not in run.stderr
+        assert secret_value not in run.stderr

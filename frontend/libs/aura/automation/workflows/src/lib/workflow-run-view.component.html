@@ -1,0 +1,173 @@
+<div class="run-view">
+  <a class="back-link" [routerLink]="['/workflows', workflowId]"><aura-icon name="chevron-left" [size]="16" />Back to {{ workflowName() }}</a>
+  <aura-workflow-system-banner context="run" (refreshed)="load()" />
+
+  @if (notFound()) {
+    <aura-workflow-not-found kind="run" [workflowId]="workflowId" [workflowName]="workflow()?.displayName ?? null" />
+  } @else if (run(); as run) {
+    <header class="run-header">
+      <div class="run-title">
+        <div class="title-line"><h2>{{ heading() }}</h2>@if (status(); as word) { <aura-pill [tone]="word.tone">{{ word.label }}</aura-pill> }</div>
+        <p class="muted">{{ summary() }}</p>
+      </div>
+      @if (!terminal()) {
+        <button auraButton type="button" icon="stop" [disabled]="run.status === 'cancel_requested'" (click)="openCancel()">Cancel run</button>
+      }
+    </header>
+
+    @if (approvedNotice(); as approved) {
+      <aura-status-message tone="success" title="You approved it"><p>{{ approved }}</p></aura-status-message>
+    } @else if (run.status === 'queued') {
+      <aura-status-message tone="info" title="Waiting to start…"><p>Runs usually start within a few seconds.</p></aura-status-message>
+    } @else if (run.status === 'cancel_requested') {
+      <aura-status-message tone="info" title="Cancelling…"><p>You asked to cancel. Aura is stopping the current step and won't start the next ones. This page updates when it's done.</p></aura-status-message>
+    } @else if (waitingStep(); as waiting) {
+      <aura-status-message tone="warning" title="Waiting for your OK">
+        <p>Step {{ waiting.ordinal }} needs your OK before the run goes on. Live: this page updates on its own.</p>
+        <a auraButton variant="primary" size="sm" icon="inbox" routerLink="/approvals">Open in Inbox</a>
+      </aura-status-message>
+    }
+
+    @if (run.terminalOutcome === 'completed' && resultLine(run.result); as result) {
+      <section class="result-box" aria-labelledby="run-result-heading"><h3 id="run-result-heading">Result</h3><p class="result-text">{{ result }}</p></section>
+    }
+
+    <div class="run-grid">
+      <div class="run-main">
+        <section class="steps" aria-labelledby="run-steps-heading">
+          <div class="section-head"><h3 id="run-steps-heading">Steps</h3><span class="muted small">{{ doneCount() }} of {{ stepCount() }} done</span></div>
+          <ol class="timeline">
+            @if (foldedSteps().length) {
+              <li class="timeline-item">
+                <span class="mark is-ok" aria-hidden="true"><aura-icon name="check" [size]="16" /></span>
+                <details class="fold"><summary>{{ foldedSteps().length }} finished steps</summary>
+                  <ol class="timeline nested">@for (step of foldedSteps(); track step.ordinal) { <ng-container [ngTemplateOutlet]="stepItem" [ngTemplateOutletContext]="{ $implicit: step }" /> }</ol>
+                </details>
+              </li>
+            }
+            @for (step of openSteps(); track step.ordinal) { <ng-container [ngTemplateOutlet]="stepItem" [ngTemplateOutletContext]="{ $implicit: step }" /> }
+          </ol>
+        </section>
+
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="advanced-body">
+            <dl class="kv">
+              <dt>Run id</dt><dd class="mono">{{ run.id }}</dd>
+              <dt>Version used</dt><dd>@if (revision(); as rev) { Version {{ rev.revision }} · }<span class="mono">{{ run.revisionId }}</span></dd>
+              <dt>Record version</dt><dd class="mono">{{ run.version }}</dd>
+              <dt>Status</dt><dd class="mono">{{ run.status }}{{ run.terminalOutcome ? ' · ' + run.terminalOutcome : '' }}</dd>
+            </dl>
+            <div class="advanced-group"><h4>What has been done</h4>
+              @if (run.completedEffects.length) { <ul class="plain">@for (effect of run.completedEffects; track effect.stepOrdinal) { <li>Step {{ effect.stepOrdinal }} · {{ kindLabel(effect.stepKind) }}</li> }</ul> }
+              @else { <p class="muted small">Nothing has been done yet.</p> }
+            </div>
+            <div class="advanced-group"><h4>Saved progress points</h4>
+              @if (run.checkpoints.length) { <ul class="plain">@for (point of run.checkpoints; track point.id) { <li><span class="mono">{{ point.id }}</span> · after step {{ point.stepOrdinal }} · saved {{ clock(point.createdAt) }}</li> }</ul> }
+              @else { <p class="muted small">No saved progress points.</p> }
+            </div>
+            <div class="advanced-group"><h4>Clear this run</h4>
+              <div class="row">
+                <button auraButton type="button" size="sm" variant="danger" icon="trash" [disabled]="!terminal()" (click)="openClear()">Clear this run…</button>
+                @if (!terminal()) { <span class="muted small">You can clear a run once it has finished.</span> }
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <aside class="run-aside">
+        <aura-card padding="sm">
+          <section class="aside-section" aria-labelledby="run-about-heading">
+            <h3 id="run-about-heading">About this run</h3>
+            <dl class="kv">
+              <dt>Started</dt><dd>{{ heading().replace('Run from ', '') }}</dd>
+              @if (revision(); as rev) { <dt>Version</dt><dd>{{ rev.revision }}</dd> }
+              <dt>Progress</dt><dd>{{ doneCount() }} of {{ stepCount() }} steps done</dd>
+              @if (run.terminalAt) { <dt>Finished</dt><dd>{{ clock(run.terminalAt) }}</dd> }
+            </dl>
+          </section>
+        </aura-card>
+        <aura-card padding="sm">
+          <section class="aside-section" aria-labelledby="run-answers-heading">
+            <h3 id="run-answers-heading">Your answers</h3>
+            @for (answer of answers(); track answer.name) {
+              <div class="answer"><p class="muted small">{{ answer.label }}</p><p class="small answer-value">{{ answer.value }}</p></div>
+            } @empty { <p class="muted small">This run didn't ask you anything.</p> }
+          </section>
+        </aura-card>
+      </aside>
+    </div>
+
+    <ng-template #stepItem let-step>
+      <li class="timeline-item">
+        <span class="mark" [class.is-ok]="stepWord(step).tone === 'success'" [class.is-warn]="stepWord(step).tone === 'warning'" [class.is-bad]="stepWord(step).tone === 'danger'" [class.is-info]="stepWord(step).tone === 'info'" aria-hidden="true">
+          @if (markIcon(step); as icon) { <aura-icon [name]="icon" [size]="16" /> } @else { {{ step.ordinal }} }
+        </span>
+        <aura-card padding="sm" [class.is-error]="isFailed(step)" [class.is-attention]="stepWord(step).tone === 'warning'">
+          <div class="step-card">
+            <div class="step-head">
+              <div class="step-title"><span class="kind"><aura-icon [name]="kindIcon(step.kind)" [size]="14" />Step {{ step.ordinal }}</span><h4>{{ kindLabel(step.kind) }}</h4></div>
+              <aura-pill [tone]="stepWord(step).tone">{{ stepWord(step).label }}</aura-pill>
+            </div>
+            @if (stepLine(step); as line) { <p class="muted small" [class.danger-text]="isFailed(step)">{{ line }}</p> }
+            @if (step.status === 'waiting_for_approval') { <a class="small" routerLink="/approvals">Open in Inbox</a> }
+            @if (isAgentOutput(step)) {
+              <details class="made" open><summary>What it made</summary><p class="result-text">{{ resultText(step) }}</p></details>
+            } @else if (resultText(step); as text) {
+              <p class="small">{{ text }}@if (step.kind === 'owner_notification') { <a class="inline-link" routerLink="/notifications">Open Updates</a> }</p>
+            }
+            @if (can(step, 'request_replay') || can(step, 'settle_failed')) {
+              <div class="row">
+                @if (can(step, 'request_replay')) { <button auraButton type="button" size="sm" variant="primary" icon="refresh" (click)="openRecovery(step, 'request_replay')">Try step {{ step.ordinal }} again</button> }
+                @if (can(step, 'settle_failed')) { <button auraButton type="button" size="sm" variant="ghost" (click)="openRecovery(step, 'settle_failed')">Stop at step {{ step.ordinal }}</button> }
+              </div>
+            }
+            @if (showStepAdvanced(step)) {
+              <details class="step-advanced"><summary>Advanced</summary>
+                <div class="step-advanced-body">
+                  @if (can(step, 'reconcile')) {
+                    <p class="small">Tell Aura what happened so the run can finish.</p>
+                    <button auraButton type="button" size="sm" (click)="openRecovery(step, 'reconcile')">Did step {{ step.ordinal }} finish?</button>
+                  }
+                  <p class="mono tiny">{{ step.status }} · effect {{ step.effectOutcome }}@if (step.stepExecutionId) { · {{ step.stepExecutionId }} }</p>
+                </div>
+              </details>
+            }
+          </div>
+        </aura-card>
+      </li>
+    </ng-template>
+
+    <aura-dialog [open]="cancelOpen()" title="Cancel this run?" [description]="cancelCopy()" size="sm" [dismissible]="!cancelBusy()" (closed)="closeCancel()">
+      @if (cancelError(); as error) { <aura-status-message tone="danger" title="Couldn't cancel the run" live="assertive"><p>{{ error }}</p></aura-status-message> }
+      @if (doneCount()) { <p class="muted small">What the finished steps made stays in this run.</p> }
+      <div dialogActions>
+        <button auraButton type="button" [disabled]="cancelBusy()" (click)="closeCancel()">Keep running</button>
+        <button auraButton type="button" variant="danger" [busy]="cancelBusy()" [disabled]="cancelBusy()" (click)="confirmCancel()">{{ cancelBusy() ? 'Cancelling…' : 'Cancel run' }}</button>
+      </div>
+    </aura-dialog>
+
+    <aura-dialog [open]="recovery() !== null" [title]="recoveryTitle()" [description]="recoveryCopy()" size="sm" [dismissible]="!recoveryBusy()" (closed)="closeRecovery()">
+      @if (recoveryError(); as error) { <aura-status-message tone="danger" live="assertive"><p>{{ error }}</p></aura-status-message> }
+      @if (recovery()?.kind === 'reconcile') {
+        <p class="muted small">{{ reconcileHint() }}</p>
+        <fieldset class="choices" [disabled]="recoveryBusy()">
+          <legend class="sr-only">What happened?</legend>
+          <label class="choice" [class.is-on]="reconcileChoice() === 'reconcile_completed'"><input type="radio" name="reconcile" [checked]="reconcileChoice() === 'reconcile_completed'" (change)="setReconcileChoice('reconcile_completed')"><span><strong>It finished</strong><span class="choice-help">Step {{ recovery()?.step?.ordinal }} is marked done and the run goes on.</span></span></label>
+          <label class="choice" [class.is-on]="reconcileChoice() === 'reconcile_failed'"><input type="radio" name="reconcile" [checked]="reconcileChoice() === 'reconcile_failed'" (change)="setReconcileChoice('reconcile_failed')"><span><strong>It didn't finish</strong><span class="choice-help">Step {{ recovery()?.step?.ordinal }} is marked as not finished. You can then try it again.</span></span></label>
+        </fieldset>
+      }
+      <div dialogActions>
+        <button auraButton type="button" [disabled]="recoveryBusy()" (click)="closeRecovery()">Cancel</button>
+        <button auraButton type="button" [variant]="recovery()?.kind === 'settle_failed' ? 'danger' : 'primary'" [busy]="recoveryBusy()" [disabled]="recoveryBusy() || (recovery()?.kind === 'reconcile' && !reconcileChoice())" (click)="confirmRecovery()">{{ recoveryConfirmLabel() }}</button>
+      </div>
+    </aura-dialog>
+
+    <aura-workflow-run-clear-dialog [open]="clearOpen()" [workflowId]="workflowId" [target]="clearTarget()" [scopes]="clearScopes" (closed)="clearOpen.set(false)" (finished)="onCleared($event)" />
+  } @else if (loading()) {
+    <aura-loading-state label="Loading this run…" skeleton="card" [count]="3" />
+  } @else if (loadFailed()) {
+    <aura-error-state title="We couldn't load this run" message="Your workflow is fine. Try again in a moment." [headingLevel]="2" (retry)="load()" />
+  }
+</div>

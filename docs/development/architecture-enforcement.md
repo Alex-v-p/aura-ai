@@ -1,34 +1,26 @@
 # Architecture enforcement
 
-Aura applies four layers:
+Aura enforces its architecture in four layers, from earliest to last:
 
-1. `AGENTS.md`, custom-agent profiles, and skills guide behavior.
-2. Hooks give immediate scope and completion feedback during a Codex turn.
-3. Machine-readable manifests and Python validators reject invalid repository state.
-4. Branch protection, required checks, and CODEOWNERS provide the final merge boundary when configured.
+1. **Guidance.** `CLAUDE.md` (root and nested), the agents in `.claude/agents/` and the skills tell every session the rules before it writes anything.
+2. **The guard hook.** `.claude/hooks/guard.mjs` (Claude Code) blocks forbidden actions before a tool call runs: pushes to protected branches, force pushes, merges, reading or editing secrets, edits to `.claude/settings*.json` and to protected evaluation baselines, and it runs gitleaks before commits, pushes and PRs.
+3. **Validators.** Machine-readable manifests under `tooling/architecture/` (the modules that actually exist, dependency rules, module size ceilings, protected paths) and Python validators that reject invalid repository state. `tooling/architecture/check.py` runs them all.
+4. **CI.** `.github/workflows/ci.yml` ([ADR-0020](../adr/0020-continuous-integration.md)) runs the validators with `--strict-base` plus the full verify on every PR; `ci-ok` is the one status to require once the owner enables branch protection (until then CI informs but does not block), and protected paths need the `protected-change-approved` label after the review `.github/CODEOWNERS` requires.
 
-The manifests under `tooling/architecture/` define modules that actually exist, path ownership, critical paths, and dependency rules. A work item may narrow these rules. Governance, architecture, contracts, golden results, baselines, security policies, and CI are protected from ordinary workers.
+Commands for every layer are in [`checks.md`](checks.md).
 
-Run the full current suite with:
-
-```bash
-python3 -m unittest discover -s tooling/architecture/tests -v
-python3 tooling/architecture/validate-repository-shape.py
-python3 tooling/architecture/validate-import-boundaries.py
-python3 tooling/architecture/validate-service-isolation.py
-python3 tooling/architecture/validate-frontend-boundaries.py
-python3 tooling/architecture/validate-contract-changes.py
-python3 tooling/architecture/validate-generated-sync.py
-python3 tooling/architecture/validate-observability.py
-python3 tooling/architecture/validate-baseline-protection.py
+```powershell
+uv run python tooling/architecture/check.py               # every validator
+uv run python tooling/architecture/check.py --list        # adr-index, frontend-tags, generated-sync, import-boundaries, module-registry, module-size, observability, protected-paths, repository-shape, service-isolation
+uv run python tooling/architecture/check.py --only import-boundaries,service-isolation
+uv run pytest tooling/architecture/tests                  # the validators' own tests
 ```
 
-A missing subsystem is reported as `skipped` with a reason. The no-argument
-observability command validates the complete component-manifest catalogue;
-passing `--work-item` additionally checks that work item's declared affected
-components, metrics, evaluators, and capture policy. This is intentionally
-distinct from passing an architecture check. Import, frontend, generated-client,
+PyYAML, which the validators need, is a dev dependency (`uv sync --dev` installs it); call them through `uv run python`, not `python3`.
+
+A missing subsystem is reported as `skipped` with a reason. The observability
+check validates the complete component-manifest catalogue. Import, frontend, generated-client,
 and instrumentation enforcement becomes substantive as their source roots and
 manifests appear.
 
-Hooks cannot see every hosted or specialized tool and may be untrusted or time out. Command rules govern commands outside the sandbox, not arbitrary file edits. Neither mechanism replaces validators or protected-branch settings.
+The guard hook sees only Claude Code tool calls: a commit made by hand or by another tool never passes through it. It is a guard rail, not the boundary; the validators and the required CI check are.

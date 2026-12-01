@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, cast
 
+import garage_bootstrap_harness as garage
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -86,23 +87,39 @@ def test_observatory_garage_grant_is_write_only_scoped_and_fails_closed() -> Non
     document = _document(ROOT / "compose.yaml")
     services = _services(document)
     bootstrap = services["observatory-garage-bootstrap"]
-    command = str(bootstrap["command"])
+    environment = cast(dict[str, Any], bootstrap["environment"])
     bootstrap_text = repr(bootstrap)
 
-    assert "bucket allow --write --key" in command
-    assert "bucket allow --read" not in command
-    assert "unexpected preexisting bucket grant" in command
-    assert "bucket deny --read --key" in command
-    assert "bucket deny --owner --key" in command
-    assert "Remove a pre-existing read grant" in command
-    assert "grant verification failed closed" in command
-    assert "target_bucket_count" in command
-    assert "has_read_disabled" in command
-    assert "has_owner_disabled" in command
-    assert "has_write_grant" in command
-    assert "read/write/owner permission verification failed closed" in command
-    assert "AURA_GARAGE_BUCKET" in command
-    assert "AURA_OBSERVATORY_GARAGE_BUCKET" in command
+    # The shared script runs with this service's parameters.
+    assert environment["GARAGE_BOOTSTRAP_GRANT"] == "write-only"
+    assert environment["GARAGE_BOOTSTRAP_BUCKET_VAR"] == "AURA_OBSERVATORY_GARAGE_BUCKET"
+    assert environment["GARAGE_BOOTSTRAP_DISTINCT_BUCKET_VARS"] == "AURA_GARAGE_BUCKET"
+    run = garage.run_bootstrap("observatory-garage-bootstrap")
+    assert run.returncode == 0, run.stderr
+    assert run.final_flags == "W"
+    allows = [line for line in run.operations if line.startswith("bucket allow ")]
+    assert len(allows) == 1 and allows[0].startswith("bucket allow --write --key")
+    assert not any("--read" in line for line in allows)
+    assert any(line.startswith("bucket deny --read --key") for line in run.operations)
+    assert any(line.startswith("bucket deny --owner --key") for line in run.operations)
+
+    library = garage.LIB.read_text(encoding="utf-8")
+    assert "unexpected preexisting bucket grant" in library
+    assert "grant verification failed closed" in library
+    assert "target_bucket_count" in library
+    assert "permission verification failed closed" in library
+    # Compact flags are authoritative; the legacy word probes stay unused.
+    for legacy in ("has_read_disabled", "has_owner_disabled", "has_write_grant"):
+        assert legacy not in library
+    unrelated = garage.run_bootstrap(
+        "observatory-garage-bootstrap",
+        key_exists=True,
+        extra_rows="RW  fedcba9876543210  aura-documents",
+    )
+    assert unrelated.returncode == 78
+    assert "unexpected preexisting bucket grant" in unrelated.stderr
+    assert "AURA_GARAGE_BUCKET" in environment
+    assert "AURA_OBSERVATORY_GARAGE_BUCKET" in environment
     assert "observatory-garage-access-key" in bootstrap_text
     assert "aura-garage-access-key" not in bootstrap_text
     core_bootstrap_text = repr(services["aura-garage-bootstrap"])

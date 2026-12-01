@@ -24,7 +24,7 @@ Read this file first, then select the smallest document relevant to the task:
 | Governed web research, generated artifacts, Task Center, or their delivery decomposition | [Governed research, artifacts, and Task Center](governed-research-artifacts-and-tasks.md) |
 
 The documentation index and [context routing](../context-routing.md) are the
-discovery paths for this directory. A work item may narrow the context further.
+discovery paths for this directory. A slice brief may narrow the context further.
 When these documents conflict with an accepted ADR, versioned contract,
 architecture boundary, or explicit owner decision, follow the repository's
 source-of-truth precedence and record the conflict rather than silently
@@ -45,8 +45,8 @@ those product capabilities. Aura Observatory remains a separate product and
 must not be treated as an admin route inside Aura Web.
 
 The governed research document is an approved architecture and delivery design
-under ADR-0018. It authorizes only the bounded behavior and follow-on work-item
-decomposition recorded there; it does not itself create runtime scope.
+under ADR-0018. It authorizes only the bounded behavior and the (now historical)
+delivery decomposition recorded there; it does not itself create runtime scope.
 
 ## Design direction at a glance
 

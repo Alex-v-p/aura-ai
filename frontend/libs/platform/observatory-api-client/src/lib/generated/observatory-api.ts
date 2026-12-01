@@ -1,5 +1,75 @@
 // Generated from contracts/openapi/observatory-v1.yaml. Do not edit by hand.
-// Contract SHA-256: ceb458514db340ac9563099f2e632c9c7bfca19614b2131bcf4ae1a98e99c9aa
+// Contract SHA-256: 45481fc15123a34c918e40843f7d120b6424290af1bff1d5728f6a6872e23363
+
+export type InsightWindow = { readonly "from": UtcInstant; readonly "to": UtcInstant; };
+
+export type UsagePricing = "priced" | "local" | "unpriced";
+
+export type UsageDayModel = { readonly "model": string; readonly "pricing": UsagePricing; readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "modelCalls": NonNegativeCount; readonly "cost": number | null; };
+
+export type UsageDay = { readonly "day": string; readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "cost": number | null; readonly "models": ReadonlyArray<UsageDayModel>; readonly "knownCost": number; readonly "costComplete": boolean; };
+
+export type UsageModelTotal = { readonly "model": string; readonly "pricing": UsagePricing; readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "outputWordsEstimate": NonNegativeCount; readonly "modelCalls": NonNegativeCount; readonly "cost": number | null; };
+
+export type UsageTotals = { readonly "inputTokens": NonNegativeCount; readonly "outputTokens": NonNegativeCount; readonly "outputWordsEstimate": NonNegativeCount; readonly "cost": number | null; readonly "knownCost": number; readonly "costComplete": boolean; readonly "unpricedModels": ReadonlyArray<string>; };
+
+export type UsageReport = { readonly "window": InsightWindow; readonly "currency": string; readonly "estimator": "chars_div_4_ceil"; readonly "days": ReadonlyArray<UsageDay>; readonly "models": ReadonlyArray<UsageModelTotal>; readonly "totals": UsageTotals; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; };
+
+export type ModelPriceEntry = { readonly "model": string; readonly "inputPerMillion": number; readonly "outputPerMillion": number; };
+
+export type ModelPriceTable = { readonly "currency": string; readonly "unit": "per_million_estimated_tokens"; readonly "source": "default" | "configured"; readonly "localDefault": { readonly "pricing": "local"; readonly "inputPerMillion": 0; readonly "outputPerMillion": 0; readonly "providers": ReadonlyArray<SafeLabel>; }; readonly "models": ReadonlyArray<ModelPriceEntry>; readonly "estimator": "chars_div_4_ceil"; readonly "capturePolicy": "metadata_only"; };
+
+export type FailedRun = { readonly "runId": Uuid; readonly "failedAt": UtcInstant; readonly "startedAt": UtcInstant | null; readonly "durationMs": number | null; readonly "model": SafeLabel | null; readonly "traceId": TraceId | null; readonly "errorClass": SafeLabel | null; readonly "errorSummary": string; readonly "componentId": ComponentId | null; readonly "operation": string | null; };
+
+export type FailedRunList = { readonly "window": InsightWindow; readonly "items": ReadonlyArray<FailedRun>; readonly "totalFailed": NonNegativeCount; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; };
+
+export type RunFailure = { readonly "errorClass": SafeLabel; readonly "errorSummary": string; readonly "componentId": ComponentId; readonly "operation": string; readonly "at": UtcInstant; };
+
+export type RunLogLevel = "info" | "warning" | "error";
+
+export type RunLogEvent = { readonly "observationId": Uuid; readonly "at": UtcInstant; readonly "level": RunLogLevel; readonly "kind": "metric" | "span"; readonly "componentId": ComponentId; readonly "operation": string; readonly "measurement": Measurement; readonly "outcome": Outcome; readonly "errorClass": SafeLabel | null; readonly "errorSummary": string | null; readonly "dependency": SafeLabel | null; readonly "spanId": SpanId | null; readonly "parentSpanId": SpanId | null; };
+
+export type RunLog = { readonly "runId": Uuid; readonly "status": RunStatus; readonly "traceId": TraceId | null; readonly "failure": RunFailure | null; readonly "events": ReadonlyArray<RunLogEvent>; readonly "eventCount": NonNegativeCount; readonly "limit": number; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; readonly "conversationId"?: Uuid | null; };
+
+export type ConversationSummary = { readonly "conversationId": Uuid; readonly "firstAt": UtcInstant; readonly "lastAt": UtcInstant; readonly "runCount": NonNegativeCount; readonly "failedRunCount": NonNegativeCount; readonly "latestRunId": Uuid | null; readonly "models": ReadonlyArray<string>; };
+
+export type ConversationList = { readonly "window": InsightWindow; readonly "items": ReadonlyArray<ConversationSummary>; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; };
+
+export type ConversationReplayStepCategory = "message" | "run" | "model_call" | "tool_call" | "approval" | "policy" | "delivery" | "other";
+
+export type ConversationReplayGap = { readonly "kind": "missing_parent" | "missing_lifecycle" | "missing_steps" | "steps_truncated" | "no_run_id" | "storage_limit"; readonly "runId": Uuid | null; readonly "spanId": SpanId | null; readonly "at": UtcInstant | null; };
+
+export type ConversationReplayStep = { readonly "stepId": Uuid; readonly "at": UtcInstant; readonly "offsetMs": number | null; readonly "durationMs": number | null; readonly "category": ConversationReplayStepCategory; readonly "level": RunLogLevel; readonly "componentId": ComponentId; readonly "operation": string; readonly "model": string | null; readonly "inputTokens": NonNegativeCount | null; readonly "outputTokens": NonNegativeCount | null; readonly "outcome": Outcome; readonly "errorClass": SafeLabel | null; readonly "errorSummary": string | null; readonly "spanId": SpanId | null; readonly "parentSpanId": SpanId | null; };
+
+export type ConversationReplayRun = { readonly "runId": Uuid; readonly "turn": number; readonly "status": RunStatus; readonly "startedAt": UtcInstant | null; readonly "finishedAt": UtcInstant | null; readonly "durationMs": number | null; readonly "model": string | null; readonly "traceId": TraceId | null; readonly "inputTokens": NonNegativeCount | null; readonly "outputTokens": NonNegativeCount | null; readonly "cost": number | null; readonly "failure": RunFailure | null; readonly "steps": ReadonlyArray<ConversationReplayStep>; readonly "stepCount": NonNegativeCount; readonly "partial": boolean; readonly "gaps": ReadonlyArray<ConversationReplayGap>; };
+
+export type ConversationReplayTotals = { readonly "durationMs": number | null; readonly "inputTokens": NonNegativeCount | null; readonly "outputTokens": NonNegativeCount | null; readonly "cost": number | null; readonly "currency": string; readonly "errorCount": NonNegativeCount; readonly "firstErrorRunId": Uuid | null; };
+
+export type ConversationReplay = { readonly "conversationId": Uuid; readonly "firstAt": UtcInstant | null; readonly "lastAt": UtcInstant | null; readonly "runCount": NonNegativeCount; readonly "totals": ConversationReplayTotals; readonly "runs": ReadonlyArray<ConversationReplayRun>; readonly "nextCursor": Cursor | null; readonly "partial": boolean; readonly "gaps": ReadonlyArray<ConversationReplayGap>; readonly "capturePolicy": "metadata_only"; };
+
+export type HealthVerdict = "ok" | "needs_look" | "cannot_check";
+
+export type HealthReason = "stale_data" | "observatory_unavailable" | "observatory_degraded" | "part_failing" | "high_failure_rate" | "stuck_work";
+
+export type HealthPart = { readonly "componentId": ComponentId; readonly "state": "ok" | "degraded" | "failing"; readonly "observations": NonNegativeCount; readonly "failures": NonNegativeCount; readonly "lastSeenAt": UtcInstant | null; };
+
+export type HealthBackgroundGauge = { readonly "componentId": ComponentId; readonly "metric": "backlog" | "backlog_depth" | "memory_reindex_backlog"; readonly "value": number; readonly "observedAt": UtcInstant | null; };
+
+export type HealthNeedsLook = { readonly "kind": "failed_runs" | "part_failing" | "stuck_work"; readonly "count": NonNegativeCount; readonly "componentId": ComponentId | null; readonly "runId": Uuid | null; };
+
+export type HealthLandingSummary = { readonly "observedAt": UtcInstant; readonly "dayStartedAt": UtcInstant; readonly "verdict": HealthVerdict; readonly "reasons": ReadonlyArray<HealthReason>; readonly "freshness": { readonly "latestObservationAt": UtcInstant | null; readonly "dataAgeMs": number | null; readonly "staleAfterMs": NonNegativeCount; readonly "stale": boolean; readonly "observatoryState": "healthy" | "delayed" | "partial" | "degraded" | "unavailable"; }; readonly "today": { readonly "answers": NonNegativeCount; readonly "failures": NonNegativeCount; readonly "cancelled": NonNegativeCount; }; readonly "speed": { readonly "sampleCount": NonNegativeCount; readonly "p50Ms": number | null; readonly "p95Ms": number | null; readonly "firstReplyP50Ms": number | null; readonly "firstReplyP95Ms": number | null; }; readonly "work": { readonly "waiting": NonNegativeCount; readonly "inProgress": NonNegativeCount; readonly "stuck": NonNegativeCount; readonly "background": ReadonlyArray<HealthBackgroundGauge>; }; readonly "parts": ReadonlyArray<HealthPart>; readonly "needsLook": ReadonlyArray<HealthNeedsLook>; readonly "usageLast7Days": { readonly "window": InsightWindow; readonly "currency": string; readonly "models": ReadonlyArray<UsageModelTotal>; readonly "totals": UsageTotals; readonly "partial": boolean; }; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; };
+
+export type QualityPoint = { readonly "bucketStart": UtcInstant; readonly "passed": NonNegativeCount; readonly "failed": NonNegativeCount; readonly "inconclusive": NonNegativeCount; readonly "passRate": number | null; };
+
+export type QualityTrend = "better" | "steady" | "worse" | "unknown";
+
+export type QualitySeries = { readonly "suiteId": Uuid; readonly "suiteVersion": string | null; readonly "modelId": string; readonly "passRate": number | null; readonly "latestPassRate": number | null; readonly "previousPassRate": number | null; readonly "trend": QualityTrend; readonly "passed": NonNegativeCount; readonly "failed": NonNegativeCount; readonly "inconclusive": NonNegativeCount; readonly "points": ReadonlyArray<QualityPoint>; };
+
+export type QualityWorstMetric = { readonly "metric": string | null; readonly "metricClass": "operational" | "quality" | null; readonly "direction": "higher_is_better" | "lower_is_better" | null; readonly "baselineValue": number | null; readonly "candidateValue": number | null; readonly "difference": number | null; readonly "relativeChange": number | null; };
+
+export type QualityRegression = { readonly "regressionId": Uuid; readonly "createdAt": UtcInstant; readonly "experimentId": Uuid; readonly "baselineId": Uuid; readonly "baselineVersion": string; readonly "variantId": string; readonly "modelId": string | null; readonly "regressedMetricCount": NonNegativeCount; readonly "worst": QualityWorstMetric | null; readonly "exampleResultIds": ReadonlyArray<Uuid>; };
+
+export type QualityRollup = { readonly "window": InsightWindow; readonly "bucket": "day" | "week"; readonly "overall": { readonly "passRate": number | null; readonly "passed": NonNegativeCount; readonly "failed": NonNegativeCount; readonly "inconclusive": NonNegativeCount; }; readonly "series": ReadonlyArray<QualitySeries>; readonly "gotWorse": ReadonlyArray<QualityRegression>; readonly "scannedScores": NonNegativeCount; readonly "partial": boolean; readonly "capturePolicy": "metadata_only"; };
 
 export type Uuid = string;
 
@@ -704,6 +774,13 @@ export interface ObservatoryApiOperations {
   readonly getOwnerSession: { readonly response: OwnerSession; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly logoutOwnerSession: { readonly response: void; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-Observatory-CSRF": string; }; };
   readonly getOverview: { readonly response: Overview; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly getHealthSummary: { readonly response: HealthLandingSummary; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "utc_offset_minutes"?: number; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly getUsageReport: { readonly response: UsageReport; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly getModelPriceTable: { readonly response: ModelPriceTable; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly listFailedRuns: { readonly response: FailedRunList; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listRecentConversations: { readonly response: ConversationList; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly getConversationReplay: { readonly response: ConversationReplay; readonly body: never; readonly path: { readonly "conversation_id": Uuid; }; readonly query: { readonly "cursor"?: Cursor; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly getRunLog: { readonly response: RunLog; readonly body: never; readonly path: { readonly "run_id": Uuid; }; readonly query: { readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly listHealthHistory: { readonly response: HealthHistoryPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: Cursor; readonly "page_size"?: number; readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; }; readonly headers: Readonly<Record<string, never>>; };
   readonly listRuns: { readonly response: RunPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: Cursor; readonly "page_size"?: number; readonly "status"?: RunStatus; readonly "component"?: ComponentId; readonly "model"?: SafeLabel; readonly "deployment"?: SafeLabel; readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getRun: { readonly response: RunDetail; readonly body: never; readonly path: { readonly "run_id": Uuid; }; readonly query: { readonly "cursor"?: Cursor; readonly "page_size"?: number; }; readonly headers: Readonly<Record<string, never>>; };
@@ -754,6 +831,7 @@ export interface ObservatoryApiOperations {
   readonly createBaselineCandidate: { readonly response: EvaluationBaseline; readonly body: CreateEvaluationBaselineCandidateRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-Observatory-CSRF": string; readonly "Idempotency-Key": string; }; };
   readonly getBaseline: { readonly response: EvaluationBaseline; readonly body: never; readonly path: { readonly "baseline_id": Uuid; }; readonly query: { readonly "version": EvaluationVersion; }; readonly headers: Readonly<Record<string, never>>; };
   readonly promoteBaseline: { readonly response: EvaluationBaseline; readonly body: PromoteEvaluationBaselineRequest; readonly path: { readonly "baseline_id": Uuid; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-Observatory-CSRF": string; readonly "Idempotency-Key": string; readonly "X-Observatory-Confirmation": string; }; };
+  readonly getQualityRollup: { readonly response: QualityRollup; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "from"?: UtcInstant; readonly "to"?: UtcInstant; readonly "bucket"?: "day" | "week"; }; readonly headers: Readonly<Record<string, never>>; };
   readonly listRegressions: { readonly response: EvaluationRegressionPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: Cursor; readonly "page_size"?: number; readonly "experiment_id"?: Uuid; readonly "baseline_id"?: Uuid; readonly "decision"?: EvaluationRegressionOutcome; }; readonly headers: Readonly<Record<string, never>>; };
   readonly createRegressionComparison: { readonly response: EvaluationRegression; readonly body: CreateEvaluationRegressionRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-Observatory-CSRF": string; readonly "Idempotency-Key": string; }; };
   readonly getRegression: { readonly response: EvaluationRegression; readonly body: never; readonly path: { readonly "regression_id": Uuid; }; readonly query: { readonly "version": EvaluationVersion; }; readonly headers: Readonly<Record<string, never>>; };
@@ -819,6 +897,13 @@ export const OBSERVATORY_API_OPERATIONS = {
   getOwnerSession: { method: 'GET', pathTemplate: '/api/v1/auth/me', requestMode: 'none', responseMode: 'json' },
   logoutOwnerSession: { method: 'POST', pathTemplate: '/api/v1/auth/logout', requestMode: 'none', responseMode: 'none' },
   getOverview: { method: 'GET', pathTemplate: '/api/v1/overview', requestMode: 'none', responseMode: 'json' },
+  getHealthSummary: { method: 'GET', pathTemplate: '/api/v1/insights/health', requestMode: 'none', responseMode: 'json' },
+  getUsageReport: { method: 'GET', pathTemplate: '/api/v1/insights/usage', requestMode: 'none', responseMode: 'json' },
+  getModelPriceTable: { method: 'GET', pathTemplate: '/api/v1/insights/model-prices', requestMode: 'none', responseMode: 'json' },
+  listFailedRuns: { method: 'GET', pathTemplate: '/api/v1/insights/failures', requestMode: 'none', responseMode: 'json' },
+  listRecentConversations: { method: 'GET', pathTemplate: '/api/v1/insights/conversations', requestMode: 'none', responseMode: 'json' },
+  getConversationReplay: { method: 'GET', pathTemplate: '/api/v1/insights/conversations/{conversation_id}/replay', requestMode: 'none', responseMode: 'json' },
+  getRunLog: { method: 'GET', pathTemplate: '/api/v1/runs/{run_id}/log', requestMode: 'none', responseMode: 'json' },
   listHealthHistory: { method: 'GET', pathTemplate: '/api/v1/health/history', requestMode: 'none', responseMode: 'json' },
   listRuns: { method: 'GET', pathTemplate: '/api/v1/runs', requestMode: 'none', responseMode: 'json' },
   getRun: { method: 'GET', pathTemplate: '/api/v1/runs/{run_id}', requestMode: 'none', responseMode: 'json' },
@@ -869,6 +954,7 @@ export const OBSERVATORY_API_OPERATIONS = {
   createBaselineCandidate: { method: 'POST', pathTemplate: '/api/v1/evaluation/baselines', requestMode: 'json', responseMode: 'json' },
   getBaseline: { method: 'GET', pathTemplate: '/api/v1/evaluation/baselines/{baseline_id}', requestMode: 'none', responseMode: 'json' },
   promoteBaseline: { method: 'POST', pathTemplate: '/api/v1/evaluation/baselines/{baseline_id}/promotion', requestMode: 'json', responseMode: 'json' },
+  getQualityRollup: { method: 'GET', pathTemplate: '/api/v1/evaluation/quality', requestMode: 'none', responseMode: 'json' },
   listRegressions: { method: 'GET', pathTemplate: '/api/v1/evaluation/regressions', requestMode: 'none', responseMode: 'json' },
   createRegressionComparison: { method: 'POST', pathTemplate: '/api/v1/evaluation/regressions', requestMode: 'json', responseMode: 'json' },
   getRegression: { method: 'GET', pathTemplate: '/api/v1/evaluation/regressions/{regression_id}', requestMode: 'none', responseMode: 'json' },

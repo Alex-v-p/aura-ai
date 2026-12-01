@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, cast
 
+import garage_bootstrap_harness as garage
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -111,12 +112,19 @@ def test_run_evidence_garage_has_distinct_worker_write_and_api_read_delete_keys(
     assert "observatory-run-evidence-worker-secret-key" in worker_body
     assert "observatory-run-evidence-api-access-key" in api_body
     assert "observatory-run-evidence-api-secret-key" in api_body
-    assert "bucket allow --write --key" in str(worker_bootstrap["command"])
-    assert "bucket deny --read --key" in str(worker_bootstrap["command"])
-    assert "expected W" in str(worker_bootstrap["command"])
-    assert "bucket allow --read --write --key" in str(api_bootstrap["command"])
-    assert "expected RW" in str(api_bootstrap["command"])
-    assert "bucket deny --owner --key" in str(api_bootstrap["command"])
+    assert worker_bootstrap["environment"]["GARAGE_BOOTSTRAP_GRANT"] == "write-only"
+    assert api_bootstrap["environment"]["GARAGE_BOOTSTRAP_GRANT"] == "read-write"
+    assert api_bootstrap["environment"]["GARAGE_BOOTSTRAP_BUCKET_MODE"] == "existing"
+    worker_run = garage.run_bootstrap("observatory-run-evidence-garage-bootstrap")
+    api_run = garage.run_bootstrap("observatory-run-evidence-api-garage-bootstrap")
+    assert worker_run.returncode == 0, worker_run.stderr
+    assert api_run.returncode == 0, api_run.stderr
+    assert worker_run.final_flags == "W"
+    assert api_run.final_flags == "RW"
+    assert any(op.startswith("bucket allow --write --key") for op in worker_run.operations)
+    assert any(op.startswith("bucket deny --read --key") for op in worker_run.operations)
+    assert any(op.startswith("bucket allow --read --write --key") for op in api_run.operations)
+    assert any(op.startswith("bucket deny --owner --key") for op in api_run.operations)
     assert "observatory-run-evidence-api-access-key" in api_service_body
     assert "observatory-run-evidence-api-secret-key" in api_service_body
     assert "observatory-run-evidence-worker-access-key" in worker_service_body

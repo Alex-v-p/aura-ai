@@ -1,6 +1,7 @@
 # Aura Web sidebar and management surfaces
 
-> Status: approved page-specific design direction for AURA-0058
+> Status: approved page-specific design direction (written as archived work
+> item [`AURA-0058`](../history/work-items/archived/AURA-0058.yaml))
 >
 > Scope: Aura Web shell and the existing management destinations for Agents,
 > Personas, Memory, Reminders, Approvals, and Notifications. This document is
@@ -28,7 +29,7 @@ An implementation must record a conflict rather than silently inventing an
 exception. This document cannot authorize a new package, framework, service,
 runtime contract, retention policy, provider, permission, or cross-boundary
 dependency. Existing routes and deep links remain compatible unless a later
-owner-approved work item explicitly says otherwise.
+owner decision explicitly says otherwise.
 
 The source documents are:
 

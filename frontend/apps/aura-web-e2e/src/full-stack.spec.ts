@@ -313,7 +313,7 @@ async function readNotificationStream(
 async function signIn(page: Page, config: StackConfig): Promise<void> {
   await page.goto(config.baseUrl);
   const before = await apiSession(page, config);
-  if (before.status === 200) return;
+  if (before.status === 200) return openNewChat(page, config);
   expect([401, 403], `Aura session should be anonymous before ${config.mode} login`).toContain(before.status);
 
   await page.getByRole('button', { name: /sign in with authentik/i }).click();
@@ -389,6 +389,13 @@ async function signIn(page: Page, config: StackConfig): Promise<void> {
   expect(principal.issuer).toBe(config.issuer);
   expect(principal.subject).toBeTruthy();
   if (config.ownerSubject) expect(principal.subject).toBe(config.ownerSubject);
+  await openNewChat(page, config);
+}
+
+// The app opens on Today; the chat checks start from a new chat.
+async function openNewChat(page: Page, config: StackConfig): Promise<void> {
+  await page.goto(new URL('/conversation', config.baseUrl).toString());
+  await expect(page.getByRole('textbox', { name: 'Message Aura' })).toBeVisible({ timeout: 15_000 });
 }
 
 async function openConversationOptions(page: Page): Promise<Locator> {
@@ -952,10 +959,16 @@ for (const mode of configuredModes) {
       expect(catchUpItems[0]).toMatchObject({ id: notificationId, status: 'acknowledged' });
 
       await page.goto(new URL('/notifications', config.baseUrl).toString());
-      await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
-      await expect(page.getByText('A reminder is due.', { exact: true })).toBeVisible();
-      await expect(page.locator('li.notification-card .notification-status').filter({ hasText: 'Acknowledged' }).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Inbox', exact: true })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Inbox sections' }).getByRole('link', { name: /^Updates/ })).toHaveAttribute('aria-current', 'page');
+      // Read updates leave the default Unread view; "All" shows them.
+      await page.getByRole('group', { name: 'Show updates' }).getByRole('button', { name: 'All', exact: true }).click();
+      const readRow = page
+        .getByRole('listitem')
+        .filter({ has: page.getByRole('link', { name: new RegExp(`^Read\\. (?:${escapeRegExp(reminderContent)}|A reminder is due)`) }) })
+        .first();
+      await expect(readRow).toBeVisible();
+      await expect(readRow.getByRole('button', { name: 'Mark as read' })).toHaveCount(0);
     });
 
     test('keeps an independent conversation running in the background', async ({ page }) => {
@@ -966,7 +979,7 @@ for (const mode of configuredModes) {
       await signIn(page, config);
       await waitForModelCatalog(page);
       await closeConversationOptions(page);
-      await page.locator('button.new-conversation').click();
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat', exact: true }).click();
       await expect(page.getByRole('textbox', { name: 'Message Aura' })).toBeVisible();
       await selectSecondChatModel(page);
       const firstPrompt = `background-run-${mode}-${Date.now()}`;
@@ -976,9 +989,12 @@ for (const mode of configuredModes) {
       // with `background-run-` long enough to prove navigation does not stop
       // the server-side run.
       await expect(page.getByRole('status').getByText(/gathering a thought/i)).toBeVisible({ timeout: 5_000 });
-      const firstConversation = page.getByRole('link', { name: new RegExp(`^${escapeRegExp(firstPrompt)}(?:,|$)`) });
+      // Shell recents: the link name is the title, optionally followed by its status.
+      const firstConversation = page
+        .getByRole('list', { name: 'Recent chats' })
+        .getByRole('link', { name: new RegExp(`^${escapeRegExp(firstPrompt)}`) });
       await expect(firstConversation).toBeVisible({ timeout: 15_000 });
-      await page.locator('button.new-conversation').click();
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat', exact: true }).click();
       await expect(page.getByRole('textbox', { name: 'Message Aura' })).toBeVisible();
       await selectSecondChatModel(page);
 
@@ -1031,7 +1047,8 @@ for (const mode of configuredModes) {
       // Review and approve through the real Aura Web approval surface.  The
       // protected detail is intentionally not asserted for private content.
       await page.goto(new URL('/approvals', config.baseUrl).toString());
-      await expect(page.getByRole('heading', { name: 'Approvals', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Inbox', exact: true })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Inbox sections' }).getByRole('link', { name: /^Needs you/ })).toHaveAttribute('aria-current', 'page');
       const approvalRow = page.locator(`#approval-${pending.id}`);
       await expect(approvalRow).toHaveCount(1);
       await approvalRow.click();
@@ -1276,7 +1293,8 @@ for (const mode of configuredModes) {
       expect(offActivity.processingStatus).toBe('settled');
 
       await page.goto(new URL('/memory/settings', config.baseUrl).toString());
-      await expect(page.getByRole('heading', { level: 1, name: 'Model settings', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Assistants', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('navigation', { name: 'Memory' }).getByRole('link', { name: 'Options' })).toHaveAttribute('aria-current', 'page');
     });
 
     test('exposes the governed built-in document-search tool policy revision seam', async ({ page }) => {
@@ -1478,8 +1496,8 @@ for (const mode of configuredModes) {
       // rather than a model-provided URL or a raw object-store path.
       await page.goto(new URL(`/documents/${documentId}`, config.baseUrl).toString());
       await expect(page).toHaveURL(new RegExp(`/documents/${escapeRegExp(documentId)}$`));
-      await expect(page.getByRole('heading', { level: 2, name: selectedFilename, exact: true })).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByRole('heading', { level: 3, name: 'Extracted text preview', exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('dialog').getByRole('heading', { level: 2, name: selectedFilename, exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('dialog').getByRole('heading', { level: 3, name: 'Text Aura read', exact: true })).toBeVisible({ timeout: 15_000 });
 
       const conversationResponse = await page.request.post(
         new URL('/api/v1/conversations', config.baseUrl).toString(),
@@ -1530,7 +1548,7 @@ for (const mode of configuredModes) {
       expect(citedDocument).toBeDefined();
       if (!citedDocument || typeof citedDocumentId !== 'string') return;
       await page.goto(new URL(`/documents/${citedDocumentId}`, config.baseUrl).toString());
-      await expect(page.getByRole('heading', { level: 2, name: citedDocument.filename, exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('dialog').getByRole('heading', { level: 2, name: citedDocument.filename, exact: true })).toBeVisible({ timeout: 15_000 });
 
       for (const uploaded of uploadedDocuments) {
         const deleteResponse = await page.request.delete(
@@ -1642,7 +1660,8 @@ for (const mode of configuredModes) {
       expect(taskBody['sourceKind']).toBe('research');
       expect(JSON.stringify(taskBody)).not.toContain(question);
       await page.goto(new URL('/research', config.baseUrl).toString());
-      await expect(page.getByRole('heading', { name: /research/i }).first()).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Library', exact: true })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Library sections' }).getByRole('link', { name: /^Research/ })).toHaveAttribute('aria-current', 'page');
     }
   });
 }

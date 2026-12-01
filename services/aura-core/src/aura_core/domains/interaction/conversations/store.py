@@ -5,14 +5,14 @@ SQLAlchemy repository can implement the same public methods without changing rou
 """
 
 import asyncio
-import base64
 import binascii
 import copy
 import hashlib
 import inspect
 import json
+import logging
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from time import perf_counter
 from typing import Any, cast
 from uuid import UUID, uuid4, uuid5
@@ -26,13 +26,7 @@ from aura_core.domains.artifacts.attachments.public import (
     AttachmentNotFound,
     AttachmentStatus,
 )
-from aura_core.domains.execution.runs.dto import (
-    Run,
-    RunClaim,
-    RunClaimLost,
-    RunError,
-    RunStatus,
-)
+from aura_core.domains.execution.runs.dto import Run, RunClaim, RunClaimLost, RunError, RunStatus
 from aura_core.domains.interaction.agents.public import (
     GENERAL_DOCUMENT_REVISION_ID,
     GENERAL_POLICY_ID,
@@ -73,6 +67,18 @@ from aura_core.domains.interaction.conversations.dto import (
     WebCitation,
     now,
 )
+from aura_core.domains.interaction.conversations.fingerprints import (
+    InvalidConversationCursor,
+    _fingerprint,
+    decode_cursor,
+    encode_cursor,
+    filters_fingerprint,
+    metadata_fingerprint,
+)
+from aura_core.domains.interaction.conversations.library import (
+    LibraryAnswer,
+    answer_for_library,
+)
 from aura_core.domains.interaction.conversations.titles import (
     pending_title_for,
     validate_manual_title,
@@ -89,12 +95,14 @@ from aura_core.domains.knowledge.research.public import (
     ResearchCitationLifecycleQueryPort,
     ResearchContentState,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.outbox import OutboxCommand
 from aura_core.platform.telemetry import new_span_id
 from aura_core.runtime.models.capacity import DEFAULT_CONTEXT_TOKENS
 from aura_core.runtime.models.ports import ModelDescriptor, ModelSelectionPort
 from aura_core.runtime.prompting.public import PromptCompilation, PromptMetricsPort
 
+LOGGER = logging.getLogger(__name__)
 NAMESPACE = UUID("a8a6b450-20fb-4c6a-b0af-e7cb0f9c7b8a")
 type CommandResult = tuple[Conversation, Message, Run]
 GENERAL_AGENT = SeededAgent(
@@ -118,10 +126,6 @@ class ModelVisionRequiredError(RuntimeError):
     def __init__(self, model_id: str) -> None:
         super().__init__("the selected model does not provide verified vision capability")
         self.model_id = model_id
-
-
-class InvalidConversationCursor(ValueError):
-    """Raised only when an opaque conversation pagination cursor is invalid."""
 
 
 class ActiveRunConflict(RuntimeError):
@@ -480,7 +484,8 @@ class ConversationStore:
                 gate_outcome=gate_outcome,
             )
             return items, policy.context_budget_fraction
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "conversations.memory_recall", exc)
             run.memory_recall_metadata = serialize_memory_recall_metadata(
                 (),
                 policy_revision_id=run.memory_policy_revision_id,
@@ -528,6 +533,14 @@ class ConversationStore:
         ):
             raise ConversationNotFound
         return conversation
+
+    async def library_answer(
+        self, conversation_id: UUID, message_id: UUID, subject: str, issuer: str
+    ) -> LibraryAnswer:
+        """Read one owner-scoped stored assistant answer on any branch."""
+
+        conversation = await self._get_raw(conversation_id, subject, issuer)
+        return answer_for_library(conversation, message_id)
 
     async def resolve_attachment_availability(self, conversation: Conversation) -> Conversation:
         """Resolve current resource state without mutating conversation history.
@@ -617,9 +630,9 @@ class ConversationStore:
                 state = await query.citation_lifecycle(
                     owner[0], owner[1], research_id
                 )
-            except Exception:
-                # An owner-scoped source that can no longer be read is treated
-                # as deleted; never retain stale URL or locator metadata.
+            except Exception as exc:
+                # An unreadable owner-scoped source is treated as deleted (no stale locators).
+                log_swallowed(LOGGER, "conversations.citation_lifecycle", exc)
                 return True
             return state is not ResearchContentState.ACTIVE
 
@@ -724,6 +737,10 @@ class ConversationStore:
         ):
             return False
         if filters.archive_state is ConversationArchiveState.ARCHIVED and item.archived_at is None:
+            return False
+        if filters.pinned is True and item.pinned_at is None:
+            return False
+        if filters.pinned is False and item.pinned_at is not None:
             return False
         if filters.q is not None and filters.q.casefold() not in item.title.casefold():
             return False
@@ -856,8 +873,8 @@ class ConversationStore:
                     result_count=str(result_count),
                     outcome=outcome,
                 )
-        except Exception:
-            return
+        except Exception as exc:
+            log_swallowed(LOGGER, "conversations.list_telemetry", exc)
 
     async def create(
         self,
@@ -1239,11 +1256,12 @@ class ConversationStore:
         trace_id: str | None = None,
         parent_span_id: str | None = None,
         metrics: PromptMetricsPort | None = None,
+        pinned: bool | None = None,
     ) -> Conversation:
         del trace_id, parent_span_id, metrics
         if issuer is None:
             raise ValueError("issuer is required")
-        if title is None and archived is None:
+        if title is None and archived is None and pinned is None:
             raise InvalidConversationMetadata("at least one metadata field is required")
         if title is not None:
             try:
@@ -1254,7 +1272,10 @@ class ConversationStore:
             normalized_title = None
         conversation = await self._get_raw(conversation_id, subject, issuer)
         was_archived = conversation.archived_at is not None
-        fingerprint = _fingerprint("metadata", conversation_id, normalized_title, archived, version)
+        was_pinned = conversation.pinned_at is not None
+        fingerprint = metadata_fingerprint(
+            conversation_id, normalized_title, archived, version, pinned
+        )
         key = (issuer, subject, idempotency_key)
         existing = self._idempotency.get(key)
         if existing is not None:
@@ -1271,6 +1292,8 @@ class ConversationStore:
                     raise ArchivedConversationConflict
             if archived is True and conversation.current_run is not None:
                 raise ActiveRunConflict
+            if pinned is True and archived is True:
+                raise ArchivedConversationConflict
             if normalized_title is not None:
                 conversation.title = normalized_title
                 conversation.title_state = TitleState.MANUAL
@@ -1278,6 +1301,10 @@ class ConversationStore:
                 conversation.archived_at = now()
             elif archived is False:
                 conversation.archived_at = None
+            if pinned is True and not was_pinned:
+                conversation.pinned_at = now()
+            elif pinned is False:
+                conversation.pinned_at = None
             conversation.version += 1
             conversation.updated_at = now()
         self._idempotency[key] = conversation
@@ -1302,6 +1329,14 @@ class ConversationStore:
                 issuer=issuer,
                 subject=subject,
                 metadata=audit_metadata,
+            )
+        if pinned is True and not was_pinned:
+            await self.record_auth_audit(
+                "conversation.pin", "ok", issuer=issuer, subject=subject, metadata=audit_metadata
+            )
+        if pinned is False and was_pinned:
+            await self.record_auth_audit(
+                "conversation.unpin", "ok", issuer=issuer, subject=subject, metadata=audit_metadata
             )
         return conversation
 
@@ -2425,7 +2460,7 @@ class ConversationStore:
             }
             try:
                 profile, revision = self.personas.find_revision(persona_revision_id)
-            except Exception:
+            except Exception:  # optional enrichment of advisory telemetry only
                 profile = revision = None
             if profile is not None and revision is not None:
                 attributes.update(
@@ -2456,8 +2491,8 @@ class ConversationStore:
                     conversation_id=str(conversation.id),
                     outcome=outcome,
                 )
-        except Exception:
-            return
+        except Exception as exc:
+            log_swallowed(LOGGER, "conversations.persona_configuration_telemetry", exc)
 
     def _record_persona_configuration_rejection(
         self,
@@ -2506,64 +2541,3 @@ class ConversationStore:
 def make_title(message: str) -> str:
     normalized = " ".join(message.split())
     return normalized[:252] + "..." if len(normalized) > 255 else normalized
-
-
-def _fingerprint(*parts: object) -> str:
-    """Hash structured command fields without delimiter-collision ambiguity."""
-
-    canonical = json.dumps(
-        [str(part) if part is not None else None for part in parts],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def filters_fingerprint(filters: ConversationListFilters) -> str:
-    value = filters.normalized()
-    return _fingerprint(
-        "conversation-list-v1",
-        value.q,
-        value.agent_profile_id,
-        value.model_id,
-        value.run_status,
-        value.archive_state,
-        value.activity_from.isoformat() if value.activity_from else None,
-        value.activity_to.isoformat() if value.activity_to else None,
-    )
-
-
-def encode_cursor(activity_at: datetime, conversation_id: UUID, fingerprint: str) -> str:
-    payload = json.dumps(
-        {"v": 1, "a": activity_at.isoformat(), "i": str(conversation_id), "f": fingerprint},
-        separators=(",", ":"),
-    )
-    return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
-
-
-def decode_cursor(cursor: str) -> tuple[datetime, UUID, str]:
-    try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        decoded = base64.urlsafe_b64decode(padded.encode()).decode()
-        if decoded.startswith("{"):
-            payload = json.loads(decoded)
-            if payload.get("v") != 1:
-                raise ValueError
-            parsed = datetime.fromisoformat(str(payload["a"]))
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=UTC)
-            return parsed, UUID(str(payload["i"])), str(payload["f"])
-        timestamp, identifier = decoded.split("|", 1)
-        parsed = datetime.fromisoformat(timestamp)
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=UTC)
-        return parsed, UUID(identifier), filters_fingerprint(ConversationListFilters())
-    except (
-        ValueError,
-        KeyError,
-        TypeError,
-        binascii.Error,
-        UnicodeDecodeError,
-        json.JSONDecodeError,
-    ):
-        raise InvalidConversationCursor("invalid cursor") from None

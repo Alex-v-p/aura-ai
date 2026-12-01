@@ -9,6 +9,7 @@ import copy
 import hashlib
 import inspect
 import json
+import logging
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import timedelta
 from time import perf_counter
@@ -18,6 +19,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from aura_core.bootstrap.conversation_telemetry import ConversationTelemetryRecorder
 from aura_core.domains.artifacts.attachments.ports import AttachmentReadPort
 from aura_core.domains.artifacts.attachments.public import (
     MAX_ATTACHMENTS_PER_MESSAGE,
@@ -71,6 +73,7 @@ from aura_core.domains.interaction.conversations.public import (
     IdempotencyConflict,
     InvalidConversationCursor,
     InvalidConversationMetadata,
+    LibraryAnswer,
     Message,
     MessageRole,
     MessageState,
@@ -86,9 +89,11 @@ from aura_core.domains.interaction.conversations.public import (
     SqlConversationRepository,
     TitleState,
     VersionConflict,
+    answer_for_library,
     decode_cursor,
     encode_cursor,
     filters_fingerprint,
+    metadata_fingerprint,
     needs_legacy_time_clarification,
     now,
     pending_title_for,
@@ -118,14 +123,17 @@ from aura_core.domains.knowledge.research.public import (
     ResearchCitationLifecycleQueryPort,
     ResearchContentState,
 )
+from aura_core.platform.logging import best_effort, log_swallowed
 from aura_core.platform.outbox import OutboxCommand, SqlOutboxRepository
 from aura_core.platform.telemetry import new_span_id
 from aura_core.runtime.models.capacity import DEFAULT_CONTEXT_TOKENS
 from aura_core.runtime.models.ports import ModelDescriptor, ModelSelectionPort
 from aura_core.runtime.prompting.public import PromptCompilation, PromptMetricsPort
 
+LOGGER = logging.getLogger(__name__)
 
-class SqlConversationStore:
+
+class SqlConversationStore(ConversationTelemetryRecorder):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
@@ -590,9 +598,10 @@ class SqlConversationStore:
                         )
                         await self.runs.save(session, persisted)
             return items, policy.context_budget_fraction
-        except Exception:
+        except Exception as exc:
             if purpose is MemoryRecallPurpose.TOOL_SEARCH:
                 raise
+            log_swallowed(LOGGER, "conversations.memory_recall", exc)
             if purpose is MemoryRecallPurpose.AUTOMATIC_CONTEXT:
                 run.memory_recall_metadata = serialize_memory_recall_metadata(
                     (),
@@ -603,14 +612,12 @@ class SqlConversationStore:
                     fallback_used=False,
                     degradation_reason="recall_failed",
                 )
-                try:
+                with best_effort(LOGGER, "conversations.memory_recall.degraded_metadata"):
                     async with self.sessions() as session, session.begin():
                         persisted = await self.runs.get(session, run.id, lock=True)
                         if persisted is not None:
                             persisted.memory_recall_metadata = run.memory_recall_metadata
                             await self.runs.save(session, persisted)
-                except Exception:
-                    pass
             return [], 0.2
 
     async def recall_for_tool(
@@ -772,6 +779,8 @@ class SqlConversationStore:
             created_at=row.created_at or now(),
             updated_at=row.updated_at or now(),
             archived_at=row.archived_at,
+            # Tolerates record doubles that predate the additive pin column.
+            pinned_at=getattr(row, "pinned_at", None),
         )
         conversation.messages = messages
         conversation.runs = runs
@@ -796,7 +805,8 @@ class SqlConversationStore:
                 state = await query.citation_lifecycle(
                     owner[0], owner[1], research_id
                 )
-            except Exception:
+            except Exception as exc:  # Fail closed: unknown lifecycle reads as deleted.
+                log_swallowed(LOGGER, "conversations.research_citation.lifecycle", exc)
                 return True
             return state is not ResearchContentState.ACTIVE
 
@@ -1091,10 +1101,11 @@ class SqlConversationStore:
         trace_id: str | None = None,
         parent_span_id: str | None = None,
         metrics: PromptMetricsPort | None = None,
+        pinned: bool | None = None,
     ) -> Conversation:
         if issuer is None:
             raise ValueError("issuer is required")
-        if title is None and archived is None:
+        if title is None and archived is None and pinned is None:
             raise InvalidConversationMetadata("at least one metadata field is required")
         if title is not None:
             try:
@@ -1103,7 +1114,9 @@ class SqlConversationStore:
                 raise InvalidConversationMetadata(str(exc)) from exc
         else:
             normalized_title = None
-        fingerprint = _fingerprint("metadata", conversation_id, normalized_title, archived, version)
+        fingerprint = metadata_fingerprint(
+            conversation_id, normalized_title, archived, version, pinned
+        )
         effective_metrics = metrics or self.prompt_metrics
         persistence_started = perf_counter()
         try:
@@ -1112,6 +1125,7 @@ class SqlConversationStore:
                 subject,
                 normalized_title=normalized_title,
                 archived=archived,
+                pinned=pinned,
                 version=version,
                 idempotency_key=idempotency_key,
                 issuer=issuer,
@@ -1150,6 +1164,7 @@ class SqlConversationStore:
         idempotency_key: str,
         issuer: str,
         fingerprint: str,
+        pinned: bool | None = None,
     ) -> Conversation:
         async with self.sessions() as session, session.begin():
             await self._lock_command(session, issuer, subject, idempotency_key)
@@ -1162,9 +1177,12 @@ class SqlConversationStore:
                 )
             row = await self._row(session, conversation_id, subject, issuer, lock=True)
             was_archived = row.archived_at is not None
+            was_pinned = row.pinned_at is not None
             if row.version != version:
                 raise VersionConflict
             if was_archived and (archived is not False or normalized_title is not None):
+                raise ArchivedConversationConflict
+            if pinned is True and archived is True:
                 raise ArchivedConversationConflict
             if archived is True and await self.runs.active(session, row.id, lock=True) is not None:
                 raise ActiveRunConflict
@@ -1175,6 +1193,10 @@ class SqlConversationStore:
                 row.archived_at = now()
             elif archived is False:
                 row.archived_at = None
+            if pinned is True and not was_pinned:
+                row.pinned_at = now()
+            elif pinned is False:
+                row.pinned_at = None
             row.version += 1
             row.updated_at = now()
             await self.conversations.update(session, row)
@@ -1211,44 +1233,16 @@ class SqlConversationStore:
                     str(row.id),
                     audit_metadata,
                 )
+            if pinned is True and not was_pinned:
+                self._audit(
+                    session, row.principal_id, "conversation.pin", str(row.id), audit_metadata
+                )
+            if pinned is False and was_pinned:
+                self._audit(
+                    session, row.principal_id, "conversation.unpin", str(row.id), audit_metadata
+                )
             await session.flush()
             return await self._load(session, row)
-
-    @staticmethod
-    def _metadata_error_class(error: Exception) -> str:
-        if isinstance(error, ConversationNotFound):
-            return "not_found"
-        if isinstance(error, (VersionConflict, ActiveRunConflict, ArchivedConversationConflict)):
-            return "conflict"
-        if isinstance(error, IdempotencyConflict):
-            return "idempotency"
-        return "persistence"
-
-    @staticmethod
-    def _record_metadata_persistence(
-        metrics: PromptMetricsPort | None,
-        trace_id: str | None,
-        parent_span_id: str | None,
-        conversation_id: UUID,
-        started: float,
-        outcome: str,
-        error_class: str | None,
-    ) -> None:
-        if metrics is None or trace_id is None or parent_span_id is None:
-            return
-        metrics.record_span(
-            "aura.interaction.conversation_persistence",
-            "conversation.persist",
-            (perf_counter() - started) * 1000,
-            trace_id=trace_id,
-            span_id=new_span_id(),
-            parent_span_id=parent_span_id,
-            dependency="postgresql",
-            outcome=outcome,
-            error_class=error_class,
-            conversation_id=str(conversation_id),
-            result_count="1" if outcome == "ok" else "0",
-        )
 
     async def get(
         self, conversation_id: UUID, subject: str, issuer: str | None = None
@@ -1259,6 +1253,16 @@ class SqlConversationStore:
             row = await self._row(session, conversation_id, subject, issuer, lock=True)
             conversation = await self._load(session, row)
             return await self.resolve_attachment_availability(conversation)
+
+    async def library_answer(
+        self, conversation_id: UUID, message_id: UUID, subject: str, issuer: str
+    ) -> LibraryAnswer:
+        """Read one owner-scoped stored assistant answer on any branch."""
+
+        async with self.sessions() as session:
+            row = await self._row(session, conversation_id, subject, issuer)
+            conversation = await self._load(session, row)
+            return answer_for_library(conversation, message_id)
 
     async def list(
         self,
@@ -2401,148 +2405,6 @@ class SqlConversationStore:
         if self.persona_query is None:
             raise PersonaUnavailable("persona query is not configured")
         return self.persona_query.find_revision(persona_revision_id)[1].revision
-
-    def _record_conversation_list(
-        self,
-        trace_id: str,
-        parent_span_id: str | None,
-        started: float,
-        outcome: str,
-        error_class: str | None,
-        result_count: int = 0,
-        archive_state: str = "active",
-    ) -> None:
-        """Record list latency without exposing principal or cursor content."""
-
-        if self.prompt_metrics is None:
-            return
-        try:
-            self.prompt_metrics.record_span(
-                "aura.interaction.conversation_persistence",
-                "conversation.list",
-                max(0.0, (perf_counter() - started) * 1000),
-                trace_id=trace_id,
-                span_id=new_span_id(),
-                parent_span_id=parent_span_id,
-                dependency="postgresql",
-                outcome=outcome,
-                error_class=error_class,
-                result_count=str(result_count),
-            )
-            observe = getattr(self.prompt_metrics, "observe", None)
-            if callable(observe):
-                observe(
-                    "aura.interaction.conversation_persistence",
-                    "conversation_list_duration_ms",
-                    max(0.0, (perf_counter() - started) * 1000),
-                    trace_id=trace_id,
-                    archive_state=archive_state,
-                    result_count=str(result_count),
-                    outcome=outcome,
-                )
-            increment = getattr(self.prompt_metrics, "increment", None)
-            if callable(increment):
-                increment(
-                    "aura.interaction.conversation_persistence",
-                    "conversation_filter_outcome",
-                    trace_id=trace_id,
-                    archive_state=archive_state,
-                    result_count=str(result_count),
-                    outcome=outcome,
-                )
-        except Exception:
-            # Telemetry must never alter the list result or surface sensitive
-            # persistence/provider details to an API caller.
-            return
-
-    def _record_persona_configuration(
-        self,
-        conversation_id: UUID,
-        persona_revision_id: UUID,
-        source: PersonaAssignmentSource,
-        reason: PersonaAssignmentReason,
-        outcome: str,
-        duration_ms: float,
-        error_class: str | None = None,
-    ) -> None:
-        if self.prompt_metrics is None:
-            return
-        try:
-            bounded_error_class = {
-                "version_conflict": "conflict",
-                "active_run": "conflict",
-                "confirmation_required": "validation",
-                "persona_unavailable": "disabled",
-            }.get(error_class or "", error_class)
-            attributes = {
-                "persona_revision_id": str(persona_revision_id),
-                "configuration_source": source.value,
-                "configuration_reason": reason.value,
-            }
-            if self.persona_query is not None:
-                try:
-                    profile, revision = self.persona_query.find_revision(persona_revision_id)
-                except Exception:
-                    profile = revision = None
-                if profile is not None and revision is not None:
-                    attributes.update(
-                        {
-                            "profile_id": str(profile.id),
-                            "persona_revision_number": str(revision.revision),
-                        }
-                    )
-            self.prompt_metrics.record_span(
-                "aura.interaction.agent_configuration",
-                "agent.configure",
-                max(0.0, duration_ms),
-                trace_id=conversation_id.hex,
-                span_id=new_span_id(),
-                parent_span_id=None,
-                dependency="configuration_store",
-                outcome=outcome,
-                error_class=bounded_error_class,
-                conversation_id=str(conversation_id),
-                **attributes,
-            )
-            increment = getattr(self.prompt_metrics, "increment", None)
-            if callable(increment):
-                increment(
-                    "aura.interaction.agent_configuration",
-                    "configuration_outcome",
-                    trace_id=conversation_id.hex,
-                    conversation_id=str(conversation_id),
-                    outcome=outcome,
-                )
-        except Exception:
-            return
-
-    def _record_persona_configuration_rejection(
-        self,
-        conversation_id: UUID,
-        persona_revision_id: UUID | None,
-        agent_revision_id: UUID,
-        error_class: str,
-        started: float | None,
-        *,
-        source: PersonaAssignmentSource = PersonaAssignmentSource.CONVERSATION_OVERRIDE,
-        reason: PersonaAssignmentReason = PersonaAssignmentReason.MANUAL_OVERRIDE,
-    ) -> None:
-        if started is None:
-            return
-        if persona_revision_id is None:
-            try:
-                persona_revision_id = self._agent_default_persona_id(agent_revision_id)
-            except Exception:
-                return
-        self._record_persona_configuration(
-            conversation_id,
-            persona_revision_id,
-            source,
-            reason,
-            "error",
-            (perf_counter() - started) * 1000,
-            error_class,
-        )
 
     async def find_run(
         self, run_id: UUID, subject: str, issuer: str | None = None

@@ -63,12 +63,15 @@ test.describe('AURA-0151 route landmarks', () => {
     await installLandmarkFixture(page);
 
     for (const [path, heading] of [
-      ['/research', 'Research'],
-      ['/tasks', 'Task Center'],
-      ['/artifacts', 'Artifacts'],
+      ['/research', 'Library'],
+      ['/tasks', 'Inbox'],
+      ['/artifacts', 'Library'],
     ] as const) {
       await page.goto(path);
-      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
+      // One sidebar landmark in the DOM (on phones it sits in the closed, aria-hidden drawer).
+      await expect(page.locator('nav[aria-label="Main"]')).toHaveCount(1);
+      await expect(page.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main-content');
       await expect(page.locator('main')).toHaveCount(1);
 
       const result = await new AxeBuilder({ page }).analyze();

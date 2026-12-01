@@ -66,6 +66,10 @@ class Settings(BaseSettings):
         ),
     )
     collector_endpoint: str = "http://observatory-collector:4318"
+    # ADR-0021 owner price table: JSON {currency, models: {model: {inputPerMillion,
+    # outputPerMillion}}}.  Unlisted local (Ollama) models cost 0 and are labelled local.
+    model_price_table_file: Path | None = None
+    model_price_table_json: str = ""
     telemetry_otlp_enabled: bool = False
     telemetry_otlp_endpoint: str = ""
     telemetry_otlp_queue_capacity: int = Field(default=32, ge=1, le=1024)
@@ -230,6 +234,12 @@ class Settings(BaseSettings):
         if self.secure_cookies:
             return self.session_cookie_name
         return self.session_cookie_name.removeprefix("__Host-")
+
+    @property
+    def login_binding_cookie_name(self) -> str:
+        """Short-lived cookie binding a pending OIDC login to the initiating browser."""
+
+        return "__Host-observatory_login" if self.secure_cookies else "observatory_login"
 
 
 def read_secret(value: str, file_path: Path | None) -> str:

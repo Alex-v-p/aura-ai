@@ -1,146 +1,325 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { attentionHasMore, attentionOverflowMessage, buildReminderItems, classifyConversationSourceState, classifyDailySourceState, dailyAuthenticationNotice, isTerminalReminder, limitDailyItems } from './daily-action-aggregation';
-import { calendarConflictsForEvent, calendarConflictForEvent, finalIncludedCalendarDate, invertCalendarConflictRelationship, type DailyCalendarConflictProjection } from './daily-calendar-agenda';
+import { signal, type WritableSignal } from '@angular/core';
+import { getTestBed, TestBed, type ComponentFixture } from '@angular/core/testing';
+import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
+import { provideRouter, Router } from '@angular/router';
+import { AgentStore, BUILT_IN_AURA_AGENT_PROFILE_ID, type AgentProfile } from '@aura/aura/interaction/agents';
+import { ConversationStore } from '@aura/aura/interaction/conversations';
+import { AuraToastService } from '@aura/shared/ui';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DailyActionPageComponent, TODAY_RECONNECT_GRACE_MS } from './daily-action-page.component';
+import { TodayDataService } from './data/today-data.service';
+import type { TodayAccess, TodayApproval, TodayLiveState, TodayMemorySuggestion, TodayReminder, TodaySectionState, TodayUpdate } from './data/today-models';
 
-describe('DailyActionPageComponent aggregation', () => {
-  const templateSource = readFileSync('libs/aura/daily-action/src/lib/daily-action-page.component.html', 'utf8');
-  const componentSource = readFileSync('libs/aura/daily-action/src/lib/daily-action-page.component.ts', 'utf8');
-  const styleSource = readFileSync('libs/aura/daily-action/src/lib/daily-action-page.component.css', 'utf8');
-  const storySource = readFileSync('apps/storybook/src/daily-action.stories.ts', 'utf8');
+// Only the store token is needed; the fake below stands in for it.
+vi.mock('@aura/aura/interaction/conversations', () => ({ ConversationStore: class ConversationStore {} }));
 
-  it('renders a server-projected calendar agenda without making the browser a conflict authority', () => {
-    expect(templateSource).toContain('Calendar agenda');
-    expect(templateSource.indexOf('calendar-all-day-heading')).toBeLessThan(templateSource.indexOf('calendar-timed-heading'));
-    expect(componentSource).toContain('Conflicts with');
-    expect(componentSource).toContain('this.calendar?.conflicts()');
-    expect(componentSource).toContain('calendarConflictsForEvent');
-    expect(templateSource).toContain('track calendarEventKey(event)');
-    expect(templateSource).toContain('track $index');
-    expect(componentSource).not.toContain('overlapStart <');
-    expect(styleSource).toContain('var(--warning-surface');
-    expect(styleSource).toContain('overflow-wrap: anywhere');
-    expect(styleSource).toContain('min-width: 0');
-    expect(styleSource).toContain(':host { display: block; min-width: 0; width: 100%; }');
-    expect(styleSource).toContain('.daily-action { max-width: 1180px; min-width: 0; width: 100%;');
-    expect(styleSource).toContain('.daily-section .section-heading { flex-direction: column; min-width: 0; }');
-    expect(styleSource).toContain('.daily-section .section-link { align-self: stretch; width: 100%; }');
-    expect(styleSource).toContain('.section-link { color: var(--accent-hover, #8e3f5e); font-size: .88rem; max-width: 100%; min-height: 2.75rem; overflow-wrap: anywhere; }');
+getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
+
+const NOW = new Date(2026, 10, 26, 14, 0, 0);
+const at = (hours: number, days = 0): string => new Date(2026, 10, 26 + days, hours, 0, 0).toISOString();
+
+function section(status: TodaySectionState['status'] = 'ready'): WritableSignal<TodaySectionState> {
+  return signal({ status, errorStatus: null, stale: false, retry: vi.fn() });
+}
+function reminderRow(key: string, dueAt: string): TodayReminder {
+  return { key, kind: 'reminder', reminderId: key, seriesId: null, title: `Reminder ${key}`, dueAt, dueNow: false, repeating: false, rule: null, href: `/reminders/${key}`, snoozedFrom: null, busy: false, error: null };
+}
+
+function fakeData() {
+  const approvals = signal<ReadonlyArray<TodayApproval>>([]);
+  const updates = signal<ReadonlyArray<TodayUpdate>>([]);
+  const memory = signal<ReadonlyArray<TodayMemorySuggestion>>([]);
+  const reminders = signal<{ today: TodayReminder[]; later: TodayReminder[]; moreToday: number; moreLater: number }>({ today: [], later: [], moreToday: 0, moreLater: 0 });
+  return {
+    access: signal<TodayAccess>('signed-in'),
+    accountName: signal<string | null>('Owner'),
+    live: signal<TodayLiveState>('live'),
+    now: signal(NOW),
+    approvals, updates,
+    memorySuggestions: memory,
+    reminders,
+    approvalsState: section(), updatesState: section(), memoryState: section(), remindersState: section(),
+    pickUpState: section(), scheduleState: section(), briefingState: section(), runningState: section(),
+    needsYou: signal({ approvals: [], updates: [], shown: 0, total: 0, hasMore: false, unreadCount: 0 }),
+    canSnooze: signal(true),
+    pickUp: signal({ chats: [], research: [] }),
+    schedule: signal({ status: 'disconnected' as const, available: true, date: '2026-11-26', timeZone: 'Europe/Berlin', allDay: [], timed: [], conflicts: [], notice: null }),
+    briefing: signal({ state: 'not-set-up' as const, scheduleId: null, scheduleName: null, occurrenceId: null, summary: null, deliveredAt: null, nextDueAt: null, reason: null, href: '/briefings/new', settingsHref: null }),
+    running: signal({ items: [], moreRunning: 0 }),
+    start: vi.fn(), stop: vi.fn(), retryLive: vi.fn(),
+    inspect: vi.fn(async () => undefined), checkAgain: vi.fn(async () => undefined), dismissApproval: vi.fn(),
+    approve: vi.fn(async () => undefined), decline: vi.fn(async () => undefined),
+    markRead: vi.fn(async () => undefined),
+    remember: vi.fn(async () => undefined), dontRemember: vi.fn(async () => undefined),
+    complete: vi.fn(async () => undefined), snooze: vi.fn(async (_key: string, _until: string) => undefined),
+    refreshReminder: vi.fn(async () => undefined),
+  };
+}
+
+function fakeStore() {
+  return {
+    selectedId: signal('draft-1'),
+    create: vi.fn(), updateDraft: vi.fn(), login: vi.fn(),
+    startWithPrompt: vi.fn(async () => undefined),
+  };
+}
+
+const auraRevision = { profileId: BUILT_IN_AURA_AGENT_PROFILE_ID, revisionId: 'aura-rev-2', revision: 2, displayName: 'Aura', status: 'active' as const };
+const auraProfile = { id: BUILT_IN_AURA_AGENT_PROFILE_ID, displayName: 'Aura', status: 'active', currentRevisionId: 'aura-rev-2', revisions: [{ ...auraRevision, revisionId: 'aura-rev-1', revision: 1 }, auraRevision] } as unknown as AgentProfile;
+
+function fakeAgents(loaded: ReadonlyArray<AgentProfile> = [auraProfile]) {
+  const activeAgents = signal<ReadonlyArray<AgentProfile>>(loaded);
+  return { activeAgents, load: vi.fn(async () => undefined) };
+}
+
+const approval = (id: string, overrides: Partial<TodayApproval> = {}): TodayApproval => ({
+  id, kind: 'workflow', title: 'Continue "Friday wrap-up"?', expiresAt: at(16), expired: false, version: 1, conversationId: null, href: `/approvals/${id}`, review: 'idle', consequence: null, outcome: 'idle', ...overrides,
+});
+
+describe('DailyActionPageComponent (Today)', () => {
+  let data: ReturnType<typeof fakeData>;
+  let store: ReturnType<typeof fakeStore>;
+  let agents: ReturnType<typeof fakeAgents>;
+  let toasts: { show: ReturnType<typeof vi.fn> };
+  let fixture: ComponentFixture<DailyActionPageComponent>;
+  const text = () => ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  const root = () => fixture.nativeElement as HTMLElement;
+  const button = (label: string) => Array.from(root().querySelectorAll('button')).find((item) => item.textContent?.trim() === label) as HTMLButtonElement | undefined;
+
+  beforeEach(() => {
+    data = fakeData();
+    store = fakeStore();
+    agents = fakeAgents();
+    toasts = { show: vi.fn(() => ({ id: 1, dismiss: vi.fn(), dismissed: new Promise(() => undefined) })) };
+    TestBed.configureTestingModule({
+      providers: [
+        // A catch-all route keeps unspied navigations (new chat, open chat) from rejecting.
+        provideRouter([{ path: '**', children: [] }]),
+        { provide: TodayDataService, useValue: data },
+        { provide: ConversationStore, useValue: store },
+        { provide: AgentStore, useValue: agents },
+        { provide: AuraToastService, useValue: toasts },
+      ],
+    });
+    fixture = TestBed.createComponent(DailyActionPageComponent);
+    fixture.detectChanges();
+  });
+  afterEach(() => { vi.useRealTimers(); TestBed.resetTestingModule(); });
+
+  it('starts the data service and stops it when the page closes', () => {
+    expect(data.start).toHaveBeenCalled();
+    fixture.destroy();
+    expect(data.stop).toHaveBeenCalled();
   });
 
-  it('matches conflicts by the compound calendar and event identity', () => {
-    const conflicts: DailyCalendarConflictProjection[] = [{ left: { calendarId: 'work', eventId: 'evt-1' }, right: { calendarId: 'home', eventId: 'evt-2' }, relationship: 'overlaps', overlapStart: '2026-10-27T09:00:00Z', overlapEnd: '2026-10-27T10:00:00Z' }];
-    expect(calendarConflictForEvent({ calendarId: 'home', id: 'evt-1' }, conflicts)).toBeNull();
-    expect(calendarConflictForEvent({ calendarId: 'home', id: 'evt-2' }, conflicts)?.other).toEqual({ calendarId: 'work', eventId: 'evt-1' });
+  it('greets, counts approvals plus memory suggestions, and draws every section', () => {
+    data.approvals.set([approval('a1'), approval('a2')]);
+    data.memorySuggestions.set([{ id: 'm1', text: 'Prefers vegetarian restaurants', version: 1, createdAt: at(9), busy: false, failed: false }]);
+    fixture.detectChanges();
+    expect(root().querySelector('h1')?.textContent).toBe('Good afternoon');
+    expect(text()).toContain('Thursday 26 November');
+    expect(text()).toContain('3 things need you (2 approvals and 1 memory suggestion).');
+    for (const selector of ['aura-today-ask', 'aura-today-needs-you', 'aura-today-reminders', 'aura-today-pick-up', 'aura-today-schedule', 'aura-today-briefing', 'aura-today-running']) {
+      expect(root().querySelector(selector), selector).not.toBeNull();
+    }
+    expect(root().querySelector('aside[aria-label="Your day"] aura-today-schedule')).not.toBeNull();
+    expect(root().querySelectorAll('h1')).toHaveLength(1);
   });
 
-  it('inverts directional containment only for the rendered right endpoint', () => {
-    const conflict: DailyCalendarConflictProjection = { left: { calendarId: 'work', eventId: 'outer' }, right: { calendarId: 'work', eventId: 'inner' }, relationship: 'contains', overlapStart: '2026-10-27T09:00:00Z', overlapEnd: '2026-10-27T10:00:00Z' };
-    expect(calendarConflictForEvent({ calendarId: 'work', id: 'outer' }, [conflict])?.relationship).toBe('contains');
-    expect(calendarConflictForEvent({ calendarId: 'work', id: 'inner' }, [conflict])?.relationship).toBe('contained_by');
-    expect(invertCalendarConflictRelationship('contained_by')).toBe('contains');
+  it('shows the all caught up state with suggestions when nothing needs you', () => {
+    expect(text()).toContain("You're all caught up");
+    expect(text()).toContain('Nothing needs you today.');
+    expect(root().querySelector('aura-today-needs-you')).toBeNull();
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    button('Set a reminder')?.click();
+    expect(navigate).toHaveBeenCalledWith('/reminders');
+    button('Plan my week')?.click();
+    fixture.detectChanges();
+    expect((root().querySelector('aura-today-ask textarea') as HTMLTextAreaElement).value).toBe('Plan my week');
   });
 
-  it('retains every server conflict attached to an event', () => {
-    const conflicts: DailyCalendarConflictProjection[] = [
-      { left: { calendarId: 'work', eventId: 'evt-1' }, right: { calendarId: 'home', eventId: 'evt-2' }, relationship: 'overlaps', overlapStart: '2026-10-27T09:00:00Z', overlapEnd: '2026-10-27T10:00:00Z' },
-      { left: { calendarId: 'work', eventId: 'evt-3' }, right: { calendarId: 'work', eventId: 'evt-1' }, relationship: 'contained_by', overlapStart: '2026-10-27T09:15:00Z', overlapEnd: '2026-10-27T09:45:00Z' },
-    ];
-    expect(calendarConflictsForEvent({ calendarId: 'work', id: 'evt-1' }, conflicts)).toHaveLength(2);
-    expect(calendarConflictForEvent({ calendarId: 'work', id: 'evt-1' }, conflicts)?.relationship).toBe('overlaps');
+  it('wires approval outputs to the data service and confirms with a toast', async () => {
+    data.approvals.set([approval('a1')]);
+    fixture.detectChanges();
+    await fixture.componentInstance.approve('a1');
+    expect(data.approve).toHaveBeenCalledWith('a1');
+    expect(toasts.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Approved. "Continue "Friday wrap-up"?" will continue.', actionLabel: 'View' }));
+    button('Approve')?.click();
+    expect(data.inspect).toHaveBeenCalledWith('a1');
   });
 
-  it('renders a half-open multi-day range through its final included date', () => {
-    expect(finalIncludedCalendarDate('2026-10-29')).toBe('2026-10-28');
+  it('saves card actions at once, since the card already ran the Undo window', () => {
+    data.complete.mockRejectedValueOnce(new Error('nope'));
+    expect(() => fixture.componentInstance.complete('r1')).not.toThrow();
+    expect(data.complete).toHaveBeenCalledWith('r1');
+    fixture.componentInstance.remember('m1');
+    expect(data.remember).toHaveBeenCalledWith('m1');
+    fixture.componentInstance.dontRemember('m1');
+    expect(data.dontRemember).toHaveBeenCalledWith('m1');
   });
 
-  it('keeps calendar recovery independent from the existing Today sources', () => {
-    expect(componentSource).toContain('readonly calendar = inject(DAILY_CALENDAR_AGENDA)');
-    expect(componentSource).toContain('void this.calendar?.start()');
-    expect(componentSource).toContain('idempotent connection/discovery start');
-    expect(templateSource).toContain('routerLink="/reminders"');
-    expect(templateSource).toContain('routerLink="/conversation"');
+  it('snoozes, then Undo snoozes back to the original time', async () => {
+    const original = at(16, 3650);
+    data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
+    const until = at(20, 3650);
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'tonight', until });
+    expect(data.snooze).toHaveBeenCalledWith('r1', until);
+    const toast = toasts.show.mock.calls.at(-1)?.[0] as { message: string; actionLabel?: string; action: () => void };
+    expect(toast.message).toBe('Snoozed until 20:00 tonight.');
+    expect(toast.actionLabel).toBe('Undo');
+    toast.action();
+    expect(data.snooze).toHaveBeenLastCalledWith('r1', original);
   });
 
-  it('reconciles Today after the notification workspace was left on History', () => {
-    expect(componentSource).toContain("if (this.notifications.view() === 'history') void this.notifications.refreshUnreadProjection();");
-    expect(componentSource).toContain('historyWorkspaceActive ? this.notifications.unreadProjectionLoading() : this.notifications.loading()');
-    expect(componentSource).toContain('readonly notificationLiveState = computed<DailySourceState>');
-    expect(componentSource).toContain('this.notifications.connectionState()');
-    expect(componentSource).toContain("if (this.notifications.view() === 'history') this.notifications.retryUnreadProjection(); else this.notifications.retryConnection();");
-    expect(componentSource).toContain('retryNotificationConnection(): void');
-    expect(componentSource).toContain("return this.notifications.view() === 'history' ? this.notifications.unreadProjectionErrorStatus() : this.notifications.errorStatus();");
-    expect(templateSource).toContain('Retry live updates');
-    expect(storySource).toContain('unreadProjectionLoading: signal(false)');
-    expect(storySource).toContain('retryUnreadProjection: () => undefined');
+  it('offers no Undo when the original time has already passed', async () => {
+    const original = at(9, -3650);
+    data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'in-1-hour', until: at(15, 3650) });
+    const toast = toasts.show.mock.calls.at(-1)?.[0] as { message: string; tone: string; actionLabel?: string; action?: () => void };
+    expect(toast.tone).toBe('success');
+    expect(toast.actionLabel).toBeUndefined();
+    expect(toast.action).toBeUndefined();
+    expect(data.snooze).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the Today Storybook notification fixture compatible with the public store surface', () => {
-    expect(storySource).toContain("const notificationView = config.notificationView ?? 'unread'");
-    expect(storySource).toContain("view: signal<'unread' | 'history'>(notificationView)");
-    expect(storySource).toContain('refreshUnreadProjection: async () => true');
+  it('does not move back when the original time passes while the Undo toast is showing', async () => {
+    const original = at(16, 3650);
+    data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'tonight', until: at(20, 3650) });
+    const undo = toasts.show.mock.calls.at(-1)?.[0] as { actionLabel?: string; action: () => void };
+    expect(undo.actionLabel).toBe('Undo');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(Date.parse(original) + 60_000));
+    undo.action();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(data.snooze).toHaveBeenCalledTimes(1);
+    const reason = toasts.show.mock.calls.at(-1)?.[0] as { message: string; tone: string; actionLabel?: string };
+    expect(reason.tone).toBe('danger');
+    expect(reason.message).toBe("It can't move back to 16:00: that time has passed.");
+    expect(reason.actionLabel).toBeUndefined();
+    expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('idle');
   });
 
-  it('keeps navigation records bounded and excludes terminal or duplicate series reminders', () => {
-    const today = new Date();
-    const due = { id: 'due', content: 'Due item', dueAt: new Date(today.getTime() - 10_000).toISOString(), status: 'fired', version: 1, createdAt: today.toISOString(), updatedAt: today.toISOString(), firedAt: today.toISOString(), completedAt: null, canceledAt: null } as never;
-    const terminal = { ...due, id: 'done', status: 'completed' } as never;
-    const series = { id: 'series', content: 'Series item', status: 'active', nextReminderId: 'due', nextOccurrence: new Date(today.getTime() + 86_400_000).toISOString(), readableRule: 'Every day' } as never;
-    const boundary = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999).getTime();
-    expect(buildReminderItems([due, terminal], [series], boundary, false, new Set(['due']))).toHaveLength(0);
-    expect(isTerminalReminder(terminal)).toBe(true);
+  it('shows a failed snooze on the row', async () => {
+    data.reminders.set({ today: [reminderRow('r1', at(16))], later: [], moreToday: 0, moreLater: 0 });
+    data.snooze.mockRejectedValueOnce(new Error('nope'));
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'in-1-hour', until: at(15) });
+    expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('error');
+    expect(toasts.show).not.toHaveBeenCalledWith(expect.objectContaining({ actionLabel: 'Undo' }));
   });
 
-  it('shows the next bounded reminder preview without duplicating a series occurrence', () => {
-    const now = Date.now();
-    const makeReminder = (id: string, offset: number) => ({ id, content: id, dueAt: new Date(now + offset).toISOString(), status: 'scheduled', version: 1, createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(), firedAt: null, completedAt: null, canceledAt: null } as never);
-    const items = buildReminderItems([makeReminder('one', 86_400_000), makeReminder('two', 172_800_000)], [], now, true, new Set());
-    expect(items.map((item) => item.kind === 'reminder' ? item.reminder.id : item.series.id)).toEqual(['one', 'two']);
+  it('handles a failed Undo on its own: row back to normal, a toast, and Try again undoes again', async () => {
+    const original = at(16, 3650);
+    const until = at(20, 3650);
+    data.reminders.set({ today: [reminderRow('r1', original)], later: [], moreToday: 0, moreLater: 0 });
+    await fixture.componentInstance.snooze({ id: 'r1', option: 'tonight', until });
+    const undo = toasts.show.mock.calls.at(-1)?.[0] as { action: () => void };
+    let rejectUndo: (error: Error) => void = () => undefined;
+    data.snooze.mockImplementationOnce(() => new Promise<undefined>((_resolve, reject) => { rejectUndo = reject; }));
+    undo.action();
+    expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('saving');
+    rejectUndo(new Error('nope'));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(toasts.show).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'danger' }));
+    expect(fixture.componentInstance.dueToday()[0].snoozeState).toBe('idle');
+    const failed = toasts.show.mock.calls.at(-1)?.[0] as { message: string; actionLabel?: string; action: () => void };
+    expect(failed.message).toBe("Couldn't undo the snooze. It's due at 20:00.");
+    expect(failed.actionLabel).toBe('Try again');
+    failed.action();
+    expect(data.snooze).toHaveBeenLastCalledWith('r1', original);
+    expect(data.snooze).not.toHaveBeenLastCalledWith('r1', until);
   });
 
-  it('keeps the Today reminder projection bounded after date aggregation', () => {
-    const reminders = Array.from({ length: 8 }, (_, index) => `reminder-${index}`);
-    expect(limitDailyItems(reminders, 6)).toEqual(reminders.slice(0, 6));
+  it('starts a chat from the ask box and opens it', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    store.startWithPrompt.mockImplementation(async () => { store.selectedId.set('c-42'); });
+    await fixture.componentInstance.ask({ text: 'Plan my week', research: false, files: [] });
+    // Today has no composer to hand the new chat Aura's revision, so the page passes it itself.
+    expect(store.startWithPrompt).toHaveBeenCalledWith('Plan my week', { agent: auraRevision });
+    expect(agents.load).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith('/conversation/c-42');
+    expect(toasts.show).toHaveBeenCalledWith({ message: 'Starting your chat…' });
   });
 
-  it('classifies initial source failures before loading and exposes status-less notices', () => {
-    expect(classifyDailySourceState({ loading: true, errorStatus: 503, notice: 'Unavailable', hasData: false, loaded: false })).toBe('error');
-    expect(classifyDailySourceState({ loading: false, errorStatus: null, notice: 'Network unavailable', hasData: false, loaded: true })).toBe('error');
-    expect(classifyDailySourceState({ loading: true, errorStatus: 403, notice: 'Forbidden', hasData: false, loaded: false })).toBe('auth');
+  it('loads the assistants first when Aura is not known yet', async () => {
+    agents.activeAgents.set([]);
+    agents.load.mockImplementation(async () => { agents.activeAgents.set([auraProfile]); });
+    await fixture.componentInstance.ask({ text: 'Plan my week', research: false, files: [] });
+    expect(agents.load).toHaveBeenCalledTimes(1);
+    expect(store.startWithPrompt).toHaveBeenCalledWith('Plan my week', { agent: auraRevision });
   });
 
-  it('keeps a failed unread projection stale while preserving its last cards for retry', () => {
-    expect(classifyDailySourceState({ loading: false, errorStatus: 503, notice: 'Unread notifications are temporarily unavailable.', hasData: true, loaded: true })).toBe('stale');
-    expect(classifyDailySourceState({ loading: false, errorStatus: 503, notice: 'Unread notifications are temporarily unavailable.', hasData: false, loaded: true })).toBe('error');
+  it('keeps the draft with Try again when the assistants cannot load', async () => {
+    agents.activeAgents.set([]);
+    await fixture.componentInstance.ask({ text: 'Plan my week', research: false, files: [] });
+    expect(store.startWithPrompt).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.askError()).toBe('failed');
   });
 
-  it('surfaces History live degradation independently after unread projection recovery', () => {
-    expect(classifyDailySourceState({ loading: false, errorStatus: null, notice: 'Live notifications stopped.', hasData: true, loaded: true, connection: 'unavailable' })).toBe('stale');
-    expect(classifyDailySourceState({ loading: false, errorStatus: null, notice: null, hasData: true, loaded: true, connection: 'reconnecting' })).toBe('stale');
-    expect(classifyDailySourceState({ loading: false, errorStatus: null, notice: null, hasData: true, loaded: true, connection: 'live' })).toBe('ready');
+  it('keeps the draft with Try again when the chat could not start', async () => {
+    store.startWithPrompt.mockRejectedValue(new Error('nope'));
+    await fixture.componentInstance.ask({ text: 'Plan my week', research: false, files: [] });
+    expect(fixture.componentInstance.askError()).toBe('failed');
   });
 
-  it('keeps an active initial refresh in loading despite an offline connection default', () => {
-    expect(classifyDailySourceState({ loading: true, errorStatus: null, notice: null, hasData: false, loaded: false, connection: 'offline' })).toBe('loading');
+  it('sends research questions to Research', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await fixture.componentInstance.ask({ text: 'Heat pumps vs gas boilers', research: true, files: [] });
+    expect(navigate).toHaveBeenCalledWith(['/research'], { state: { question: 'Heat pumps vs gas boilers' } });
+    expect(store.startWithPrompt).not.toHaveBeenCalled();
   });
 
-  it('marks cursor-backed attention projections as incomplete without showing an exact total', () => {
-    expect(attentionHasMore(1, 'approval-next-page', null)).toBe(true);
-    expect(attentionOverflowMessage(1, true)).toContain('may be available');
-    expect(attentionOverflowMessage(6, true)).toContain('up to 6');
-    expect(attentionOverflowMessage(1, false)).toBeNull();
+  it('puts a question with files in a new chat instead of dropping the files', async () => {
+    await fixture.componentInstance.ask({ text: 'Compare these', research: false, files: [new File(['x'], 'a.pdf')] });
+    expect(store.create).toHaveBeenCalled();
+    expect(store.updateDraft).toHaveBeenCalledWith('Compare these');
+    expect(store.startWithPrompt).not.toHaveBeenCalled();
   });
 
-  it('suppresses source retries after the shared session becomes unauthenticated', () => {
-    expect(dailyAuthenticationNotice('unauthenticated')).toBe('sign-in');
-    expect(dailyAuthenticationNotice('error')).toBe('unavailable');
-    expect(dailyAuthenticationNotice('loading')).toBe('loading');
-    expect(dailyAuthenticationNotice('authenticated')).toBe('none');
+  it('shows Reconnecting only after the grace period, then Back online', () => {
+    vi.useFakeTimers();
+    data.live.set('reconnecting');
+    fixture.detectChanges();
+    expect(text()).not.toContain('Reconnecting…');
+    vi.advanceTimersByTime(TODAY_RECONNECT_GRACE_MS);
+    fixture.detectChanges();
+    expect(text()).toContain('Reconnecting…');
+    data.live.set('live');
+    fixture.detectChanges();
+    expect(toasts.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Back online. Today is up to date.' }));
   });
 
-  it('maps retained-session permission failures to an error without sign-in guidance', () => {
-    expect(classifyConversationSourceState('error', false)).toBe('error');
-    expect(classifyConversationSourceState('unauthenticated', false)).toBe('auth');
-    expect(classifyConversationSourceState('loading', false)).toBe('loading');
+  it('shows the paused strip with Retry live updates', () => {
+    data.live.set('paused');
+    fixture.detectChanges();
+    button('Retry live updates')?.click();
+    expect(data.retryLive).toHaveBeenCalled();
+  });
+
+  it('asks a signed-out owner to sign in again, without private data', () => {
+    data.access.set('signed-out');
+    fixture.detectChanges();
+    expect(root().querySelector('h1')?.textContent).toBe('Your session ended');
+    expect(text()).toContain('Sign in again to see your Today. Nothing was changed.');
+    expect(root().querySelector('aura-today-needs-you')).toBeNull();
+    button('Sign in again')?.click();
+    expect(store.login).toHaveBeenCalled();
+  });
+
+  it('shows the checking state while the session loads', () => {
+    data.access.set('checking');
+    fixture.detectChanges();
+    expect(text()).toContain('Checking your session…');
+  });
+
+  it('explains when Today is not available, without a retry', () => {
+    data.access.set('forbidden');
+    fixture.detectChanges();
+    expect(root().querySelector('h1')?.textContent).toBe("Today isn't available right now");
+    expect(root().querySelector('a[href="/settings"]')?.textContent).toContain('Open settings');
+    expect(button('Try again')).toBeUndefined();
+    button('Start a new chat instead')?.click();
+    expect(store.create).toHaveBeenCalled();
   });
 });

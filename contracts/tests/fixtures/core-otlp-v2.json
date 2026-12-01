@@ -1,0 +1,363 @@
+{
+  "metrics": {
+    "resourceMetrics": [
+      {
+        "resource": {
+          "attributes": [
+            {
+              "key": "service.name",
+              "value": {
+                "stringValue": "aura-core"
+              }
+            },
+            {
+              "key": "service.role",
+              "value": {
+                "stringValue": "worker"
+              }
+            },
+            {
+              "key": "deployment.id",
+              "value": {
+                "stringValue": "deploy-contract-test"
+              }
+            },
+            {
+              "key": "deployment.environment",
+              "value": {
+                "stringValue": "test"
+              }
+            },
+            {
+              "key": "deployment.git_commit",
+              "value": {
+                "stringValue": "0123456789abcdef"
+              }
+            },
+            {
+              "key": "host.id",
+              "value": {
+                "stringValue": "host-a"
+              }
+            },
+            {
+              "key": "capture.policy",
+              "value": {
+                "stringValue": "metadata_only"
+              }
+            },
+            {
+              "key": "deployment.image_version",
+              "value": {
+                "stringValue": "image-1.0.0"
+              }
+            },
+            {
+              "key": "deployment.configuration_version",
+              "value": {
+                "stringValue": "config-7"
+              }
+            }
+          ]
+        },
+        "schemaUrl": "https://aura.local/contracts/telemetry/v2/metadata-observation.schema.json",
+        "scopeMetrics": [
+          {
+            "metrics": [
+              {
+                "gauge": {
+                  "dataPoints": [
+                    {
+                      "asDouble": 42.0,
+                      "attributes": [
+                        {
+                          "key": "aura.observation_id",
+                          "value": {
+                            "stringValue": "6f64cb1b-6645-4431-9d32-6a951646249d"
+                          }
+                        },
+                        {
+                          "key": "aura.component_id",
+                          "value": {
+                            "stringValue": "aura.runtime.model_inference"
+                          }
+                        },
+                        {
+                          "key": "aura.component_version",
+                          "value": {
+                            "stringValue": "1.5.0"
+                          }
+                        },
+                        {
+                          "key": "aura.operation",
+                          "value": {
+                            "stringValue": "input_tokens"
+                          }
+                        },
+                        {
+                          "key": "aura.metric_name",
+                          "value": {
+                            "stringValue": "input_tokens"
+                          }
+                        },
+                        {
+                          "key": "aura.capture_policy",
+                          "value": {
+                            "stringValue": "metadata_only"
+                          }
+                        },
+                        {
+                          "key": "aura.dimension.provider",
+                          "value": {
+                            "stringValue": "ollama"
+                          }
+                        },
+                        {
+                          "key": "aura.dimension.token_estimator",
+                          "value": {
+                            "stringValue": "chars_div_4_ceil"
+                          }
+                        },
+                        {
+                          "key": "aura.run_id",
+                          "value": {
+                            "stringValue": "512aca3e-90a5-4b53-a13c-2eacc818874b"
+                          }
+                        },
+                        {
+                          "key": "aura.conversation_id",
+                          "value": {
+                            "stringValue": "a4cd1159-c16e-4a38-8490-4fa2c1b371c5"
+                          }
+                        },
+                        {
+                          "key": "aura.execution.model_id",
+                          "value": {
+                            "stringValue": "fixture-chat"
+                          }
+                        },
+                        {
+                          "key": "aura.execution.policy_revision",
+                          "value": {
+                            "stringValue": "f3da78ca-b391-40d5-ac11-185eec4f6bac"
+                          }
+                        }
+                      ],
+                      "timeUnixNano": "1795717097471750144"
+                    },
+                    {
+                      "asDouble": 1.0,
+                      "attributes": [
+                        {
+                          "key": "aura.observation_id",
+                          "value": {
+                            "stringValue": "237b63ff-521d-4f84-8a97-1c09a6a478c4"
+                          }
+                        },
+                        {
+                          "key": "aura.component_id",
+                          "value": {
+                            "stringValue": "aura.runtime.model_routing"
+                          }
+                        },
+                        {
+                          "key": "aura.component_version",
+                          "value": {
+                            "stringValue": "1.2.0"
+                          }
+                        },
+                        {
+                          "key": "aura.operation",
+                          "value": {
+                            "stringValue": "model_routed"
+                          }
+                        },
+                        {
+                          "key": "aura.metric_name",
+                          "value": {
+                            "stringValue": "model_routed"
+                          }
+                        },
+                        {
+                          "key": "aura.capture_policy",
+                          "value": {
+                            "stringValue": "metadata_only"
+                          }
+                        },
+                        {
+                          "key": "aura.dimension.provider",
+                          "value": {
+                            "stringValue": "ollama"
+                          }
+                        },
+                        {
+                          "key": "aura.run_id",
+                          "value": {
+                            "stringValue": "512aca3e-90a5-4b53-a13c-2eacc818874b"
+                          }
+                        },
+                        {
+                          "key": "aura.execution.model_id",
+                          "value": {
+                            "stringValue": "fixture-chat"
+                          }
+                        }
+                      ],
+                      "timeUnixNano": "1795717097471784960"
+                    }
+                  ]
+                },
+                "name": "aura.metadata.measurement"
+              }
+            ],
+            "scope": {
+              "name": "aura.core.telemetry",
+              "version": "1.0.0"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "traces": {
+    "resourceSpans": [
+      {
+        "resource": {
+          "attributes": [
+            {
+              "key": "service.name",
+              "value": {
+                "stringValue": "aura-core"
+              }
+            },
+            {
+              "key": "service.role",
+              "value": {
+                "stringValue": "worker"
+              }
+            },
+            {
+              "key": "deployment.id",
+              "value": {
+                "stringValue": "deploy-contract-test"
+              }
+            },
+            {
+              "key": "deployment.environment",
+              "value": {
+                "stringValue": "test"
+              }
+            },
+            {
+              "key": "deployment.git_commit",
+              "value": {
+                "stringValue": "0123456789abcdef"
+              }
+            },
+            {
+              "key": "host.id",
+              "value": {
+                "stringValue": "host-a"
+              }
+            },
+            {
+              "key": "capture.policy",
+              "value": {
+                "stringValue": "metadata_only"
+              }
+            },
+            {
+              "key": "deployment.image_version",
+              "value": {
+                "stringValue": "image-1.0.0"
+              }
+            },
+            {
+              "key": "deployment.configuration_version",
+              "value": {
+                "stringValue": "config-7"
+              }
+            }
+          ]
+        },
+        "schemaUrl": "https://aura.local/contracts/telemetry/v2/metadata-observation.schema.json",
+        "scopeSpans": [
+          {
+            "scope": {
+              "name": "aura.core.telemetry",
+              "version": "1.0.0"
+            },
+            "spans": [
+              {
+                "attributes": [
+                  {
+                    "key": "aura.observation_id",
+                    "value": {
+                      "stringValue": "60b11057-8638-47f3-9a25-4b4ca80bb7e8"
+                    }
+                  },
+                  {
+                    "key": "aura.component_id",
+                    "value": {
+                      "stringValue": "aura.runtime.model_routing"
+                    }
+                  },
+                  {
+                    "key": "aura.component_version",
+                    "value": {
+                      "stringValue": "1.2.0"
+                    }
+                  },
+                  {
+                    "key": "aura.operation",
+                    "value": {
+                      "stringValue": "model.route"
+                    }
+                  },
+                  {
+                    "key": "aura.metric_name",
+                    "value": {
+                      "stringValue": "model_routing_duration_ms"
+                    }
+                  },
+                  {
+                    "key": "aura.capture_policy",
+                    "value": {
+                      "stringValue": "metadata_only"
+                    }
+                  },
+                  {
+                    "key": "aura.dimension.dependency",
+                    "value": {
+                      "stringValue": "model_provider"
+                    }
+                  },
+                  {
+                    "key": "aura.dimension.outcome",
+                    "value": {
+                      "stringValue": "ok"
+                    }
+                  },
+                  {
+                    "key": "aura.run_id",
+                    "value": {
+                      "stringValue": "512aca3e-90a5-4b53-a13c-2eacc818874b"
+                    }
+                  }
+                ],
+                "endTimeUnixNano": "1795717097471812864",
+                "name": "model.route",
+                "spanId": "0123456789abcdef",
+                "startTimeUnixNano": "1795717097469812864",
+                "status": {
+                  "code": "STATUS_CODE_OK"
+                },
+                "traceId": "0123456789abcdef0123456789abcdef"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

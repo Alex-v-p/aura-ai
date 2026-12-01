@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import { ConversationPanelComponent } from '@aura/aura/interaction/conversations';
-import { AgentCreatePageComponent, AgentDetailPageComponent, AgentListPageComponent, AgentToolPolicyPageComponent } from '@aura/aura/interaction/agents';
-import { PersonaCreatePageComponent, PersonaDetailPageComponent, PersonaListPageComponent } from '@aura/aura/interaction/personas';
+import { AgentCreatePageComponent, AgentDetailPageComponent, AgentListPageComponent, AgentToolPolicyPageComponent, agentCreateCanDeactivate } from '@aura/aura/interaction/agents';
+import { PersonaCreatePageComponent, PersonaDetailPageComponent, PersonaListPageComponent, personaCreateCanDeactivate } from '@aura/aura/interaction/personas';
 import { AgentMemoryPolicyPageComponent, MemoryCandidatesPageComponent, MemoryPageComponent, MemorySettingsPageComponent } from '@aura/aura/knowledge/memory';
 import { DocumentsPageComponent } from '@aura/aura/knowledge/documents';
 import { RemindersPageComponent } from '@aura/aura/automation/reminders';
@@ -10,6 +10,7 @@ import { ApprovalsPageComponent } from '@aura/aura/governance/approvals';
 import { DailyActionPageComponent } from '@aura/aura/daily-action';
 import { CalendarManagementPageComponent, IntegrationsPageComponent } from '@aura/aura/integrations/calendar';
 import { BriefingsPageComponent } from '@aura/aura/automation/briefings';
+import { SettingsPageComponent } from './shell/settings-page.component';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'today' },
@@ -19,11 +20,11 @@ export const routes: Routes = [
   { path: 'conversation/:conversationId', component: ConversationPanelComponent },
   { path: 'conversation', component: ConversationPanelComponent },
   { path: 'agents', component: AgentListPageComponent },
-  { path: 'agents/new', component: AgentCreatePageComponent },
+  { path: 'agents/new', component: AgentCreatePageComponent, canDeactivate: [agentCreateCanDeactivate] },
   { path: 'agents/:id/tools', component: AgentToolPolicyPageComponent },
   { path: 'agents/:id', component: AgentDetailPageComponent },
   { path: 'personas', component: PersonaListPageComponent },
-  { path: 'personas/new', component: PersonaCreatePageComponent },
+  { path: 'personas/new', component: PersonaCreatePageComponent, canDeactivate: [personaCreateCanDeactivate] },
   { path: 'personas/:id', component: PersonaDetailPageComponent },
   { path: 'memory', component: MemoryPageComponent },
   { path: 'memory/candidates', component: MemoryCandidatesPageComponent },
@@ -56,5 +57,7 @@ export const routes: Routes = [
   { path: 'tasks', loadComponent: () => import('@aura/aura/activity/tasks').then(({ TasksPageComponent }) => TasksPageComponent) },
   { path: 'tasks/:id', loadComponent: () => import('@aura/aura/activity/tasks').then(({ TasksPageComponent }) => TasksPageComponent) },
   { path: 'agents/:id/memory', component: AgentMemoryPolicyPageComponent },
+  { path: 'settings', component: SettingsPageComponent, data: { section: 'appearance' } },
+  { path: 'settings/advanced', component: SettingsPageComponent, data: { section: 'advanced' } },
   { path: '**', redirectTo: 'today' },
 ];

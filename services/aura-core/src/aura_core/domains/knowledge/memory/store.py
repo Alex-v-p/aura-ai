@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -10,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID, uuid4, uuid5
 
+from aura_core.domains.knowledge.memory.candidate_actions import candidate_review_provenance
 from aura_core.domains.knowledge.memory.contracts import (
     DEFAULT_MEMORY_HALF_LIFE_DAYS,
     DEFAULT_MEMORY_IMPORTANCE,
@@ -61,7 +63,10 @@ from aura_core.domains.knowledge.memory.contracts import (
     validate_revision,
 )
 from aura_core.domains.knowledge.memory.repository_ports import MemoryRepository
+from aura_core.platform.clock import ensure_aware
+from aura_core.platform.logging import best_effort
 
+LOGGER = logging.getLogger(__name__)
 _command_values = command_values
 _content_free_candidate = content_free_candidate
 _fingerprint = fingerprint
@@ -152,8 +157,7 @@ class _MemoryStoreBase(MemoryRepository):
         self.maintenance_state[(issuer, subject)] = ran_at
 
     def _now(self) -> datetime:
-        value = self._clock()
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
+        return ensure_aware(self._clock())
 
     def _replay(
         self, issuer: str, subject: str, key: str | None, fingerprint: str
@@ -493,10 +497,8 @@ class _MemoryStoreBase(MemoryRepository):
                 if prior.state is CandidateState.ACCEPTED and prior.memory_id is not None:
                     record = self.memories.get(prior.memory_id)
                     if record is not None:
-                        try:
+                        with best_effort(LOGGER, "memory.store.replay_embedding_repair"):
                             await self._ensure_active_embedding_job(issuer, subject, record)
-                        except Exception:
-                            pass
                 return prior
             pending_command = True
         if candidate.version != expected_version:
@@ -619,15 +621,7 @@ class _MemoryStoreBase(MemoryRepository):
             )
             if decision.state is CandidateState.REJECTED:
                 raise MemoryValidationError("edited memory candidate failed deterministic policy")
-        provenance = [
-            MemoryProvenance(
-                uuid5(MEMORY_ID_NAMESPACE, f"candidate-review:{candidate.id}"),
-                "run",
-                source_id=job.run_id if job is not None else None,
-                run_id=job.run_id if job is not None else None,
-                observed_at=self._now(),
-            )
-        ]
+        provenance = [candidate_review_provenance(candidate, job, self._now())]
         if candidate.action in {MemoryAction.REINFORCE, MemoryAction.CREATE}:
             matches = await self.list_memories(
                 issuer,
@@ -715,12 +709,9 @@ class _MemoryStoreBase(MemoryRepository):
         )
         self.candidates[candidate_id] = decided
         self._record_replay(issuer, subject, command_key, fingerprint, decided)
-        try:
+        # Approval is already durable; queue repair is retried by an idempotent replay.
+        with best_effort(LOGGER, "memory.store.approval_embedding_repair"):
             await self._ensure_active_embedding_job(issuer, subject, result)
-        except Exception:
-            # Approval is already durably accepted.  Queue repair is retried
-            # by an idempotent approval replay and never invokes inference.
-            pass
         return decided
 
     async def approve_candidate(
@@ -778,6 +769,7 @@ class _MemoryStoreBase(MemoryRepository):
 class MemoryStore(_MemoryStoreBase):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)
+
     async def list_embedding_generations(
         self, issuer: str, subject: str, *, status: str | None = None
     ) -> list[MemoryEmbeddingGeneration]:
@@ -850,6 +842,8 @@ class MemoryStore(_MemoryStoreBase):
             ):
                 continue
             if criteria.status and item.status is not criteria.status:
+                continue
+            if criteria.pinned is not None and item.pinned is not criteria.pinned:
                 continue
             if criteria.provenance_type and not any(
                 source.source_type == criteria.provenance_type for source in item.provenance

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import re
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
 from dataclasses import dataclass, replace
@@ -23,7 +24,9 @@ from aura_core.domains.artifacts.attachments.ports import (
     ImageInspector,
     InspectedImage,
 )
+from aura_core.platform.logging import log_swallowed
 
+LOGGER = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 25 * 1_000_000
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_DERIVATIVE_DIMENSION = 2048
@@ -575,12 +578,19 @@ class AttachmentService:
                 trace_id=upload_trace_id,
                 parent_span_id=upload_span_id,
             )
-        except Exception:
+        except Exception as exc:
+            log_swallowed(
+                LOGGER,
+                "artifacts.attachments.store_objects",
+                exc,
+                message="attachment storage failed; attachment marked failed",
+            )
             try:
                 await self.object_store.delete(attachment.original_object_key)
                 await self.object_store.delete(attachment.derivative_object_key)
-            except Exception:
-                pass
+            except Exception as cleanup_exc:
+                # Best-effort removal of partial objects; the attachment is marked failed below.
+                log_swallowed(LOGGER, "artifacts.attachments.cleanup_objects", cleanup_exc)
             attachment = replace(attachment, status=AttachmentStatus.FAILED, failure_code="storage")
             await self._persist(attachment, "attachment.failed", idempotency_key, upload_id)
             self._metric(
@@ -687,7 +697,13 @@ class AttachmentService:
                 await self.object_store.delete(value.original_object_key)
             if value.derivative_object_key:
                 await self.object_store.delete(value.derivative_object_key)
-        except Exception:
+        except Exception as exc:
+            log_swallowed(
+                LOGGER,
+                "artifacts.attachments.delete_objects",
+                exc,
+                message="attachment object deletion failed; attachment marked failed",
+            )
             failed = replace(
                 deleting,
                 status=AttachmentStatus.FAILED,
@@ -818,8 +834,9 @@ class AttachmentService:
                 **({"error_class": error_class} if error_class else {}),
                 **({"attachment_id": str(attachment_id)} if attachment_id else {}),
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            # Metadata telemetry is advisory; it must never fail the attachment operation.
+            log_swallowed(LOGGER, "artifacts.attachments.metric", exc)
 
     async def _persist(
         self,
@@ -861,8 +878,9 @@ class AttachmentService:
         if self.lifecycle_sink is not None:
             try:
                 self.lifecycle_sink(event)
-            except Exception:
-                pass
+            except Exception as exc:
+                # The in-process event list above stays authoritative; the sink is a mirror.
+                log_swallowed(LOGGER, "artifacts.attachments.lifecycle_sink", exc)
 
     def _emit_event(
         self,

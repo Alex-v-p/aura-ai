@@ -1,0 +1,22 @@
+/* Shared by the one-off and repeating agenda rows and the History rows. */
+:host { display: block; min-width: 0; }
+.row { align-items: center; border-radius: var(--r-sm); display: flex; gap: var(--space-2); min-height: 56px; min-width: 0; padding: 6px var(--space-2) 6px var(--space-1); transition: background-color .15s; }
+.row:hover { background: var(--surface-subtle); }
+.row.pending { opacity: .6; }
+.check { align-items: center; cursor: pointer; display: flex; flex: 0 0 40px; height: 40px; justify-content: center; }
+.check input { accent-color: var(--accent); cursor: pointer; height: 20px; margin: 0; width: 20px; }
+.check input[aria-disabled='true'] { cursor: default; opacity: .6; }
+.ico { align-items: center; color: var(--text-muted); display: flex; flex: 0 0 40px; height: 40px; justify-content: center; }
+.ico.accent { color: var(--accent-text); }
+.main { color: var(--text); display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 0; text-decoration: none; }
+.main:focus-visible { border-radius: var(--r-sm); outline: 2px solid var(--focus); outline-offset: 2px; }
+.title { font: var(--text-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.done .title { color: var(--text-muted); text-decoration: line-through; }
+.meta { color: var(--text-muted); font: var(--text-meta); overflow-wrap: anywhere; }
+.late { color: var(--warning-text); }
+.rep { align-items: center; display: inline-flex; gap: 4px; }
+.status { flex: 0 0 auto; }
+.menu-row { align-items: baseline; display: flex; gap: var(--space-3); justify-content: space-between; width: 100%; }
+.menu-hint { color: var(--text-muted); font: var(--text-meta); white-space: nowrap; }
+@media (pointer: coarse) { .check, .ico { flex-basis: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .row { transition: none; } }

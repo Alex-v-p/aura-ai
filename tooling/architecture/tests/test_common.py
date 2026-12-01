@@ -1,144 +1,72 @@
 from __future__ import annotations
 
-import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
-SPEC = importlib.util.spec_from_file_location(
-    "aura_common", ROOT / "tooling" / "architecture" / "common.py"
-)
-COMMON = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader
-SPEC.loader.exec_module(COMMON)
+from gitrepo import ROOT, commit, git, init_repo, load, write
+
+common = load("common.py")
 
 
-class CommonTests(unittest.TestCase):
-    def test_templates_validate(self):
-        pairs = {
-            "work-item.yaml": "work-item.schema.json",
-            "implementation-handoff.yaml": "implementation-handoff.schema.json",
-            "review-verdict.yaml": "review-verdict.schema.json",
-            "integration-report.yaml": "integration-report.schema.json",
-        }
-        for template, schema in pairs.items():
-            with self.subTest(template=template):
-                document, errors = COMMON.validate_document(
-                    ROOT / "work-items" / "templates" / template, schema
-                )
-                self.assertIsNotNone(document)
-                self.assertEqual([], errors)
+class PathMatchTests(unittest.TestCase):
+    def test_double_star_spans_zero_or_more_directories(self):
+        rule = "evaluations/**/*threshold*.yaml"
+        self.assertTrue(common.path_matches("evaluations/research/release-thresholds.yaml", rule))
+        self.assertTrue(common.path_matches("evaluations/a/b/thresholds.yaml", rule))
+        self.assertTrue(common.path_matches("evaluations/thresholds.yaml", rule))
+        self.assertFalse(common.path_matches("evaluations/research/suite.yaml", rule))
 
-    def test_active_bootstrap_work_item_validates(self):
-        item, errors = COMMON.validate_document(
-            ROOT / "work-items" / "archived" / "AURA-0001.yaml", "work-item.schema.json"
-        )
-        errors.extend(COMMON.semantic_work_item_errors(item))
-        self.assertEqual([], errors)
-
-    def test_repository_references_require_existing_nonescaping_paths(self):
-        item = {"sources_of_truth": {"architecture": ["docs/architecture/module-boundaries.md"]}}
-        self.assertEqual([], COMMON.repository_reference_errors(item))
-        item["sources_of_truth"]["architecture"] = ["docs/../AGENTS.md"]
+    def test_trailing_double_star_covers_root_and_children(self):
+        self.assertTrue(common.path_matches("contracts/openapi/aura-v1.yaml", "contracts/**"))
+        self.assertTrue(common.path_matches("contracts", "contracts/**"))
+        self.assertFalse(common.path_matches("contracts-old/x", "contracts/**"))
         self.assertTrue(
-            any("must not escape" in error for error in COMMON.repository_reference_errors(item))
-        )
-        item["sources_of_truth"]["architecture"] = ["docs/architecture/missing.md"]
-        self.assertTrue(
-            any("does not exist" in error for error in COMMON.repository_reference_errors(item))
+            common.path_matches(
+                "evaluations/research/baselines/a.json", "evaluations/**/baselines/**"
+            )
         )
 
-    def test_repository_references_accept_existing_globs_and_provenance_text(self):
-        item = {
-            "sources_of_truth": {
-                "contracts": ["contracts/events/runs/v1/*.json"],
-                "decisions": ["Owner-approved repository hygiene plan"],
-            }
-        }
-        self.assertEqual([], COMMON.repository_reference_errors(item))
+    def test_single_star_stays_in_one_segment(self):
+        self.assertFalse(common.path_matches("docs/a/b.md", "docs/*.md"))
+        self.assertTrue(common.path_matches(ROOT / "docs" / "README.md", "docs/*.md"))
 
-    def test_path_matching(self):
-        self.assertTrue(COMMON.path_matches(".codex/hooks.json", ".codex/**"))
-        self.assertTrue(COMMON.path_matches("docs/AGENTS.md", "**/AGENTS.md"))
-        self.assertTrue(COMMON.path_matches(ROOT / "docs" / "development" / "x.md", "docs/**"))
-        self.assertFalse(COMMON.path_matches("services/aura-core/a.py", "docs/**"))
 
-    def test_allowed_forbidden_overlap_rejected(self):
-        item = COMMON.read_yaml(ROOT / "work-items" / "templates" / "work-item.yaml")
-        item["allowed_paths"] = ["services/aura-core/**"]
-        item["forbidden_paths"] = ["services/aura-core/migrations/**"]
-        self.assertTrue(
-            any("overlaps" in error for error in COMMON.semantic_work_item_errors(item))
-        )
+class BaseRefTests(unittest.TestCase):
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.root = init_repo(Path(self._dir.name))
 
-    def test_critical_path_requires_authorization(self):
-        item = COMMON.read_yaml(ROOT / "work-items" / "templates" / "work-item.yaml")
-        item["allowed_paths"] = [".codex/**"]
-        item["forbidden_paths"] = ["services/**"]
-        errors = COMMON.scope_errors([".codex/config.toml"], item)
-        self.assertTrue(any("human_approval_required" in error for error in errors))
-        item["human_approval_required"] = True
-        item["change_class"] = "repository_governance"
-        self.assertEqual([], COMMON.scope_errors([".codex/config.toml"], item))
+    def tearDown(self):
+        self._dir.cleanup()
 
-    def test_baseline_permission_required(self):
-        item = COMMON.read_yaml(ROOT / "work-items" / "templates" / "work-item.yaml")
-        item.update(change_class="evaluation", human_approval_required=True)
-        item["allowed_paths"] = ["evaluations/golden-results/**"]
-        item["forbidden_paths"] = ["services/**"]
-        errors = COMMON.scope_errors(["evaluations/golden-results/result.yaml"], item)
-        self.assertTrue(any("baseline" in error for error in errors))
-        item["baseline_changes_allowed"] = True
-        self.assertEqual([], COMMON.scope_errors(["evaluations/golden-results/result.yaml"], item))
+    def test_single_commit_repo_has_no_base(self):
+        commit(self.root, "init", {"a.txt": "a\n"})
+        self.assertIsNone(common.resolve_base(None, self.root)[0])
+        self.assertIsNone(common.resolve_base("origin/dev", self.root)[0])
 
-    def test_unowned_path_is_rejected(self):
-        item = COMMON.read_yaml(ROOT / "work-items" / "templates" / "work-item.yaml")
-        item["allowed_paths"] = ["unknown/**"]
-        item["forbidden_paths"] = ["services/**"]
-        errors = COMMON.scope_errors(["unknown/file.txt"], item)
-        self.assertTrue(any("no architectural owner" in error for error in errors))
+    def test_default_falls_back_to_previous_commit(self):
+        commit(self.root, "init", {"a.txt": "a\n"})
+        commit(self.root, "second", {"b.txt": "b\n"})
+        self.assertEqual("HEAD~1", common.resolve_base(None, self.root)[0])
 
-    def test_platform_worker_owns_root_compose(self):
-        item = COMMON.read_yaml(ROOT / "work-items" / "templates" / "work-item.yaml")
-        item["allowed_paths"] = ["compose.yaml"]
-        item["forbidden_paths"] = ["services/**"]
+    def test_explicit_sha_and_missing_ref(self):
+        first = commit(self.root, "init", {"a.txt": "a\n"})
+        commit(self.root, "second", {"b.txt": "b\n"})
+        self.assertEqual(first, common.resolve_base(first, self.root)[0])
+        base, note = common.resolve_base("0" * 40, self.root)
+        self.assertEqual("HEAD~1", base)
+        self.assertIn("not found", note)
 
-        self.assertEqual([], COMMON.scope_errors(["compose.yaml"], item, "platform_worker"))
-
-    def test_non_owner_cannot_change_root_compose(self):
-        item = COMMON.read_yaml(ROOT / "work-items" / "templates" / "work-item.yaml")
-        item["allowed_paths"] = ["compose.yaml"]
-        item["forbidden_paths"] = ["services/**"]
-
-        errors = COMMON.scope_errors(["compose.yaml"], item, "frontend_worker")
-
-        self.assertTrue(any("role frontend_worker is not an owner" in error for error in errors))
-
-    def test_platform_worker_owns_root_workspace_and_environment_files(self):
-        item = COMMON.read_yaml(ROOT / "work-items" / "templates" / "work-item.yaml")
-        paths = ["pyproject.toml", "uv.lock", ".python-version", ".env.example"]
-        item["allowed_paths"] = paths
-        item["forbidden_paths"] = ["services/**"]
-
-        self.assertEqual([], COMMON.scope_errors(paths, item, "platform_worker"))
-
-    def test_generated_api_client_is_contract_owned_with_frontend_fallback(self):
-        item = COMMON.read_yaml(ROOT / "work-items" / "templates" / "work-item.yaml")
-        client_path = "frontend/libs/platform/aura-api-client/generated.ts"
-        sibling_path = "frontend/libs/platform/conversation/data-access.ts"
-        item["allowed_paths"] = ["frontend/**"]
-        item["forbidden_paths"] = ["services/**"]
-
-        self.assertEqual([], COMMON.scope_errors([client_path], item, "contract_steward"))
-        client_errors = COMMON.scope_errors([client_path], item, "frontend_worker")
-        self.assertTrue(
-            any("role frontend_worker is not an owner" in error for error in client_errors)
-        )
-        self.assertTrue(
-            any("expected one of ['contract_steward']" in error for error in client_errors)
-        )
-        errors = COMMON.scope_errors([sibling_path], item, "contract_steward")
-        self.assertTrue(any("role contract_steward is not an owner" in error for error in errors))
+    def test_changed_paths_cover_commits_worktree_and_untracked(self):
+        first = commit(self.root, "init", {"a.txt": "a\n", "b.txt": "b\n"})
+        git(self.root, "branch", "base")
+        commit(self.root, "feature", {"c.txt": "c\n"})
+        write(self.root, "a.txt", "changed\n")
+        write(self.root, "new.txt")
+        expected = ["a.txt", "c.txt", "new.txt"]
+        self.assertEqual(expected, common.changed_paths("base", self.root))
+        self.assertEqual(expected, common.changed_paths(first, self.root))
 
 
 if __name__ == "__main__":

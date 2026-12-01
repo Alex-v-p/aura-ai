@@ -7,7 +7,17 @@ from __future__ import annotations
 from typing import Literal, NoReturn, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -161,6 +171,16 @@ async def list_revisions(request: Request, artifact_id: UUID, response: Response
     except Exception as exc:
         _raise(exc)
     return []
+
+
+@router.post("/{artifact_id}/revisions/{revision}/restorations", status_code=status.HTTP_201_CREATED)
+async def restore_revision(request: Request, artifact_id: UUID, body: VersionedCommand, response: Response, revision: int = Path(..., ge=1), idempotency_key: UUID = Header(..., alias="Idempotency-Key"), session: Session = Depends(require_csrf)) -> dict[str, object]:
+    _no_store(response)
+    try:
+        return _detail(await _service(request).restore_revision(*_owner(session), artifact_id, revision=revision, expected_version=body.expected_version, idempotency_key=str(idempotency_key)))
+    except Exception as exc:
+        _raise(exc)
+    raise AssertionError("unreachable")
 
 
 @router.get("/{artifact_id}/preview")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -32,17 +33,33 @@ def _settings(**overrides: object) -> Settings:
     return Settings(**cast(Any, values))
 
 
+# Callbacks only complete in the browser that started the login (BUGS-5), so
+# the recovery client carries the binding cookie its login states expect.
+_BROWSER_BINDING = "test-browser-binding"
+
+
+def _bound_login_state(nonce: str, return_to: str, expires_at: datetime) -> LoginState:
+    return LoginState(
+        nonce,
+        return_to,
+        expires_at,
+        code_verifier="test-code-verifier",
+        browser_binding_hash=hashlib.sha256(_BROWSER_BINDING.encode()).hexdigest(),
+    )
+
+
 async def _client(auth: ObservatoryAuth, settings: Settings) -> httpx.AsyncClient:
     app = create_app(settings, auth=auth, testing=True)
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     )
 
 
 async def _state(auth: ObservatoryAuth, return_to: str = "/") -> str:
-    state, _nonce = await auth.begin_login(return_to)
+    state, _nonce = await auth.begin_login(return_to, browser_binding=_BROWSER_BINDING)
     return state
 
 
@@ -165,7 +182,8 @@ async def test_return_to_is_sanitized_before_login_state_persistence() -> None:
     await auth.begin_login(
         "/runs?filter=recent&from=2026-01-01&to=2026-01-02"
         "&sub=PRIVATE_SUB&token_endpoint=PRIVATE_ENDPOINT"
-        "&Body=PRIVATE_BODY&tool-arguments=PRIVATE_TOOL#fragment"
+        "&Body=PRIVATE_BODY&tool-arguments=PRIVATE_TOOL#fragment",
+        browser_binding=_BROWSER_BINDING,
     )
 
     assert login_states.return_paths == [
@@ -180,7 +198,7 @@ async def test_callback_reapplies_sanitizer_before_success_redirect() -> None:
     auth = ObservatoryAuth(settings, MemorySessionBackend(), login_states)
     await login_states.put(
         "raw-state",
-        LoginState(
+        _bound_login_state(
             "raw-nonce",
             "/runs?password=PRIVATE_PASSWORD&sub=PRIVATE_SUB&from=2026-01-01"
             "&to=2026-01-02&filter=recent&FILE-name=PRIVATE_FILENAME"
@@ -191,7 +209,7 @@ async def test_callback_reapplies_sanitizer_before_success_redirect() -> None:
     )
 
     async def authenticate(
-        _code: str, received_nonce: str
+        _code: str, received_nonce: str, _code_verifier: str | None = None
     ) -> tuple[dict[str, str], Mapping[str, object]]:
         assert received_nonce == "raw-nonce"
         return {}, {
@@ -220,7 +238,7 @@ async def test_callback_reapplies_sanitizer_before_recovery_redirect() -> None:
     auth = ObservatoryAuth(settings, MemorySessionBackend(), login_states)
     await login_states.put(
         "raw-state",
-        LoginState(
+        _bound_login_state(
             "raw-nonce",
             "/runs?client_secret=PRIVATE_SECRET&request_uri=PRIVATE_REQUEST&"
             "from=2026-01-01&to=2026-01-02&filter=recent&document=PRIVATE_DOCUMENT&"
@@ -263,6 +281,7 @@ async def test_missing_or_expired_state_returns_sanitized_same_origin_recovery(
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         response = await client.get(f"/api/v1/auth/callback?{query}")
 
@@ -312,6 +331,7 @@ async def test_missing_code_is_distinct_and_keeps_only_bounded_local_return_path
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         response = await client.get("/api/v1/auth/callback", params={"state": state})
 
@@ -329,7 +349,7 @@ async def test_token_claim_or_session_failure_is_sanitized_and_clears_stale_cook
     state = await _state(auth, "/traces?selected=trace")
 
     async def fail_authenticate(
-        _code: str, _nonce: str
+        _code: str, _nonce: str, _code_verifier: str | None = None
     ) -> tuple[dict[str, str], Mapping[str, object]]:
         raise RuntimeError("PRIVATE_PROVIDER_EXCEPTION")
 
@@ -339,6 +359,7 @@ async def test_token_claim_or_session_failure_is_sanitized_and_clears_stale_cook
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         client.cookies.set(settings.effective_session_cookie_name, "stale-session")
         response = await client.get(
@@ -368,10 +389,10 @@ async def test_successful_callback_is_unchanged_and_rotates_prior_session() -> N
             }
         )
     )
-    state, nonce = await auth.begin_login("/runs?status=running")
+    state, nonce = await auth.begin_login("/runs?status=running", browser_binding=_BROWSER_BINDING)
 
     async def authenticate(
-        _code: str, received_nonce: str
+        _code: str, received_nonce: str, _code_verifier: str | None = None
     ) -> tuple[dict[str, str], Mapping[str, object]]:
         assert received_nonce == nonce
         return {}, {
@@ -393,9 +414,17 @@ async def test_successful_callback_is_unchanged_and_rotates_prior_session() -> N
     assert "auth_recovery" not in response.headers["location"]
     assert "PRIVATE_" not in response.headers["location"]
     assert await auth.get_session(old_session) is None
-    set_cookie = response.headers["set-cookie"]
-    assert f"{settings.effective_session_cookie_name}=" in set_cookie
-    assert "Max-Age=0" not in set_cookie
+    cookies = response.headers.get_list("set-cookie")
+    session_cookies = [
+        value for value in cookies if value.startswith(f"{settings.effective_session_cookie_name}=")
+    ]
+    assert len(session_cookies) == 1
+    assert "Max-Age=0" not in session_cookies[0]
+    # The single-use login-binding cookie is expired once the callback ran.
+    assert any(
+        value.startswith(f"{settings.login_binding_cookie_name}=;") and "Max-Age=0" in value
+        for value in cookies
+    )
 
 
 def test_callback_is_excluded_from_openapi_and_manifest_declares_recovery_evaluator() -> None:
@@ -452,6 +481,7 @@ async def test_callback_recovery_metrics_are_finite_and_content_free(
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         response = await client.get("/api/v1/auth/callback", params=query)
 
@@ -485,6 +515,7 @@ async def test_callback_metrics_cover_success_and_provider_denial_without_input_
         transport=httpx.ASGITransport(app=denial_app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         denial = await client.get(
             "/api/v1/auth/callback",
@@ -496,10 +527,10 @@ async def test_callback_metrics_cover_success_and_provider_denial_without_input_
         )
 
     success_auth = ObservatoryAuth(settings, MemorySessionBackend(), MemoryLoginStateBackend())
-    success_state, nonce = await success_auth.begin_login("/runs")
+    success_state, nonce = await success_auth.begin_login("/runs", browser_binding=_BROWSER_BINDING)
 
     async def authenticate(
-        _code: str, received_nonce: str
+        _code: str, received_nonce: str, _code_verifier: str | None = None
     ) -> tuple[dict[str, str], Mapping[str, object]]:
         assert received_nonce == nonce
         return {}, {
@@ -514,6 +545,7 @@ async def test_callback_metrics_cover_success_and_provider_denial_without_input_
         transport=httpx.ASGITransport(app=success_app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         success = await client.get(
             "/api/v1/auth/callback",
@@ -555,6 +587,7 @@ async def test_callback_metrics_distinguish_state_store_unavailability() -> None
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         response = await client.get(
             "/api/v1/auth/callback",
@@ -573,7 +606,7 @@ async def test_callback_metrics_distinguish_authorization_rejection() -> None:
     state = await _state(auth, "/runs")
 
     async def authenticate(
-        _code: str, _nonce: str
+        _code: str, _nonce: str, _code_verifier: str | None = None
     ) -> tuple[dict[str, str], Mapping[str, object]]:
         return {}, {
             "iss": settings.oidc_issuer,
@@ -587,6 +620,7 @@ async def test_callback_metrics_distinguish_authorization_rejection() -> None:
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         response = await client.get(
             "/api/v1/auth/callback",
@@ -612,10 +646,10 @@ async def test_callback_metrics_distinguish_session_store_failure() -> None:
         UnavailableSessionBackend(),
         MemoryLoginStateBackend(),
     )
-    state, nonce = await auth.begin_login("/runs")
+    state, nonce = await auth.begin_login("/runs", browser_binding=_BROWSER_BINDING)
 
     async def authenticate(
-        _code: str, received_nonce: str
+        _code: str, received_nonce: str, _code_verifier: str | None = None
     ) -> tuple[dict[str, str], Mapping[str, object]]:
         assert received_nonce == nonce
         return {}, {
@@ -630,6 +664,7 @@ async def test_callback_metrics_distinguish_session_store_failure() -> None:
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_origin,
         follow_redirects=False,
+        cookies={settings.login_binding_cookie_name: _BROWSER_BINDING},
     ) as client:
         response = await client.get(
             "/api/v1/auth/callback",

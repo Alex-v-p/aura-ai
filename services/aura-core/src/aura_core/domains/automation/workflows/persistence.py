@@ -161,6 +161,10 @@ class WorkflowInstanceStepRow(Base):
         JSONB, nullable=False, server_default="[]"
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    # Added by 0028 as nullable execution timestamps; mapped so the ORM
+    # metadata describes the same columns the migrations create.
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (

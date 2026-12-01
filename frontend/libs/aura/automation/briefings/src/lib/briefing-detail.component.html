@@ -1,0 +1,206 @@
+<aura-page>
+  <aura-page-header [title]="hubTitle" [description]="hubDescription" [tabs]="tabs" tabsLabel="Automations">
+    <a auraButton variant="secondary" icon="plus" routerLink="/briefings/new">New briefing</a>
+  </aura-page-header>
+
+  <div class="item-head">
+    <a auraButton variant="ghost" size="sm" icon="arrow-left" class="back-link" routerLink="/briefings">Back to Briefings</a>
+    @if (schedule(); as current) {
+      <div class="item-title-row">
+        <div class="item-copy">
+          <div class="item-name">
+            <h2 id="briefing-heading" tabindex="-1">{{ current.displayName }}</h2>
+            <aura-pill [tone]="statusPill(current).tone">{{ statusPill(current).label }}</aura-pill>
+          </div>
+          <p class="summary-line" aria-live="polite">{{ scheduleLine(current) }}</p>
+        </div>
+        <div class="item-actions">
+          @if (current.status !== 'deleted') {
+            <button auraButton type="button" variant="secondary" [icon]="current.status === 'active' ? 'pause' : 'play'" [busy]="toggling()" [disabled]="toggling() || store.saving()" (click)="toggle()">
+              {{ toggling() ? (current.status === 'active' ? 'Pausing…' : 'Resuming…') : (current.status === 'active' ? 'Pause' : 'Resume') }}
+            </button>
+            <button auraButton type="button" variant="primary" icon="sparkles" data-testid="get-one-now" [busy]="requesting() || !!preparingId()" [disabled]="requesting() || !!preparingId() || store.saving()" (click)="getOneNow()">
+              {{ requesting() || preparingId() ? 'Preparing…' : 'Get one now' }}
+              @if (!requesting() && !preparingId()) { <aura-badge kind="new" /> }
+            </button>
+            <button auraIconButton type="button" icon="ellipsis" [attr.aria-label]="'More options for ' + current.displayName" [auraMenuTriggerFor]="scheduleMenu"></button>
+            <ng-template #scheduleMenu>
+              <aura-menu><button auraMenuItem icon="trash" tone="danger" (triggered)="openDelete()">Delete…</button></aura-menu>
+            </ng-template>
+          } @else if (pastBriefings().length) {
+            <button auraButton type="button" variant="secondary" icon="trash" class="danger-text" (click)="openDelete()">Delete past briefings…</button>
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  @switch (pageState()) {
+    @case ('loading') {
+      <aura-loading-state label="Loading briefing…" skeleton="card" [count]="2" />
+    }
+    @case ('not-found') {
+      <aura-state-panel layout="centered" icon="search" title="We can't find this briefing" message="It may have been deleted, or the link is wrong.">
+        <a auraButton variant="secondary" routerLink="/briefings">Back to Briefings</a>
+      </aura-state-panel>
+    }
+    @case ('session') {
+      <aura-state-panel layout="centered" tone="warning" mode="alert" icon="lock" title="Your session ended" message="Sign in again to see your briefings. Nothing was changed.">
+        <button auraButton type="button" variant="primary" (click)="signIn()">Sign in again</button>
+      </aura-state-panel>
+    }
+    @case ('forbidden') {
+      <aura-no-permission action="see this briefing" message="Ask the owner of this Aura for access.">
+        <a auraButton variant="secondary" routerLink="/briefings">All briefings</a>
+      </aura-no-permission>
+    }
+    @case ('error') {
+      <aura-error-state title="This briefing didn't load" [message]="store.notice() || 'Nothing was changed. Try again in a moment.'" (retry)="load()" />
+    }
+    @case ('ready') {
+      @if (schedule(); as current) {
+        @if (current.status === 'deleted') {
+          <aura-status-message tone="info" live="off">No more briefings. Past briefings stay until you delete them.</aura-status-message>
+        }
+        @if (actionError(); as failure) {
+          <aura-status-message tone="danger" live="assertive" [title]="failure.title">
+            <span>{{ failure.message }}</span>
+            @if (failure.refresh) { <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button></div> }
+          </aura-status-message>
+        }
+        @if (nowState(); as now) {
+          @switch (now.kind) {
+            @case ('failed') {
+              <aura-status-message tone="danger" live="assertive" title="Your briefing couldn't be made">
+                <span>{{ nowMessage() }}</span>
+                <div class="banner-actions">
+                  @if (calendarDisconnected()) { <a auraButton size="sm" routerLink="/integrations/calendar">Reconnect calendar</a> }
+                  <button auraButton type="button" size="sm" icon="refresh" (click)="getOneNow()">Try again</button>
+                </div>
+              </aura-status-message>
+            }
+            @case ('busy') {
+              <aura-status-message tone="info" title="A briefing is already on its way" data-testid="now-busy">
+                <span>It shows up under Past briefings when it's ready. Refresh to check on it.</span>
+                <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button></div>
+              </aura-status-message>
+            }
+            @case ('slow') {
+              <aura-status-message tone="warning" title="This is taking longer than usual" data-testid="now-slow">
+                <span>Aura stopped checking on this briefing. Refresh to see whether it arrived, or try again.</span>
+                <div class="banner-actions">
+                  <button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button>
+                  <button auraButton type="button" size="sm" (click)="getOneNow()">Try again</button>
+                </div>
+              </aura-status-message>
+            }
+          }
+        }
+        @if (showFailedBanner() && latest(); as failedOne) {
+          <aura-status-message tone="danger" live="off" [title]="failedBannerTitle(failedOne)" data-testid="failed-banner">
+            <span>{{ failureReason(failedOne) }}</span>
+            <div class="banner-actions">
+              @if (calendarDisconnected() || failedOne.sourceCompleteness === 'unavailable') { <a auraButton size="sm" routerLink="/integrations/calendar">Reconnect calendar</a> }
+              <button auraButton type="button" size="sm" icon="refresh" (click)="getOneNow()">Try again</button>
+            </div>
+          </aura-status-message>
+        }
+
+        <div class="detail-grid">
+          <section class="past" aria-labelledby="past-heading">
+            <div class="section-head"><h3 id="past-heading">Past briefings</h3><span class="aura-meta">Newest first</span></div>
+            @if (!pastBriefings().length) {
+              <aura-empty-state icon="history" [headingLevel]="3" title="No past briefings yet"
+                [message]="emptyMessage(current)" />
+            } @else {
+              <ul class="past-list">
+                @for (occurrence of visiblePast(); track occurrence.id) {
+                  <li class="past-row" [class.is-preparing]="occurrence.id === preparingId()">
+                    <a class="past-link" [routerLink]="['/briefings', current.id, 'occurrences', occurrence.id]">
+                      <span class="past-when">{{ when(occurrence) }}</span>
+                      <span class="past-hint">{{ rowStatus(occurrence).hint }}</span>
+                    </a>
+                    <aura-pill [tone]="rowStatus(occurrence).tone">{{ rowStatus(occurrence).label }}</aura-pill>
+                    <button auraIconButton type="button" size="sm" icon="ellipsis" [attr.aria-label]="'More options for briefing from ' + when(occurrence)" [auraMenuTriggerFor]="rowMenu"></button>
+                    <ng-template #rowMenu>
+                      <aura-menu>
+                        <button auraMenuItem icon="eye" (triggered)="openOccurrence(occurrence)">Open</button>
+                        @if (canDeleteText(occurrence)) { <button auraMenuItem icon="trash" tone="danger" (triggered)="openOccurrence(occurrence, 'delete-text')">Delete this one's text…</button> }
+                      </aura-menu>
+                    </ng-template>
+                  </li>
+                }
+              </ul>
+              <aura-load-more [shown]="visiblePast().length" [total]="store.occurrencesNextCursor() === null ? pastBriefings().length : null" itemLabel="past briefings" [hasMore]="hasOlder()" [loading]="store.occurrencesLoadingMore()" (loadMore)="showOlder()" />
+            }
+          </section>
+
+          <div class="side">
+            <aura-card>
+              <section class="includes" aria-labelledby="includes-heading">
+                <h3 id="includes-heading">What it includes</h3>
+                <ul class="facts">
+                  <li><aura-icon name="bell" [size]="16" /><span>Your reminders</span></li>
+                  <li><aura-icon name="calendar" [size]="16" /><span>{{ calendarsText() }}</span>
+                    @if (calendar.connection() !== null) { <aura-pill [tone]="calendarDisconnected() ? 'warning' : 'success'">{{ calendarDisconnected() ? 'Not connected' : 'Connected' }}</aura-pill> }
+                  </li>
+                  <li><aura-icon name="file-text" [size]="16" /><span>{{ filesText() }}</span></li>
+                  <li><aura-icon name="bot" [size]="16" /><span>Written by {{ agent()?.name || 'your chosen assistant' }}</span></li>
+                </ul>
+              </section>
+            </aura-card>
+            <details class="advanced">
+              <summary><aura-icon name="chevron-right" [size]="16" class="chevron" />Advanced</summary>
+              <dl class="kv">
+                <dt>Timezone</dt><dd>{{ current.cadence.timeZone }}</dd>
+                <dt>Assistant version</dt><dd>{{ agent() ? agent()!.name + ', version ' + agent()!.version : 'Not available' }}</dd>
+                <dt>Briefing ID</dt><dd class="mono">{{ current.id }}</dd>
+                <dt>Last delivery</dt><dd class="mono">{{ latest() ? latest()!.status + ' · sources ' + latest()!.sourceCompleteness : 'none yet' }}</dd>
+                <dt>Version</dt><dd class="mono">{{ current.version }}</dd>
+              </dl>
+              <button auraButton type="button" size="sm" icon="refresh" [busy]="retryingSources()" [disabled]="retryingSources()" (click)="retrySources()">Retry sources</button>
+            </details>
+          </div>
+        </div>
+
+        <aura-dialog [open]="deleteOpen()" [title]="'Delete ' + current.displayName + '?'" description="Choose what to remove. You can't undo this." role="dialog" [dismissible]="deleteStage() !== 'working'" (closed)="closeDelete()">
+          @if (deleteStage() === 'failed') {
+            <aura-status-message tone="danger" live="assertive" title="Delete didn't work">Nothing was removed. Try again in a moment.</aura-status-message>
+          } @else if (deleteStage() === 'partial') {
+            <aura-status-message tone="danger" live="assertive" title="Only partly done">{{ partialMessage() }}</aura-status-message>
+          } @else if (deleteStage() === 'blocked') {
+            <aura-status-message tone="warning" live="assertive" title="Only partly done" data-testid="delete-blocked">{{ blockedMessage() }}</aura-status-message>
+          }
+          @if (deleteStage() === 'partial' || deleteStage() === 'blocked') {
+            <ul class="steps">
+              @if (partialPlan().text) { <li><strong>Remove the text of past briefings</strong><span>{{ deleteDone().text ? 'Done.' : 'Not done yet.' }}</span></li> }
+              @if (partialPlan().history) { <li><strong>Delete past briefings</strong><span>{{ deleteDone().history ? 'Done.' : 'Not done yet.' }}</span></li> }
+              @if (partialPlan().schedule) { <li><strong>Stop future briefings</strong><span>{{ deleteDone().schedule ? 'Done. The schedule is removed.' : 'Not done yet.' }}</span></li> }
+            </ul>
+          } @else {
+            <fieldset class="scope" [disabled]="deleteLocked()">
+              <legend class="sr-only">What to remove</legend>
+              @if (current.status !== 'deleted') {
+                <label class="check"><input type="checkbox" name="stop" [checked]="deleteScope().stop" (change)="onScope('stop', $event)" />
+                  <span><strong>Stop future briefings</strong><small>No more briefings, starting tomorrow. The schedule is removed.</small></span></label>
+              }
+              <label class="check"><input type="checkbox" name="past" [checked]="deleteScope().past" [disabled]="!finishedCount()" (change)="onScope('past', $event)" />
+                <span><strong>Delete past briefings</strong><small>{{ historyIncomplete() ? 'Removes at least ' + finishedCount() + ' past briefings, dates and text.' : finishedCount() ? 'Removes all ' + finishedCount() + ' past ' + (finishedCount() === 1 ? 'briefing' : 'briefings') + ', dates and text.' : 'There are no past briefings yet.' }}</small></span></label>
+              <label class="check"><input type="checkbox" name="text" [checked]="deleteScope().text" [disabled]="deleteScope().past || !finishedCount()" (change)="onScope('text', $event)" />
+                <span><strong>Keep the dates, remove the text</strong><small>Past briefings stay listed without their text.</small></span></label>
+            </fieldset>
+          }
+          <div dialogActions>
+            <button auraButton type="button" variant="secondary" [disabled]="deleteStage() === 'working'" (click)="closeDelete()">{{ deleteStage() === 'partial' || deleteStage() === 'blocked' ? 'Close' : 'Cancel' }}</button>
+            @if (deleteStage() !== 'blocked') {
+            <button auraButton type="button" variant="danger" data-testid="confirm-delete" [busy]="deleteStage() === 'working'"
+              [disabled]="deleteStage() === 'working' || (!deleteScope().stop && !deleteScope().past && !deleteScope().text)" (click)="confirmDelete()">
+              {{ deleteStage() === 'working' ? 'Working…' : deleteStage() === 'partial' ? 'Try again' : deleteLabel() }}
+            </button>
+            }
+          </div>
+        </aura-dialog>
+      }
+    }
+  }
+</aura-page>

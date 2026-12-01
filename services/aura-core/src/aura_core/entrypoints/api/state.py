@@ -3,7 +3,7 @@
 # ruff: noqa: E501
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 from uuid import UUID
 
@@ -12,10 +12,12 @@ from aura_core.bootstrap.approval_uow import approval_repository, approval_servi
 from aura_core.bootstrap.artifact_uow import artifact_service
 from aura_core.bootstrap.attachment_uow import attachment_service
 from aura_core.bootstrap.briefing_uow import briefing_repository, briefing_service
+from aura_core.bootstrap.conversation_library import ConversationLibraryService
 from aura_core.bootstrap.conversation_uow import SqlConversationStore
-from aura_core.bootstrap.document_uow import SqlDocumentCommandSink, document_service
+from aura_core.bootstrap.document_uow import SqlDocumentCommandSink, document_services
 from aura_core.bootstrap.health import ReadinessService
 from aura_core.bootstrap.notification_uow import notification_repository, notification_service
+from aura_core.bootstrap.outbox_subjects import CORE_STREAM_SUBJECTS
 from aura_core.bootstrap.reminder_uow import reminder_repository, reminder_service
 from aura_core.bootstrap.research_providers import load_research_provider_settings
 from aura_core.bootstrap.research_uow import research_service
@@ -37,12 +39,10 @@ from aura_core.domains.automation.briefings.public import (
 )
 from aura_core.domains.automation.notifications.public import (
     NOTIFICATION_COMPONENT,
-    NOTIFICATION_TOPIC,
     NotificationApplicationService,
     NotificationRepository,
 )
 from aura_core.domains.automation.reminders.public import (
-    REMINDER_TOPIC,
     ReminderApplicationService,
     ReminderRepository,
 )
@@ -63,10 +63,6 @@ from aura_core.domains.interaction.agents.public import (
     AgentCatalog,
     AgentConfigurationService,
     AgentMemoryRepository,
-    ToolGrant,
-    ToolGrantPolicy,
-    ToolGrantResolver,
-    ToolPolicySnapshot,
 )
 from aura_core.domains.interaction.conversations.public import ConversationStore
 from aura_core.domains.interaction.personas.adapters import SqlPersonaStore
@@ -74,10 +70,6 @@ from aura_core.domains.interaction.personas.public import (
     PersonaCatalog,
     PersonaConfigurationService,
     PersonaMemoryRepository,
-    PersonaPreviewError,
-    PersonaPreviewPort,
-    PersonaPreviewResult,
-    PersonaPreviewTrace,
 )
 from aura_core.domains.knowledge.documents.public import DocumentService, DocumentTaskSourceAdapter
 from aura_core.domains.knowledge.memory import public as memory_public
@@ -86,6 +78,11 @@ from aura_core.domains.knowledge.memory.public import (
     MemoryRepository,
 )
 from aura_core.domains.knowledge.research.public import ResearchApplicationService
+from aura_core.entrypoints.api.state_composition import (
+    _GatewayPersonaPreviewPort,  # pyright: ignore[reportPrivateUsage]
+    _ToolRegistryGrantResolver,  # pyright: ignore[reportPrivateUsage]
+    make_api_metrics,
+)
 from aura_core.platform.auth import (
     MemoryLoginStateBackend,
     MemorySessionBackend,
@@ -97,10 +94,7 @@ from aura_core.platform.auth import (
 from aura_core.platform.database.engine import make_engine, session_factory
 from aura_core.platform.oidc import OidcClient
 from aura_core.platform.outbox import (
-    APPROVAL_EVENT_TOPIC,
-    ATTACHMENT_EVENT_TOPIC,
     RUN_RESUME_TOPIC,
-    WORKFLOW_WAKE_TOPIC,
     InMemoryOutbox,
     OutboxCommand,
     TransactionalOutboxTransport,
@@ -121,82 +115,20 @@ from aura_core.platform.run_evidence import (
     make_run_evidence_recorder,
 )
 from aura_core.platform.telemetry import (
-    MetadataMetrics,
     Stopwatch,
     TelemetryLifecycle,
-    make_telemetry_exporter,
     new_span_id,
 )
 from aura_core.providers.embeddings.ollama.adapter import OllamaEmbeddingAdapter
 from aura_core.providers.models.ollama.adapter import OllamaAdapter
-from aura_core.runtime.models.gateway import ModelGateway, ModelPreviewFailure
+from aura_core.runtime.models.gateway import ModelGateway
 from aura_core.runtime.models.ports import (
     ChatModelPort,
     ModelDescriptor,
     ModelSelectionPort,
-    ProviderTraceContext,
 )
 from aura_core.runtime.streaming.publisher import EventPublisher, PersistentEventPublisher
-from aura_core.runtime.tools import ToolRegistry, default_tool_registry
-
-
-class _ToolRegistryGrantResolver(ToolGrantResolver):
-    """Resolve client grant identifiers from the composition-owned registry."""
-
-    def __init__(self, registry: ToolRegistry) -> None:
-        self.registry = registry
-
-    def resolve(self, grants: Sequence[ToolGrant]) -> ToolPolicySnapshot:
-        if len(set(grants)) != len(grants):
-            raise ValueError("tool grants must be unique")
-        resolved: list[ToolGrantPolicy] = []
-        for grant in grants:
-            descriptor = self.registry.get(grant.tool_id, grant.tool_version)
-            if descriptor is None:
-                raise ValueError("tool grant is not registered")
-            resolved.append(
-                ToolGrantPolicy(
-                    grant=grant,
-                    permission_scope=descriptor.permission_scope,
-                    confirmation=descriptor.confirmation,
-                    timeout_ms=descriptor.timeout_ms,
-                    retry_limit=descriptor.retry_limit,
-                )
-            )
-        return ToolPolicySnapshot(
-            grants=tuple(resolved),
-            permission_scopes=frozenset(item.permission_scope for item in resolved),
-            max_calls_per_run=1 if resolved else 0,
-            timeout_ms=max((item.timeout_ms for item in resolved), default=30_000),
-            retry_limit=max((item.retry_limit for item in resolved), default=0),
-        )
-
-
-class _GatewayPersonaPreviewPort(PersonaPreviewPort):
-    def __init__(self, gateway: ModelGateway) -> None:
-        self.gateway = gateway
-
-    async def preview(
-        self,
-        model_id: str,
-        system_prompt: str,
-        prompt: str,
-        *,
-        trace: PersonaPreviewTrace,
-    ) -> PersonaPreviewResult:
-        try:
-            result = await self.gateway.preview_with_metadata(
-                model_id,
-                system_prompt,
-                prompt,
-                context=ProviderTraceContext(trace_id=trace.trace_id, span_id=trace.span_id),
-            )
-        except ModelPreviewFailure as exc:
-            provider = exc.provider
-            if provider is None and exc.error_class in {"provider", "timeout", "unknown"}:
-                provider = "unknown"
-            raise PersonaPreviewError(exc.error_class, provider=provider) from exc
-        return PersonaPreviewResult(result.content, result.provider)
+from aura_core.runtime.tools import default_tool_registry
 
 
 class AppState:
@@ -242,27 +174,7 @@ class AppState:
     ) -> None:
         self.settings = settings or Settings()
         self.testing = testing
-        self.metrics = MetadataMetrics(
-            exporter=(
-                None
-                if testing
-                else make_telemetry_exporter(
-                    enabled=self.settings.telemetry_otlp_enabled,
-                    endpoint=self.settings.telemetry_otlp_endpoint,
-                    credential=self.settings.telemetry_otlp_credential or None,
-                    queue_capacity=self.settings.telemetry_otlp_queue_capacity,
-                    max_attempts=self.settings.telemetry_otlp_max_attempts,
-                    timeout_seconds=self.settings.telemetry_otlp_timeout_seconds,
-                    deployment_id=self.settings.telemetry_deployment_id,
-                    git_commit=self.settings.telemetry_git_commit,
-                    environment=self.settings.environment,
-                    host_id=self.settings.telemetry_host_id,
-                    service_role=self.settings.role,
-                    image_version=self.settings.telemetry_image_version,
-                    configuration_version=self.settings.telemetry_configuration_version,
-                )
-            )
-        )
+        self.metrics = make_api_metrics(self.settings, testing=testing)
         self.telemetry = TelemetryLifecycle(self.metrics)
         self.run_evidence = make_run_evidence_recorder(self.settings, metrics=self.metrics)
         self.provider = provider or OllamaAdapter(
@@ -305,6 +217,7 @@ class AppState:
         self.memory_worker: object | None = None
         self.document_service: DocumentService
         self.artifact_service: Any
+        self.conversation_library: ConversationLibraryService
         self.task_projection_service: Any
         self.research_service: ResearchApplicationService
         self.research_coordinator: Any = None
@@ -367,7 +280,7 @@ class AppState:
             self.memory_worker = memory_uow.memory_processing_service(
                 None, settings=self.settings, metrics=self.metrics
             )
-            self.document_service = document_service(
+            self.document_service, self.document_collections = document_services(
                 None, settings=self.settings, testing=True, metrics=self.metrics
             )
             self.attachment_service = attachment_service(
@@ -428,21 +341,9 @@ class AppState:
             )
             self.sql_store.agent_store = self.agent_store
             self.store = self.sql_store
-            memory_topic = str(
-                getattr(memory_public, "MEMORY_PROCESSING_TOPIC", "aura.memory.process.v1")
-            )
             self.nats = NatsOutbox(
                 self.settings.nats_url,
-                additional_subjects=(
-                    memory_topic,
-                    REMINDER_TOPIC,
-                    NOTIFICATION_TOPIC,
-                    APPROVAL_EVENT_TOPIC,
-                    RUN_RESUME_TOPIC,
-                    "aura.knowledge.documents.events.v1",
-                    ATTACHMENT_EVENT_TOPIC,
-                    WORKFLOW_WAKE_TOPIC,
-                ),
+                additional_subjects=CORE_STREAM_SUBJECTS,
                 metrics=self.metrics,
             )
             self.outbox = TransactionalOutboxTransport()
@@ -501,7 +402,7 @@ class AppState:
                 metrics=self.metrics,
                 agent_policy_loader=agent_policy_loader,
             )
-            self.document_service = document_service(
+            self.document_service, self.document_collections = document_services(
                 self.sessions_factory,
                 settings=self.settings,
                 metrics=self.metrics,
@@ -633,6 +534,13 @@ class AppState:
             metrics=self.metrics,
             testing=self.testing,
         )
+        # Resolved per call so a store or artifact service swapped after
+        # composition (tests, readiness fallbacks) is always the live one.
+        self.conversation_library = ConversationLibraryService(
+            lambda: cast(Any, self.store),
+            lambda: self.artifact_service,
+            metrics=self.metrics,
+        )
         research_provider_settings = load_research_provider_settings()
         self.research_service = research_service(
             self.sessions_factory,
@@ -685,9 +593,7 @@ class AppState:
             if isinstance(self.run_evidence, BoundedRunEvidenceRecorder):
                 connection = getattr(self.nats, "connection", None)
                 if connection is not None:
-                    self.run_evidence.bind_publisher(
-                        JetStreamRunEvidencePublisher(connection)
-                    )
+                    self.run_evidence.bind_publisher(JetStreamRunEvidencePublisher(connection))
                     await self.run_evidence.start()
             await self.nats.subscribe_events(self._ingest_event_wakeup)
             thinking_subscribe = getattr(self.nats, "subscribe_thinking_events", None)

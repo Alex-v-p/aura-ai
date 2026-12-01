@@ -5,10 +5,7 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import date, datetime
-from enum import Enum
-from typing import Any, cast
+from collections.abc import AsyncIterator
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
@@ -26,11 +23,31 @@ from aura_core.domains.interaction.conversations.public import (
     VersionConflict,
 )
 from aura_core.entrypoints.api.routes.conversations import conversation_payload, state
-from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.routes.dependencies import (
+    StreamSessionGuard,
+    require_csrf,
+    require_session,
+)
+from aura_core.entrypoints.api.routes.run_streaming import (
+    STREAM_COMPONENT,
+    TERMINAL_RUN_STATUSES,
+    load_stream_run,
+    memory_activity_loader,
+    memory_activity_payload,
+    prepare_replay,
+    record_event_delivery,
+    record_sse_delivery,
+    record_stream_span,
+    serialize_event,
+    sse_frame,
+)
 from aura_core.platform.auth import Session
 from aura_core.platform.telemetry import Stopwatch, new_span_id
 
 router = APIRouter(prefix="/api/v1/runs", tags=["Runs"])
+# Run streams can deliver many deltas per second, so the per-event session
+# re-check (BUGS-2) reads the session store at most once per interval.
+RUN_STREAM_SESSION_RECHECK_SECONDS = 1.0
 
 
 class RegenerateRunRequest(BaseModel):
@@ -87,152 +104,6 @@ def _regeneration_trace(request: Request) -> str:
     return trace_id
 
 
-_MEMORY_ACTIVITY_NAMESPACE = UUID("ab5a2cd0-6ce9-4b69-a6c7-c7d0f9f840a2")
-
-
-def _memory_activity_payload(value: object) -> dict[str, object]:
-    """Translate Core's snapshot DTO without leaking private memory content."""
-
-    if isinstance(value, dict):
-        source = cast(dict[str, object], value)
-    else:
-        source = {
-            "runId": getattr(value, "run_id", None),
-            "processingStatus": getattr(value, "processing_status", "settled"),
-            "items": getattr(value, "items", ()),
-            "lastEventId": getattr(value, "last_event_id", None),
-            "reconciledAt": getattr(value, "reconciled_at", None),
-        }
-    items = source.get("items", ())
-    rendered_items: list[dict[str, object]] = []
-    raw_items = (
-        cast(list[object] | tuple[object, ...], items) if isinstance(items, (list, tuple)) else ()
-    )
-    for item in raw_items:
-        if isinstance(item, dict):
-            rendered = cast(dict[str, object], item.copy())
-        else:
-            rendered = {
-                "id": getattr(item, "id", None),
-                "action": getattr(item, "action", None),
-                "status": getattr(item, "status", None),
-                "scope": getattr(item, "scope", None),
-                "candidateId": getattr(item, "candidate_id", None),
-                "memoryId": getattr(item, "memory_id", None),
-                "memoryRevisionId": getattr(item, "memory_revision_id", None),
-                "policyRevisionId": getattr(item, "policy_revision_id", None),
-                "embeddingGenerationId": getattr(item, "embedding_generation_id", None),
-                "reconciliationStatus": getattr(item, "reconciliation_status", "authoritative"),
-                "occurredAt": getattr(item, "occurred_at", None),
-            }
-        # Activity snapshots are identifier-only.  Explicitly select the
-        # contract fields instead of serializing arbitrary provider/domain
-        # objects returned by a repository.
-        rendered = {
-            key: rendered.get(key)
-            for key in (
-                "id",
-                "action",
-                "status",
-                "scope",
-                "candidateId",
-                "memoryId",
-                "memoryRevisionId",
-                "policyRevisionId",
-                "embeddingGenerationId",
-                "reconciliationStatus",
-                "occurredAt",
-            )
-        }
-        rendered_items.append(cast(dict[str, object], _json_safe(rendered)))
-    return {
-        "runId": _json_safe(source.get("runId")),
-        "processingStatus": _json_safe(source.get("processingStatus", "settled")),
-        "items": rendered_items,
-        "lastEventId": _json_safe(source.get("lastEventId")),
-        "reconciledAt": _json_safe(source.get("reconciledAt")),
-    }
-
-
-def _json_safe(value: object) -> object:
-    if isinstance(value, UUID):
-        return str(value)
-    if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, (date, datetime)):
-        return value.isoformat()
-    if isinstance(value, dict):
-        mapping = cast(dict[object, object], value)
-        return {str(key): _json_safe(item) for key, item in mapping.items()}
-    if isinstance(value, (list, tuple)):
-        items = cast(list[object] | tuple[object, ...], value)
-        return [_json_safe(item) for item in items]
-    return value
-
-
-async def _memory_processing_status(
-    request: Request,
-    run_id: UUID,
-    session: Session,
-    *,
-    conversation_id: UUID,
-    trace_id: str,
-    parent_span_id: str | None,
-) -> str | None:
-    timer = Stopwatch()
-    loader = getattr(state(request).store, "get_run_memory_activity", None)
-    if not callable(loader):
-        return None
-    try:
-        typed_loader = cast(Callable[..., Awaitable[Any]], loader)
-        snapshot = await typed_loader(run_id, session.principal.issuer, session.principal.subject)
-    except LookupError:
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
-            "memory.activity.reconcile",
-            timer.elapsed_ms(),
-            trace_id=trace_id,
-            span_id=new_span_id(),
-            parent_span_id=parent_span_id,
-            dependency="memory_store",
-            outcome="not_found",
-            error_class="run_not_found",
-            run_id=str(run_id),
-            conversation_id=str(conversation_id),
-        )
-        return None
-    except Exception:
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
-            "memory.activity.reconcile",
-            timer.elapsed_ms(),
-            trace_id=trace_id,
-            span_id=new_span_id(),
-            parent_span_id=parent_span_id,
-            dependency="memory_store",
-            outcome="error",
-            error_class="persistence",
-            run_id=str(run_id),
-            conversation_id=str(conversation_id),
-        )
-        raise
-    payload = _memory_activity_payload(snapshot)
-    state(request).metrics.record_span(
-        "aura.runtime.stream_delivery",
-        "memory.activity.reconcile",
-        timer.elapsed_ms(),
-        trace_id=trace_id,
-        span_id=new_span_id(),
-        parent_span_id=parent_span_id,
-        dependency="memory_store",
-        outcome="ok",
-        run_id=str(run_id),
-        conversation_id=str(conversation_id),
-    )
-    value = payload.get("processingStatus")
-    return value if isinstance(value, str) else None
-
-
 @router.post("/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED)
 async def cancel_run(
     request: Request,
@@ -249,24 +120,10 @@ async def cancel_run(
             idempotency_key,
         )
     except ConversationNotFound as exc:
-        _record_command_error(request, run_id, "run.cancel", persistence_timer.elapsed_ms())
-        state(request).metrics.increment(
-            "aura.execution.run_coordinator",
-            "errors",
-            trace_id=run_id.hex,
-            run_id=str(run_id),
-            error_class="cancel",
-        )
+        _record_cancel_error(request, run_id, persistence_timer.elapsed_ms())
         raise HTTPException(status_code=404, detail="run not found") from exc
     except IdempotencyConflict as exc:
-        _record_command_error(request, run_id, "run.cancel", persistence_timer.elapsed_ms())
-        state(request).metrics.increment(
-            "aura.execution.run_coordinator",
-            "errors",
-            trace_id=run_id.hex,
-            run_id=str(run_id),
-            error_class="cancel",
-        )
+        _record_cancel_error(request, run_id, persistence_timer.elapsed_ms())
         raise HTTPException(status_code=409, detail="idempotency key payload conflict") from exc
     except ArchivedConversationConflict as exc:
         _record_command_error(request, run_id, "run.cancel", persistence_timer.elapsed_ms())
@@ -468,18 +325,16 @@ async def get_run_memory_activity(
     timer = Stopwatch()
     trace_id = uuid4().hex
     try:
-        loader = getattr(state(request).store, "get_run_memory_activity", None)
-        if not callable(loader):
+        loader = memory_activity_loader(request)
+        if loader is None:
             raise ConversationNotFound
-        typed_loader = cast(Callable[..., Awaitable[Any]], loader)
-        snapshot = await typed_loader(run_id, session.principal.issuer, session.principal.subject)
+        snapshot = await loader(run_id, session.principal.issuer, session.principal.subject)
     except (ConversationNotFound, LookupError) as exc:
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
+        record_stream_span(
+            request,
             "memory.activity.reconcile",
             timer.elapsed_ms(),
             trace_id=trace_id,
-            span_id=new_span_id(),
             parent_span_id=None,
             dependency="memory_store",
             outcome="not_found",
@@ -488,12 +343,11 @@ async def get_run_memory_activity(
         )
         raise HTTPException(status_code=404, detail="run not found") from exc
     except Exception:
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
+        record_stream_span(
+            request,
             "memory.activity.reconcile",
             timer.elapsed_ms(),
             trace_id=trace_id,
-            span_id=new_span_id(),
             parent_span_id=None,
             dependency="memory_store",
             outcome="error",
@@ -501,18 +355,17 @@ async def get_run_memory_activity(
             run_id=str(run_id),
         )
         raise
-    state(request).metrics.record_span(
-        "aura.runtime.stream_delivery",
+    record_stream_span(
+        request,
         "memory.activity.reconcile",
         timer.elapsed_ms(),
         trace_id=trace_id,
-        span_id=new_span_id(),
         parent_span_id=None,
         dependency="memory_store",
         outcome="ok",
         run_id=str(run_id),
     )
-    payload = _memory_activity_payload(snapshot)
+    payload = memory_activity_payload(snapshot)
     processing_status = payload.get("processingStatus")
     if isinstance(processing_status, str):
         await state(request).publisher.set_memory_processing_status(run_id, processing_status)
@@ -532,8 +385,8 @@ async def stream_run_events(
     # The session dependency has authorized this request before the handler
     # runs. Establish the root before any owner-scoped dependency call so
     # reconciliation and replay failures always have a valid parent.
-    state(request).metrics.record_span(
-        "aura.runtime.stream_delivery",
+    record_stream_span(
+        request,
         "sse.connect",
         connection_timer.elapsed_ms(),
         trace_id=trace_id,
@@ -543,40 +396,14 @@ async def stream_run_events(
         outcome="ok",
         run_id=str(run_id),
     )
-    try:
-        conversation, run = await state(request).store.find_run(
-            run_id, session.principal.subject, session.principal.issuer
-        )
-    except ConversationNotFound as exc:
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
-            "sse.connect",
-            connection_timer.elapsed_ms(),
-            trace_id=trace_id,
-            span_id=new_span_id(),
-            parent_span_id=connection_span_id,
-            dependency="conversation_store",
-            outcome="error",
-            error_class="not_found",
-            run_id=str(run_id),
-        )
-        raise HTTPException(status_code=404, detail="run not found") from exc
-    # Reconnect reconciliation comes from the authoritative owner-scoped
-    # projection, never from browser event payloads.  Older test doubles may
-    # not expose the optional seam; in that case the publisher derives state
-    # from durable activity events.
-    memory_processing_status = await _memory_processing_status(
+    conversation, run = await load_stream_run(
         request,
         run_id,
         session,
-        conversation_id=conversation.id,
+        connection_timer=connection_timer,
         trace_id=trace_id,
-        parent_span_id=connection_span_id,
+        connection_span_id=connection_span_id,
     )
-    if memory_processing_status is not None:
-        await state(request).publisher.set_memory_processing_status(
-            run_id, memory_processing_status
-        )
     assistant = next(
         (item for item in conversation.messages if item.id == run.assistant_message_id), None
     )
@@ -591,86 +418,19 @@ async def stream_run_events(
         },
     )
     publisher = state(request).publisher
-    replay_timer = Stopwatch()
-    sql_store = getattr(state(request), "sql_store", None)
-    try:
-        if sql_store is not None:
-            await publisher.hydrate(await sql_store.event_history(run_id))
-    except Exception:
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
-            "memory.activity.replay",
-            replay_timer.elapsed_ms(),
-            trace_id=trace_id,
-            span_id=new_span_id(),
-            parent_span_id=connection_span_id,
-            dependency="event_store",
-            outcome="error",
-            error_class="database",
-            run_id=str(run.id),
-            conversation_id=str(conversation.id),
-        )
-        raise
-    # The request root was emitted before dependency calls. Expired-cursor
-    # telemetry is a child of that root even though the request returns 410.
-    stream_metadata = {
-        "trace_id": trace_id,
-        "run_id": str(run.id),
-        "conversation_id": str(conversation.id),
-    }
-    state(request).metrics.increment(
-        "aura.runtime.stream_delivery",
-        "sse_connections",
-        **stream_metadata,
+    replay, stream_metadata = await prepare_replay(
+        request,
+        run_id,
+        run,
+        conversation,
+        last_event_id,
+        connection_timer=connection_timer,
+        trace_id=trace_id,
+        connection_span_id=connection_span_id,
     )
-    if last_event_id is not None and not await publisher.contains(run_id, last_event_id):
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
-            "memory.activity.cursor_expired",
-            connection_timer.elapsed_ms(),
-            trace_id=trace_id,
-            span_id=new_span_id(),
-            parent_span_id=connection_span_id,
-            dependency="event_store",
-            outcome="expired",
-            error_class="cursor_expired",
-            run_id=str(run_id),
-            conversation_id=str(conversation.id),
-        )
-        raise HTTPException(status_code=410, detail="event cursor is no longer available")
-    replay = await publisher.history(run_id, last_event_id)
-    replay_duration_ms = replay_timer.elapsed_ms()
-
-    if last_event_id is not None:
-        state(request).metrics.increment(
-            "aura.runtime.stream_delivery",
-            "sse_reconnects",
-            **stream_metadata,
-        )
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
-            "sse.reconnect",
-            replay_duration_ms,
-            trace_id=trace_id,
-            span_id=new_span_id(),
-            parent_span_id=connection_span_id,
-            dependency="event_store",
-            outcome="ok",
-            run_id=str(run.id),
-            conversation_id=str(conversation.id),
-        )
-        state(request).metrics.record_span(
-            "aura.runtime.stream_delivery",
-            "memory.activity.replay",
-            replay_duration_ms,
-            trace_id=trace_id,
-            span_id=new_span_id(),
-            parent_span_id=connection_span_id,
-            dependency="event_store",
-            outcome="ok",
-            run_id=str(run.id),
-            conversation_id=str(conversation.id),
-        )
+    guard = StreamSessionGuard(
+        request, session, min_interval_seconds=RUN_STREAM_SESSION_RECHECK_SECONDS
+    )
 
     async def generate() -> AsyncIterator[str]:
         # This event is reconstructed from authoritative persisted run state
@@ -678,113 +438,47 @@ async def stream_run_events(
         # replace the cursor into durable event history.
         snapshot_timer = Stopwatch()
         snapshot_payload = json.dumps(snapshot.payload(), separators=(",", ":"))
-        state(request).metrics.increment(
-            "aura.runtime.stream_delivery",
-            "events_delivered",
-            **stream_metadata,
-        )
-        _record_sse_delivery(
-            request,
-            run.id,
-            conversation.id,
-            connection_span_id,
-            trace_id,
-            snapshot_timer.elapsed_ms(),
+        state(request).metrics.increment(STREAM_COMPONENT, "events_delivered", **stream_metadata)
+        record_sse_delivery(
+            request, stream_metadata, connection_span_id, snapshot_timer.elapsed_ms()
         )
         yield f"event: {snapshot.event_type}\ndata: {snapshot_payload}\n\n"
         await asyncio.sleep(0)
         if (
             not replay
-            and run.status.value
-            in {
-                "canceled",
-                "completed",
-                "failed",
-                "interrupted",
-            }
+            and run.status.value in TERMINAL_RUN_STATUSES
             and not await publisher.has_pending_memory_activity(run_id)
         ):
             return
         async for event in publisher.stream(run_id, last_event_id):
+            # Logout or expiry while streaming ends the stream (BUGS-2).
+            if not await guard.still_valid():
+                return
             delivery_timer = Stopwatch()
-            try:
-                payload = json.dumps(event.payload(), separators=(",", ":"))
-            except Exception:
-                state(request).metrics.record_span(
-                    "aura.runtime.stream_delivery",
-                    "sse.deliver",
-                    delivery_timer.elapsed_ms(),
-                    trace_id=trace_id,
-                    span_id=new_span_id(),
-                    parent_span_id=connection_span_id,
-                    dependency="sse_client",
-                    outcome="error",
-                    error_class="serialization",
-                    run_id=str(run.id),
-                    conversation_id=str(conversation.id),
-                )
-                raise
-            transient_thinking = event.event_type == "model.thinking.delta"
-            cursor = (
-                ""
-                if event.event_type in {"heartbeat", "model.thinking.delta"}
-                else f"id: {event.event_id}\n"
+            payload = serialize_event(
+                request, event, delivery_timer, stream_metadata, connection_span_id
             )
-            state(request).metrics.increment(
-                "aura.runtime.stream_delivery",
-                "events_delivered",
-                **stream_metadata,
+            record_event_delivery(
+                request, event, delivery_timer, stream_metadata, connection_span_id
             )
-            if transient_thinking:
-                # Reasoning text is intentionally excluded from metrics and
-                # logs; only the bounded lifecycle outcome is observable.
-                state(request).metrics.increment(
-                    "aura.runtime.stream_delivery",
-                    "thinking_stream_outcome",
-                    outcome="delivered",
-                    **stream_metadata,
-                )
-            if event.event_type == "memory.activity":
-                activity_status = event.data.get("status")
-                activity_status = (
-                    activity_status
-                    if isinstance(activity_status, str)
-                    and activity_status in {"queued", "completed", "failed"}
-                    else "unknown"
-                )
-                state(request).metrics.observe(
-                    "aura.runtime.stream_delivery",
-                    "memory_activity_delivery_duration_ms",
-                    delivery_timer.elapsed_ms(),
-                    status=activity_status,
-                    trace_id=trace_id,
-                    run_id=str(run.id),
-                    conversation_id=str(conversation.id),
-                )
-                state(request).metrics.increment(
-                    "aura.runtime.stream_delivery",
-                    "memory_activity_delivery_outcome",
-                    outcome="ok",
-                    status=activity_status,
-                    trace_id=trace_id,
-                    run_id=str(run.id),
-                    conversation_id=str(conversation.id),
-                )
-            _record_sse_delivery(
-                request,
-                run.id,
-                conversation.id,
-                connection_span_id,
-                trace_id,
-                delivery_timer.elapsed_ms(),
-            )
-            yield f"{cursor}event: {event.event_type}\ndata: {payload}\n\n"
+            yield sse_frame(event, payload)
             await asyncio.sleep(0)
 
     return StreamingResponse(
         generate(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+def _record_cancel_error(request: Request, run_id: UUID, duration_ms: float) -> None:
+    _record_command_error(request, run_id, "run.cancel", duration_ms)
+    state(request).metrics.increment(
+        "aura.execution.run_coordinator",
+        "errors",
+        trace_id=run_id.hex,
+        run_id=str(run_id),
+        error_class="cancel",
     )
 
 
@@ -853,6 +547,11 @@ def _record_run_command(
 ) -> None:
     trace_id = trace_id or run_id.hex
     root_id = new_span_id()
+    lineage: dict[str, str] = {}
+    if branch_id:
+        lineage["branch_id"] = str(branch_id)
+    if regenerated_from_run_id:
+        lineage["regenerated_from_run_id"] = str(regenerated_from_run_id)
     state(request).metrics.record_span(
         "aura.execution.run_coordinator",
         operation,
@@ -864,12 +563,7 @@ def _record_run_command(
         outcome="ok",
         run_id=str(run_id),
         conversation_id=str(conversation_id),
-        **({"branch_id": str(branch_id)} if branch_id else {}),
-        **(
-            {"regenerated_from_run_id": str(regenerated_from_run_id)}
-            if regenerated_from_run_id
-            else {}
-        ),
+        **lineage,
     )
     state(request).metrics.record_span(
         "aura.interaction.conversation_persistence",
@@ -882,32 +576,5 @@ def _record_run_command(
         outcome="ok",
         run_id=str(run_id),
         conversation_id=str(conversation_id),
-        **({"branch_id": str(branch_id)} if branch_id else {}),
-        **(
-            {"regenerated_from_run_id": str(regenerated_from_run_id)}
-            if regenerated_from_run_id
-            else {}
-        ),
-    )
-
-
-def _record_sse_delivery(
-    request: Request,
-    run_id: UUID,
-    conversation_id: UUID,
-    connection_span_id: str,
-    trace_id: str,
-    duration_ms: float,
-) -> None:
-    state(request).metrics.record_span(
-        "aura.runtime.stream_delivery",
-        "sse.deliver",
-        duration_ms,
-        trace_id=trace_id,
-        span_id=new_span_id(),
-        parent_span_id=connection_span_id,
-        dependency="sse_client",
-        outcome="ok",
-        run_id=str(run_id),
-        conversation_id=str(conversation_id),
+        **lineage,
     )

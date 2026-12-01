@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+import garage_bootstrap_harness as garage
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -284,17 +285,34 @@ def test_runner_database_bootstrap_grants_only_ledger_tables() -> None:
 def test_runner_garage_bootstrap_is_distinct_and_owner_denied() -> None:
     services = _services()
     bootstrap = services["aura-evaluation-runner-garage-bootstrap"]
-    command = str(bootstrap["command"])
-    assert "bucket allow --read --write --key" in command
-    assert "bucket deny --owner --key" in command
-    assert "expected RW" in command
-    assert "AURA_GARAGE_BUCKET" in command
-    assert "AURA_OBSERVATORY_GARAGE_BUCKET" in command
+    environment = cast(dict[str, Any], bootstrap["environment"])
+    assert environment["GARAGE_BOOTSTRAP_GRANT"] == "read-write"
+    assert environment["GARAGE_BOOTSTRAP_BUCKET_VAR"] == "AURA_OBSERVATORY_GARAGE_BUCKET"
+    assert environment["GARAGE_BOOTSTRAP_DISTINCT_BUCKET_VARS"] == "AURA_GARAGE_BUCKET"
+    assert "AURA_GARAGE_BUCKET" in environment
     assert "aura-evaluation-runner-garage-access-key" in repr(bootstrap)
     assert "observatory-garage-access-key" not in repr(bootstrap)
-    assert "extract_authorized_buckets" in command
-    assert "key info" in command
-    assert "target_bucket_count" in command
+    run = garage.run_bootstrap("aura-evaluation-runner-garage-bootstrap")
+    assert run.returncode == 0, run.stderr
+    assert run.final_flags == "RW"
+    assert any(line.startswith("bucket allow --read --write --key") for line in run.operations)
+    assert any(line.startswith("bucket deny --owner --key") for line in run.operations)
+    assert any(line.startswith("key info ") for line in run.operations)
+    owner = garage.run_bootstrap(
+        "aura-evaluation-runner-garage-bootstrap",
+        key_exists=True,
+        bucket_exists=True,
+        initial_flags="RWO",
+        ignore_deny=True,
+    )
+    assert owner.returncode == 78
+    assert "expected RW" in owner.stderr
+    core_grant = garage.run_bootstrap(
+        "aura-evaluation-runner-garage-bootstrap",
+        key_exists=True,
+        extra_rows="RW  fedcba9876543210  aura-documents",
+    )
+    assert core_grant.returncode == 78
 
 
 def test_jetstream_bootstrap_declares_bounded_stream_and_durables() -> None:

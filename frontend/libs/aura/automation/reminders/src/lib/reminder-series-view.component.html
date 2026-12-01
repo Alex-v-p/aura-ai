@@ -1,0 +1,281 @@
+<aura-page-header [title]="hubTitle" [description]="hubDescription" [tabs]="hubTabs" activeTab="reminders" tabsLabel="Automations" headingId="series-page-title" />
+
+@if (!notFound()) {
+  <a class="back-link" auraButton variant="ghost" size="sm" icon="arrow-left" routerLink="/reminders">Back to Reminders</a>
+}
+
+@if (series(); as s) {
+  @if (!notFound() && loadStatus() !== 401 && loadStatus() !== 403) {
+    <div class="item-head">
+      <div class="item-title">
+        <h2 id="series-item-heading"><aura-truncate [text]="s.content" /></h2>
+        <aura-pill [tone]="statusTone(s)">{{ statusLabel(s) }}</aura-pill>
+      </div>
+      <div class="item-actions">
+        @if (s.status === 'active') {
+          <button auraButton type="button" icon="pause" [busy]="pending() === 'pause'" [disabled]="busy() && pending() !== 'pause'" (click)="pause()">{{ pending() === 'pause' ? 'Pausing…' : 'Pause' }}</button>
+        }
+        @if (live()) {
+          <button auraButton type="button" icon="pencil" [disabled]="busy()" (click)="openDialog('edit')">Edit repeat</button>
+        }
+        @if (s.status === 'paused') {
+          <button auraButton type="button" variant="primary" icon="play" [busy]="pending() === 'resume'" [disabled]="busy() && pending() !== 'resume'" (click)="resume()">{{ pending() === 'resume' ? 'Resuming…' : 'Resume' }}</button>
+        }
+      </div>
+    </div>
+  }
+}
+
+@if (notFound()) {
+  <aura-state-panel icon="circle-help" tone="neutral" layout="centered" border="solid"
+    title="We can't find this reminder" message="It may have been deleted, or the link is wrong.">
+    <a auraButton variant="secondary" icon="arrow-left" routerLink="/reminders">Back to Reminders</a>
+  </aura-state-panel>
+} @else if (loadStatus() === 403) {
+  <aura-no-permission action="see this reminder" message="Ask the owner of this Aura for access." />
+} @else if (loadStatus() === 401) {
+  <aura-status-message tone="danger" title="Your session ended" live="assertive">
+    <p class="banner-copy">Sign in again to see your reminders. Nothing was changed.</p>
+    <div class="banner-actions"><button auraButton type="button" size="sm" variant="primary" (click)="signInAgain()">Sign in again</button></div>
+  </aura-status-message>
+} @else if (series(); as s) {
+  <p class="summary">{{ schedule(s) }}</p>
+
+  @switch (problem()) {
+    @case ('conflict') {
+      <aura-status-message tone="warning" title="This reminder changed somewhere else" live="assertive">
+        <p class="banner-copy">Refresh to see the latest version, then try again.</p>
+        <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button></div>
+      </aura-status-message>
+    }
+    @case ('offline') {
+      <aura-status-message tone="warning" title="You're offline" live="assertive">
+        <p class="banner-copy">Nothing was changed. Reconnect, then try again.</p>
+        <div class="banner-actions"><button auraButton type="button" size="sm" (click)="tryAgain()">Try again</button></div>
+      </aura-status-message>
+    }
+    @case ('validation') {
+      <aura-status-message tone="warning" title="Some details need fixing" live="assertive">
+        <p class="banner-copy">Open Edit repeat to fix them.</p>
+        @if (live()) { <div class="banner-actions"><button auraButton type="button" size="sm" icon="pencil" (click)="openDialog('edit')">Edit repeat</button></div> }
+      </aura-status-message>
+    }
+    @case ('unknown') {
+      <aura-status-message tone="warning" title="We're not sure your change saved" live="assertive">
+        <p class="banner-copy">Check before trying again, so nothing is done twice.</p>
+        <div class="banner-actions"><button auraButton type="button" size="sm" [busy]="checking()" (click)="checkAgain()">{{ checking() ? 'Checking…' : 'Check again' }}</button></div>
+      </aura-status-message>
+    }
+    @case ('failed') {
+      <aura-status-message tone="danger" [title]="failedTitle(problemAction())" live="assertive" [dismissible]="true" (dismissed)="problem.set(null)">Nothing changed. Try again in a moment.</aura-status-message>
+    }
+  }
+  @if (checked() === 'saved') {
+    <aura-status-message tone="success" title="Checked: your change was saved" [dismissible]="true" (dismissed)="checked.set(null)">{{ actionName(problemAction()) }} went through. Nothing was done twice.</aura-status-message>
+  } @else if (checked() === 'not-saved') {
+    <aura-status-message tone="info" title="Checked: your change didn't go through" [dismissible]="true" (dismissed)="checked.set(null)">Nothing was changed. You can try again.</aura-status-message>
+  }
+
+  @if (s.status === 'paused') {
+    <aura-status-message tone="warning" icon="pause" [title]="pausedSince(s)" live="off">Reminders that fall while it's paused show as "Paused" in Past reminders.</aura-status-message>
+  } @else if (s.status === 'canceled') {
+    <aura-status-message tone="info" icon="stop" live="off">
+      <p class="banner-copy">No more reminders. Your past reminders are kept below. To start again, create a new reminder.</p>
+      <div class="banner-actions"><a auraButton size="sm" icon="plus" routerLink="/reminders" [queryParams]="{ new: '1' }">New reminder</a></div>
+    </aura-status-message>
+  } @else if (s.status === 'completed') {
+    <aura-status-message tone="info" icon="circle-check" live="off">It reached its end. Past reminders are kept.</aura-status-message>
+  }
+
+  <div class="layout">
+    <section class="past aura-card" aria-labelledby="series-past-heading">
+      <div class="section-head"><h3 id="series-past-heading">Past reminders</h3><span class="meta">Newest first</span></div>
+      @if (pastOccurrences().length === 0) {
+        <aura-state-panel icon="history" tone="neutral" layout="centered" [headingLevel]="3" title="No past reminders yet"
+          [message]="s.nextOccurrence ? 'The first one is on ' + dayTime(s.nextOccurrence) + '.' : 'Past reminders show up here once Aura has reminded you.'" />
+      } @else {
+        <ul class="occurrences">
+          @for (item of pastOccurrences(); track item.id) {
+            <li class="occurrence">
+              <div class="occurrence-copy"><span class="occurrence-date">{{ dayTime(item.dueAt) }}</span><span class="meta">{{ outcomeDetail(item) }}</span></div>
+              <aura-pill [tone]="outcomeTone(item)">{{ outcomeLabel(item) }}</aura-pill>
+            </li>
+          }
+        </ul>
+        @if (olderError()) { <aura-status-message tone="danger" live="assertive">Older reminders could not be loaded. Try again in a moment.</aura-status-message> }
+        @if (store.occurrences().nextCursor) {
+          <aura-load-more [shown]="pastOccurrences().length" [hasMore]="true" [loading]="store.occurrencesLoadingMore()" itemLabel="past reminders" (loadMore)="showOlder()" />
+        }
+      }
+    </section>
+
+    <aside class="side">
+      <section class="repeats aura-card" aria-labelledby="series-repeats-heading">
+        <h3 id="series-repeats-heading">Repeats</h3>
+        <dl class="facts">
+          @if (titleTruncated()) { <div><dt>Message</dt><dd class="message">{{ s.content }}</dd></div> }
+          <div><dt>How often</dt><dd>{{ howOften(s) }}</dd></div>
+          <div><dt>Time</dt><dd class="num">{{ timeOf(s) }}</dd></div>
+          <div><dt>Started</dt><dd>{{ started(s) }}</dd></div>
+          <div><dt>Ends</dt><dd>{{ ends(s) }}</dd></div>
+          @if (live()) { <div><dt>Next</dt><dd>{{ nextLabel(s) }}</dd></div> }
+        </dl>
+        @if (live()) {
+          <div class="repeat-actions">
+            @if (s.nextOccurrence) {
+              <button auraButton type="button" icon="chevron-right" [disabled]="busy()" (click)="openDialog('skip')">{{ skipButtonLabel(s) }}</button>
+            }
+            <button auraButton type="button" variant="ghost" class="danger-text" icon="stop" [disabled]="busy()" (click)="openDialog('stop')">Stop repeating</button>
+          </div>
+        }
+      </section>
+
+      <details class="advanced aura-card">
+        <summary>Advanced</summary>
+        <dl class="facts">
+          <div><dt>Timezone</dt><dd>{{ s.timeZone }}</dd></div>
+          <div><dt>Version</dt><dd class="num">{{ s.version }}</dd></div>
+          <div><dt>Repeat ID</dt><dd class="mono">{{ s.id }}</dd></div>
+          <div><dt>Rule</dt><dd>{{ s.readableRule }}</dd></div>
+          @if (s.nextReminderId) { <div><dt>Next reminder ID</dt><dd class="mono">{{ s.nextReminderId }}</dd></div> }
+        </dl>
+        @if (unconfirmed()) {
+          <p class="hint">The last change didn't confirm. Checking reads it again; it never changes anything twice.</p>
+          <button auraButton type="button" size="sm" [busy]="checking()" (click)="checkAgain()">Check if it saved</button>
+        }
+      </details>
+    </aside>
+  </div>
+} @else if (store.seriesDetailError()) {
+  <aura-error-state title="Repeating reminder details are unavailable" message="It still reminds you on schedule. Try again in a moment." (retry)="refresh()" />
+} @else if (loadStatus() !== null) {
+  <aura-error-state title="Repeating reminder details are unavailable" message="It still reminds you on schedule. Try again in a moment." (retry)="refresh()" />
+} @else {
+  <aura-loading-state label="Loading repeating reminder…" skeleton="card" [count]="2" />
+}
+
+@if (series(); as s) {
+  <aura-dialog [open]="dialog() === 'skip'" [title]="skipTitle(s)" role="alertdialog" size="sm" [dismissible]="pending() !== 'skip'" (closed)="closeDialog()">
+    <p class="dialog-copy">Aura won't remind you {{ skipWhen(s) }}. The reminders after that stay as they are.</p>
+    <div dialogActions>
+      <button auraButton type="button" [disabled]="pending() === 'skip'" (click)="closeDialog()">Keep it</button>
+      <button auraButton type="button" variant="primary" [busy]="pending() === 'skip'" (click)="confirmSkip()">{{ pending() === 'skip' ? 'Skipping…' : skipTitle(s).startsWith("Skip today") ? 'Skip today' : 'Skip it' }}</button>
+    </div>
+  </aura-dialog>
+
+  <aura-dialog [open]="dialog() === 'stop'" [title]="'Stop repeating &quot;' + shortTitle() + '&quot;?'" role="alertdialog" size="sm" [dismissible]="pending() !== 'stop'" (closed)="closeDialog()">
+    <p class="dialog-copy">There won't be any more reminders{{ s.nextOccurrence ? ', starting with the one ' + relative(s.nextOccurrence) : '' }}. Your past reminders stay here. To start again later, create a new reminder.</p>
+    <div dialogActions>
+      <button auraButton type="button" [disabled]="pending() === 'stop'" (click)="closeDialog()">Keep it</button>
+      <button auraButton type="button" variant="danger" [busy]="pending() === 'stop'" (click)="confirmStop()">{{ pending() === 'stop' ? 'Working…' : 'Stop repeating' }}</button>
+    </div>
+  </aura-dialog>
+}
+
+<aura-dialog [open]="dialog() === 'edit'" title="Edit repeat" size="md" [dismissible]="pending() !== 'edit'" (closed)="closeDialog()">
+  @if (series(); as s) {
+    <form class="edit-form" id="series-edit-form" novalidate (ngSubmit)="saveEdit()">
+      @if (discardAsk()) {
+        <aura-status-message tone="warning" title="Discard your changes?" live="polite">
+          <p class="banner-copy">The repeat stays as it was.</p>
+          <div class="banner-actions">
+            <button auraButton type="button" size="sm" (click)="keepEditing()">Keep editing</button>
+            <button auraButton type="button" size="sm" variant="danger" (click)="discardEdit()">Discard changes</button>
+          </div>
+        </aura-status-message>
+      }
+      @switch (editProblem()) {
+        @case ('conflict') {
+          <aura-status-message tone="warning" title="This reminder changed somewhere else" live="assertive">
+            <p class="banner-copy">Refresh to load the latest version. Your edits stay in the form.</p>
+            <div class="banner-actions"><button auraButton type="button" size="sm" icon="refresh" (click)="refresh()">Refresh</button></div>
+          </aura-status-message>
+        }
+        @case ('offline') { <aura-status-message tone="warning" title="You're offline" live="assertive">Your changes are still here. Reconnect, then try again.</aura-status-message> }
+        @case ('validation') { <aura-status-message tone="warning" title="Some details need fixing" live="assertive">Check the dates and numbers, then save again.</aura-status-message> }
+        @case ('unknown') {
+          <aura-status-message tone="warning" title="We're not sure your change saved" live="assertive">
+            <p class="banner-copy">Check before trying again, so nothing is done twice.</p>
+            <div class="banner-actions"><button auraButton type="button" size="sm" [busy]="checking()" (click)="checkAgain()">Check again</button></div>
+          </aura-status-message>
+        }
+        @case ('failed') { <aura-status-message tone="danger" title="Couldn't change this reminder" live="assertive">Nothing changed. Try again in a moment.</aura-status-message> }
+      }
+
+      <aura-field label="Message" for="series-edit-content" [error]="editErrors().content">
+        <textarea auraInput id="series-edit-content" name="content" rows="3" [attr.maxlength]="maxLength" aria-describedby="series-edit-count"
+          [(ngModel)]="editContent" (ngModelChange)="edited('content')" [disabled]="pending() === 'edit'"></textarea>
+      </aura-field>
+      <p class="counter num" id="series-edit-count">{{ editContent.length.toLocaleString('en') }} / {{ maxLength.toLocaleString('en') }}</p>
+
+      <div class="readonly-row">
+        <span class="label">Repeats</span>
+        <span>{{ frequencyText(s) }}</span>
+        <span class="hint">To stop it, use Stop repeating.</span>
+      </div>
+
+      <div class="grid-2">
+        <aura-field label="Time" for="series-edit-time">
+          <input auraInput id="series-edit-time" name="time" type="time" [(ngModel)]="editTime" (ngModelChange)="edited('when')" [disabled]="pending() === 'edit'" />
+        </aura-field>
+        <aura-field label="Every" for="series-edit-interval" [error]="editErrors().interval" [help]="intervalUnit(s)">
+          <input auraInput id="series-edit-interval" name="interval" type="number" min="1" max="365" inputmode="numeric" [(ngModel)]="editInterval" (ngModelChange)="edited('interval')" [disabled]="pending() === 'edit'" />
+        </aura-field>
+      </div>
+
+      @if (usesDays(s)) {
+        <div class="days" role="group" aria-labelledby="series-edit-days-label" [attr.aria-describedby]="editErrors().days ? 'series-edit-days-error' : null">
+          <span class="label" id="series-edit-days-label">On</span>
+          <div class="day-chips">
+            @for (day of weekdays; track day.value) {
+              <button auraChip type="button" [id]="'series-edit-day-' + day.value" [selected]="dayPicked(day.value)" [attr.aria-label]="day.name" [disabled]="pending() === 'edit'" (click)="toggleDay(day.value)">{{ day.short }}</button>
+            }
+          </div>
+          @if (editErrors().days; as error) { <p class="field-error" id="series-edit-days-error">{{ error }}</p> }
+        </div>
+      }
+      @if (s.recurrence.frequency === 'monthly') {
+        <aura-field label="Day of the month" for="series-edit-month-day" [error]="editErrors().monthDay">
+          <input auraInput id="series-edit-month-day" name="monthDay" type="number" min="1" max="31" inputmode="numeric" [(ngModel)]="editMonthDay" (ngModelChange)="edited('monthDay')" [disabled]="pending() === 'edit'" />
+        </aura-field>
+      }
+
+      <aura-field label="Starts" for="series-edit-start" help="Changes apply from this date." [error]="editErrors().when">
+        <input auraInput id="series-edit-start" name="start" type="date" [(ngModel)]="editStart" (ngModelChange)="edited('when')" [disabled]="pending() === 'edit'" />
+      </aura-field>
+
+      <fieldset class="ends">
+        <legend class="label">Ends</legend>
+        <label class="radio"><input type="radio" name="endMode" value="none" [(ngModel)]="editEndMode" (ngModelChange)="edited()" [disabled]="pending() === 'edit'" /> Never</label>
+        <label class="radio"><input type="radio" name="endMode" value="date" [(ngModel)]="editEndMode" (ngModelChange)="edited()" [disabled]="pending() === 'edit'" /> On a date</label>
+        @if (editEndMode === 'date') {
+          <aura-field label="End date" for="series-edit-end-date" [error]="editErrors().endDate" [hideLabel]="true">
+            <input auraInput id="series-edit-end-date" name="endDate" type="date" [(ngModel)]="editEndDate" (ngModelChange)="edited('endDate')" [disabled]="pending() === 'edit'" />
+          </aura-field>
+        }
+        <label class="radio"><input type="radio" name="endMode" value="count" [(ngModel)]="editEndMode" (ngModelChange)="edited()" [disabled]="pending() === 'edit'" /> After a number of times</label>
+        @if (editEndMode === 'count') {
+          <aura-field label="Number of times" for="series-edit-end-count" [error]="editErrors().endCount" [hideLabel]="true">
+            <input auraInput id="series-edit-end-count" name="endCount" type="number" min="1" inputmode="numeric" [(ngModel)]="editEndCount" (ngModelChange)="edited('endCount')" [disabled]="pending() === 'edit'" />
+          </aura-field>
+        }
+      </fieldset>
+
+      @if (editPreview(s); as preview) { <p class="preview" role="status">{{ preview }}</p> }
+
+      <details class="advanced-inline">
+        <summary>Advanced</summary>
+        <aura-field label="Timezone" for="series-edit-time-zone" [error]="editErrors().timeZone">
+          <select auraInput id="series-edit-time-zone" name="timeZone" [(ngModel)]="editTimeZone" (ngModelChange)="edited('timeZone')" [disabled]="pending() === 'edit'">
+            @for (zone of timeZoneOptions(s); track zone) { <option [value]="zone">{{ zone }}{{ zone === deviceTimeZone ? ' (this device)' : '' }}</option> }
+          </select>
+        </aura-field>
+      </details>
+      <p class="hint">Only future reminders change. Past reminders stay as they were.</p>
+    </form>
+  }
+  <div dialogActions>
+    <button auraButton type="button" variant="ghost" [disabled]="pending() === 'edit'" (click)="closeDialog()">Discard changes</button>
+    <button auraButton type="submit" form="series-edit-form" variant="primary" [busy]="pending() === 'edit'">{{ pending() === 'edit' ? 'Saving…' : 'Save changes' }}</button>
+  </div>
+</aura-dialog>

@@ -69,6 +69,9 @@ async def test_ollama_serializes_normalized_image_parts_for_plain_and_tool_reque
 
     async def handler(request: httpx.Request) -> httpx.Response:
         body = cast(dict[str, object], json.loads(request.content))
+        if request.url.path == "/api/show":
+            # Thinking-capability lookup for the tool stream; not a chat body.
+            return httpx.Response(200, json={"capabilities": ["completion", "vision"]})
         bodies.append(body)
         return httpx.Response(
             200,

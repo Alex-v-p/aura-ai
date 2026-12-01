@@ -44,7 +44,7 @@ metric_semantics:
   evaluation_runner_resource_limit_count: Count of bounded resource-limit rejections.
   evaluation_runner_reproducibility_completeness: Ratio of declared reproducibility fields verified at terminal settlement.
   evaluation_runner_queue_accepted: Count of requests durably accepted into the bounded runner queue.
-  evaluation_runner_nats_fetch_failure_count: Count of bounded JetStream pull-fetch failures.
+  evaluation_runner_nats_fetch_failure_count: Count of bounded JetStream pull-fetch failures and connection interruptions; outcome retryable (no error class) marks a brief reconnect still inside its grace window, not a failure.
   evaluation_runner_nats_publish_failure_count: Count of bounded JetStream result-publish failures.
   evaluation_runner_nats_drain_failure_count: Count of bounded transient delivery or application-drain failures.
   evaluation_runner_nats_recovery_count: Count of transport recovery observations after a prior bounded failure.

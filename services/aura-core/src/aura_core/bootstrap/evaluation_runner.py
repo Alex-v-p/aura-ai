@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+import time
+from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import nats
+from nats import errors as nats_errors
 
 from aura_core.bootstrap.document_uow import document_service
 from aura_core.domains.execution.runs.public import RunCoordinator, RunEvidenceItem
@@ -15,6 +19,7 @@ from aura_core.domains.interaction.agents.public import AgentCatalog
 from aura_core.domains.interaction.conversations.public import ConversationStore
 from aura_core.platform.auth import Settings
 from aura_core.platform.database.engine import make_engine, session_factory
+from aura_core.platform.logging import best_effort
 from aura_core.platform.outbox import InMemoryOutbox
 from aura_core.platform.outbox.nats import (
     EvaluationJetStreamConsumer,
@@ -46,6 +51,8 @@ from aura_core.runtime.replay.state import SqlEvaluationRunnerLedger
 from aura_core.runtime.streaming.publisher import EventPublisher
 from aura_core.runtime.tools.public import ToolRegistry
 
+LOGGER = logging.getLogger(__name__)
+
 _NATS_ERROR_CLASSES = frozenset(
     {
         "authorization",
@@ -55,6 +62,19 @@ _NATS_ERROR_CLASSES = frozenset(
         "timeout",
         "unknown",
     }
+)
+# How long a disconnect may last before reconnect failures count as errors.
+# Covers a NATS container restart; the client itself retries for ~2 minutes
+# (60 attempts, 2 s apart) before giving up and firing ``closed_cb``.
+_NATS_RECONNECT_GRACE_SECONDS = 30.0
+# More disconnects than this within the window is a flapping connection.
+_NATS_FLAP_WINDOW_SECONDS = 600.0
+_NATS_FLAP_LIMIT = 3
+# Errors that mean the socket was lost (``UnexpectedEOF`` is a
+# ``StaleConnectionError``); the client reconnects after each of them.
+_NATS_CONNECTION_LOSS_ERRORS: tuple[type[BaseException], ...] = (
+    OSError,
+    nats_errors.StaleConnectionError,
 )
 
 
@@ -108,7 +128,8 @@ def _record_nats_diagnostic(
 
     if error_class not in _NATS_ERROR_CLASSES:
         error_class = "unknown"
-    try:
+    # A telemetry sink outage must not change NATS reconnect behavior.
+    with best_effort(LOGGER, "evaluation.nats_diagnostic"):
         metrics.increment(
             "aura.evaluation.runner",
             metric,
@@ -116,17 +137,93 @@ def _record_nats_diagnostic(
             outcome=outcome,
             error_class=error_class,
         )
-    except Exception:
-        # A telemetry sink outage must not change NATS reconnect behavior.
-        return
+
+
+def _record_nats_reconnecting(metrics: MetadataMetrics) -> None:
+    """Count a reconnect in progress without an error class or failed outcome."""
+
+    with best_effort(LOGGER, "evaluation.nats_diagnostic"):
+        metrics.increment(
+            "aura.evaluation.runner",
+            "evaluation_runner_nats_fetch_failure_count",
+            dependency="nats_jetstream",
+            outcome="retryable",
+        )
+
+
+def _is_nats_connection_loss(error: BaseException) -> bool:
+    # TimeoutError subclasses OSError; a flush/request timeout while connected
+    # is not a lost socket and must stay an error.
+    return isinstance(error, _NATS_CONNECTION_LOSS_ERRORS) and not isinstance(
+        error, TimeoutError
+    )
+
+
+class _NatsReconnectWindow:
+    """Decide whether a connection-loss signal is a routine, brief reconnect.
+
+    A NATS restart (for example a local stack restart) makes the pinned client
+    report the lost socket (``error_cb(UnexpectedEOF)`` or an ``OSError``),
+    then ``disconnected_cb``, then one ``error_cb`` per failed reconnect
+    attempt, then ``reconnected_cb``.  Inside the grace window that sequence is
+    the client recovering by itself, not a failure.  It stops being routine
+    once the outage outlasts the grace window or the connection keeps dropping
+    (more than ``_NATS_FLAP_LIMIT`` disconnects within the flap window).
+    """
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock = clock
+        self._started_at: float | None = None
+        self._starts: deque[float] = deque()
+
+    def start(self) -> None:
+        now = self._clock()
+        if self._started_at is not None and now - self._started_at < _NATS_RECONNECT_GRACE_SECONDS:
+            return
+        self._started_at = now
+        self._starts.append(now)
+        while self._starts and now - self._starts[0] >= _NATS_FLAP_WINDOW_SECONDS:
+            self._starts.popleft()
+
+    def end(self) -> None:
+        self._started_at = None
+
+    @property
+    def active(self) -> bool:
+        return self._started_at is not None
+
+    def routine(self) -> bool:
+        if self._started_at is None or len(self._starts) > _NATS_FLAP_LIMIT:
+            return False
+        return self._clock() - self._started_at < _NATS_RECONNECT_GRACE_SECONDS
 
 
 def _evaluation_nats_callbacks(
     metrics: MetadataMetrics,
+    *,
+    clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Callable[..., Awaitable[None]]]:
-    """Build privacy-safe callbacks for the pinned NATS client."""
+    """Build privacy-safe callbacks for the pinned NATS client.
+
+    A brief reconnect (see ``_NatsReconnectWindow``) is reported as
+    ``retryable`` without an error class, so Observatory does not count the
+    client's own recovery as failures.  Long outages, repeated drops, any
+    other error (authorization, protocol, flush timeouts while connected) and
+    the client giving up (``closed_cb``) stay errors.
+    """
+
+    window = _NatsReconnectWindow(clock)
 
     async def error_cb(error: Exception) -> None:
+        if not window.active and _is_nats_connection_loss(error):
+            window.start()
+        if (
+            window.active
+            and (_is_nats_connection_loss(error) or isinstance(error, TimeoutError))
+            and window.routine()
+        ):
+            _record_nats_reconnecting(metrics)
+            return
         _record_nats_diagnostic(
             metrics,
             "evaluation_runner_nats_fetch_failure_count",
@@ -135,6 +232,10 @@ def _evaluation_nats_callbacks(
         )
 
     async def disconnected_cb() -> None:
+        window.start()
+        if window.routine():
+            _record_nats_reconnecting(metrics)
+            return
         _record_nats_diagnostic(
             metrics,
             "evaluation_runner_nats_fetch_failure_count",
@@ -151,12 +252,16 @@ def _evaluation_nats_callbacks(
         )
 
     async def reconnected_cb() -> None:
-        _record_nats_diagnostic(
-            metrics,
-            "evaluation_runner_nats_recovery_count",
-            outcome="ok",
-            error_class="unknown",
-        )
+        window.end()
+        # A recovery is not a failure: no error class (Observatory counts any
+        # measurement carrying one as a failure), like the consumer's recovery.
+        with best_effort(LOGGER, "evaluation.nats_diagnostic"):
+            metrics.increment(
+                "aura.evaluation.runner",
+                "evaluation_runner_nats_recovery_count",
+                dependency="nats_jetstream",
+                outcome="ok",
+            )
 
     return {
         "error_cb": error_cb,

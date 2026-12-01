@@ -199,6 +199,8 @@ async def test_ollama_typed_stream_normalizes_thinking_for_plain_and_native_call
     bodies: list[dict[str, object]] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["completion", "thinking"]})
         assert request.url.path == "/api/chat"
         body = cast(dict[str, object], json.loads(request.content))
         bodies.append(body)

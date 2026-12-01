@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from time import monotonic
 from uuid import uuid4
 
-from aura_observatory.saved_queries import _uuid, _version, utc_now
+from aura_observatory.saved_queries import utc_now, validate_uuid, validate_version
 
 _TARGETS = {"run", "deployment", "experiment", "regression", "incident"}
 
@@ -31,7 +31,7 @@ class AnnotationReferencePort(Protocol):
 
 def _target(value: object) -> dict[str, str]:
     if not isinstance(value, Mapping) or set(value) != {"targetType", "targetId", "targetVersion"} or value["targetType"] not in _TARGETS: raise AnnotationError("annotation target is invalid")
-    return {"targetType": str(value["targetType"]), "targetId": _uuid(value["targetId"], "target id"), "targetVersion": _version(value["targetVersion"], "target version")}
+    return {"targetType": str(value["targetType"]), "targetId": validate_uuid(value["targetId"], "target id"), "targetVersion": validate_version(value["targetVersion"], "target version")}
 
 
 class AnnotationService:
@@ -92,7 +92,7 @@ class AnnotationService:
             if target_type or target_id or target_version:
                 if not all((target_type, target_id, target_version)):
                     raise AnnotationError("annotation target filter is invalid")
-                target = {"targetType": str(target_type), "targetId": _uuid(target_id, "target id"), "targetVersion": _version(target_version, "target version")}
+                target = {"targetType": str(target_type), "targetId": validate_uuid(target_id, "target id"), "targetVersion": validate_version(target_version, "target version")}
         except Exception:
             self._record("validate", started, "failure", dependency=None, error_code="validation")
             raise

@@ -31,6 +31,11 @@ services:
       - local_http_core_garage_data:/var/lib/garage:ro
       - local_http_core_garage_config:/run/garage-config:ro
 
+  aura-artifacts-garage-bootstrap:
+    volumes: !override
+      - local_http_core_garage_data:/var/lib/garage:ro
+      - local_http_core_garage_config:/run/garage-config:ro
+
   observatory-garage-bootstrap:
     volumes: !override
       - local_http_core_garage_data:/var/lib/garage:ro
@@ -150,7 +155,7 @@ services:
     # keeping it out of the normal local-identity profile lets final
     # `compose up --wait` cover only long-running services.
     profiles: [local-http-bootstrap]
-    image: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
+    image: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server:2026.5.7@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
     entrypoint: [/bin/sh, -ec]
     command:
       - >-
@@ -173,7 +178,7 @@ services:
         done;
         exec ak shell -c "exec(open('/bootstrap-local-owner.py', encoding='utf-8').read())"
     environment:
-      AUTHENTIK_IMAGE: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
+      AUTHENTIK_IMAGE: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server:2026.5.7@sha256:76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: ${AUTHENTIK_POSTGRES_DB:-authentik}
       AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_POSTGRES_USER:-authentik}
