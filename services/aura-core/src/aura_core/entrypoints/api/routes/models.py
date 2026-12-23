@@ -27,20 +27,6 @@ router = APIRouter(prefix="/api/v1/models", tags=["Models"])
 memory_router = APIRouter(tags=["Models", "Memories"])
 
 
-async def require_memory_session(request: Request) -> Session:
-    configured = request.app.state.aura
-    session = await configured.sessions.get(
-        request.cookies.get(configured.settings.session_cookie.name)
-    )
-    if session is None:
-        raise HTTPException(status_code=401, detail="authentication required")
-    if session.principal.issuer != configured.settings.oidc_issuer:
-        raise HTTPException(status_code=403, detail="owner authorization required")
-    if session.principal.subject != configured.settings.owner_subject:
-        raise HTTPException(status_code=404, detail="memory model configuration not found")
-    return session
-
-
 class UpdateMemoryModelConfigurationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     extraction_model_id: str = Field(min_length=1, max_length=255, alias="extractionModelId")
@@ -171,7 +157,7 @@ async def get_memory_model_inventory(
 
 @memory_router.get("/api/v1/memory-model-configuration")
 async def get_memory_model_configuration(
-    request: Request, session: Session = Depends(require_memory_session)
+    request: Request, session: Session = Depends(require_session)
 ) -> dict[str, object]:
     try:
         return await _configuration_payload(
@@ -221,7 +207,7 @@ async def update_memory_model_configuration(
 
 @memory_router.get("/api/v1/memory-reindex")
 async def get_memory_reindex_status(
-    request: Request, session: Session = Depends(require_memory_session)
+    request: Request, session: Session = Depends(require_session)
 ) -> dict[str, object]:
     issuer, subject = session.principal.issuer, session.principal.subject
     snapshot = await _model_service(request).status(issuer, subject)

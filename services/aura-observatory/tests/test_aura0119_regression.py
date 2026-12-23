@@ -13,6 +13,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 import httpx
+import psycopg
 import pytest
 from aura_observatory.adapters.run_evidence import (
     MemoryRunEvidenceObjectStore,
@@ -969,3 +970,84 @@ def test_inspection_cursor_is_keyset_stable_when_late_evidence_arrives() -> None
         return [item.sequence for item in first], [item.sequence for item in second]
 
     assert asyncio.run(scenario()) == ([1], [2, 3])
+
+
+def test_postgres_ingest_persists_one_manifest_and_replays_idempotently() -> None:
+    database_url = os.environ.get("AURA_AURA0119_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("set AURA_AURA0119_POSTGRES_URL for real PostgreSQL coverage")
+    payload = {"kind": "admitted_request", "request": {"role": "user", "content": "hello"}}
+    canonical = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()
+    item = validate_run_evidence(
+        {
+            "schemaVersion": 1,
+            "contractId": "run-evidence-v1",
+            "eventId": str(uuid4()),
+            "evidenceId": str(uuid4()),
+            "runId": str(uuid4()),
+            "traceId": "0123456789abcdef0123456789abcdef",
+            "spanId": "0123456789abcdef",
+            "parentSpanId": None,
+            "sequence": 0,
+            "stepCategory": "admission",
+            "evidenceKind": "admitted_request",
+            "mediaClassification": "structured",
+            "mediaType": "application/json",
+            "digest": "sha256:" + hashlib.sha256(canonical).hexdigest(),
+            "byteCount": len(canonical),
+            "capturePolicyRevision": "owner-full-content-v1",
+            "observedAt": "2026-10-25T12:00:00.000Z",
+            "emittedAt": "2026-10-25T12:00:00.001Z",
+            "delivery": {
+                "kind": "initial",
+                "producerId": "aura-core",
+                "deliveryId": str(uuid4()),
+                "attempt": 1,
+            },
+            "contentAdmission": {
+                "outcome": "passed",
+                "scannerRevision": "core-evidence-scanner-v1",
+                "policyRevision": "core-evidence-policy-v1",
+                "inspectedAt": "2026-10-25T12:00:00.000Z",
+                "inspectionModes": ["decoded_text", "container_structure"],
+            },
+            "captureState": "captured",
+            "reason": None,
+            "payload": payload,
+        }
+    )
+    schema = f"aura0119_{uuid4().hex[:12]}"
+    migrations = Path(__file__).parents[1] / "migrations/postgresql/versions"
+
+    async def scenario() -> None:
+        @asynccontextmanager
+        async def factory() -> AsyncGenerator[Any]:
+            async with await psycopg.AsyncConnection.connect(database_url) as connection:
+                await connection.execute(f'SET search_path TO "{schema}"')
+                yield connection
+
+        repository = PostgresRunEvidenceRepository(
+            factory, cast(Any, MemoryRunEvidenceObjectStore())
+        )
+        assert await repository.ingest(item) == "accepted"
+        assert await repository.ingest(item) == "duplicate"
+        async with factory() as connection:
+            stored = await connection.execute(
+                "SELECT count(*), min(capture_state), min(fingerprint) "
+                "FROM observatory_run_evidence_manifests WHERE run_id=%s",
+                (item.run_id,),
+            )
+            assert await stored.fetchone() == (1, "captured", item.fingerprint)
+
+    with psycopg.connect(database_url, autocommit=True) as admin:
+        admin.execute(f'CREATE SCHEMA "{schema}"')
+        try:
+            admin.execute(f'SET search_path TO "{schema}"')
+            for path in sorted(migrations.glob("*.sql")):
+                admin.execute(path.read_text(encoding="utf-8"))
+            asyncio.run(scenario())
+        finally:
+            admin.execute("SET search_path TO public")
+            admin.execute(f'DROP SCHEMA "{schema}" CASCADE')

@@ -65,10 +65,53 @@ configured_value() {
 }
 
 absolute_path() {
-  case $1 in
-    /*) printf '%s' "$1" ;;
-    *) printf '%s/%s' "$ROOT" "$1" ;;
+  local path=$1 bs='\'
+  case $path in
+    [A-Za-z]:["$bs"/]*)
+      # Windows drive path (C:/... or C:\...); Git Bash tools need forward slashes.
+      printf '%s' "${path//"$bs"//}"
+      ;;
+    /*) printf '%s' "$path" ;;
+    *) printf '%s/%s' "$ROOT" "$path" ;;
   esac
+}
+
+# Pick a working Python 3. `py` is preferred when present (on Windows,
+# `python3` is usually a Microsoft Store stub that exits without running).
+PYTHON=()
+select_python() {
+  local candidate
+  [ "${#PYTHON[@]}" -eq 0 ] || return 0
+  if command -v py >/dev/null 2>&1 && py -3 -c 'import sys' >/dev/null 2>&1; then
+    PYTHON=(py -3)
+    return 0
+  fi
+  for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1 &&
+      "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; then
+      PYTHON=("$candidate")
+      return 0
+    fi
+  done
+  die "a working Python 3 is required (py, python3 or python)"
+}
+
+# Shared prelude for the embedded Python snippets. Windows Python has no
+# O_NOFOLLOW, O_DIRECTORY or fchmod and does not report POSIX permission bits,
+# so only on Windows (os.name == "nt") those checks degrade. Linux and macOS keep
+# the strict no-follow and owner-only guarantees.
+PY_PRELUDE='
+import os
+IS_WINDOWS = os.name == "nt"
+BINARY = getattr(os, "O_BINARY", 0)
+if IS_WINDOWS:
+    os.O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+    os.O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
+'
+
+run_python() {
+  select_python
+  { printf '%s\n' "$PY_PRELUDE"; cat; } | "${PYTHON[@]}" - "$@"
 }
 
 validate_relay_port() {
@@ -77,10 +120,60 @@ validate_relay_port() {
   (( 10#$port >= 1 && 10#$port <= 65535 )) || die "AURA_LOCAL_OLLAMA_RELAY_PORT must be 1-65535"
 }
 
+# Relay targets are IPv4:port or [IPv6]:port. IPv6 is needed when Ollama listens on
+# [::1] because another program holds 127.0.0.1:11434.
+relay_target_host() {
+  local target=$1
+  if [[ "$target" == \[* ]]; then
+    target=${target#\[}
+    printf '%s\n' "${target%\]:*}"
+  else
+    printf '%s\n' "${target%:*}"
+  fi
+}
+
+relay_target_port() {
+  printf '%s\n' "${1##*:}"
+}
+
+# Plain IPv6 text form: hex groups of 1-4 digits separated by ":", at most one "::",
+# exactly 8 groups without "::" and fewer with it. No zone ids, no embedded IPv4.
+is_ipv6_address() {
+  local address=$1 rest groups=0 group
+  [[ "$address" =~ ^[0-9a-f:]+$ ]] || return 1
+  [[ "$address" != *:::* ]] || return 1
+  rest=${address//::/}
+  (( ${#address} - ${#rest} <= 2 )) || return 1
+  local IFS=:
+  for group in $address; do
+    [ -z "$group" ] && continue
+    (( ${#group} <= 4 )) || return 1
+    groups=$((groups + 1))
+  done
+  if [[ "$address" == *::* ]]; then
+    (( groups <= 7 ))
+  else
+    [[ "$address" != :* && "$address" != *: ]] && (( groups == 8 ))
+  fi
+}
+
 validate_relay_target() {
   local target=$1 host port octet octet_a octet_b octet_c octet_d
+  if [[ "$target" =~ ^\[([0-9A-Fa-f:]+)\]:([0-9]{1,5})$ ]]; then
+    host=${BASH_REMATCH[1],,}
+    port=${BASH_REMATCH[2]}
+    is_ipv6_address "$host" || die "AURA_LOCAL_OLLAMA_RELAY_TARGET has an invalid IPv6 address"
+    validate_relay_port "$port"
+    case "$host" in
+      ::1|0:0:0:0:0:0:0:1) ;;
+      # fc00::/7 means the FIRST 16-bit group is fcXX or fdXX (four digits); fc::1 is 00fc::1.
+      f[cd][0-9a-f][0-9a-f]:*) ;;
+      *) die "AURA_LOCAL_OLLAMA_RELAY_TARGET must be IPv6 loopback [::1] or a unique-local [fc00::/7] address" ;;
+    esac
+    return 0
+  fi
   [[ "$target" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$ ]] ||
-    die "AURA_LOCAL_OLLAMA_RELAY_TARGET must be an IPv4 address and port"
+    die "AURA_LOCAL_OLLAMA_RELAY_TARGET must be IPv4:port or [IPv6]:port"
   host=${target%:*}
   port=${target##*:}
   IFS=. read -r octet_a octet_b octet_c octet_d <<<"$host"
@@ -106,7 +199,40 @@ validate_local_judge_origin() {
   die "AURA_OBSERVATORY_LOCAL_JUDGE_ORIGIN must be the fixed host-gateway Ollama origin or the generated local relay"
 }
 
+is_windows_shell() {
+  case $(uname -s 2>/dev/null) in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac
+}
+
+RELAY_PID_FILE=$ROOT/.local-ollama-relay.pid
+
+stop_windows_relay() {
+  [ -f "$RELAY_PID_FILE" ] || return 0
+  taskkill //F //PID "$(tr -d '\r\n' <"$RELAY_PID_FILE")" >/dev/null 2>&1 || true
+  rm -f -- "$RELAY_PID_FILE"
+}
+
+start_windows_relay() {
+  local relay_port=$1 target=$2
+  select_python
+  stop_windows_relay
+  # Detached Python relay; no systemd-run or socat on Windows.
+  "${PYTHON[@]}" "$ROOT/deploy/compose/ollama-relay.py" --listen-port "$relay_port" \
+    --target "$target" --pid-file "$RELAY_PID_FILE" >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+  local attempt
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "$RELAY_PID_FILE" ] && break
+    sleep 0.5
+  done
+  [ -s "$RELAY_PID_FILE" ] || die "the Windows Ollama relay did not start"
+  OLLAMA_RELAY_STARTED=1
+  OLLAMA_RELAY_URL=http://host.docker.internal:$relay_port
+}
+
 stop_ollama_relay() {
+  if is_windows_shell; then
+    stop_windows_relay
+  fi
   command -v systemctl >/dev/null 2>&1 || return 0
   if systemctl --user show "$OLLAMA_RELAY_UNIT" >/dev/null 2>&1; then
     systemctl --user stop "$OLLAMA_RELAY_UNIT" >/dev/null 2>&1 || true
@@ -135,7 +261,7 @@ cleanup_interrupted_up() {
 }
 
 start_ollama_relay() {
-  local target relay_port target_host target_port target_first_octet
+  local target relay_port target_host target_port relay_upstream
   local -a relay_command
   OLLAMA_RELAY_STARTED=0
   OLLAMA_RELAY_URL=
@@ -146,19 +272,32 @@ start_ollama_relay() {
   relay_port=${relay_port:-11435}
   validate_relay_target "$target"
   validate_relay_port "$relay_port"
+  target_host=$(relay_target_host "$target")
+  target_port=$(relay_target_port "$target")
+  # The relay listens on 127.0.0.1 only, so only an IPv4 loopback target on the same
+  # port would forward to itself; [::1] on the same port is a different socket.
+  if [[ "$target_host" == 127.* ]] && (( 10#$target_port == 10#$relay_port )); then
+    die "AURA_LOCAL_OLLAMA_RELAY_TARGET must not self-forward the loopback listener"
+  fi
+  if is_windows_shell && ! command -v systemd-run >/dev/null 2>&1; then
+    start_windows_relay "$relay_port" "$target"
+    trap cleanup_failed_up ERR EXIT
+    trap 'cleanup_interrupted_up 130' INT
+    trap 'cleanup_interrupted_up 143' TERM
+    return 0
+  fi
   command -v systemd-run >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires systemd-run"
   command -v systemctl >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires systemctl"
   command -v socat >/dev/null 2>&1 || die "AURA_LOCAL_OLLAMA_RELAY_TARGET requires socat"
-  target_host=${target%:*}
-  target_port=${target##*:}
-  target_first_octet=${target_host%%.*}
-  if (( 10#$target_first_octet == 127 && 10#$target_port == 10#$relay_port )); then
-    die "AURA_LOCAL_OLLAMA_RELAY_TARGET must not self-forward the loopback listener"
+  if [[ "$target_host" == *:* ]]; then
+    relay_upstream="TCP6:[${target_host}]:${target_port}"
+  else
+    relay_upstream="TCP:${target_host}:${target_port}"
   fi
   relay_command=(
     socat
     "TCP-LISTEN:${relay_port},bind=127.0.0.1,reuseaddr,fork"
-    "TCP:${target_host}:${target_port}"
+    "$relay_upstream"
   )
   systemd-run --user --quiet --unit="$OLLAMA_RELAY_UNIT" --collect \
     --property=Restart=on-failure --property=RestartSec=2s -- \
@@ -182,14 +321,13 @@ ensure_owner_password() {
   path=$(absolute_path "${configured:-./.secrets/authentik-owner-password}")
   umask 077
   mkdir -p "$(dirname -- "$path")"
-  python3 - "$path" <<'PY'
-import os
+  run_python "$path" <<'PY'
 import secrets
 import stat
 import sys
 
 path = sys.argv[1]
-if not hasattr(os, "O_NOFOLLOW"):
+if not IS_WINDOWS and not hasattr(os, "O_NOFOLLOW"):
     raise SystemExit("owner password creation requires no-follow filesystem support")
 
 
@@ -199,7 +337,7 @@ def validate_existing() -> None:
         raise SystemExit("owner password path must not be a symbolic link")
     if not stat.S_ISREG(metadata.st_mode):
         raise SystemExit("owner password path is not a regular file")
-    if metadata.st_mode & 0o077 or not metadata.st_mode & 0o400:
+    if not IS_WINDOWS and (metadata.st_mode & 0o077 or not metadata.st_mode & 0o400):
         raise SystemExit("owner password file permissions must be owner-readable only")
     if metadata.st_size == 0:
         raise SystemExit("owner password file is empty")
@@ -209,7 +347,7 @@ while True:
     try:
         os.lstat(path)
     except FileNotFoundError:
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | BINARY
         try:
             descriptor = os.open(path, flags, 0o600)
         except FileExistsError:
@@ -219,7 +357,8 @@ while True:
             offset = 0
             while offset < len(payload):
                 offset += os.write(descriptor, payload[offset:])
-            os.fchmod(descriptor, 0o600)
+            if not IS_WINDOWS:
+                os.fchmod(descriptor, 0o600)
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
@@ -300,8 +439,7 @@ ensure_local_secret() {
   fi
   umask 077
   mkdir -p "$(dirname -- "$path")"
-  AURA_LOCAL_DEFAULT_SECRET_PATH="$default_absolute" python3 - "$path" "$kind" "$managed_default" <<'PY'
-import os
+  AURA_LOCAL_DEFAULT_SECRET_PATH="$default_absolute" run_python "$path" "$kind" "$managed_default" <<'PY'
 import re
 import secrets
 import stat
@@ -313,7 +451,7 @@ managed_default = (
     managed_default == "1"
     and (not default_absolute or os.path.abspath(path) == os.path.abspath(default_absolute))
 )
-if not hasattr(os, "O_NOFOLLOW"):
+if not IS_WINDOWS and not hasattr(os, "O_NOFOLLOW"):
     raise SystemExit("local secret creation requires no-follow filesystem support")
 
 
@@ -321,7 +459,7 @@ def validate_existing() -> None:
     metadata = os.lstat(path)
     if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
         raise SystemExit("local secret path must be a regular file")
-    if metadata.st_mode & 0o077 or not metadata.st_mode & 0o400:
+    if not IS_WINDOWS and (metadata.st_mode & 0o077 or not metadata.st_mode & 0o400):
         raise SystemExit("local secret file permissions must be owner-readable only")
     if metadata.st_size == 0:
         raise SystemExit("local secret file is empty")
@@ -338,7 +476,7 @@ def read_bounded(descriptor: int, limit: int) -> bytes:
 
 
 def valid_garage_credential() -> bool:
-    flags = os.O_RDONLY | os.O_NOFOLLOW
+    flags = os.O_RDONLY | os.O_NOFOLLOW | BINARY
     descriptor = os.open(path, flags)
     try:
         limit = 27 if kind == "garage-access" else 65
@@ -355,7 +493,8 @@ def write_payload(descriptor: int, payload: bytes) -> None:
     offset = 0
     while offset < len(payload):
         offset += os.write(descriptor, payload[offset:])
-    os.fchmod(descriptor, 0o600)
+    if not IS_WINDOWS:
+        os.fchmod(descriptor, 0o600)
     os.fsync(descriptor)
 
 
@@ -371,7 +510,7 @@ def rotate_invalid_default_credential() -> None:
     payload = (value + "\n").encode("ascii")
     temporary_path = None
     descriptor = None
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | BINARY
     try:
         for _ in range(32):
             candidate = os.path.join(
@@ -396,18 +535,18 @@ def rotate_invalid_default_credential() -> None:
             or not stat.S_ISREG(current.st_mode)
             or current.st_dev != existing.st_dev
             or current.st_ino != existing.st_ino
-            or current.st_mode & 0o077
-            or not current.st_mode & 0o400
+            or (not IS_WINDOWS and (current.st_mode & 0o077 or not current.st_mode & 0o400))
         ):
             raise SystemExit("local secret path changed while rotating Garage credential")
         os.replace(temporary_path, path)
         temporary_path = None
-        directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-        directory_descriptor = os.open(parent, directory_flags)
-        try:
-            os.fsync(directory_descriptor)
-        finally:
-            os.close(directory_descriptor)
+        if not IS_WINDOWS:
+            directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            directory_descriptor = os.open(parent, directory_flags)
+            try:
+                os.fsync(directory_descriptor)
+            finally:
+                os.close(directory_descriptor)
     finally:
         if descriptor is not None:
             os.close(descriptor)
@@ -438,7 +577,7 @@ elif kind == "database":
 else:
     raise SystemExit("unknown generated local secret kind")
 
-flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | BINARY
 descriptor = os.open(path, flags, 0o600)
 try:
     payload = (value + "\n").encode("utf-8")

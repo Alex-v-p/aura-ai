@@ -17,6 +17,7 @@ from aura_core.entrypoints.api.routes import (
     briefings,
     calendar,
     conversations,
+    document_collections,
     documents,
     health,
     memories,
@@ -32,6 +33,7 @@ from aura_core.entrypoints.api.routes import (
 )
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Settings
+from aura_core.platform.logging import configure_logging
 from aura_core.platform.telemetry import new_span_id
 
 
@@ -46,8 +48,8 @@ def create_app(settings: Settings | None = None, *, testing: bool = False) -> Fa
     state = AppState(settings, testing=testing)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        del app
+    async def lifespan(_app: FastAPI):
+        configure_logging()
         await state.startup()
         try:
             yield
@@ -159,9 +161,8 @@ def create_app(settings: Settings | None = None, *, testing: bool = False) -> Fa
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         response = await call_next(request)
-        if request.url.path.startswith("/api/v1/documents"):
-            response.headers["Cache-Control"] = "no-store"
-        if request.url.path.startswith("/api/v1/attachments"):
+        # "/api/v1/document" covers both /documents and /document-collections.
+        if request.url.path.startswith(("/api/v1/document", "/api/v1/attachments")):
             response.headers["Cache-Control"] = "no-store"
         if request.url.path.startswith("/api/v1/integrations/calendar"):
             response.headers["Cache-Control"] = "no-store"
@@ -187,6 +188,7 @@ def create_app(settings: Settings | None = None, *, testing: bool = False) -> Fa
     app.include_router(briefings.router)
     app.include_router(notifications.router)
     app.include_router(documents.router)
+    app.include_router(document_collections.router)
     app.include_router(attachments.router)
     app.include_router(artifacts.router)
     app.include_router(calendar.router)
@@ -260,6 +262,8 @@ def _reminder_operation(path: str, method: str) -> str:
         return "reminder.complete"
     if suffix.endswith("/cancel"):
         return "reminder.cancel"
+    if suffix.endswith("/update"):
+        return "reminder.update"
     return "reminder.get"
 
 

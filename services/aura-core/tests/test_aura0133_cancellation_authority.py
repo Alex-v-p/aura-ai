@@ -219,7 +219,7 @@ async def test_sql_briefing_spans_correlate_without_rejection() -> None:
             *owner,
             display_name="Cancelable SQL briefing",
             cadence=BriefingDailyCadence(time(9), "UTC"),
-            sources=BriefingSourceGrants(True, (), ()),
+            sources=BriefingSourceGrants(True, (uuid4(),), ()),
             agent_revision_id=uuid4(),
             execution_policies=BriefingExecutionPolicyReferences(
                 uuid4(), uuid4(), uuid4(), uuid4()

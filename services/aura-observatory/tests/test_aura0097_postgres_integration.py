@@ -20,6 +20,7 @@ from aura_observatory.alerting import AlertService
 from aura_observatory.saved_queries import SavedQueryService
 
 MIGRATION_ROOT = Path(__file__).parents[1] / "migrations/postgresql/versions"
+# The claim clock is fixed, so rows are made due or expired relative to NOW, not the wall clock.
 NOW = "2026-10-21T10:00:00Z"
 
 
@@ -550,9 +551,9 @@ async def test_postgres_scheduler_cadence_failure_restart_and_exact_lease_fence(
         async with connection_context() as connection:
             await connection.execute(
                 "UPDATE observatory_alert_rules SET next_due_at="
-                "CURRENT_TIMESTAMP - INTERVAL '1 second' "
+                "%s::timestamptz - INTERVAL '1 second' "
                 "WHERE resource_id=%s",
-                (rule_id,),
+                (NOW, rule_id),
             )
 
         restarted = PostgresOperationsRepository(connection_context)
@@ -584,9 +585,9 @@ async def test_postgres_scheduler_cadence_failure_restart_and_exact_lease_fence(
         async with connection_context() as connection:
             await connection.execute(
                 "UPDATE observatory_alert_rules SET next_due_at="
-                "CURRENT_TIMESTAMP - INTERVAL '1 second' "
+                "%s::timestamptz - INTERVAL '1 second' "
                 "WHERE resource_id=%s",
-                (rule_id,),
+                (NOW, rule_id),
             )
         fenced_claim = await restarted.claim_due_alerts(
             now=NOW, owner="scheduler-c", lease_seconds=30
@@ -615,15 +616,15 @@ async def test_postgres_scheduler_cadence_failure_restart_and_exact_lease_fence(
             )
             row = await result.fetchone()
         assert row is not None
-        assert row[0] == fenced_token  # the stale lease remains fenced in place
+        assert str(row[0]) == fenced_token  # the stale lease remains fenced in place
         assert row[1] < datetime.fromisoformat(NOW.replace("Z", "+00:00")) + timedelta(minutes=1)
 
         async with connection_context() as connection:
             await connection.execute(
                 "UPDATE observatory_alert_rules SET next_due_at="
-                "CURRENT_TIMESTAMP - INTERVAL '1 second', "
-                "lease_expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE resource_id=%s",
-                (rule_id,),
+                "%s::timestamptz - INTERVAL '1 second', "
+                "lease_expires_at=%s::timestamptz - INTERVAL '1 second' WHERE resource_id=%s",
+                (NOW, NOW, rule_id),
             )
         takeover = await restarted.claim_due_alerts(
             now=NOW, owner="scheduler-d", lease_seconds=30

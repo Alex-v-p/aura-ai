@@ -20,22 +20,32 @@ from typing import Any
 
 import httpx
 
+from aura_observatory.adapters.evaluation_query_values import (
+    _DIGEST,
+    _VERSION,
+    _required_enum,
+    _required_nonnegative_count,
+    _required_ratio,
+    _safe_digest,
+    _safe_revision,
+    _safe_value,
+    _safe_version,
+    _strict_json_object,
+)
 from aura_observatory.evaluation_query import (
     EvaluationQueryError,
     EvaluationUnavailable,
-    _date,
-    _instant_filter,
-    _json_mapping,
-    _required_uuid,
+    format_stored_date,
     iso,
+    json_mapping,
     page,
+    parse_instant_filter,
     project_definition,
+    required_stored_uuid,
     resource_ref,
 )
 
 _COMPONENT = re.compile(r"^aura\.[a-z][a-z0-9_.-]{0,90}$")
-_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
-_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _clickhouse_timestamp(value: object) -> str:
@@ -149,7 +159,7 @@ def _stored_execution_provenance(value: object) -> dict[str, object]:
         ref = value.get(key)
         if not isinstance(ref, Mapping) or set(ref) not in ({"id", "version"}, {"resourceId", "resourceVersion"}):
             raise EvaluationUnavailable("stored evaluation provenance is unavailable")
-        resource_id = _required_uuid(ref.get("id", ref.get("resourceId")), f"provenance.{key}.id")
+        resource_id = required_stored_uuid(ref.get("id", ref.get("resourceId")), f"provenance.{key}.id")
         resource_version = _safe_version(ref.get("version", ref.get("resourceVersion")), f"provenance.{key}.version")
         result[key] = {"resourceId": resource_id, "resourceVersion": resource_version}
     evaluators = value.get("evaluators")
@@ -160,7 +170,7 @@ def _stored_execution_provenance(value: object) -> dict[str, object]:
         if not isinstance(evaluator, Mapping) or set(evaluator) != {"evaluatorId", "evaluatorVersion", "kind"}:
             raise EvaluationUnavailable("stored evaluation provenance is unavailable")
         evaluator_values.append({
-            "evaluatorId": _required_uuid(evaluator.get("evaluatorId"), "provenance.evaluatorId"),
+            "evaluatorId": required_stored_uuid(evaluator.get("evaluatorId"), "provenance.evaluatorId"),
             "evaluatorVersion": _safe_version(evaluator.get("evaluatorVersion"), "provenance.evaluatorVersion"),
             "kind": _safe_value(evaluator.get("kind"), {"deterministic", "local_judge", "human_review"}, "provenance.evaluator.kind"),
         })
@@ -226,60 +236,6 @@ def _stored_runner_execution_provenance(value: object) -> dict[str, object]:
             "id": reference["resourceId"],
             "version": reference["resourceVersion"],
         }
-    return result
-
-
-def _safe_version(value: object, name: str) -> str:
-    if not isinstance(value, str) or _VERSION.fullmatch(value) is None:
-        raise EvaluationUnavailable(f"stored {name} is unavailable")
-    return value
-
-
-def _safe_revision(value: object, name: str) -> str:
-    if not isinstance(value, str) or not 1 <= len(value) <= 128 or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:+-]*", value) is None or any(marker in value.casefold() for marker in ("owner", "identity", "credential", "bearer", "token", "secret", "password", "private", "content", "hash", "digest", "endpoint")):
-        raise EvaluationUnavailable(f"stored {name} is unavailable")
-    return value
-
-
-def _safe_digest(value: object, name: str) -> str:
-    if not isinstance(value, str) or _DIGEST.fullmatch(value) is None:
-        raise EvaluationUnavailable(f"stored {name} is unavailable")
-    return value
-
-
-def _safe_value(value: object, allowed: set[str], name: str) -> str:
-    if not isinstance(value, str) or value not in allowed:
-        raise EvaluationUnavailable(f"stored {name} is unavailable")
-    return value
-
-
-def _required_nonnegative_count(value: object, name: str) -> int:
-    if type(value) is not int or value < 0:
-        raise EvaluationUnavailable(f"stored {name} is unavailable")
-    return value
-
-
-def _required_ratio(value: object, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise EvaluationUnavailable(f"stored {name} is unavailable")
-    number = float(value)
-    if not 0 <= number <= 1:
-        raise EvaluationUnavailable(f"stored {name} is unavailable")
-    return number
-
-
-def _required_enum(value: object, allowed: set[str], name: str) -> str:
-    if not isinstance(value, str) or value not in allowed:
-        raise EvaluationUnavailable(f"stored {name} is unavailable")
-    return value
-
-
-def _strict_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, item in pairs:
-        if key in result:
-            raise ValueError("duplicate cursor key")
-        result[key] = item
     return result
 
 
@@ -576,7 +532,7 @@ class PostgresEvaluationQueryBackend:
                 row = await result.fetchone()
             if row is None:
                 return None
-            return project_definition(_json_mapping(row[0]))
+            return project_definition(json_mapping(row[0]))
         query, detail_params = self._detail_query(kind, identifier)
         if query is None:
             raise EvaluationQueryError("resource kind is invalid")
@@ -620,7 +576,9 @@ class PostgresEvaluationQueryBackend:
             " resource_version, CASE WHEN operation = 'create' THEN 'created' ELSE 'updated' END AS change, "
             " outcome AS state, occurred_at FROM observatory_evaluation_definition_audits"
             " UNION ALL SELECT audit_id, 'job', job_id::text, NULL, "
-            " CASE WHEN event_type LIKE '%cancellation%' THEN 'cancel_requested' ELSE 'state_changed' END, "
+            # Literal '%' must be doubled: this statement carries bound
+            # parameters, so psycopg would read '%c' as a placeholder.
+            " CASE WHEN event_type LIKE '%%cancellation%%' THEN 'cancel_requested' ELSE 'state_changed' END, "
             " outcome, occurred_at FROM observatory_evaluation_lifecycle_audits"
             " UNION ALL SELECT result_id, 'result', result_id::text, NULL, 'state_changed', "
             " status, received_at FROM observatory_evaluation_result_receipts"
@@ -650,7 +608,7 @@ class PostgresEvaluationQueryBackend:
                 "resourceVersion": str(row[3]) if row[3] is not None else None,
                 "change": str(row[4]),
                 "state": str(row[5]),
-                "occurredAt": _date(row[6]),
+                "occurredAt": format_stored_date(row[6]),
             }
             for row in rows
         ]
@@ -695,7 +653,7 @@ class PostgresEvaluationQueryBackend:
         async with self._connection_factory() as connection:
             result = await connection.execute(sql, tuple(params))
             rows = await result.fetchall()
-        return [project_definition(_json_mapping(row[0])) for row in rows]
+        return [project_definition(json_mapping(row[0])) for row in rows]
 
     async def _jobs(
         self, state: Mapping[str, object], limit: int, filters: Mapping[str, object] | None
@@ -710,10 +668,10 @@ class PostgresEvaluationQueryBackend:
             params.append(filters["suite"])
         if filters and filters.get("from") is not None:
             clauses.append("created_at >= %s")
-            params.append(_instant_filter(filters["from"], "from"))
+            params.append(parse_instant_filter(filters["from"], "from"))
         if filters and filters.get("to") is not None:
             clauses.append("created_at <= %s")
-            params.append(_instant_filter(filters["to"], "to"))
+            params.append(parse_instant_filter(filters["to"], "to"))
         key_clauses, key_params = _keyset_clause(
             state, column="created_at", identifier_column="job_id"
         )
@@ -737,8 +695,8 @@ class PostgresEvaluationQueryBackend:
             rows = await result.fetchall()
         projected: list[dict[str, object]] = []
         for row in rows:
-            envelope = _json_mapping(row[9])
-            data = _json_mapping(envelope.get("data"))
+            envelope = json_mapping(row[9])
+            data = json_mapping(envelope.get("data"))
             provenance_value = data.get("provenance")
             if not isinstance(provenance_value, Mapping):
                 raise EvaluationUnavailable("stored job provenance is unavailable")
@@ -753,11 +711,11 @@ class PostgresEvaluationQueryBackend:
                 "attemptCount": int(row[5]),
                 "resultCount": int(row[10]),
                 "artifactCount": int(row[11]),
-                "deadlineAt": _date(row[6]),
+                "deadlineAt": format_stored_date(row[6]),
                 "failureCode": envelope.get("failureCode"),
                 "provenance": _stored_runner_execution_provenance(provenance_value),
-                "createdAt": _date(row[7]),
-                "updatedAt": _date(row[8]),
+                "createdAt": format_stored_date(row[7]),
+                "updatedAt": format_stored_date(row[8]),
                 }
             )
         return projected
@@ -802,13 +760,13 @@ class PostgresEvaluationQueryBackend:
                     # identity is absent until the claim transaction records
                     # the stable runner component.
                     "workerComponentId": str(r[8]) if r[8] is not None else None,
-                    "startedAt": _date(r[4]),
-                    "finishedAt": _date(r[5]),
-                    "nextAttemptAt": _date(r[6]),
+                    "startedAt": format_stored_date(r[4]),
+                    "finishedAt": format_stored_date(r[5]),
+                    "nextAttemptAt": format_stored_date(r[6]),
                     "failureCode": r[7],
                     # Kept internal for the opaque keyset cursor; it is
                     # removed before the closed transport response.
-                    "_cursorCreatedAt": _date(r[9]),
+                    "_cursorCreatedAt": format_stored_date(r[9]),
                 }
             )
         return projected
@@ -844,7 +802,7 @@ class PostgresEvaluationQueryBackend:
 
     @staticmethod
     def _result_projection(row: Any) -> dict[str, object]:
-        envelope = _json_mapping(row[5])
+        envelope = json_mapping(row[5])
         provenance_value = envelope.get("provenance")
         required_capture = envelope.get("captureClassification")
         required_score_count = envelope.get("scoreCount")
@@ -876,7 +834,7 @@ class PostgresEvaluationQueryBackend:
             "partialEvidence": required_partial,
             "reproducible": required_reproducible,
             "provenance": _stored_execution_provenance(provenance_value),
-            "createdAt": _date(row[4]),
+            "createdAt": format_stored_date(row[4]),
             "completedAt": completed_at,
         }
 
@@ -914,9 +872,9 @@ class PostgresEvaluationQueryBackend:
             rows = await result.fetchall()
         projected: list[dict[str, object]] = []
         for row in rows:
-            envelope = _json_mapping(row[15])
+            envelope = json_mapping(row[15])
             data = envelope.get("data")
-            data_mapping = _json_mapping(data)
+            data_mapping = json_mapping(data)
             provenance_value = _stored_execution_provenance(data_mapping.get("provenance"))
             status = {"available": "retained", "pending": "deletion_queued", "deleting": "deleting", "failed": "deletion_failed"}.get(str(row[11]))
             if status is None:
@@ -924,21 +882,21 @@ class PostgresEvaluationQueryBackend:
             projected.append({
                 "schemaVersion": 1,
                 "resourceType": "artifact",
-                "artifactId": _required_uuid(row[0], "artifactId"),
+                "artifactId": required_stored_uuid(row[0], "artifactId"),
                 "artifactVersion": str(row[1]),
-                "jobId": _required_uuid(row[2], "jobId"),
-                "resultId": _required_uuid(row[3], "resultId"),
+                "jobId": required_stored_uuid(row[2], "jobId"),
+                "resultId": required_stored_uuid(row[3], "resultId"),
                 "purpose": str(row[4]),
                 "mediaClassification": str(row[5]),
                 "mediaType": str(row[6]),
                 "digest": str(row[7]),
                 "byteCount": int(row[8]),
                 "captureClassification": str(row[9]),
-                "authorizationRecordId": _required_uuid(row[10], "authorizationRecordId"),
+                "authorizationRecordId": required_stored_uuid(row[10], "authorizationRecordId"),
                 "retentionMode": "manual_only",
                 "deletionStatus": status,
                 "provenance": provenance_value,
-                "createdAt": _date(row[12]),
+                "createdAt": format_stored_date(row[12]),
             })
         return projected
 
@@ -978,20 +936,20 @@ class PostgresEvaluationQueryBackend:
             projected.append({
                 "schemaVersion": 1,
                 "resourceType": "human_review",
-                "reviewId": _required_uuid(row[0], "reviewId"),
+                "reviewId": required_stored_uuid(row[0], "reviewId"),
                 "reviewVersion": str(row[1]),
                 "calibration": resource_ref(str(row[2]), str(row[3])),
-                "caseId": _required_uuid(row[4], "caseId"),
-                "resultId": _required_uuid(row[5], "resultId"),
-                "scoreId": _required_uuid(row[6], "scoreId"),
+                "caseId": required_stored_uuid(row[4], "caseId"),
+                "resultId": required_stored_uuid(row[5], "resultId"),
+                "scoreId": required_stored_uuid(row[6], "scoreId"),
                 "reviewScore": float(row[7]),
                 "reviewOutcome": row[8],
                 "reviewLabel": row[9],
                 "disagreement": row[10],
-                "authorizationRecordId": _required_uuid(row[11], "authorizationRecordId"),
+                "authorizationRecordId": required_stored_uuid(row[11], "authorizationRecordId"),
                 "commentArtifactId": str(row[12]) if row[12] is not None else None,
                 "provenance": provenance_value,
-                "createdAt": _date(row[13]),
+                "createdAt": format_stored_date(row[13]),
             })
         return projected
 
@@ -1047,7 +1005,7 @@ class PostgresEvaluationQueryBackend:
                 "eligibility": _required_enum(r[19], {"eligible", "ineligible"}, "eligibility"),
                 "advisory": True,
                 "provenance": _stored_simple_provenance_columns(r[12], r[13], r[14]),
-                "createdAt": _date(r[10]),
+                "createdAt": format_stored_date(r[10]),
                 }
             )
         return projected
@@ -1095,11 +1053,11 @@ class PostgresEvaluationQueryBackend:
                 },
                 "judgeDefinition": resource_ref(str(r[9]), str(r[10])),
                 "calibration": resource_ref(str(r[11]), str(r[12])),
-                "calibrationResultId": _required_uuid(r[13], "calibrationResultId"),
-                "authorizationRecordId": _required_uuid(r[14], "authorizationRecordId"),
+                "calibrationResultId": required_stored_uuid(r[13], "calibrationResultId"),
+                "authorizationRecordId": required_stored_uuid(r[14], "authorizationRecordId"),
                 "scoreDisposition": str(r[15]),
                 "provenance": _stored_simple_provenance_columns(r[17], r[18], r[19]),
-                "createdAt": _date(r[16]),
+                "createdAt": format_stored_date(r[16]),
                 }
             )
         return projected
@@ -1131,9 +1089,9 @@ class PostgresEvaluationQueryBackend:
                 "deletedArtifactCount": int(r[4]),
                 "deletedMetadataCount": 0,
                 "failureCode": r[5],
-                "createdAt": _date(r[6]),
-                "startedAt": _date(r[7]),
-                "finishedAt": _date(r[8]),
+                "createdAt": format_stored_date(r[6]),
+                "startedAt": format_stored_date(r[7]),
+                "finishedAt": format_stored_date(r[8]),
             }
             for r in rows
         ]
@@ -1160,8 +1118,8 @@ class PostgresEvaluationQueryBackend:
         to_value = filters.get("to")
         if from_value is None or to_value is None:
             raise EvaluationQueryError("regression search window is required")
-        from_instant = _instant_filter(from_value, "from")
-        to_instant = _instant_filter(to_value, "to")
+        from_instant = parse_instant_filter(from_value, "from")
+        to_instant = parse_instant_filter(to_value, "to")
         if from_instant > to_instant:
             raise EvaluationQueryError("regression search window is invalid")
         clauses.extend(["regression.created_at >= %s", "regression.created_at <= %s"])
@@ -1207,7 +1165,7 @@ class PostgresEvaluationQueryBackend:
                 resource_version = reference.get("resourceVersion")
                 if not isinstance(resource_id, str) or not isinstance(resource_version, str):
                     raise EvaluationQueryError("experiment references are invalid")
-                _required_uuid(resource_id, "experiment reference id")
+                required_stored_uuid(resource_id, "experiment reference id")
                 if _VERSION.fullmatch(resource_version) is None:
                     raise EvaluationQueryError("experiment references are invalid")
                 # The predicates are deliberately on experiment_id/version,
@@ -1245,10 +1203,10 @@ class PostgresEvaluationQueryBackend:
         for row in rows:
             if len(row) < 4:
                 raise EvaluationUnavailable("stored regression projection is unavailable")
-            value = _json_mapping(row[0])
+            value = json_mapping(row[0])
             if not value:
                 raise EvaluationUnavailable("stored regression projection is unavailable")
-            value["_cursorCreatedAt"] = _date(row[3])
+            value["_cursorCreatedAt"] = format_stored_date(row[3])
             value["_cursorVersion"] = str(row[2])
             projected.append(value)
         return projected
@@ -1344,11 +1302,11 @@ class PostgresEvaluationQueryBackend:
             items.append({
                 "schemaVersion": 1,
                 "resourceType": "score",
-                "scoreId": _required_uuid(raw.get("score_id"), "scoreId"),
-                "resultId": _required_uuid(raw.get("result_id"), "resultId"),
-                "caseId": _required_uuid(raw.get("case_id"), "caseId"),
+                "scoreId": required_stored_uuid(raw.get("score_id"), "scoreId"),
+                "resultId": required_stored_uuid(raw.get("result_id"), "resultId"),
+                "caseId": required_stored_uuid(raw.get("case_id"), "caseId"),
                 "evaluator": {
-                    "evaluatorId": _required_uuid(raw.get("evaluator_id"), "evaluatorId"),
+                    "evaluatorId": required_stored_uuid(raw.get("evaluator_id"), "evaluatorId"),
                     "evaluatorVersion": str(raw.get("evaluator_version")),
                     "kind": str(raw.get("evaluator_kind")),
                 },
@@ -1399,49 +1357,49 @@ class PostgresEvaluationQueryBackend:
         if kind == "results":
             return self._result_projection(row)
         if kind == "jobs":
-            envelope = _json_mapping(row[9])
-            data = _json_mapping(envelope.get("data"))
+            envelope = json_mapping(row[9])
+            data = json_mapping(envelope.get("data"))
             provenance_value = data.get("provenance")
             return {
                 "schemaVersion": 1,
                 "resourceType": "job",
-                "jobId": _required_uuid(row[0], "jobId"),
-                "suite": resource_ref(_required_uuid(row[1], "suiteId"), _safe_version(row[2], "suiteVersion")),
+                "jobId": required_stored_uuid(row[0], "jobId"),
+                "suite": resource_ref(required_stored_uuid(row[1], "suiteId"), _safe_version(row[2], "suiteVersion")),
                 "status": str(row[3]),
                 "captureClassification": str(row[4]),
                 "attemptCount": _required_nonnegative_count(row[5], "attemptCount"),
                 "resultCount": _required_nonnegative_count(row[10], "resultCount"),
                 "artifactCount": _required_nonnegative_count(row[11], "artifactCount"),
-                "deadlineAt": _date(row[6]),
+                "deadlineAt": format_stored_date(row[6]),
                 "failureCode": envelope.get("failureCode"),
                 "provenance": _stored_runner_execution_provenance(provenance_value),
-                "createdAt": _date(row[7]),
-                "updatedAt": _date(row[8]),
+                "createdAt": format_stored_date(row[7]),
+                "updatedAt": format_stored_date(row[8]),
             }
         if kind == "artifacts":
-            envelope = _json_mapping(row[15])
-            data_mapping = _json_mapping(envelope.get("data"))
+            envelope = json_mapping(row[15])
+            data_mapping = json_mapping(envelope.get("data"))
             status = {"available": "retained", "pending": "deletion_queued", "deleting": "deleting", "failed": "deletion_failed"}.get(str(row[11]))
             if status is None:
                 raise EvaluationUnavailable("stored artifact status is unavailable")
             return {
                 "schemaVersion": 1,
                 "resourceType": "artifact",
-                "artifactId": _required_uuid(row[0], "artifactId"),
+                "artifactId": required_stored_uuid(row[0], "artifactId"),
                 "artifactVersion": _safe_version(row[1], "artifactVersion"),
-                "jobId": _required_uuid(row[2], "jobId"),
-                "resultId": _required_uuid(row[3], "resultId"),
+                "jobId": required_stored_uuid(row[2], "jobId"),
+                "resultId": required_stored_uuid(row[3], "resultId"),
                 "purpose": str(row[4]),
                 "mediaClassification": str(row[5]),
                 "mediaType": str(row[6]),
                 "digest": _safe_digest(row[7], "digest"),
                 "byteCount": _required_nonnegative_count(row[8], "byteCount"),
                 "captureClassification": str(row[9]),
-                "authorizationRecordId": _required_uuid(row[10], "authorizationRecordId"),
+                "authorizationRecordId": required_stored_uuid(row[10], "authorizationRecordId"),
                 "retentionMode": "manual_only",
                 "deletionStatus": status,
                 "provenance": _stored_execution_provenance(data_mapping.get("provenance")),
-                "createdAt": _date(row[12]),
+                "createdAt": format_stored_date(row[12]),
             }
         return self._deletion_projection(row)
 
@@ -1458,9 +1416,9 @@ class PostgresEvaluationQueryBackend:
             "deletedArtifactCount": int(row[4]),
             "deletedMetadataCount": 0,
             "failureCode": row[5],
-            "createdAt": _date(row[6]),
-            "startedAt": _date(row[7]),
-            "finishedAt": _date(row[8]),
+            "createdAt": format_stored_date(row[6]),
+            "startedAt": format_stored_date(row[7]),
+            "finishedAt": format_stored_date(row[8]),
         }
 
 __all__ = ["PostgresEvaluationQueryBackend"]

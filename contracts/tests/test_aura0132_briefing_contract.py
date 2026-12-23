@@ -9,6 +9,13 @@ import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+from openapi_evolutions import (
+    ADDED_PARAMETERS,
+    ADDED_PROPERTIES,
+    ADDED_RESPONSES,
+    without_authorized_additions,
+)
+
 ROOT = Path(__file__).parents[2]
 OPENAPI_PATH = ROOT / "contracts/openapi/aura-v1.yaml"
 NOTIFICATION_EVENTS_PATH = ROOT / "contracts/events/automation/v1/notification-events.schema.json"
@@ -48,6 +55,9 @@ EVOLVED_COMPONENTS = {
     "RunEventBase",
     "ToolStatusData",
 }
+# Owner-authorized evolutions of pre-existing paths. Each one is pinned by its
+# own explicit test below instead of the byte-for-byte baseline comparison.
+EVOLVED_PATHS = {"/api/v1/auth/callback"}
 UUIDS = {
     "event": "10000000-0000-4000-8000-000000000001",
     "notification": "10000000-0000-4000-8000-000000000002",
@@ -104,13 +114,60 @@ def test_openapi_remains_additive_except_for_authorized_typed_unions() -> None:
         return
     assert contract["servers"] == baseline["servers"]
     assert contract["security"] == baseline["security"]
+    contract = without_authorized_additions(contract)
+    baseline = without_authorized_additions(baseline)
     for path, item in baseline["paths"].items():
+        if path in EVOLVED_PATHS:
+            assert path in contract["paths"], path
+            continue
         assert contract["paths"][path] == item, path
     for group, components in baseline["components"].items():
         for name, component in components.items():
             if group == "schemas" and name in EVOLVED_COMPONENTS:
                 continue
             assert contract["components"][group][name] == component, f"{group}/{name}"
+
+
+def test_authorized_additions_are_present_and_optional() -> None:
+    contract = _openapi()
+    for path, names in ADDED_PARAMETERS.items():
+        parameters = {
+            item["name"]: item
+            for item in contract["paths"][path]["get"]["parameters"]
+            if "name" in item
+        }
+        for name in names:
+            assert parameters[name]["in"] == "query", path
+            assert parameters[name]["required"] is False, path
+    for path, statuses in ADDED_RESPONSES.items():
+        assert set(statuses) <= set(contract["paths"][path]["get"]["responses"]), path
+    for name, properties in ADDED_PROPERTIES.items():
+        schema = contract["components"]["schemas"][name]
+        assert set(properties) <= set(schema["properties"]), name
+        assert not set(properties) & set(schema.get("required", [])), name
+
+
+def test_auth_callback_accepts_oidc_error_responses_and_stays_closed() -> None:
+    item = _openapi()["paths"]["/api/v1/auth/callback"]
+    assert set(item) == {"get"}
+    operation = item["get"]
+    assert operation["operationId"] == "completeLogin"
+    assert operation["security"] == []
+    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
+    assert set(parameters) == {"code", "state", "error", "error_description"}
+    assert all(parameter["in"] == "query" for parameter in parameters.values())
+    assert parameters["code"]["required"] is False
+    assert parameters["code"]["schema"] == {"type": "string", "minLength": 1}
+    assert parameters["state"]["required"] is True
+    assert parameters["state"]["schema"] == {"type": "string", "minLength": 1}
+    assert parameters["error"]["required"] is False
+    assert parameters["error"]["schema"] == {"type": "string", "minLength": 1}
+    assert parameters["error_description"]["required"] is False
+    assert parameters["error_description"]["schema"] == {"type": "string"}
+    assert set(operation["responses"]) == {"302", "400", "403", "503"}
+    assert operation["responses"]["400"] == {"$ref": "#/components/responses/BadRequest"}
+    assert operation["responses"]["403"] == {"$ref": "#/components/responses/Forbidden"}
+    assert operation["responses"]["503"] == {"$ref": "#/components/responses/ServiceUnavailable"}
 
 
 def test_schedule_sources_cadence_and_policy_references_are_closed_and_bounded() -> None:

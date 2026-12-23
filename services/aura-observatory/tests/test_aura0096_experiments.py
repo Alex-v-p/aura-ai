@@ -1009,9 +1009,9 @@ def test_postgres_migration_rejects_non_metadata_regression_capture() -> None:
                 "experiment_version, baseline_id, baseline_version, variant_id, "
                 "cohort_ids_json, baseline_result_ids_json, candidate_result_ids_json, "
                 "comparisons_json, decision, evidence_state, evidence_json, "
-                "attribution_json, capture_policy, created_at) "
+                "attribution_json, capture_policy, created_at, resource_json) "
                 "VALUES (%s,%s,%s,%s,%s,%s,%s,'[]','[]','[]','[]',"
-                "'unchanged','complete','{}','{}','full_content',CURRENT_TIMESTAMP)",
+                "'unchanged','complete','{}','{}','full_content',CURRENT_TIMESTAMP,'{}')",
                 (
                     uuid4(),
                     "1.0.0",

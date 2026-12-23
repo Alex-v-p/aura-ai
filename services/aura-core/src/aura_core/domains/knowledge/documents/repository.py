@@ -93,7 +93,7 @@ class SqlDocumentRepository:
             raise PermissionError("document projection capability is not admitted")
 
     @staticmethod
-    def _document(row: DocumentRow) -> Document:
+    def document_from_row(row: DocumentRow) -> Document:
         return Document(
             row.id,
             row.principal_issuer,
@@ -416,7 +416,7 @@ class SqlDocumentRepository:
                     .limit(limit)
                 )
             ).all()
-            return [self._document(row) for row in rows]
+            return [self.document_from_row(row) for row in rows]
 
     async def create_upload(
         self,
@@ -519,7 +519,7 @@ class SqlDocumentRepository:
                         DocumentRow.principal_subject == owner[1],
                     )
                 )
-                return self._document(row) if row else None
+                return self.document_from_row(row) if row else None
         except (DBAPIError, TimeoutError) as exc:
             raise DocumentRepositoryUnavailable("document repository unavailable") from exc
 
@@ -527,7 +527,7 @@ class SqlDocumentRepository:
         async with self.sessions() as session:
             row = await session.get(DocumentRow, document_id)
             if row is not None:
-                return self._document(row)
+                return self.document_from_row(row)
             tombstone = await session.get(DocumentTombstoneRow, document_id)
             if tombstone is None:
                 return None
@@ -573,7 +573,7 @@ class SqlDocumentRepository:
                     .limit(limit)
                 )
             ).all()
-        return [self._document(row) for row in rows]
+        return [self.document_from_row(row) for row in rows]
 
     async def list_all(self, *, offset: int = 0, limit: int = 100) -> list[Document]:
         async with self.sessions() as session:
@@ -585,7 +585,7 @@ class SqlDocumentRepository:
                     .limit(limit)
                 )
             ).all()
-        return [self._document(row) for row in rows]
+        return [self.document_from_row(row) for row in rows]
 
     async def get_for_task_projection(
         self, document_id: UUID, *, capability: object | None = None
@@ -624,7 +624,7 @@ class SqlDocumentRepository:
                     .limit(limit)
                 )
             ).all()
-        return tuple(self._document(row) for row in rows)
+        return tuple(self.document_from_row(row) for row in rows)
 
     async def find_duplicate(self, owner: tuple[str, str], digest: str) -> Document | None:
         async with self.sessions() as session:
@@ -636,7 +636,7 @@ class SqlDocumentRepository:
                     DocumentRow.status != DocumentStatus.DELETING.value,
                 )
             )
-            return self._document(row) if row else None
+            return self.document_from_row(row) if row else None
 
     async def find_idempotency(self, owner: tuple[str, str], key: str) -> Document | None:
         async with self.sessions() as session:
@@ -650,7 +650,7 @@ class SqlDocumentRepository:
             if receipt is None:
                 return None
             row = await session.get(DocumentRow, receipt.document_id)
-            return self._document(row) if row else None
+            return self.document_from_row(row) if row else None
 
     async def find_command_receipt(
         self, owner: tuple[str, str], operation: str, idempotency_key: str
@@ -682,7 +682,7 @@ class SqlDocumentRepository:
                     receipt.created_at,
                     receipt.created_at,
                 )
-            return self._document(row)
+            return self.document_from_row(row)
 
     async def find_command_receipt_fingerprint(
         self, owner: tuple[str, str], operation: str, idempotency_key: str
@@ -889,7 +889,7 @@ class SqlDocumentRepository:
                 return None
             row.status = DocumentStatus.PROCESSING.value
             row.version += 1
-            claimed = self._document(row)
+            claimed = self.document_from_row(row)
             if command_sink is not None:
                 await command_sink.stage_event(
                     session,

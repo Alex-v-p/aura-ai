@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from aura_core.entrypoints.cli import alembic_config
 from aura_core.platform.auth import Settings
 from sqlalchemy import create_engine, text
@@ -44,6 +45,16 @@ def _database_unavailable(exc: BaseException) -> bool:
             "database system is not yet accepting",
         )
     )
+
+
+def _script_head(url: str) -> str:
+    """The repository's current head: these tests upgrade to it, whatever it is today."""
+
+    head = ScriptDirectory.from_config(
+        alembic_config(Settings(database_url=url))
+    ).get_current_head()
+    assert head is not None
+    return head
 
 
 def test_recall_migration_is_forward_only_and_declares_immutable_policy_state() -> None:
@@ -100,7 +111,7 @@ def test_recall_migration_reaches_head_when_postgres_is_available(environment_na
         with engine.connect() as connection:
             assert (
                 connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                == "0010_memory_recall_policies"
+                == _script_head(url)
             )
             tables = set(
                 connection.execute(

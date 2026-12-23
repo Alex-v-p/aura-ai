@@ -1,0 +1,6 @@
+# Frontend rules
+
+- pnpm + Nx workspace; run commands here (`frontend/`) with `NX_DAEMON=false` and `--parallel=2`. Checks: `pnpm exec vitest run <files>` and `pnpm nx lint <project>`. Write Playwright specs for main flows in the `*-e2e` apps; the orchestrator decides when they run.
+- **Product boundaries.** `apps/aura-web` and `apps/observatory-web` compose routes, layout, navigation and global providers only; feature behavior lives in `libs/`. Apps never import each other. Aura Web and its libraries never import Observatory code, the run-evidence contract or the Observatory API client, and contain no Observatory link, route, configuration or shared session.
+- Generic UI libraries hold no Aura or Observatory business logic. Generated API clients (`libs/platform/*-api-client`) are transport-only and regenerated from `contracts/`, never edited by hand or duplicated. `pnpm nx lint` (`@nx/enforce-module-boundaries`), the Nx `check-generated` targets and `uv run python tooling/architecture/check.py --only generated-sync` check this.
+- Design: the design artifact from the `ui-design` skill is the visual reference; `docs/design/` has the foundations. WCAG 2.2 AA: contrast, visible focus, keyboard reachability, labels, target size, reduced motion. Check visible changes in the browser at 375 and 1280 px.

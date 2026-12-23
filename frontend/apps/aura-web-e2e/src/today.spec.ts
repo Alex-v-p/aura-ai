@@ -87,7 +87,8 @@ async function installTodayFixture(
         version: 1,
         createdAt: today.toISOString(),
         updatedAt: today.toISOString(),
-        expiresAt: new Date(today.getTime() + 3_600_000).toISOString(),
+        // Relative to the real clock: noon + 1h would show the request as expired after 13:00.
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         decidedAt: null,
       },
     ],
@@ -274,6 +275,11 @@ async function installTodayFixture(
         },
       });
     }
+    // Memory suggestions, tasks, research and briefings: nothing to show, so those Today sections
+    // load as empty instead of failing. Calendar paths keep the strict 404 above.
+    if (request.method() === 'GET' && !url.pathname.startsWith('/api/v1/integrations/calendar/')) {
+      return route.fulfill({ json: { items: [], nextCursor: null } });
+    }
     return route.fulfill({ status: 404, json: { detail: 'fixture endpoint not implemented' } });
   });
 
@@ -284,42 +290,52 @@ test.describe('Today action center', () => {
   test('merges the read-only calendar agenda without displacing reminder and conversation sections', async ({ page }) => {
     await installTodayFixture(page, { calendarState: 'ready' });
     await page.goto('/today');
-    await expect(page.getByRole('heading', { name: 'Calendar agenda', exact: true })).toBeVisible();
-    await expect(page.getByText('Planning day', { exact: true })).toBeVisible();
-    await expect(page.getByText('Focus block', { exact: true })).toBeVisible();
-    await expect(page.locator('.calendar-agenda .agenda-region').nth(0)).toContainText('Planning day');
-    await expect(page.locator('.calendar-agenda .agenda-region').nth(1)).toContainText('Focus block');
+    const schedule = page.locator('aura-today-schedule');
+    await expect(schedule.getByRole('heading', { name: 'Schedule', exact: true })).toBeVisible();
+    await expect(schedule.getByText('Planning day', { exact: true })).toBeVisible();
+    await expect(schedule.getByText('Focus block', { exact: true })).toBeVisible();
+    // All-day events come first, then timed ones, each in its own list.
+    await expect(schedule.locator('.group-label')).toHaveText(['All day', 'Timed']);
+    await expect(schedule.getByRole('list').nth(0)).toContainText('Planning day');
+    await expect(schedule.getByRole('list').nth(1)).toContainText('Focus block');
     await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
     await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Calendar · timed/)).toBeVisible();
-    const results = await new AxeBuilder({ page }).include('.calendar-agenda').analyze();
+    const results = await new AxeBuilder({ page }).include('aura-today-schedule').analyze();
     expect(results.violations).toEqual([]);
   });
 
   test('keeps calendar partial and unavailable recovery local to the agenda', async ({ page }) => {
     await installTodayFixture(page, { calendarState: 'partial' });
     await page.goto('/today');
-    await page.locator('.calendar-agenda').getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.locator('.calendar-agenda')).toContainText(/Some calendars could not be read|Some calendar events could not be loaded/i);
+    const schedule = page.locator('aura-today-schedule');
+    await expect(schedule).toContainText(/Some events couldn.t be loaded/i);
+    await schedule.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(schedule).toContainText(/Some events couldn.t be loaded/i);
+    await expect(schedule.getByText('Planning day', { exact: true })).toBeVisible();
     await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
 
     await page.unroute('**/api/v1/**');
     await installTodayFixture(page, { calendarState: 'stale' });
     await page.goto('/today');
-    await page.locator('.calendar-agenda').getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(page.locator('.calendar-agenda')).toContainText(/temporarily unavailable/i);
+    await expect(schedule).toContainText(/Calendar isn.t available right now/i);
+    await schedule.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(schedule).toContainText(/Calendar isn.t available right now/i);
     await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
   });
 
   test('renders multi-day events and server conflicts by composite calendar identity', async ({ page }) => {
     await installTodayFixture(page, { calendarState: 'ready', calendarComplex: true });
     await page.goto('/today');
-    await expect(page.getByText('Team offsite', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Calendar · all day · multi-day/)).toBeVisible();
-    await expect(page.getByText(/Conflicts with .*\(same time\)/)).toHaveCount(2);
-    await expect(page.getByText(/Conflicts with .*\(contains\)/)).toBeVisible();
-    await expect(page.locator('.calendar-agenda .agenda-region').nth(0)).toContainText('Team offsite');
-    await expect(page.locator('.calendar-agenda .agenda-region').nth(1)).toContainText('Focus block');
+    const schedule = page.locator('aura-today-schedule');
+    await expect(schedule.getByText('Team offsite', { exact: true })).toBeVisible();
+    await expect(schedule.getByText(/· multi-day/)).toBeVisible();
+    // Two timed events share the id "shared-event"/"Focus block" title but live in different calendars:
+    // each gets only its own server-returned conflict.
+    await expect(schedule.getByText('Focus block', { exact: true })).toHaveCount(2);
+    await expect(schedule.getByText('Overlaps with "Team offsite" (same time)', { exact: true })).toHaveCount(1);
+    await expect(schedule.getByText('Overlaps with "Planning day" (during it)', { exact: true })).toHaveCount(1);
+    await expect(schedule.getByRole('list').nth(0)).toContainText('Team offsite');
+    await expect(schedule.getByRole('list').nth(1)).toContainText('Focus block');
   });
 
   test('keeps long calendar titles readable on mobile at 200 percent zoom', async ({ page }, testInfo) => {
@@ -327,63 +343,109 @@ test.describe('Today action center', () => {
     await installTodayFixture(page, { calendarState: 'ready', calendarLongTitle: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/today');
-    await expect(page.getByText(/A deliberately long multi-day planning title/)).toBeVisible();
+    const schedule = page.locator('aura-today-schedule');
+    await expect(schedule.getByText(/A deliberately long multi-day planning title/)).toBeVisible();
     await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    await expect(page.getByText(/Calendar · all day · multi-day/)).toBeVisible();
+    await expect(schedule.getByText(/· multi-day/)).toBeVisible();
   });
+
+  // Copy from TODAY_SCHEDULE_COPY in libs/aura/daily-action/src/lib/cards/today-schedule.component.ts.
+  const calendarStateCopy = {
+    disconnected: {
+      pill: 'Not connected',
+      message: 'Connect your Google Calendar to see events next to your reminders. Aura only reads it.',
+    },
+    'rate-limited': { pill: 'Busy', message: 'Google is asking Aura to slow down. Try again in a minute.' },
+    'permission-denied': {
+      pill: 'No access',
+      message: "Aura isn't allowed to read this calendar. Check which calendars it may read.",
+    },
+    offline: { pill: 'Offline', message: "You're offline. Your calendar will update when you're back." },
+  } as const;
 
   for (const state of ['disconnected', 'rate-limited', 'permission-denied', 'offline'] as const) {
     test(`keeps Today useful when calendar is ${state}`, async ({ page }) => {
       await installTodayFixture(page, { calendarState: state });
       await page.goto('/today');
-      await expect(page.locator('.calendar-agenda')).toContainText(/calendar|offline|permission|rate-limited/i);
+      const schedule = page.locator('aura-today-schedule');
+      const copy = calendarStateCopy[state];
+      await expect(schedule.getByRole('heading', { name: 'Schedule', exact: true })).toBeVisible();
+      await expect(schedule.getByText(copy.pill, { exact: true })).toBeVisible();
+      await expect(schedule.getByText(copy.message, { exact: true })).toBeVisible();
       await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
       await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
-      if (state === 'permission-denied') {
-        await expect(page.locator('.calendar-agenda')).toContainText(/permission(?: was)? denied/i);
-        await expect(page.getByText('Planning day', { exact: true })).toHaveCount(0);
-        await expect(page.getByText('Focus block', { exact: true })).toHaveCount(0);
+      // No calendar problem shows events.
+      await expect(page.getByText('Planning day', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('Focus block', { exact: true })).toHaveCount(0);
+      const connect = schedule.getByRole('link', { name: 'Connect calendar', exact: true });
+      if (state === 'disconnected') {
+        await expect(schedule.getByText('See your day here', { exact: true })).toBeVisible();
+        await expect(connect).toHaveAttribute('href', '/integrations/calendar');
+      } else {
+        // Only a calendar that was never connected asks to be connected.
+        await expect(connect).toHaveCount(0);
       }
-      await expect(page.locator('.action-card')).toHaveCount(5);
+      if (state === 'rate-limited' || state === 'offline') {
+        await expect(schedule.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+      }
+      if (state === 'permission-denied') {
+        await expect(schedule.getByRole('link', { name: 'Open calendar settings', exact: true })).toHaveAttribute('href', '/integrations/calendar');
+      }
+      // The rest of Today still renders next to the calendar problem.
+      await expect(page.locator('aura-today-reminders')).toBeVisible();
+      await expect(page.locator('aura-today-pick-up')).toBeVisible();
     });
   }
 
-  test('redirects the root to Today and composes bounded navigation-only source cards', async ({
+  test('redirects the root to Today and composes its sections with links to each source', async ({
     page,
   }) => {
     await installTodayFixture(page);
     await page.goto('/');
 
     await expect(page).toHaveURL(/\/today$/);
-    await expect(page.locator('#today-heading')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Needs attention', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Continue', exact: true })).toBeVisible();
-    await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
-    await expect(page.getByText('Pack for tomorrow', { exact: true })).toBeVisible();
-    await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible();
+    for (const name of ['Needs you', 'Reminders', 'Pick up where you left off']) {
+      await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible();
+    }
+    const needsYou = page.locator('aura-today-needs-you');
+    const reminders = page.locator('aura-today-reminders');
+    const pickUp = page.locator('aura-today-pick-up');
 
-    // Archived conversation titles and approval proposal content are not part
-    // of the compact action-center projection.
+    await expect(needsYou.getByText('Create a reminder', { exact: true })).toBeVisible();
+    await expect(needsYou.getByText('Updates · 1 unread', { exact: true })).toBeVisible();
+    await expect(reminders.getByRole('link', { name: 'Call the dentist', exact: true })).toHaveAttribute(
+      'href',
+      /\/reminders\/reminder-fired$/,
+    );
+    // Tomorrow's reminder sits behind the collapsed "Later this week" row.
+    await reminders.getByRole('button', { name: 'Show', exact: true }).click();
+    await expect(reminders.getByRole('link', { name: 'Pack for tomorrow', exact: true })).toHaveAttribute(
+      'href',
+      /\/reminders\/reminder-next$/,
+    );
+    await expect(pickUp.getByRole('link', { name: /Plan the weekend/ })).toHaveAttribute(
+      'href',
+      /\/conversation\/conversation-1$/,
+    );
+
+    // Archived conversation titles and approval proposal content stay off Today.
     await expect(page.getByText('Archived private title', { exact: true })).toHaveCount(0);
     await expect(page.getByText('proposal-private', { exact: true })).toHaveCount(0);
-    await expect(
-      page.locator('a.action-card').filter({ hasText: 'Call the dentist' }),
-    ).toHaveAttribute('href', /\/reminders\/reminder-fired$/);
-    await expect(
-      page.locator('a.action-card').filter({ hasText: 'Plan the weekend' }),
-    ).toHaveAttribute('href', /\/conversation\/conversation-1$/);
-    await expect(page.getByRole('link', { name: /Approval awaiting review/ })).toHaveAttribute(
+    await expect(needsYou.getByRole('link', { name: 'See what it will do', exact: true })).toHaveAttribute(
       'href',
       /\/approvals\/approval-1$/,
     );
-    await expect(
-      page.getByRole('link', { name: /Reminder notification delivered/ }),
-    ).toHaveAttribute('href', /\/notifications\/notification-1$/);
+    await expect(needsYou.getByRole('link', { name: 'Reminder: Call the dentist', exact: true })).toHaveAttribute(
+      'href',
+      /\/notifications\/notification-1$/,
+    );
 
-    const cards = page.locator('.action-card');
-    await expect(cards).toHaveCount(5);
-    await expect(cards.locator('button')).toHaveCount(0);
+    // The redesign decides approvals inline (today-redesign.spec.ts covers that), so the old
+    // "no buttons on cards" check is gone. Approve only opens a review; nothing is sent from here.
+    await expect(needsYou.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+    await expect(needsYou.getByRole('button', { name: 'Decline', exact: true })).toBeVisible();
     const results = await new AxeBuilder({ page }).include('.daily-action').analyze();
     expect(results.violations).toEqual([]);
   });
@@ -407,13 +469,15 @@ test.describe('Today action center', () => {
     });
     await page.goto('/today');
 
-    const briefingCard = page.getByRole('link', { name: /Briefing ready/ });
-    await expect(briefingCard).toBeVisible();
-    await expect(briefingCard).toHaveAttribute('href', /\/notifications\/notification-briefing$/);
-    await expect(briefingCard).not.toHaveAttribute('href', /briefing-result-private/);
+    const needsYou = page.locator('aura-today-needs-you');
+    const briefingUpdate = needsYou.getByRole('link', { name: 'Your briefing is ready', exact: true });
+    await expect(briefingUpdate).toBeVisible();
+    await expect(briefingUpdate).toHaveAttribute('href', /\/notifications\/notification-briefing$/);
+    await expect(briefingUpdate).not.toHaveAttribute('href', /briefing-result-private/);
+    await expect(needsYou.getByText('Updates · 1 unread', { exact: true })).toBeVisible();
+    await expect(needsYou.getByText('Create a reminder', { exact: true })).toBeVisible();
     await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
     await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
-    await expect(page.locator('.action-card')).toHaveCount(5);
     const results = await new AxeBuilder({ page }).include('.daily-action').analyze();
     expect(results.violations).toEqual([]);
   });
@@ -424,28 +488,22 @@ test.describe('Today action center', () => {
     const fixture = await installTodayFixture(page, { notificationsStatus: 503 });
     await page.goto('/today');
 
-    await expect(
-      page.getByText(/notifications (could not be loaded|may be out of date)/i),
-    ).toBeVisible();
+    const needsYou = page.locator('aura-today-needs-you');
+    const updatesError = needsYou
+      .locator('aura-error-state')
+      .filter({ hasText: "We couldn't load your unread updates" });
+    await expect(updatesError).toBeVisible();
     await expect(page.getByText('Call the dentist', { exact: true })).toBeVisible();
     await expect(page.getByText('Plan the weekend', { exact: true })).toBeVisible();
-    await expect(page.getByText('Approval awaiting review', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Reminder notification delivered/ })).toHaveCount(
-      0,
-    );
+    await expect(needsYou.getByText('Create a reminder', { exact: true })).toBeVisible();
+    await expect(needsYou.getByRole('link', { name: /^Reminder: / })).toHaveCount(0);
 
     const notificationRequestsBeforeRetry = fixture.requestCounts['GET /api/v1/notifications'] ?? 0;
-    await page
-      .locator('p.section-status')
-      .filter({ hasText: /notifications (could not be loaded|may be out of date)/i })
-      .getByRole('button', { name: 'Retry unread notifications', exact: true })
-      .click();
+    await updatesError.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect
       .poll(() => fixture.requestCounts['GET /api/v1/notifications'] ?? 0)
       .toBe(notificationRequestsBeforeRetry + 1);
-    await expect(
-      page.getByText(/notifications (could not be loaded|may be out of date)/i),
-    ).toBeVisible();
+    await expect(updatesError).toBeVisible();
     expect(fixture.requestCounts['GET /api/v1/reminders'] ?? 0).toBeLessThanOrEqual(2);
     expect(fixture.requestCounts['GET /api/v1/conversations'] ?? 0).toBeLessThanOrEqual(2);
   });
@@ -459,13 +517,16 @@ test.describe('Today action center', () => {
     });
     await page.goto('/today');
 
-    await expect(page.getByText('All clear for now.', { exact: true })).toBeVisible();
-    await expect(page.getByText('Nothing due today.', { exact: true })).toBeVisible();
-    await expect(page.getByText('Start a conversation.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Ask Aura' })).toHaveAttribute(
-      'href',
-      /\/conversation$/,
-    );
+    await expect(page.getByRole('heading', { level: 2, name: "You're all caught up", exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Needs you', exact: true })).toHaveCount(0);
+    const reminders = page.locator('aura-today-reminders');
+    await expect(reminders.getByRole('heading', { name: 'Nothing due today', exact: true })).toBeVisible();
+    await expect(reminders.getByRole('link', { name: 'Add a reminder' }).first()).toHaveAttribute('href', '/reminders');
+    const pickUp = page.locator('aura-today-pick-up');
+    await expect(pickUp.getByRole('heading', { name: 'Start a chat', exact: true })).toBeVisible();
+    await expect(pickUp.getByRole('button', { name: 'New chat', exact: true })).toBeVisible();
+    // The old "Ask Aura" link became the ask box at the top of Today.
+    await expect(page.getByRole('textbox', { name: 'Ask Aura anything' })).toBeVisible();
   });
 
   test('clears private Today data when an owner source rejects the accepted session', async ({
@@ -477,18 +538,22 @@ test.describe('Today action center', () => {
     });
     await page.goto('/today');
 
-    await expect(page.getByText('Approval awaiting review', { exact: true })).toBeVisible();
+    await expect(page.getByText('Create a reminder', { exact: true })).toBeVisible();
 
-    await expect(page.locator('.auth-notice')).toContainText('Today access is unavailable.');
-    await expect(page.locator('#today-heading')).toBeVisible();
-    await expect(page.locator('.action-card')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { level: 1, name: "Today isn't available right now", exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('aura-today-needs-you')).toHaveCount(0);
+    await expect(page.locator('aura-today-reminders')).toHaveCount(0);
+    await expect(page.locator('aura-today-pick-up')).toHaveCount(0);
+    await expect(page.getByText('Create a reminder', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Call the dentist', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Plan the weekend', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Archived private title', { exact: true })).toHaveCount(0);
     await expect(page.getByText('proposal-private', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /sign in/i })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /sign in/i })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Retry$/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Retry|Try again)$/ })).toHaveCount(0);
   });
 
   test('offers the canonical sign-in path when Today has no authenticated session', async ({
@@ -497,11 +562,13 @@ test.describe('Today action center', () => {
     await installTodayFixture(page, { sessionStatus: 401 });
     await page.goto('/today');
 
-    await expect(page.locator('.auth-notice')).toContainText(
-      'Sign in to see your private Today view.',
-    );
+    await expect(page.getByRole('heading', { level: 1, name: 'Your session ended', exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Sign in again to see your Today. Nothing was changed.', { exact: true }),
+    ).toBeVisible();
     const signIn = page.getByRole('button', { name: /sign in/i });
     await expect(signIn).toHaveCount(1);
+    await expect(signIn).toHaveText('Sign in again');
     await expect(signIn).toBeEnabled();
   });
 
@@ -514,12 +581,19 @@ test.describe('Today action center', () => {
     });
     await page.goto('/today');
 
-    await expect(page.getByText('Approval awaiting review', { exact: true })).toBeVisible();
+    await expect(page.getByText('Create a reminder', { exact: true })).toBeVisible();
 
-    await expect(page.locator('.auth-notice')).toContainText('Today access is unavailable.');
-    await expect(page.locator('.auth-notice')).not.toContainText(/sign in/i);
-    await expect(page.locator('.auth-notice').getByRole('button')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Retry$/ })).toHaveCount(0);
+    const gate = page.locator('section[aria-labelledby="today-gate-h"]');
+    await expect(gate.getByRole('heading', { level: 1, name: "Today isn't available right now", exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your session ended' })).toHaveCount(0);
+    await expect(gate.getByText("You don't need to sign in again.", { exact: false })).toBeVisible();
+    await expect(gate.getByRole('button', { name: /sign in/i })).toHaveCount(0);
+    await expect(gate.getByRole('link', { name: /sign in/i })).toHaveCount(0);
+    // The redesigned gate deliberately offers a way on (settings, a new chat) instead of no actions;
+    // a retry is still absent because retrying cannot fix a refused workspace.
+    await expect(gate.getByRole('link', { name: 'Open settings', exact: true })).toHaveAttribute('href', '/settings');
+    await expect(gate.getByRole('button', { name: 'Start a new chat instead', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Retry|Try again)$/ })).toHaveCount(0);
   });
 
   test('keeps unread notifications fresh on Today after visiting History', async ({
@@ -551,9 +625,8 @@ test.describe('Today action center', () => {
     });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/today');
-    await expect(page.getByRole('link', { name: /Reminder notification delivered/ })).toHaveCount(
-      1,
-    );
+    const reminderUpdates = page.locator('aura-today-needs-you').getByRole('link', { name: /^Reminder: / });
+    await expect(reminderUpdates).toHaveText(['Reminder: Call the dentist']);
 
     await page.getByRole('link', { name: /^Notifications/ }).click();
     await expect(page).toHaveURL(/\/notifications$/);
@@ -568,33 +641,49 @@ test.describe('Today action center', () => {
 
     await page.getByRole('link', { name: /^Today$/ }).click();
     await expect(page).toHaveURL(/\/today$/);
-    await expect(page.getByRole('link', { name: /Reminder notification delivered/ })).toHaveCount(
-      2,
-    );
+    await expect(reminderUpdates).toHaveCount(2);
+    await expect(reminderUpdates.filter({ hasText: 'Reminder: Call the dentist' })).toHaveCount(1);
+    await expect(reminderUpdates.filter({ hasText: 'Reminder: Pack for tomorrow' })).toHaveCount(1);
   });
 
-  test('uses a readable single-column Today canvas at 900px', async ({ page }, testInfo) => {
+  test('keeps the Today columns readable without sideways scrolling at 900px and stacks them when narrow', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'Today canvas geometry runs once in desktop.');
     await installTodayFixture(page);
     await page.setViewportSize({ width: 900, height: 1000 });
     await page.goto('/today');
 
-    const metrics = await page.locator('.daily-grid').evaluate((grid) => {
-      const style = getComputedStyle(grid);
-      const page = document.querySelector<HTMLElement>('.daily-action');
-      return {
-        columns: style.gridTemplateColumns.split(' ').filter(Boolean).length,
-        pageWidth: page?.getBoundingClientRect().width ?? 0,
-        viewportWidth: window.innerWidth,
-        scrollWidth: document.documentElement.scrollWidth,
-      };
-    });
-    expect(metrics.columns).toBe(1);
-    expect(metrics.pageWidth).toBeLessThanOrEqual(metrics.viewportWidth + 1);
-    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.viewportWidth);
+    // The redesign keeps a side column ("Your day") next to the main column above 760px, where the
+    // old page went single-column at 900px. What still matters: nothing overlaps or scrolls sideways.
+    const side = page.getByRole('complementary', { name: 'Your day' });
+    const reminders = page.locator('aura-today-reminders');
+    await expect(side).toBeVisible();
+    await expect(reminders).toBeVisible();
+    const columnsApart = async (): Promise<boolean> => {
+      const main = await reminders.boundingBox();
+      const aside = await side.boundingBox();
+      if (!main || !aside) return false;
+      return aside.x >= main.x + main.width - 1 || aside.y >= main.y + main.height - 1;
+    };
+    const noSidewaysScroll = (): Promise<boolean> =>
+      page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+    expect(await columnsApart()).toBe(true);
+    expect(await noSidewaysScroll()).toBe(true);
+    expect((await reminders.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(280);
+
+    // At or below 760px the side column moves under the main column.
+    await page.setViewportSize({ width: 740, height: 1000 });
+    const pickUp = page.locator('aura-today-pick-up');
+    await expect
+      .poll(async () => {
+        const main = await pickUp.boundingBox();
+        const aside = await side.boundingBox();
+        return Boolean(main && aside && aside.y >= main.y + main.height - 1);
+      })
+      .toBe(true);
+    expect(await noSidewaysScroll()).toBe(true);
   });
 
-  test('keeps a single mobile reading order, touch-sized cards, and a reduced-motion 200 percent reflow', async ({
+  test('keeps a single mobile reading order, touch-sized rows, and a reduced-motion 200 percent reflow', async ({
     page,
   }, testInfo) => {
     test.skip(
@@ -606,29 +695,36 @@ test.describe('Today action center', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/today');
 
-    const sectionOrder = await page
-      .locator('.daily-section')
-      .evaluateAll((sections) =>
-        sections.map((section) => section.querySelector('h2')?.textContent?.trim()),
-      );
-    expect(sectionOrder).toEqual(['Calendar agenda', 'Needs attention', 'Today', 'Continue', 'Later']);
+    const todayPage = page.locator('aura-daily-action-page');
+    await expect(todayPage.getByRole('heading', { level: 2, name: 'Needs you', exact: true })).toBeVisible();
+    await expect(todayPage.getByRole('heading', { level: 2, name: 'Morning briefing', exact: true })).toBeVisible();
+    // Main column first, then the side column. "Running now" hides itself when nothing runs.
+    await expect(todayPage.locator('h2:visible')).toHaveText([
+      'Needs you',
+      'Reminders',
+      'Pick up where you left off',
+      'Schedule',
+      'Morning briefing',
+    ]);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
+
+    // Content rows only: the "Updates · N unread" group label row is a heading strip, not a target.
+    const rows = page.locator(
+      'aura-today-needs-you li.li:not(.group), aura-today-reminders li.li:not(.group), aura-today-pick-up li a',
+    );
+    expect(await rows.count()).toBeGreaterThan(0);
     expect(
-      await page
-        .locator('.action-card')
-        .evaluateAll((cards) => cards.every((card) => card.getBoundingClientRect().height >= 44)),
+      await rows.evaluateAll((items) => items.every((item) => item.getBoundingClientRect().height >= 44)),
     ).toBe(true);
+    const chatCard = page.locator('aura-today-pick-up').getByRole('link', { name: /Plan the weekend/ });
     expect(
-      await page
-        .locator('.action-card')
-        .first()
-        .evaluate((card) =>
-          getComputedStyle(card)
-            .transitionDuration.split(',')
-            .every((value) => Number.parseFloat(value) < 0.001),
-        ),
+      await chatCard.evaluate((card) =>
+        getComputedStyle(card)
+          .transitionDuration.split(',')
+          .every((value) => Number.parseFloat(value) < 0.001),
+      ),
     ).toBe(true);
 
     await page.evaluate(() => {

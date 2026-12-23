@@ -29,6 +29,7 @@ class ConversationRow(Base):
         DateTime(timezone=True), server_default=func.now(), index=True
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ConversationBranchRow(Base):
@@ -43,7 +44,9 @@ class ConversationBranchRow(Base):
     forked_from_message_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     head_message_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    origin: Mapped[str] = mapped_column(String(32), nullable=False, default="root")
+    origin: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="root", server_default="root"
+    )
 
 
 class MessageRow(Base):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -10,12 +11,10 @@ from time import monotonic
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from .handlers import (
-    AgentRunHandler,
-    ApprovalHandler,
-    NotificationHandler,
-    WaitUntilHandler,
-)
+from aura_core.platform.logging import best_effort
+
+from . import drafts
+from .handlers import AgentRunHandler, ApprovalHandler, NotificationHandler, WaitUntilHandler
 from .public import (
     AgentRunStep,
     OwnerApprovalStep,
@@ -60,6 +59,8 @@ from .state import (
     start_step,
 )
 from .telemetry import observe_duration
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _selector_value(selector: Selector, state: WorkflowState) -> object:
@@ -187,10 +188,10 @@ class WorkflowApplicationService:
         )
 
     async def list_definitions(self, issuer: str, subject: str, **kwargs: object) -> object:
-        return await self.repository.list_definitions(issuer, subject, **kwargs)  # type: ignore[arg-type]
+        return await drafts.list_definitions(self.repository, issuer, subject, **kwargs)
 
     async def get_definition(self, issuer: str, subject: str, workflow_id: UUID) -> object:
-        return await self.repository.get_definition(issuer, subject, workflow_id)
+        return await drafts.get_definition(self.repository, issuer, subject, workflow_id)
 
     async def clone_draft(
         self, issuer: str, subject: str, workflow_id: UUID, **kwargs: object
@@ -977,9 +978,7 @@ class WorkflowApplicationService:
         if self.authority is not None:
             derive = getattr(self.authority, "derive", None)
             if callable(derive):
-                typed_derive = cast(
-                    Callable[..., Awaitable[object]], derive
-                )
+                typed_derive = cast(Callable[..., Awaitable[object]], derive)
                 result = await typed_derive(issuer, subject, revision=revision)
                 if not isinstance(result, WorkflowAuthoritySnapshot):
                     raise WorkflowTransitionError("workflow authority derivation is invalid")
@@ -1002,7 +1001,8 @@ class WorkflowApplicationService:
         if self.lifecycle is not None and isinstance(state, WorkflowState):
             await self.lifecycle.publish(_metadata_event(state, event_kind=event_kind))
         if self.evidence is not None:
-            try:
+            # Evidence is advisory: a serializer failure must never change workflow state.
+            with best_effort(LOGGER, "workflows.evidence.serialize"):
                 phase = (
                     "admission" if event_kind == "admitted" else
                     "cancellation" if event_kind == "canceled" else
@@ -1021,8 +1021,6 @@ class WorkflowApplicationService:
                     workflow_id=instance.workflow_id, revision_id=instance.revision_id,
                     instance_id=instance.id,
                 )
-            except Exception:
-                return
 
 
 __all__ = ["WorkflowApplicationService"]

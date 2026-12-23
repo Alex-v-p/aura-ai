@@ -1,7 +1,7 @@
 import { Inject, Injectable, InjectionToken, Optional, computed, signal } from '@angular/core';
 import type { ConversationDetail, ConversationSummary, ConversationRunAccepted, MemoryActivity, MemoryCandidateDetail, MemoryDetail, Message, Model, PersonaAssignment as ApiPersonaAssignment, PersonaReference, ResearchActivity, ResearchCitation, Run, RunEvent, RunMemoryActivitySnapshot, Session, ToolStatusData } from '@aura/aura-api-client';
 import type { AgentReference } from '@aura/aura/interaction/agents';
-import { AuraConversationApi, type ConversationApi, type ConversationApiError, type ConversationBranchDetail, type ConversationBranchPage, type ConversationBranchRunAccepted, type ConversationBranchSummary, type ConversationListFilters, type RunEventHandler, type RunEventSubscription } from './conversation-api';
+import { AuraConversationApi, ConversationRequestError, type ConversationApi, type ConversationApiError, type ConversationBranchDetail, type ConversationBranchPage, type ConversationBranchRunAccepted, type ConversationBranchSummary, type ConversationListFilters, type RunEventHandler, type RunEventSubscription } from './conversation-api';
 import type { AttachmentSelection, AttachmentSummary } from './conversation-attachments';
 
 // Memory processing can legitimately wait behind a provider run. Keep the
@@ -11,7 +11,8 @@ const MEMORY_ACTIVITY_RETRY_DELAYS_MS = [250, 1_000, 3_000, 10_000, 30_000, 60_0
 
 export type TurnRole = 'user' | 'assistant';
 export type RunState = 'idle' | 'working' | 'waiting' | 'interrupted' | 'error';
-export type AuthState = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
+/** `forbidden`: signed in, but not the owner of this Aura (Core answered 403). */
+export type AuthState = 'loading' | 'authenticated' | 'unauthenticated' | 'forbidden' | 'error';
 
 /** Keep a submitted composer value only until the store observes authoritative acceptance. */
 export function shouldClearComposerDraftAfterAcceptance(
@@ -259,7 +260,15 @@ export function reconcileModelThinkingDelta(existing: ModelThinkingState | null,
 export interface ConversationAssignment { readonly id: string; readonly agent: AgentReference; readonly reason: 'initial' | 'manual_switch' | 'revision_upgrade'; readonly afterMessageId: string | null; readonly changedAt: string; }
 export interface ConversationPersonaAssignment { readonly id: string; readonly persona: PersonaReference; readonly source: ApiPersonaAssignment['source']; readonly reason: ApiPersonaAssignment['reason']; readonly afterMessageId: string | null; readonly changedAt: string; }
 export interface PendingConversationConfiguration { readonly conversationId: string; readonly expectedVersion: number; readonly agent: AgentReference | null; readonly persona: PersonaReference | null; readonly useAgentDefaultPersona: boolean; readonly agentChanged: boolean; readonly personaChanged: boolean; readonly action: 'switch' | 'upgrade'; }
-export interface Conversation { readonly id: string; readonly title: string; readonly turns: ReadonlyArray<ConversationTurn>; readonly updatedAt: number; readonly modelId: string; readonly version: number; readonly archivedAt: string | null; readonly currentRun: Run | null; readonly retryableRun: Run | null; readonly agent: AgentReference | null; readonly assignments: ReadonlyArray<ConversationAssignment>; readonly persona: PersonaReference | null; readonly personaOverride: boolean; readonly personaAssignments: ReadonlyArray<ConversationPersonaAssignment>; readonly runs: ReadonlyArray<Run>; readonly branch?: ConversationBranchState; readonly toolActivities?: Readonly<Record<string, ReadonlyArray<ToolStatusData>>>; readonly toolActivityEventIds?: Readonly<Record<string, ReadonlyArray<string>>>; readonly toolActivityCursors?: Readonly<Record<string, string>>; }
+export interface Conversation { readonly id: string; readonly title: string; readonly turns: ReadonlyArray<ConversationTurn>; readonly updatedAt: number; readonly modelId: string; readonly version: number; readonly archivedAt: string | null; readonly currentRun: Run | null; readonly retryableRun: Run | null; readonly agent: AgentReference | null; readonly assignments: ReadonlyArray<ConversationAssignment>; readonly persona: PersonaReference | null; readonly personaOverride: boolean; readonly personaAssignments: ReadonlyArray<ConversationPersonaAssignment>; readonly runs: ReadonlyArray<Run>; readonly branch?: ConversationBranchState; readonly toolActivities?: Readonly<Record<string, ReadonlyArray<ToolStatusData>>>; readonly toolActivityEventIds?: Readonly<Record<string, ReadonlyArray<string>>>; readonly toolActivityCursors?: Readonly<Record<string, string>>; readonly pinned?: boolean; readonly pinnedAt?: string | null; }
+export interface StartWithPromptOptions {
+  /** An assistant's profile or revision id; resolved against assistants this store already knows. */
+  readonly agentId?: string | null;
+  /** Preferred over `agentId`: the exact assistant revision to use. */
+  readonly agent?: AgentReference | null;
+  /** Files for the first message. Replaces whatever the unsent draft held. */
+  readonly attachments?: ReadonlyArray<AttachmentSelection>;
+}
 export type ConversationRouteSelection = { readonly status: 'selected' } | { readonly status: 'not_found' } | { readonly status: 'unauthorized' | 'forbidden' | 'error'; readonly error: ConversationApiError } | { readonly status: 'stale' };
 export type SessionAuthorizationStatus = 401 | 403;
 interface SessionGuard { readonly epoch: number; readonly fingerprint: string | null; }
@@ -354,6 +363,12 @@ export class ConversationStore {
   readonly runInspectorRequested = signal(0);
   readonly runInspectorFocusId = signal<string | null>(null);
   readonly authenticated = computed(() => this.authState() === 'authenticated');
+  /** The signed-in account's display name, when the session carries one. */
+  readonly accountName = computed<string | null>(() => this.session()?.principal.displayName?.trim() || null);
+  /** Pinned, non-archived chats; newest pin first. */
+  readonly pinnedConversations = computed<ReadonlyArray<Conversation>>(() => this.conversations()
+    .filter((conversation) => !conversation.id.startsWith('draft-') && conversation.pinned && !conversation.archivedAt)
+    .sort(byPinnedAtDesc));
   readonly memoryActivityNotices = signal<Readonly<Record<string, string | null>>>({});
   readonly memoryActivityNotice = computed(() => this.memoryActivityNotices()[this.selectedId()] ?? null);
   readonly memoryPopupRecords = signal<Readonly<Record<string, MemoryPopupRecord | null>>>({});
@@ -413,6 +428,10 @@ export class ConversationStore {
   private acceptedSessionFingerprint: string | null = null;
   private sessionEpoch = 0;
   private resettingManagementState = false;
+  private loadPromise: Promise<void> = Promise.resolve();
+  private modelCatalogPromise: Promise<void> = Promise.resolve();
+  /** One idempotency key per answer until Core gives a definite outcome, so a retry never makes a second copy. */
+  private readonly saveAnswerKeys = new Map<string, string>();
 
   constructor(@Inject(AuraConversationApi) api?: ConversationApi, @Optional() @Inject(AURA_MANAGEMENT_SESSION) managementSession?: ManagementSessionPort) {
     this.api = api ?? new AuraConversationApi();
@@ -424,7 +443,13 @@ export class ConversationStore {
     void this.load();
   }
 
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    const pending = this.loadSession();
+    this.loadPromise = pending;
+    return pending;
+  }
+
+  private async loadSession(): Promise<void> {
     const loadGeneration = ++this.loadGeneration;
     const modelCatalogGeneration = ++this.modelCatalogRequestGeneration;
     this.loading.set(true);
@@ -447,7 +472,7 @@ export class ConversationStore {
       // Model discovery depends on the local provider and is deliberately
       // advisory. Start it after authentication, but let transcript hydration
       // finish independently when Ollama is slow or unavailable.
-      void this.loadModelCatalog(modelCatalogGeneration, loadGeneration);
+      this.modelCatalogPromise = this.loadModelCatalog(modelCatalogGeneration, loadGeneration);
       this.conversationListWarning = false;
       const generation = ++this.libraryRequestGeneration;
       const pageItems = await this.loadConversationPage(generation);
@@ -472,7 +497,7 @@ export class ConversationStore {
       if (apiError.status === 401 || apiError.status === 403) {
         this.sessionEpoch += 1;
         this.resetManagementState();
-        this.authState.set('unauthenticated');
+        this.authState.set(apiError.status === 403 ? 'forbidden' : 'unauthenticated');
         if (apiError.status === 401) this.acceptedSessionFingerprint = null;
       }
       else { this.authState.set('error'); this.setNotice(this.selectedId(), apiError.message); }
@@ -496,7 +521,7 @@ export class ConversationStore {
       if (apiError.status === 401 || apiError.status === 403) {
         this.sessionEpoch += 1;
         this.resetManagementState();
-        this.authState.set('unauthenticated');
+        this.authState.set(apiError.status === 403 ? 'forbidden' : 'unauthenticated');
         if (apiError.status === 401) this.acceptedSessionFingerprint = null;
         return;
       }
@@ -513,6 +538,7 @@ export class ConversationStore {
       archiveState: filters.archiveState ?? 'active',
       ...(filters.activityFrom ? { activityFrom: filters.activityFrom } : {}),
       ...(filters.activityTo ? { activityTo: filters.activityTo } : {}),
+      ...(typeof filters.pinned === 'boolean' ? { pinned: filters.pinned } : {}),
     };
     this.libraryFilters.set(normalized);
     this.libraryRequestGeneration += 1;
@@ -566,6 +592,93 @@ export class ConversationStore {
   async renameConversation(id: string, title: string): Promise<boolean> { return this.updateMetadata(id, { title }); }
   async archiveConversation(id: string): Promise<boolean> { return this.updateMetadata(id, { archived: true }); }
   async restoreConversation(id: string): Promise<boolean> { return this.updateMetadata(id, { archived: false }); }
+
+  /** Non-archived chats, pinned first (newest pin first), then by latest activity. */
+  recentConversations(limit: number): ReadonlyArray<Conversation> {
+    const items = this.conversations().filter((conversation) => !conversation.id.startsWith('draft-') && !conversation.archivedAt);
+    const pinned = items.filter((conversation) => conversation.pinned).sort(byPinnedAtDesc);
+    const rest = items.filter((conversation) => !conversation.pinned).sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
+    return [...pinned, ...rest].slice(0, Math.max(0, Math.floor(limit)));
+  }
+
+  /**
+   * Pin or unpin a saved chat. The change shows at once and is rolled back if
+   * Core refuses it; the refusal is rethrown so the caller can say so.
+   */
+  async setPinned(conversationId: string, pinned: boolean): Promise<void> {
+    const conversation = this.find(conversationId);
+    if (!conversation || conversationId.startsWith('draft-')) throw new ConversationRequestError({ message: 'Send a first message before pinning this chat.', retryable: false });
+    if (!this.api.updateConversationMetadata) throw new ConversationRequestError({ message: 'Pinning isn\'t available right now.', retryable: false });
+    if (Boolean(conversation.pinned) === pinned) return;
+    const previous = { pinned: conversation.pinned ?? false, pinnedAt: conversation.pinnedAt ?? null };
+    const guard = this.captureSessionGuard();
+    this.patchConversation(conversationId, { pinned, pinnedAt: pinned ? new Date().toISOString() : null });
+    try {
+      const summary = await this.api.updateConversationMetadata(conversationId, { pinned, version: conversation.version }, this.key());
+      if (!this.matchesSessionGuard(guard)) return;
+      const latest = this.find(conversationId);
+      if (latest) this.replaceConversation(this.mergeSummary(summary, latest));
+    } catch (error: unknown) {
+      const apiError = this.toApiError(error);
+      if (this.matchesSessionGuard(guard)) {
+        this.patchConversation(conversationId, previous);
+        if (apiError.status === 401 || apiError.status === 403) this.invalidateSession(apiError.status);
+      }
+      throw asRequestError(error, apiError, 'Aura couldn\'t change the pin. Try again.');
+    }
+  }
+
+  /** Copy one finished assistant answer from the open chat into the Library. */
+  async saveAnswerToLibrary(messageId: string): Promise<{ readonly artifactId: string; readonly title: string }> {
+    const conversation = this.selected();
+    const turn = conversation.turns.find((item) => item.id === messageId && item.role === 'assistant');
+    if (conversation.id.startsWith('draft-') || !turn) throw new ConversationRequestError({ message: 'Aura couldn\'t find that answer. Refresh the chat and try again.', retryable: false, status: 404 });
+    if (turn.state === 'partial') throw new ConversationRequestError({ message: 'Wait for the answer to finish, then save it.', retryable: true, status: 409 });
+    if (!this.api.saveMessageToLibrary) throw new ConversationRequestError({ message: 'Saving to Library isn\'t available right now.', retryable: false });
+    const key = this.saveAnswerKeys.get(messageId) ?? this.key();
+    this.saveAnswerKeys.set(messageId, key);
+    const guard = this.captureSessionGuard();
+    try {
+      const saved = await this.api.saveMessageToLibrary(conversation.id, messageId, key);
+      this.saveAnswerKeys.delete(messageId);
+      return { artifactId: saved.artifactId, title: saved.title };
+    } catch (error: unknown) {
+      const apiError = this.toApiError(error);
+      // Keep the key only when the outcome is unknown (network or server
+      // failure), so a retry is answered from Core's idempotency record.
+      if (apiError.status !== undefined && apiError.status < 500) this.saveAnswerKeys.delete(messageId);
+      if (this.matchesSessionGuard(guard) && (apiError.status === 401 || apiError.status === 403)) this.invalidateSession(apiError.status);
+      throw asRequestError(error, apiError, 'Aura couldn\'t save that answer. Try again.');
+    }
+  }
+
+  /**
+   * Open a new chat and send `text` as its first message (Today's ask box, the
+   * starter prompts). Waits for the session and model list first. It reuses
+   * the one unsent draft, replacing its text and files. Throws with a
+   * plain-language message when the message can't be sent; the text then stays
+   * in the new chat's composer.
+   */
+  async startWithPrompt(text: string, options: StartWithPromptOptions = {}): Promise<void> {
+    const prompt = text.trim();
+    if (!prompt) throw new ConversationRequestError({ message: 'Write a message before sending.', retryable: false });
+    await this.loadPromise.catch(() => undefined);
+    await this.modelCatalogPromise.catch(() => undefined);
+    if (this.authState() !== 'authenticated') throw new ConversationRequestError({ message: 'Sign in to start a chat.', retryable: false, status: this.authState() === 'forbidden' ? 403 : 401 });
+    const agent = options.agent ?? (options.agentId ? this.knownAgent(options.agentId) : null);
+    if (options.agentId && !agent) throw new ConversationRequestError({ message: 'That assistant isn\'t available right now. Pick another one.', retryable: false });
+    this.create();
+    const draftId = this.selectedId();
+    if (agent) {
+      const draft = this.find(draftId);
+      if (draft) this.replaceConversation({ ...draft, agent });
+      this.defaultDraftAgentResolution.set('resolved');
+      this.defaultDraftAgentError.set(null);
+    }
+    this.setDraftAttachmentsFor(draftId, options.attachments ?? []);
+    this.updateDraftFor(draftId, prompt);
+    if (!this.send()) throw new ConversationRequestError({ message: this.notices()[draftId] ?? 'Aura couldn\'t start that chat. Try again.', retryable: true });
+  }
 
   openRunInspector(id: string, focusId: string | null = null): void {
     void this.selectFromRoute(id).then((selection) => {
@@ -1624,7 +1737,9 @@ export class ConversationStore {
       this.session.set(null);
       this.authState.set('unauthenticated');
     } else {
-      this.authState.set('error');
+      // Signed in, but not the owner. The session stays so the shell can name
+      // the account and offer sign-out.
+      this.authState.set('forbidden');
     }
   }
 
@@ -1638,7 +1753,8 @@ export class ConversationStore {
     const persona = summary.persona ?? null;
     const personaAssignments = (summary.personaAssignments ?? []).map((item) => ({ id: item.id, persona: item.persona, source: item.source, reason: item.reason, afterMessageId: item.effectiveAfterMessageId, changedAt: item.createdAt }));
     const currentRun = isConversationRun(summary.currentRun) ? summary.currentRun : null;
-    return { id: summary.id, title: summary.title, turns: [], updatedAt: Date.parse(summary.updatedAt), modelId: summary.modelId, version: summary.version, archivedAt: summary.archivedAt ?? null, currentRun, retryableRun: null, agent, assignments, persona, personaOverride: summary.personaOverride ?? false, personaAssignments, runs: currentRun ? [currentRun] : [], ...(previous?.branch ? { branch: previous.branch } : { branch: emptyBranchState() }) };
+    const pin = pinStateFrom(summary, previous);
+    return { id: summary.id, title: summary.title, turns: [], updatedAt: Date.parse(summary.updatedAt), modelId: summary.modelId, version: summary.version, archivedAt: summary.archivedAt ?? null, currentRun, retryableRun: null, agent, assignments, persona, personaOverride: summary.personaOverride ?? false, personaAssignments, runs: currentRun ? [currentRun] : [], ...pin, ...(previous?.branch ? { branch: previous.branch } : { branch: emptyBranchState() }) };
   }
   private mergeSummary(summary: ConversationSummary, existing: Conversation): Conversation {
     const mapped = this.fromSummary(summary);
@@ -1759,6 +1875,13 @@ export class ConversationStore {
   memoryPopupError(activityId: string): string | null { return this.memoryPopupErrors()[activityId] ?? null; }
   private find(id: string): Conversation | undefined { return this.conversations().find((conversation) => conversation.id === id); }
   private replaceConversation(conversation: Conversation): void { this.conversations.update((items) => items.map((item) => item.id === conversation.id ? { ...conversation, updatedAt: conversation.updatedAt || Date.now() } : item)); }
+  private patchConversation(id: string, patch: Partial<Conversation>): void { const conversation = this.find(id); if (conversation) this.replaceConversation({ ...conversation, ...patch }); }
+  /** Resolve an assistant id (profile or revision) against agents this store has already seen. */
+  private knownAgent(agentId: string): AgentReference | null {
+    const candidates = this.conversations().flatMap((conversation) => [...(conversation.agent ? [conversation.agent] : []), ...conversation.assignments.map((item) => item.agent)]);
+    const matches = candidates.filter((agent) => agent.status === 'active' && agent.revisionId && (agent.revisionId === agentId || agent.profileId === agentId));
+    return matches.find((agent) => agent.revisionId === agentId) ?? matches.sort((left, right) => right.revision - left.revision)[0] ?? null;
+  }
   private migrateDraftComposerState(fromId: string, toId: string): void {
     if (fromId === toId || !fromId.startsWith('draft-')) return;
     const draftText = this.drafts()[fromId];
@@ -1889,6 +2012,27 @@ export class ConversationStore {
   private key(): string { return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `aura-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
   private toApiError(error: unknown): ConversationApiError { return error && typeof error === 'object' && 'message' in error ? error as ConversationApiError : { message: 'We could not connect to Aura. Your draft is still here.', retryable: true }; }
   private makeTitle(text: string): string { return text.length > 32 ? `${text.slice(0, 32).trimEnd()}…` : text; }
+}
+
+/** Read the additive pin fields; keep the known state when a response leaves them out. */
+function pinStateFrom(summary: ConversationSummary, previous: Conversation | undefined): { readonly pinned: boolean; readonly pinnedAt: string | null } {
+  const raw = summary as ConversationSummary & { readonly pinned?: unknown; readonly pinnedAt?: unknown };
+  const pinnedAt = typeof raw.pinnedAt === 'string' && Number.isFinite(Date.parse(raw.pinnedAt)) ? raw.pinnedAt : null;
+  if (typeof raw.pinned === 'boolean') return { pinned: raw.pinned, pinnedAt: raw.pinned ? pinnedAt ?? previous?.pinnedAt ?? null : null };
+  if (pinnedAt) return { pinned: true, pinnedAt };
+  if (raw.pinnedAt === null) return { pinned: false, pinnedAt: null };
+  return { pinned: previous?.pinned ?? false, pinnedAt: previous?.pinnedAt ?? null };
+}
+
+/** Keep Core's error as is; give transport failures (no status) plain text instead of a raw browser message. */
+function asRequestError(error: unknown, apiError: ConversationApiError, fallback: string): ConversationRequestError {
+  if (error instanceof ConversationRequestError) return error;
+  if (apiError.status !== undefined) return new ConversationRequestError(apiError);
+  return new ConversationRequestError({ message: fallback, retryable: true });
+}
+
+function byPinnedAtDesc(left: Conversation, right: Conversation): number {
+  return (Date.parse(right.pinnedAt ?? '') || 0) - (Date.parse(left.pinnedAt ?? '') || 0);
 }
 
 function normalizeAttachments(value: unknown): ReadonlyArray<AttachmentSummary> {

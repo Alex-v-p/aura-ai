@@ -113,6 +113,9 @@ def test_legacy_null_receipts_and_projection_cleanup_are_explicitly_guarded() ->
         (
             (SRC_ROOT / "query.py").read_text(encoding="utf-8"),
             (SRC_ROOT / "adapters" / "query.py").read_text(encoding="utf-8"),
+            # Retention SQL moved verbatim out of adapters/query.py (S06 split).
+            (SRC_ROOT / "adapters" / "query_retention.py").read_text(encoding="utf-8"),
+            (SRC_ROOT / "adapters" / "query_retention_state.py").read_text(encoding="utf-8"),
         )
     ).lower()
     assert "if cutoff is none" in query_source

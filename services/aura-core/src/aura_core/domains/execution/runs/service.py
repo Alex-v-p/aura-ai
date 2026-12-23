@@ -9,6 +9,7 @@
 import asyncio
 import base64
 import json
+import logging
 import re
 import secrets
 from collections import OrderedDict
@@ -33,6 +34,7 @@ from aura_core.domains.execution.runs.models import (
     WorkflowAgentRunResult,
     WorkflowRunLineage,
 )
+from aura_core.domains.execution.runs.payloads import message_payload, run_payload
 from aura_core.domains.execution.runs.ports import (
     TITLE_RESPONSE_MAX_BYTES,
     TITLE_RESPONSE_MAX_CHARS,
@@ -52,10 +54,8 @@ from aura_core.domains.execution.runs.ports import (
     WorkflowAgentRunRecoveryPort,
 )
 from aura_core.domains.interaction.conversations.public import (
-    AttachmentSummary,
     Conversation,
     ConversationBranchOrigin,
-    DeletedResearchCitation,
     DocumentCitation,
     Message,
     MessageState,
@@ -63,7 +63,6 @@ from aura_core.domains.interaction.conversations.public import (
     ResearchActivityReference,
     ResearchRunOrigin,
     TitleState,
-    WebCitation,
     normalize_generated_title,
     pending_title_for,
     search_attached_documents,
@@ -72,6 +71,7 @@ from aura_core.domains.interaction.conversations.public import (
 )
 from aura_core.domains.interaction.research_delivery.public import ResearchCompletionDeliveryInput
 from aura_core.domains.knowledge.documents.ports import DocumentSearchPort
+from aura_core.platform.logging import best_effort, log_swallowed
 from aura_core.runtime.models.ports import (
     ModelStreamCompleted,
     ModelTextDelta,
@@ -99,6 +99,7 @@ from aura_core.runtime.tools import (
 )
 from aura_core.runtime.tools.public import RESEARCH_TOOL_ID, ResearchContext
 
+LOGGER = logging.getLogger(__name__)
 _RUN_EVIDENCE_ATTACHMENT_MAX_BYTES = 1_048_576
 
 
@@ -313,10 +314,11 @@ class RunCoordinator:
                     reason=reason,
                 )
             ))
-        except Exception:
+        except Exception as exc:
             # Evidence is an optional side channel.  A malformed serializer or
             # exporter must never alter the run's durable result.
-            try:
+            log_swallowed(LOGGER, "execution.run_evidence.record", exc, message="run evidence dropped")
+            with best_effort(LOGGER, "execution.run_evidence.metrics"):
                 self.metrics.increment(
                     "aura.platform.run_evidence_export",
                     "run_evidence_export_dropped_count",
@@ -324,8 +326,6 @@ class RunCoordinator:
                     outcome="failed",
                     error_class="serialization_rejected",
                 )
-            except Exception:
-                pass
             return False
 
     def _evidence_enabled(self) -> bool:
@@ -534,7 +534,7 @@ class RunCoordinator:
                 self._workflow_agent_lineages.pop(run_id, None)
                 try:
                     result = completed.result()
-                except Exception:
+                except Exception:  # the shielded awaiter observes and handles the failure
                     return
                 self._workflow_agent_results[run_id] = result
                 self._workflow_agent_results.move_to_end(run_id)
@@ -753,7 +753,8 @@ class RunCoordinator:
             )
             outcome = "error"
         finally:
-            try:
+            # Telemetry is non-blocking and cannot change the workflow result.
+            with best_effort(LOGGER, "execution.workflow_agent.telemetry"):
                 telemetry_error_class = _workflow_agent_telemetry_error_class(
                     outcome, result.error_code
                 )
@@ -785,13 +786,10 @@ class RunCoordinator:
                     run_id=str(run.id),
                     **self._workflow_metadata(run),
                 )
-            except Exception:
-                # Telemetry is non-blocking and cannot change the workflow
-                # result or cause a second provider invocation.
-                pass
         try:
             await recovery.settle_workflow_agent_run(request, result)
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "execution.workflow_agent.settle", exc, message="settlement failed; outcome unknown")
             result = WorkflowAgentRunResult(
                 lineage=request.lineage,
                 outcome=WorkflowAgentRunOutcome.UNKNOWN,
@@ -977,7 +975,7 @@ class RunCoordinator:
                 outcome, error_class = "error", "execution"
                 raise
             finally:
-                try:
+                with best_effort(LOGGER, "execution.briefing_run.telemetry"):
                     self.metrics.record_span(
                         "aura.execution.run_coordinator",
                         "run.execute",
@@ -990,8 +988,6 @@ class RunCoordinator:
                         error_class=error_class,
                         run_id=str(run_id),
                     )
-                except Exception:
-                    pass
                 if self._briefing_cancellations.get(run_id) is cancellation:
                     self._briefing_cancellations.pop(run_id, None)
 
@@ -1690,10 +1686,10 @@ class RunCoordinator:
                     (item for item in conversation.messages if item.id == run.assistant_message_id),
                     None,
                 )
-            except Exception:
+            except Exception as exc:
                 # The terminal row and error event were already persisted;
                 # retain the local snapshot only if a reload is unavailable.
-                pass
+                log_swallowed(LOGGER, "execution.run.terminal_reload", exc)
             if error_class in {"provider", "timeout"}:
                 self.metrics.increment(
                     "aura.runtime.model_inference",
@@ -1742,9 +1738,10 @@ class RunCoordinator:
                 try:
                     _, authoritative_run = await self.store.find_run_any(run.id)
                     authoritative_status = authoritative_run.status
-                except Exception:
+                except Exception as exc:
                     # Failing closed avoids retaining unbounded stale state
                     # when the authoritative status cannot be read.
+                    log_swallowed(LOGGER, "execution.run.status_reload", exc)
                     authoritative_status = run.status
             if authoritative_status is not RunStatus.WAITING_FOR_CONFIRMATION:
                 self._clear_thinking_stream(run.id)
@@ -1929,6 +1926,19 @@ class RunCoordinator:
         if provenance_getter is not None and not _provenance_matches(run, provenance):
             raise RunExecutionFailure("persistence")
         messages = self._provider_messages(context)
+        # Metadata-only usage estimate for cost attribution: the same
+        # provider-neutral ceil(characters / 4) estimator as output_tokens.
+        # Only the count leaves Core; message content never does.
+        input_characters = sum(len(message.content) for message in messages)
+        self.metrics.observe(
+            "aura.runtime.model_inference",
+            "input_tokens",
+            0 if input_characters == 0 else (input_characters + 3) // 4,
+            token_estimator="chars_div_4_ceil",
+            provider=run.provider,
+            model_id=run.model_id,
+            **self._metadata(run),
+        )
         self._record_evidence(
             run,
             step_category="prompt",
@@ -2507,10 +2517,10 @@ class RunCoordinator:
                         getattr(getattr(detail, "proposal", None), "normalized_arguments", None),
                         Mapping,
                     )
-                except Exception:
+                except Exception as exc:
                     # Failure settlement must remain terminal even if the
                     # optional approval read is temporarily unavailable.
-                    pass
+                    log_swallowed(LOGGER, "execution.run.approval_read", exc)
         await self._update_approval_execution(run.approval_id, "failed")
         self.metrics.increment(
             "aura.governance.approval_workflow",
@@ -2632,7 +2642,8 @@ class RunCoordinator:
             return True
         try:
             models = await listed()
-        except Exception:
+        except Exception as exc:
+            log_swallowed(LOGGER, "execution.provider.list_models", exc, message="model listing failed; tools disabled")
             return False
         descriptor = next((item for item in models if getattr(item, "id", None) == model_id), None)
         if descriptor is None:
@@ -3607,7 +3618,7 @@ class RunCoordinator:
             if close is not None:
                 try:
                     await close()
-                except Exception:
+                except Exception:  # closing an abandoned provider stream is cleanup only
                     pass
 
     async def _synthesize_tool_failure(
@@ -3980,10 +3991,10 @@ class RunCoordinator:
             # released the claim, but the owner-scoped store still owns this
             # run and can atomically remove untrusted protocol markers.
             await setter(run.id, (), content=sanitized_content)
-        except Exception:
+        except Exception as exc:
             # Sanitization is fail-closed for citations; a persistence outage
             # must not turn a terminal run into a retry loop.
-            return
+            log_swallowed(LOGGER, "execution.run.citation_sanitize", exc)
 
     async def _claim_tool_call(self, run: Run, attempt_id: UUID) -> int:
         increment = getattr(self.store, "increment_tool_calls", None)
@@ -4656,150 +4667,6 @@ class RunCoordinatorWorkflowAdapter:
 
     async def cancel_workflow_agent_run(self, lineage: WorkflowRunLineage) -> bool:
         return await self._coordinator.cancel_workflow_agent_run(lineage)
-
-
-def message_payload(message: Message) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "id": str(message.id),
-        "conversationId": str(message.conversation_id),
-        "role": message.role.value,
-        "content": message.content,
-        "state": message.state.value,
-        "runId": str(message.run_id) if message.run_id else None,
-        "createdAt": message.created_at.isoformat(),
-        "updatedAt": message.updated_at.isoformat(),
-    }
-    if message.branch_id is not None:
-        payload["branchId"] = str(message.branch_id)
-    if message.parent_message_id is not None:
-        payload["parentMessageId"] = str(message.parent_message_id)
-    if message.citations:
-        payload["citations"] = [_citation_payload(item) for item in message.citations]
-    if message.attachments:
-        payload["attachments"] = [_attachment_payload(item) for item in message.attachments]
-    if message.web_citations:
-        payload["webCitations"] = [_web_citation_payload(item) for item in message.web_citations]
-    if message.research_activity is not None:
-        payload["researchActivity"] = {
-            "taskRef": {"taskId": str(message.research_activity.task_id)},
-            "mode": message.research_activity.mode,
-            "admissionState": message.research_activity.admission_state,
-        }
-    if message.artifact_refs:
-        payload["artifactRefs"] = [{"artifactId": str(item)} for item in message.artifact_refs]
-    return payload
-
-
-def run_payload(run: Run, *, include_attachments: bool = True) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "id": str(run.id),
-        "conversationId": str(run.conversation_id) if run.conversation_id else None,
-        "userMessageId": str(run.user_message_id) if run.user_message_id else None,
-        "assistantMessageId": str(run.assistant_message_id) if run.assistant_message_id else None,
-        "status": run.status.value,
-        "agentRevisionId": str(run.agent_revision_id),
-        "modelPolicyRevisionId": str(run.model_policy_revision_id),
-        "toolPolicyRevisionId": str(run.tool_policy_revision_id)
-        if run.tool_policy_revision_id
-        else None,
-        "toolCallLimit": run.tool_call_limit,
-        "toolCallsUsed": run.tool_calls_used,
-        "toolLifecycleStatus": run.tool_lifecycle_status,
-        "approvalId": str(run.approval_id) if run.approval_id else None,
-        "pendingToolCallId": str(run.pending_tool_call_id) if run.pending_tool_call_id else None,
-        "clientTimeZone": run.client_time_zone,
-        "provider": run.provider,
-        "modelId": run.model_id,
-        "retryOfRunId": str(run.retry_of_run_id) if run.retry_of_run_id else None,
-        "branchId": str(run.branch_id) if run.branch_id else None,
-        "regeneratedFromRunId": str(run.regenerated_from_run_id)
-        if run.regenerated_from_run_id
-        else None,
-        "createdAt": run.created_at.isoformat(),
-        "startedAt": run.started_at.isoformat() if run.started_at else None,
-        "finishedAt": run.finished_at.isoformat() if run.finished_at else None,
-        "error": {
-            "code": run.error.code,
-            "message": run.error.message,
-            "retryable": run.error.retryable,
-            "traceId": run.error.trace_id,
-        }
-        if run.error
-        else None,
-    }
-    # These fields were added after the original run schema.  Omitting them
-    # for legacy rows preserves the backward-compatible response shape and
-    # avoids presenting a false null provenance value as a resolved reference.
-    if run.persona_revision_id is not None:
-        payload["personaRevisionId"] = str(run.persona_revision_id)
-    if run.prompt_bundle_revision_id is not None:
-        payload["promptBundleRevisionId"] = str(run.prompt_bundle_revision_id)
-    if run.prompt_hash is not None:
-        payload["promptHash"] = run.prompt_hash
-    if run.workflow_revision_id is not None:
-        payload["workflowOrigin"] = {
-            "workflowRevisionId": str(run.workflow_revision_id),
-            "workflowInstanceId": str(run.workflow_instance_id),
-            "workflowStepExecutionId": str(run.workflow_step_execution_id),
-        }
-    if run.citations:
-        payload["citations"] = [_citation_payload(item) for item in run.citations]
-    if run.web_citations:
-        payload["webCitations"] = [_web_citation_payload(item) for item in run.web_citations]
-    if run.research_origin is not None:
-        payload["researchOrigin"] = {
-            "researchId": str(run.research_origin.research_id),
-            "taskId": str(run.research_origin.task_id),
-        }
-    if run.artifact_refs:
-        payload["artifactRefs"] = [{"artifactId": str(item)} for item in run.artifact_refs]
-    if include_attachments and run.attachments:
-        payload["attachments"] = [_attachment_payload(item) for item in run.attachments]
-    return payload
-
-
-def _attachment_payload(attachment: AttachmentSummary) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "linkId": str(attachment.link_id),
-        "kind": attachment.kind,
-        "sourceId": str(attachment.source_id),
-        "displayFilename": attachment.display_filename,
-        "mediaType": attachment.media_type,
-        "byteCount": attachment.byte_count,
-        "availability": attachment.availability,
-    }
-    if attachment.width is not None:
-        payload["width"] = attachment.width
-    if attachment.height is not None:
-        payload["height"] = attachment.height
-    return payload
-
-
-def _web_citation_payload(
-    citation: WebCitation | DeletedResearchCitation,
-) -> dict[str, object]:
-    if isinstance(citation, DeletedResearchCitation):
-        return {
-            "kind": citation.kind,
-            "sourceId": str(citation.source_id),
-            "label": citation.label,
-        }
-    return {
-        "kind": "web",
-        "sourceId": str(citation.source_id),
-        "label": citation.label,
-        "url": citation.url,
-        "retrievedAt": citation.retrieved_at.isoformat(),
-        "locator": citation.locator,
-    }
-
-
-def _citation_payload(citation: DocumentCitation) -> dict[str, str]:
-    return {
-        "documentId": str(citation.document_id),
-        "displayLabel": citation.display_label,
-        "locator": citation.locator,
-    }
 
 
 def _document_search_execution_outcome(result: object | None) -> str:

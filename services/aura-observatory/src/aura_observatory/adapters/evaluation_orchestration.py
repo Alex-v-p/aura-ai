@@ -20,7 +20,7 @@ from typing import Any, Protocol, cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from aura_observatory.evaluation_orchestration import (
-    RETRYABLE_FAILURES,  # pyright: ignore[reportPrivateUsage]
+    RETRYABLE_FAILURES,
     TERMINAL_STATES,
     AttemptState,
     EvaluationAdmission,
@@ -34,18 +34,18 @@ from aura_observatory.evaluation_orchestration import (
     LocalWorkItem,
     OrchestrationError,
     ResultApplication,
-    _cancellation_envelope,  # pyright: ignore[reportPrivateUsage]
-    _deterministic_attempt_id,  # pyright: ignore[reportPrivateUsage]
-    _deterministic_cancel_id,  # pyright: ignore[reportPrivateUsage]
-    _deterministic_job_id,  # pyright: ignore[reportPrivateUsage]
-    _deterministic_uuid,  # pyright: ignore[reportPrivateUsage]
-    _require_utc,  # pyright: ignore[reportPrivateUsage]
-    _require_uuid,  # pyright: ignore[reportPrivateUsage]
-    _runner_envelope,  # pyright: ignore[reportPrivateUsage]
-    _scheduled_admission,  # pyright: ignore[reportPrivateUsage]
-    _timestamp,  # pyright: ignore[reportPrivateUsage]
-    _validate_result_binding,  # pyright: ignore[reportPrivateUsage]
+    cancellation_envelope,
     canonical_digest,
+    deterministic_attempt_id,
+    deterministic_cancel_id,
+    deterministic_job_id,
+    deterministic_uuid,
+    format_timestamp,
+    require_utc,
+    require_uuid,
+    runner_envelope,
+    scheduled_admission,
+    validate_result_binding,
 )
 from aura_observatory.metrics import ComponentSpan, ObservatoryMetrics
 
@@ -424,12 +424,12 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
     async def admit(self, request: EvaluationAdmission, job_id: str) -> EvaluationJob:
         request.validate()
         now = request.created_at.astimezone(UTC)
-        attempt_id = _deterministic_attempt_id(job_id, 1)
+        attempt_id = deterministic_attempt_id(job_id, 1)
         attempt = EvaluationAttempt(
             attempt_id, job_id, 1, request.fingerprint(), next_attempt_at=now
         )
         job = EvaluationJob(job_id, request, created_at=now, updated_at=now)
-        envelope = _runner_envelope(job, attempt, now)
+        envelope = runner_envelope(job, attempt, now)
         async with self._connection_factory() as connection:
             async with connection.transaction():
                 existing = await connection.execute(
@@ -451,7 +451,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                     capture_classification, deadline_at, max_attempts,
                     envelope_json) VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s, %s, %s::jsonb)
-                    ON CONFLICT (idempotency_key) DO NOTHING RETURNING job_id""",
+                    ON CONFLICT DO NOTHING RETURNING job_id""",
                     (
                         job_id,
                         request.request_id,
@@ -479,7 +479,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                     )
                     row = await existing.fetchone()
                     if row is None:
-                        raise OrchestrationError("idempotency_race")
+                        raise OrchestrationError("idempotency_conflict")
                     if str(row[1]) != request.fingerprint():
                         raise OrchestrationError("idempotency_conflict")
                     return _job_from_row(row, request)
@@ -531,15 +531,15 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
         async with self._connection_factory() as connection:
             async with connection.transaction():
                 result = await connection.execute(
-                    """SELECT attempt_id, job_id, attempt_number, request_digest,
-                    state, next_attempt_at, lease_token, lease_expires_at,
-                    started_at, completed_at, failure_code, terminal_reason
+                    """SELECT a.attempt_id, a.job_id, a.attempt_number, a.request_digest,
+                    a.state, a.next_attempt_at, a.lease_token, a.lease_expires_at,
+                    a.started_at, a.completed_at, a.failure_code, a.terminal_reason
                     FROM observatory_evaluation_attempts a
+                    JOIN observatory_evaluation_jobs j ON j.job_id = a.job_id
                     WHERE a.state = 'queued' AND a.next_attempt_at <= %s
-                    AND NOT EXISTS (SELECT 1 FROM observatory_evaluation_jobs j
-                                    WHERE j.job_id = a.job_id AND j.state IN
-                                    ('succeeded', 'failed', 'cancelled', 'deadline'))
-                    ORDER BY a.next_attempt_at, a.attempt_id LIMIT %s FOR UPDATE SKIP LOCKED""",
+                    AND j.state NOT IN ('succeeded', 'failed', 'cancelled', 'deadline')
+                    ORDER BY a.next_attempt_at, a.attempt_id LIMIT %s
+                    FOR UPDATE OF a, j SKIP LOCKED""",
                     (now, limit),
                 )
                 rows = await result.fetchall()
@@ -719,8 +719,8 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                 if attempt_row is None:
                     raise OrchestrationError("unknown_attempt")
                 attempt = _attempt_from_row(attempt_row)
-                event_id = _deterministic_cancel_id(job_id, attempt.attempt_id)
-                envelope = _cancellation_envelope(job, attempt, event_id, reason, now)
+                event_id = deterministic_cancel_id(job_id, attempt.attempt_id)
+                envelope = cancellation_envelope(job, attempt, event_id, reason, now)
                 await connection.execute(
                     "UPDATE observatory_evaluation_jobs SET state='cancelled', "
                     "updated_at=%s WHERE job_id=%s AND state NOT IN "
@@ -787,19 +787,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                 prior = await duplicate.fetchone()
                 if prior is not None:
                     return ResultApplication("duplicate")
-                attempt_result = await connection.execute(
-                    """SELECT a.attempt_id, a.job_id, a.attempt_number, a.request_digest,
-                    a.state, a.next_attempt_at, a.lease_token, a.lease_expires_at,
-                    a.started_at, a.completed_at, a.failure_code, a.terminal_reason,
-                    j.state, j.deadline_at, j.max_attempts
-                    FROM observatory_evaluation_attempts a JOIN observatory_evaluation_jobs j
-                    ON j.job_id=a.job_id WHERE a.attempt_id=%s AND a.job_id=%s FOR UPDATE""",
-                    (envelope["attemptId"], envelope["jobId"]),
-                )
-                row = await attempt_result.fetchone()
-                if row is None:
-                    raise OrchestrationError("unknown_attempt")
-                attempt = _attempt_from_row(row[:12])
+                # Lock order: the job row, then its attempt rows (as request_cancellation does).
                 job_result = await connection.execute(
                     """SELECT job_id, request_id, idempotency_key, request_version,
                     dataset_id, dataset_version, suite_id, suite_version,
@@ -810,10 +798,20 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                     (envelope["jobId"],),
                 )
                 job_row = await job_result.fetchone()
-                if job_row is None:
-                    raise OrchestrationError("unknown_job")
+                attempt_result = await connection.execute(
+                    """SELECT attempt_id, job_id, attempt_number, request_digest, state,
+                    next_attempt_at, lease_token, lease_expires_at, started_at,
+                    completed_at, failure_code, terminal_reason
+                    FROM observatory_evaluation_attempts
+                    WHERE attempt_id=%s AND job_id=%s FOR UPDATE""",
+                    (envelope["attemptId"], envelope["jobId"]),
+                )
+                row = await attempt_result.fetchone()
+                if job_row is None or row is None:
+                    raise OrchestrationError("unknown_attempt")
+                attempt = _attempt_from_row(row)
                 job = _job_from_full_row(job_row)
-                _validate_result_binding(job, attempt, envelope)
+                validate_result_binding(job, attempt, envelope)
                 job_state = job.state.value
                 late = received_at >= job.admission.deadline_at
                 settled_deadline = False
@@ -889,7 +887,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                         )
                         next_at = received_at + timedelta(seconds=delay)
                         next_number = attempt.attempt_number + 1
-                        next_attempt_id = _deterministic_attempt_id(job.job_id, next_number)
+                        next_attempt_id = deterministic_attempt_id(job.job_id, next_number)
                         next_attempt = EvaluationAttempt(
                             next_attempt_id,
                             job.job_id,
@@ -917,7 +915,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                                 next_at,
                             ),
                         )
-                        next_envelope = _runner_envelope(job, next_attempt, received_at)
+                        next_envelope = runner_envelope(job, next_attempt, received_at)
                         await connection.execute(
                             """INSERT INTO observatory_evaluation_outbox(
                             event_id,event_type,job_id,attempt_id,envelope_json,next_publish_at)
@@ -1145,9 +1143,9 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                 rows = await result.fetchall()
                 for row in rows:
                     schedule = _schedule_from_row(row)
-                    admission = _scheduled_admission(schedule, schedule.next_run_at)
-                    job_id = _deterministic_job_id(admission.idempotency_key)
-                    attempt_id = _deterministic_attempt_id(job_id, 1)
+                    admission = scheduled_admission(schedule, schedule.next_run_at)
+                    job_id = deterministic_job_id(admission.idempotency_key)
+                    attempt_id = deterministic_attempt_id(job_id, 1)
                     job = EvaluationJob(
                         job_id, admission, created_at=schedule.next_run_at, updated_at=now
                     )
@@ -1158,7 +1156,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                         admission.fingerprint(),
                         next_attempt_at=schedule.next_run_at,
                     )
-                    envelope = _runner_envelope(job, attempt, schedule.next_run_at)
+                    envelope = runner_envelope(job, attempt, schedule.next_run_at)
                     await connection.execute(
                         """INSERT INTO observatory_evaluation_jobs(
                         job_id, request_id, idempotency_key, request_fingerprint,
@@ -1167,7 +1165,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                         capture_classification, deadline_at, max_attempts, attempt_count,
                         envelope_json, created_at, updated_at)
                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s::jsonb,%s,%s)
-                        ON CONFLICT (idempotency_key) DO NOTHING""",
+                        ON CONFLICT DO NOTHING""",
                         (
                             job_id,
                             admission.request_id,
@@ -1222,9 +1220,9 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                         (str(uuid4()), job_id, attempt_id, now),
                     )
                     next_at = schedule.next_run_at + timedelta(seconds=schedule.cadence_seconds)
-                    next_occurrence = _deterministic_uuid(
+                    next_occurrence = deterministic_uuid(
                         "aura-observatory-schedule-occurrence",
-                        f"{schedule.schedule_id}:{_timestamp(next_at)}",
+                        f"{schedule.schedule_id}:{format_timestamp(next_at)}",
                     )
                     await connection.execute(
                         """UPDATE observatory_evaluation_schedules SET occurrence_id=%s,
@@ -1314,10 +1312,12 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
     async def enqueue_admitted_local_work(self, *, job_id: str, now: datetime) -> int:
         """Derive local-judge work from persisted job, evaluator and definition rows."""
 
-        _require_uuid(job_id, "job_id")
-        _require_utc(now, "now")
+        require_uuid(job_id, "job_id")
+        require_utc(now, "now")
         async with self._connection_factory() as connection:
             async with connection.transaction():
+                lock_job = "SELECT 1 FROM observatory_evaluation_jobs WHERE job_id=%s FOR UPDATE"
+                await connection.execute(lock_job, (job_id,))  # lock order: job, then attempt
                 result = await connection.execute(
                     """SELECT j.job_id, j.request_id, j.idempotency_key,
                     j.dataset_id, j.suite_id, j.evaluator_id, j.evaluator_version,
@@ -1460,7 +1460,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
     async def enqueue_pending_local_work(self, *, now: datetime, limit: int = 32) -> int:
         """Enqueue durable calibration definitions not yet materialized as results."""
 
-        _require_utc(now, "now")
+        require_utc(now, "now")
         if not 1 <= limit <= 1000:
             raise OrchestrationError("local_work_limit_invalid")
         async with self._connection_factory() as connection:

@@ -20,8 +20,8 @@ category_source = Path(sys.argv[3]).read_text(encoding="utf-8")
 if "const evaluationActionTimeoutMs = 15_000;" not in source:
     raise SystemExit("evaluation action timeout budget is not declared")
 
-evaluator_start = source.index("await selectTab('evaluators', 'Evaluator bindings')")
-evaluator_end = source.index("await selectTab('jobs', 'Jobs and progress')", evaluator_start)
+evaluator_start = source.index("await openExperimentsSection(page, 'Judges')")
+evaluator_end = source.index("await openExperimentsSection(page, 'Check jobs')", evaluator_start)
 evaluator = source[evaluator_start:evaluator_end]
 for marker in (
     "evaluatorTabActionCompletedMs",
@@ -35,9 +35,12 @@ for marker in (
     if marker not in evaluator:
         raise SystemExit(f"evaluator boundary diagnostic marker missing: {marker}")
 
-if not re.search(
+# The judge row is found and selected through the shared helper; both steps are bounded.
+helper_start = source.index("const useVersion = async (")
+helper = source[helper_start:evaluator_start]
+if "await useVersion(judgeRow, " not in evaluator or "evaluationActionTimeoutMs,\n      );" not in evaluator or not re.search(
     r"getByRole\('button', \{ name: 'Use this version', exact: true \}\)\s*\.click\(\{ timeout: evaluationActionTimeoutMs \}\)",
-    evaluator,
+    helper,
 ):
     raise SystemExit("evaluator selection is not locally bounded")
 
@@ -47,14 +50,13 @@ for marker in (
     "jobsTabActionCompletedMs",
     "fill(value, { timeout: evaluationActionTimeoutMs })",
     "toBeEnabled({ timeout: evaluationActionTimeoutMs })",
-    "bindMetadata.click({ timeout: evaluationActionTimeoutMs })",
     "metadataBoundMs",
     "submissionClickedMs",
 ):
     if marker not in post_evaluator:
         raise SystemExit(f"critical evaluation action is not locally bounded: {marker}")
 if not re.search(
-    r"getByRole\('button', \{ name: 'Submit evaluation' \}\)[\s\S]{0,160}\.click\(\{ timeout: evaluationActionTimeoutMs \}\)",
+    r"startChecks\.click\(\{ timeout: evaluationActionTimeoutMs \}\)",
     post_evaluator,
 ):
     raise SystemExit("evaluation submission is not locally bounded")
@@ -147,7 +149,7 @@ for marker in (
 ):
     if marker not in runner:
         raise SystemExit(f"runtime evidence marker is not aligned: {marker}")
-if "['Evaluation fixture revision', 'synthetic-run-coordinator-v1']" not in source:
+if "['Fixture revision', 'synthetic-run-coordinator-v1']" not in source:
     raise SystemExit("browser fixture revision is not adapter-owned")
 if source.count("synthetic-run-coordinator-v1") != 1:
     raise SystemExit("browser fixture revision appears outside the submitted metadata field")

@@ -227,6 +227,9 @@ async def _isolated_postgres() -> AsyncGenerator[tuple[Any, Any]]:
     finally:
         connection.rollback()
         connection.execute("SET search_path TO public")
+        # This DROP blocks the event loop. A transaction left open by a failed concurrent call
+        # could then never finish, so fail instead of waiting for its locks forever.
+        connection.execute("SET lock_timeout = '10s'")
         connection.execute(f"DROP SCHEMA {quoted_schema} CASCADE")
         connection.commit()
         connection.close()
@@ -594,6 +597,72 @@ async def test_real_postgres_deadline_and_cancellation_result_races_are_terminal
             assert str(cancellation_audits[0][2]) == str(race_result["attemptId"])
 
 
+async def _wait_until_blocked_or_done(task: asyncio.Task[Any], waiters: int) -> None:
+    """Return once `task` finished or `waiters` sessions wait on a row lock."""
+
+    database_url = _database_url()
+    async with await psycopg.AsyncConnection.connect(database_url, autocommit=True) as monitor:
+        for _ in range(200):
+            if task.done():
+                return
+            result = await monitor.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+                "AND wait_event_type='Lock'"
+            )
+            row = await result.fetchone()
+            if row is not None and row[0] >= waiters:
+                return
+            await asyncio.sleep(0.05)
+    raise AssertionError("concurrent repository call neither blocked nor finished")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("competitor", ["result", "claim"])
+async def test_real_postgres_cancellation_does_not_deadlock_with_attempt_writers(
+    competitor: str,
+) -> None:
+    async with _isolated_postgres() as (repository, connection):
+        service = EvaluationOrchestrationService(repository)
+        request = _request()
+        job = await service.admit(request)
+        envelope = connection.execute(
+            "SELECT envelope_json FROM observatory_evaluation_outbox WHERE job_id=%s",
+            (job.job_id,),
+        ).fetchone()[0]
+        connection.commit()
+        now = datetime.now(UTC) + timedelta(seconds=1)
+        # Hold the job row so both calls are in flight together: cancellation queues first.
+        connection.execute(
+            "SELECT 1 FROM observatory_evaluation_jobs WHERE job_id=%s FOR UPDATE", (job.job_id,)
+        )
+        cancel = asyncio.create_task(service.cancel(job.job_id, now=now))
+        await _wait_until_blocked_or_done(cancel, 1)
+        other: asyncio.Task[Any] = asyncio.create_task(
+            service.consume_result(
+                _result(dict(envelope), message_type="evaluation.runner.completed"), now=now
+            )
+            if competitor == "result"
+            else repository.claim_due_attempts(
+                now=now, limit=1, lease_seconds=30, worker_id="race-worker"
+            )
+        )
+        await _wait_until_blocked_or_done(other, 2)
+        connection.commit()
+
+        cancelled, outcome = await asyncio.wait_for(
+            asyncio.gather(cancel, other, return_exceptions=True), timeout=30
+        )
+
+        assert cancelled is True
+        assert not isinstance(outcome, BaseException), outcome
+        state = connection.execute(
+            "SELECT j.state, a.state FROM observatory_evaluation_jobs j "
+            "JOIN observatory_evaluation_attempts a ON a.job_id=j.job_id WHERE j.job_id=%s",
+            (job.job_id,),
+        ).fetchone()
+        assert state == ("cancelled", "cancelled")
+
+
 @pytest.mark.asyncio
 async def test_real_postgres_scheduler_claim_cadence_occurrence_and_lease_recovery() -> None:
     async with _isolated_postgres() as (repository, connection):
@@ -731,6 +800,9 @@ async def test_real_postgres_fresh_upgrade_rerun_admission_and_result_receipt() 
     finally:
         connection.rollback()
         connection.execute("SET search_path TO public")
+        # This DROP blocks the event loop. A transaction left open by a failed concurrent call
+        # could then never finish, so fail instead of waiting for its locks forever.
+        connection.execute("SET lock_timeout = '10s'")
         connection.execute(f"DROP SCHEMA {quoted_schema} CASCADE")
         connection.commit()
         connection.close()
@@ -795,6 +867,9 @@ async def test_real_postgres_concurrent_admission_and_restart_recovery() -> None
     finally:
         connection.rollback()
         connection.execute("SET search_path TO public")
+        # This DROP blocks the event loop. A transaction left open by a failed concurrent call
+        # could then never finish, so fail instead of waiting for its locks forever.
+        connection.execute("SET lock_timeout = '10s'")
         connection.execute(f"DROP SCHEMA {quoted_schema} CASCADE")
         connection.commit()
         connection.close()

@@ -32,6 +32,9 @@ _IDENTIFIER_SUFFIXES = (
     "revision",
     "sequence",
 )
+# Exact keys that are identifiers or bounded codes but carry none of the suffixes above: the
+# workflow lineage that workflow-owned approval events stage.
+_IDENTIFIER_EXACT_KEYS = frozenset({"origin", "workflowstepordinal"})
 _CONTENT_KEY_PARTS = (
     "content",
     "text",
@@ -264,7 +267,7 @@ def validate_identifier_metadata(
         lowered = key.casefold()
         if any(part in lowered for part in _CONTENT_KEY_PARTS):
             raise ValueError("outbox command contains content-bearing metadata")
-        if not lowered.endswith(_IDENTIFIER_SUFFIXES):
+        if not (lowered.endswith(_IDENTIFIER_SUFFIXES) or lowered in _IDENTIFIER_EXACT_KEYS):
             raise ValueError("outbox command contains an unsupported metadata key")
         seen.add(key)
     return normalized

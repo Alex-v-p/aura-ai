@@ -128,6 +128,7 @@ def test_document_api_uses_canonical_streaming_paths_and_backward_compatible_sch
         "/api/v1/documents/{document_id}",
         "/api/v1/documents/{document_id}/content",
         "/api/v1/documents/{document_id}/preview",
+        "/api/v1/documents/{document_id}/passages",
         "/api/v1/documents/{document_id}/retry",
     }
     assert expected <= paths.keys()
@@ -189,6 +190,15 @@ def test_document_api_uses_canonical_streaming_paths_and_backward_compatible_sch
     assert {"documentId", "text", "truncated", "totalCharacters"} == set(
         preview_schema["required"]
     )
+    passage = paths["/api/v1/documents/{document_id}/passages"]["get"]
+    assert passage["operationId"] == "getDocumentPassage"
+    assert passage["responses"]["200"]["headers"]["Cache-Control"]["required"] is True
+    assert {"404", "409", "422"} <= set(passage["responses"])
+    passage_schema = schemas["DocumentPassage"]
+    assert passage_schema["additionalProperties"] is False
+    assert passage_schema["properties"]["text"]["maxLength"] == 4_000
+    assert passage_schema["properties"]["before"]["maxLength"] == 800
+    assert passage_schema["properties"]["after"]["maxLength"] == 800
     for name in (
         "DocumentSummary",
         "DocumentDetail",
@@ -250,6 +260,7 @@ def test_generated_client_exposes_the_same_document_operations_and_headers() -> 
         "getDocument",
         "downloadDocument",
         "getDocumentPreview",
+        "getDocumentPassage",
         "retryDocumentProcessing",
         "deleteDocument",
     ):
@@ -317,6 +328,21 @@ def test_document_component_manifests_allow_only_metadata_observation() -> None:
                     "id": "document.detail",
                     "input_schema": "document-detail-request-v1",
                     "output_schema": "document-detail-v1",
+                },
+                "document.passage": {
+                    "id": "document.passage",
+                    "input_schema": "document-passage-request-v1",
+                    "output_schema": "document-passage-v1",
+                },
+                "document.collection.read": {
+                    "id": "document.collection.read",
+                    "input_schema": "document-collection-read-v1",
+                    "output_schema": "document-collection-v1",
+                },
+                "document.collection.write": {
+                    "id": "document.collection.write",
+                    "input_schema": "document-collection-write-v1",
+                    "output_schema": "document-collection-v1",
                 },
             }
     assert required_metrics <= found_metrics

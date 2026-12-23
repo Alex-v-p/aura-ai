@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,12 +22,37 @@ from aura_core.domains.automation.briefings.public import (
     BRIEFING_ID_NAMESPACE,
     BriefingOccurrence,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.platform.outbox import BRIEFING_WAKE_SUBJECT, OutboxCommand, make_aggregate_command
 from aura_core.platform.telemetry import MetadataMetrics, new_span_id
+
+LOGGER = logging.getLogger(__name__)
 
 BRIEFING_SCHEDULER_COMPONENT = "aura.automation.briefing_scheduler"
 BRIEFING_SCAN_OPERATION = "briefing.schedule.scan"
 BRIEFING_SCAN_BATCH_SIZE = 100
+
+
+def briefing_wake_command(occurrence: BriefingOccurrence) -> OutboxCommand:
+    """Build the identifier-only wake envelope consumed by ``BriefingWorker``.
+
+    Scheduled claims and manual "get one now" admissions share it, so both
+    reach the same worker and execution path.
+    """
+
+    command_id = uuid5(BRIEFING_ID_NAMESPACE, f"wake:{occurrence.id}")
+    return make_aggregate_command(
+        BRIEFING_WAKE_SUBJECT,
+        command_id,
+        "automation.briefing",
+        occurrence.schedule_id,
+        identifiers=(
+            ("eventId", command_id),
+            ("scheduleId", occurrence.schedule_id),
+            ("occurrenceId", occurrence.id),
+            ("occurrenceStatus", occurrence.status.value),
+        ),
+    )
 
 
 class BriefingSchedulerApplication(Protocol):
@@ -79,20 +105,9 @@ class BriefingPollingApplication:
         started = monotonic()
         trace_id = uuid4().hex
         span_id = new_span_id()
+
         async def stage(session: Any, occurrence: BriefingOccurrence) -> object:
-            command_id = uuid5(BRIEFING_ID_NAMESPACE, f"wake:{occurrence.id}")
-            command = make_aggregate_command(
-                BRIEFING_WAKE_SUBJECT,
-                command_id,
-                "automation.briefing",
-                occurrence.schedule_id,
-                identifiers=(
-                    ("eventId", command_id),
-                    ("scheduleId", occurrence.schedule_id),
-                    ("occurrenceId", occurrence.id),
-                    ("occurrenceStatus", occurrence.status.value),
-                ),
-            )
+            command = briefing_wake_command(occurrence)
             result = self.outbox.stage_command(session, command=command)
             if inspect.isawaitable(result):
                 await result
@@ -253,10 +268,10 @@ class BriefingScheduler:
                 await run_once(self.application, metrics=self.metrics)
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except Exception as exc:
                 # A failed transaction leaves the occurrence claim recoverable;
                 # the next bounded poll retries it.
-                pass
+                log_swallowed(LOGGER, "briefings.scheduler.poll", exc)
             await self._sleep(max(0.0, self.interval_seconds - (monotonic() - started)))
 
 
@@ -269,5 +284,6 @@ __all__ = [
     "BriefingOutboxCommandStage",
     "BriefingScheduler",
     "BriefingSchedulerApplication",
+    "briefing_wake_command",
     "run_once",
 ]

@@ -53,9 +53,8 @@ def _isolated_schema(
         connection.execute(f"SET search_path TO {quoted}")
         migrations = sorted(MIGRATION_ROOT.glob("*.sql"))
         if not include_live_events:
-            migrations = [
-                path for path in migrations if path.name != "0011_evaluation_live_events.sql"
-            ]
+            # An existing 0010 schema: later migrations build on the 0011 ledger.
+            migrations = [path for path in migrations if path.name < "0011"]
         for migration in migrations:
             connection.execute(migration.read_text(encoding="utf-8"))
         connection.commit()
@@ -123,6 +122,7 @@ def test_postgres_0011_fresh_upgrade_rerun_constraints() -> None:
             "state",
             "occurred_at",
             "capture_policy",
+            "resource_version",  # added by 0013
         }
         lineage_columns = connection.execute(
             "SELECT column_name FROM information_schema.columns "
@@ -552,6 +552,31 @@ async def test_attempt_and_deletion_cursors_use_snapshot_keysets() -> None:
             "deletions", cursor=deletions["nextCursor"], limit=2, filters=None
         )
         assert len(next_deletions["items"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_history_page_reads_every_migrated_history_source() -> None:
+    # Regression: an unescaped LIKE '%cancellation%' failed in psycopg before
+    # reaching PostgreSQL, so the Quality page's history read was always 503.
+    database_url = _database_url()
+    with _isolated_schema(database_url) as (_connection, schema):
+
+        @asynccontextmanager
+        async def connection_context() -> AsyncGenerator[Any]:
+            connection = await psycopg.AsyncConnection.connect(database_url)
+            try:
+                await connection.execute(f"SET search_path TO {_quote(schema)}")
+                yield connection
+                await connection.commit()
+            finally:
+                await connection.close()
+
+        backend = PostgresEvaluationQueryBackend(connection_context)
+        page = await backend.history_page(
+            cursor=None, limit=50, resource_type=None, resource_id=None
+        )
+        assert page["items"] == []
+        assert page["nextCursor"] is None
 
 
 @pytest.mark.asyncio

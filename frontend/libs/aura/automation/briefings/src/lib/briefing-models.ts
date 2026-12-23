@@ -12,7 +12,8 @@ export interface BriefingApi {
   pause(id: string, expectedVersion: number, idempotencyKey?: string): Promise<BriefingSchedule>;
   resume(id: string, expectedVersion: number, idempotencyKey?: string): Promise<BriefingSchedule>;
   deleteSchedule(id: string, expectedVersion: number, idempotencyKey?: string): Promise<BriefingDeletionReceipt>;
-  occurrences(id: string): Promise<{ readonly items: ReadonlyArray<BriefingOccurrence>; readonly nextCursor: string | null }>;
+  requestNow(scheduleId: string, command: { readonly expectedVersion: number }, idempotencyKey?: string): Promise<BriefingOccurrence>;
+  occurrences(id: string, options?: { readonly cursor?: string; readonly limit?: number }): Promise<{ readonly items: ReadonlyArray<BriefingOccurrence>; readonly nextCursor: string | null }>;
   occurrence(scheduleId: string, occurrenceId: string): Promise<BriefingOccurrence>;
   deleteHistory(scheduleId: string, expectedScheduleVersion: number, idempotencyKey?: string): Promise<BriefingDeletionReceipt>;
   result(id: string): Promise<BriefingResult>;
@@ -56,6 +57,44 @@ export function isIanaTimeZone(value: string): value is ClientTimeZone {
   try { new Intl.DateTimeFormat('en-US', { timeZone: value }).format(); return value === 'UTC' || value.includes('/'); } catch { return false; }
 }
 
+/** True while an occurrence is still being prepared (scheduled, admitted or running). */
+export function isOccurrencePending(status: BriefingOccurrence['status']): boolean { return status === 'scheduled' || status === 'admitted' || status === 'running'; }
+
 export function briefingStatusLabel(status: BriefingSchedule['status']): string { return status === 'active' ? 'Active' : status === 'paused' ? 'Paused' : 'Deleted'; }
 export function occurrenceStatusLabel(status: BriefingOccurrence['status']): string { return status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()); }
 export function sourceCompletenessLabel(value: BriefingOccurrence['sourceCompleteness'] | BriefingResult['sourceCompleteness']): string { return value === 'complete' ? 'All selected sources were available' : value === 'partial' ? 'Some selected sources were unavailable' : value === 'unavailable' ? 'Selected sources were unavailable' : 'Source completeness is unknown'; }
+
+/** Pill tone for a past briefing; matches the shared `aura-pill` tones. */
+export type BriefingPlainTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+/** Plain status name, pill tone and one-line explanation for a past briefing (raw status stays under Advanced). */
+export interface BriefingPlainStatus { readonly label: string; readonly tone: BriefingPlainTone; readonly hint: string }
+
+export function occurrencePlainStatus(status: BriefingOccurrence['status']): BriefingPlainStatus {
+  switch (status) {
+    case 'completed': return { label: 'Delivered', tone: 'success', hint: 'All the calendars and files you picked were used.' };
+    case 'partial': return { label: 'Partly delivered', tone: 'warning', hint: "Some of your calendars or files couldn't be read." };
+    case 'failed': return { label: "Didn't arrive", tone: 'danger', hint: "Aura couldn't make this briefing." };
+    case 'canceled': return { label: 'Stopped', tone: 'neutral', hint: 'Stopped before it finished.' };
+    case 'skipped': return { label: 'Skipped', tone: 'neutral', hint: 'It was paused at that time.' };
+    case 'unknown': return { label: 'Checking', tone: 'warning', hint: "We're not sure it finished. Refresh to check." };
+    case 'admitted': case 'running': return { label: 'Preparing', tone: 'info', hint: 'Aura is writing it now.' };
+    default: return { label: 'Coming up', tone: 'neutral', hint: 'Scheduled, not run yet.' };
+  }
+}
+
+/** Plain sentence for which sources a briefing could use. */
+export function sourceCompletenessSentence(value: BriefingOccurrence['sourceCompleteness'] | BriefingResult['sourceCompleteness']): string {
+  return value === 'complete' ? 'All the calendars and files you picked were available.' : value === 'partial' ? "Some of the calendars and files you picked weren't available." : value === 'unavailable' ? "None of the calendars and files you picked were available." : "We're not sure which calendars and files were available.";
+}
+
+const zonedParts = (iso: string, timeZone: string | undefined, options: Intl.DateTimeFormatOptions): string => {
+  try { return new Intl.DateTimeFormat('en-GB', { ...options, timeZone }).format(new Date(iso)); } catch { return new Intl.DateTimeFormat('en-GB', options).format(new Date(iso)); }
+};
+/** "Thu 26 Nov" in the given timezone. */
+export function briefingDayLabel(iso: string, timeZone?: string): string { return zonedParts(iso, timeZone, { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', ''); }
+/** A wall-clock time as HH:mm: the API may send "07:30:00"; anything unexpected is returned as is. */
+export function briefingClock(value: string | null | undefined): string { const match = /^(\d{1,2}):(\d{2})/.exec(value ?? ''); return match ? `${match[1].padStart(2, '0')}:${match[2]}` : value ?? ''; }
+/** "07:31" (24h) in the given timezone. */
+export function briefingTimeLabel(iso: string, timeZone?: string): string { return zonedParts(iso, timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); }
+/** "2026-11-26" (calendar date) in the given timezone. */
+export function briefingLocalDate(iso: string, timeZone?: string): string { return zonedParts(iso, timeZone, { year: 'numeric', month: '2-digit', day: '2-digit' }).split('/').reverse().join('-'); }

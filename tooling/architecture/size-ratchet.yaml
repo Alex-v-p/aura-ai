@@ -1,0 +1,79 @@
+# Size ratchet for services/*/src (checked by validate-module-size.py).
+# Ceilings record files and entrypoint functions that were already over budget.
+# They may only go down: run `uv run python tooling/architecture/validate-module-size.py
+# --tighten` after shrinking code, or lower a number by hand. Never raise one or add
+# an entry to make the check pass; split the module instead (ARCH-3, ARCH-4, BACK-3).
+module_max_lines: 1000
+entrypoint_max_lines: 500
+entrypoint_function_max_lines: 100
+ceilings:
+  files:
+    services/aura-core/src/aura_core/bootstrap/calendar_uow.py: 1361
+    services/aura-core/src/aura_core/bootstrap/conversation_uow.py: 2888
+    services/aura-core/src/aura_core/bootstrap/memory_uow.py: 1683
+    services/aura-core/src/aura_core/domains/artifacts/generated/repository.py: 1108
+    services/aura-core/src/aura_core/domains/automation/briefings/public.py: 1265
+    services/aura-core/src/aura_core/domains/automation/briefings/repository.py: 2486
+    services/aura-core/src/aura_core/domains/automation/notifications/repository.py: 1407
+    services/aura-core/src/aura_core/domains/automation/reminders/public.py: 1292
+    services/aura-core/src/aura_core/domains/automation/reminders/repository.py: 3335
+    services/aura-core/src/aura_core/domains/automation/workflows/application.py: 1026
+    services/aura-core/src/aura_core/domains/automation/workflows/public.py: 1566
+    services/aura-core/src/aura_core/domains/automation/workflows/repository.py: 3133
+    services/aura-core/src/aura_core/domains/execution/runs/service.py: 5010
+    services/aura-core/src/aura_core/domains/integrations/calendar/application.py: 1043
+    services/aura-core/src/aura_core/domains/integrations/calendar/repository.py: 1228
+    services/aura-core/src/aura_core/domains/interaction/agents/public.py: 1679
+    services/aura-core/src/aura_core/domains/interaction/conversations/store.py: 2543
+    services/aura-core/src/aura_core/domains/knowledge/documents/public.py: 2550
+    services/aura-core/src/aura_core/domains/knowledge/documents/repository.py: 1330
+    services/aura-core/src/aura_core/domains/knowledge/memory/contracts.py: 1432
+    services/aura-core/src/aura_core/domains/knowledge/memory/processing.py: 2265
+    services/aura-core/src/aura_core/domains/knowledge/memory/repository.py: 3927
+    services/aura-core/src/aura_core/domains/knowledge/memory/store.py: 1965
+    services/aura-core/src/aura_core/domains/knowledge/research/public.py: 2545
+    services/aura-core/src/aura_core/entrypoints/api/routes/agents.py: 578
+    services/aura-core/src/aura_core/entrypoints/api/routes/calendar.py: 672
+    services/aura-core/src/aura_core/entrypoints/api/routes/conversations.py: 1149
+    services/aura-core/src/aura_core/entrypoints/api/routes/memories.py: 691
+    services/aura-core/src/aura_core/entrypoints/api/routes/personas.py: 517
+    services/aura-core/src/aura_core/entrypoints/api/routes/runs.py: 580
+    services/aura-core/src/aura_core/entrypoints/api/routes/workflows.py: 612
+    services/aura-core/src/aura_core/entrypoints/api/state.py: 1000
+    services/aura-core/src/aura_core/entrypoints/worker/app.py: 1562
+    services/aura-core/src/aura_core/platform/outbox/nats.py: 1261
+    services/aura-core/src/aura_core/platform/run_evidence.py: 1378
+    services/aura-core/src/aura_core/platform/telemetry.py: 3767
+    services/aura-core/src/aura_core/providers/calendars/google_calendar.py: 1626
+    services/aura-core/src/aura_core/providers/models/ollama/adapter.py: 1204
+    services/aura-core/src/aura_core/providers/research/evaluation.py: 1764
+    services/aura-core/src/aura_core/runtime/replay/application.py: 1575
+    services/aura-core/src/aura_core/runtime/tools/public.py: 1498
+    services/aura-observatory/src/aura_observatory/adapters/evaluation_definitions.py: 1025
+    services/aura-observatory/src/aura_observatory/adapters/evaluation_experiments.py: 2662
+    services/aura-observatory/src/aura_observatory/adapters/evaluation_orchestration.py: 1863
+    services/aura-observatory/src/aura_observatory/adapters/evaluation_query.py: 1424
+    services/aura-observatory/src/aura_observatory/adapters/evaluation_storage.py: 1662
+    services/aura-observatory/src/aura_observatory/adapters/postgres.py: 2104
+    services/aura-observatory/src/aura_observatory/adapters/query.py: 2610
+    services/aura-observatory/src/aura_observatory/composition.py: 1100
+    services/aura-observatory/src/aura_observatory/evaluation_calibration.py: 3183
+    services/aura-observatory/src/aura_observatory/evaluation_definitions.py: 2058
+    services/aura-observatory/src/aura_observatory/evaluation_evaluators.py: 1495
+    services/aura-observatory/src/aura_observatory/evaluation_experiments.py: 1584
+    services/aura-observatory/src/aura_observatory/evaluation_judges.py: 2098
+    services/aura-observatory/src/aura_observatory/evaluation_orchestration.py: 2301
+    services/aura-observatory/src/aura_observatory/evaluation_storage.py: 1622
+    services/aura-observatory/src/aura_observatory/metrics.py: 1411
+    services/aura-observatory/src/aura_observatory/query.py: 2180
+    services/aura-observatory/src/aura_observatory/run_evidence.py: 1220
+    services/aura-observatory/src/aura_observatory/saved_queries.py: 1198
+  functions:
+    services/aura-core/src/aura_core/entrypoints/api/app.py::create_app: 160
+    services/aura-core/src/aura_core/entrypoints/api/routes/runs.py::regenerate_run: 101
+    services/aura-core/src/aura_core/entrypoints/api/state.py::AppState.__init__: 413
+    services/aura-core/src/aura_core/entrypoints/api/state.py::AppState._dispatch_outbox: 245
+    services/aura-core/src/aura_core/entrypoints/worker/app.py::_resume_approval: 137
+    services/aura-core/src/aura_core/entrypoints/worker/app.py::emit_memory_activity: 172
+    services/aura-core/src/aura_core/entrypoints/worker/app.py::run_forever: 567
+    services/aura-observatory/src/aura_observatory/entrypoints/evaluation_worker.py::run: 195

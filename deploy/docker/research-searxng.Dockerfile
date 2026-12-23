@@ -1,6 +1,14 @@
+# syntax=docker/dockerfile:1.7.1@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+
 # One authorized search deployable: stock SearXNG is loopback-only and the
 # signed Aura adapter is its sole Core-facing listener.
-FROM searxng/searxng:latest@sha256:fc2943975dea39558eb355b01b29c834785857c21516d16fa6d6078b1c5724b2
+# The tag is the release the earlier `latest@sha256:fc29...` pin resolved to (its
+# org.opencontainers.image.version label); the digest is that release's
+# multi-platform index, whose linux/amd64 entry is the same fc29... manifest.
+# Base image refs mirror deploy/images.env and are overridable as build args.
+ARG SEARXNG_IMAGE=searxng/searxng:2026.10.28-c360868e5@sha256:268a4b460136dcefc8f2e896b6098ba3f770c8218dbbddcb86811b06b06816f1
+
+FROM ${SEARXNG_IMAGE}
 
 USER root
 COPY deploy/research/browser-provider-requirements.txt /tmp/provider-requirements.txt

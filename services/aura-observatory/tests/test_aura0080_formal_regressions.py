@@ -1671,7 +1671,17 @@ def test_retention_cleanup_is_bounded_and_storage_side() -> None:
 def test_populated_migrations_are_rerunnable_without_duplicate_objects() -> None:
     for path in (SERVICE_ROOT / "migrations/postgresql/versions").glob("*.sql"):
         text = path.read_text(encoding="utf-8").lower()
+        dropped: set[str] = set()
         for statement in re.findall(r"(?:create|alter)\s+(?:table|index|type)[^;]+", text):
+            # A constraint has no ADD ... IF NOT EXISTS: dropping it first is the rerunnable form.
+            if drop := re.search(r"drop\s+constraint\s+if\s+exists\s+(\w+)", statement):
+                dropped.add(drop.group(1))
+                continue
+            if (add := re.search(r"add\s+constraint\s+(\w+)", statement)) and add[1] in dropped:
+                continue
+            # Dropping NOT NULL from an already nullable column is a no-op in PostgreSQL.
+            if re.search(r"alter\s+column\s+\w+\s+drop\s+not\s+null$", statement.rstrip()):
+                continue
             assert "if not exists" in statement or "add column if not exists" in statement, path
     for path in (SERVICE_ROOT / "migrations/clickhouse/versions").glob("*.sql"):
         text = path.read_text(encoding="utf-8").lower()

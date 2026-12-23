@@ -1,5 +1,5 @@
 // Generated from contracts/openapi/aura-v1.yaml. Do not edit by hand.
-// Contract SHA-256: 757fff7ae419f29300f25ae6b79e79151fc133fc286ca30d2de819451388c143
+// Contract SHA-256: 2af80e9544b6c5eeaa560c7cd289ea066768665e5422b249d7125a1bc55c9733
 
 export type AuraBinaryRequestBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
@@ -52,15 +52,17 @@ export type MemoryAgentScope = { readonly "type": "agent"; readonly "agentProfil
 
 export type MemoryPage = { readonly "items": ReadonlyArray<MemorySummary>; readonly "nextCursor": string | null; };
 
-export type SearchMemoriesRequest = { readonly "query": string; readonly "cursor"?: string; readonly "limit"?: number; readonly "kind"?: MemoryKind; readonly "scopeType"?: MemoryCollectionScopeType; readonly "agentProfileId"?: string; readonly "status"?: MemoryLifecycleStatus; readonly "provenanceType"?: MemoryProvenanceType; readonly "confidenceMin"?: number; readonly "confidenceMax"?: number; readonly "createdFrom"?: string; readonly "createdTo"?: string; readonly "includeHistorical"?: boolean; };
+export type SearchMemoriesRequest = { readonly "query": string; readonly "cursor"?: string; readonly "limit"?: number; readonly "kind"?: MemoryKind; readonly "scopeType"?: MemoryCollectionScopeType; readonly "agentProfileId"?: string; readonly "status"?: MemoryLifecycleStatus; readonly "provenanceType"?: MemoryProvenanceType; readonly "confidenceMin"?: number; readonly "confidenceMax"?: number; readonly "createdFrom"?: string; readonly "createdTo"?: string; readonly "includeHistorical"?: boolean; readonly "pinned"?: boolean; };
 
-export type MemorySummary = { readonly "id": string; readonly "scope": MemoryScope; readonly "status": MemoryLifecycleStatus; readonly "pinned": boolean; readonly "version": number; readonly "currentRevision": MemoryRevision; readonly "reinforcedAt": string | null; readonly "dormantAt": string | null; readonly "archivedAt": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "currentRelevance"?: number; };
+export type MemorySummary = { readonly "id": string; readonly "scope": MemoryScope; readonly "status": MemoryLifecycleStatus; readonly "pinned": boolean; readonly "version": number; readonly "currentRevision": MemoryRevision; readonly "reinforcedAt": string | null; readonly "dormantAt": string | null; readonly "archivedAt": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "currentRelevance"?: number; readonly "source"?: MemorySource | null; };
 
-export type MemoryDetail = { readonly "id": string; readonly "scope": MemoryScope; readonly "status": MemoryLifecycleStatus; readonly "pinned": boolean; readonly "version": number; readonly "currentRevision": MemoryRevision; readonly "reinforcedAt": string | null; readonly "dormantAt": string | null; readonly "archivedAt": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "currentRelevance"?: number; readonly "revisions": ReadonlyArray<MemoryRevision>; readonly "provenance": ReadonlyArray<MemoryProvenance>; readonly "embeddingGenerations": ReadonlyArray<MemoryEmbeddingGeneration>; readonly "embeddings": ReadonlyArray<MemoryEmbedding>; readonly "relations": ReadonlyArray<MemoryRelation>; };
+export type MemoryDetail = { readonly "id": string; readonly "scope": MemoryScope; readonly "status": MemoryLifecycleStatus; readonly "pinned": boolean; readonly "version": number; readonly "currentRevision": MemoryRevision; readonly "reinforcedAt": string | null; readonly "dormantAt": string | null; readonly "archivedAt": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "currentRelevance"?: number; readonly "source"?: MemorySource | null; readonly "revisions": ReadonlyArray<MemoryRevision>; readonly "provenance": ReadonlyArray<MemoryProvenance>; readonly "embeddingGenerations": ReadonlyArray<MemoryEmbeddingGeneration>; readonly "embeddings": ReadonlyArray<MemoryEmbedding>; readonly "relations": ReadonlyArray<MemoryRelation>; };
 
 export type MemoryRevision = { readonly "id": string; readonly "memoryId": string; readonly "revision": number; readonly "kind": MemoryKind; readonly "content": string; readonly "correctionReason": string | null; readonly "confidence": number; readonly "importance": number; readonly "halfLifeDays": number; readonly "observedAt": string | null; readonly "validFrom": string | null; readonly "validTo": string | null; readonly "createdAt": string; };
 
-export type MemoryProvenance = { readonly "id": string; readonly "memoryRevisionId": string; readonly "type": MemoryProvenanceType; readonly "sourceId": string | null; readonly "sourceContentDigest": string | null; readonly "evidence": string | null; readonly "observedAt": string | null; readonly "createdAt": string; };
+export type MemoryProvenance = { readonly "id": string; readonly "memoryRevisionId": string; readonly "type": MemoryProvenanceType; readonly "sourceId": string | null; readonly "sourceContentDigest": string | null; readonly "evidence": string | null; readonly "observedAt": string | null; readonly "createdAt": string; readonly "conversationId"?: string | null; readonly "messageId"?: string | null; readonly "runId"?: string | null; };
+
+export type MemorySource = { readonly "type": MemoryProvenanceType; readonly "conversationId": string | null; readonly "messageId": string | null; readonly "runId": string | null; readonly "observedAt": string; };
 
 export type MemoryEmbeddingGeneration = { readonly "id": string; readonly "generation": number; readonly "modelId": string; readonly "modelRevision": string | null; readonly "modelDigest"?: string | null; readonly "dimension": number; readonly "status": MemoryEmbeddingGenerationStatus; readonly "createdAt": string; readonly "activatedAt": string | null; };
 
@@ -200,7 +202,7 @@ export type CreateConversationRequest = { readonly "message": string; readonly "
 
 export type UpdateConversationRequest = { readonly "modelId"?: string; readonly "agentRevisionId"?: string; readonly "personaRevisionId"?: string; readonly "useAgentDefaultPersona"?: true; readonly "transcriptSharingConfirmed"?: boolean; readonly "version": number; };
 
-export type UpdateConversationMetadataRequest = { readonly "title"?: string; readonly "archived"?: boolean; readonly "version": number; };
+export type UpdateConversationMetadataRequest = { readonly "title"?: string; readonly "archived"?: boolean; readonly "pinned"?: boolean; readonly "version": number; };
 
 export type CreateRunRequest = { readonly "message": string; readonly "conversationVersion": number; readonly "branchId"?: string; readonly "clientTimeZone"?: ClientTimeZone; readonly "attachments"?: MessageAttachmentInput; };
 
@@ -210,7 +212,9 @@ export type RegenerateRunRequest = { readonly "conversationVersion": number; rea
 
 export type ConversationPage = { readonly "items": ReadonlyArray<ConversationSummary>; readonly "nextCursor": string | null; };
 
-export type ConversationSummary = { readonly "id": string; readonly "title": string; readonly "agentProfileId": string; readonly "agentRevisionId": string; readonly "agent"?: AgentReference; readonly "agentAssignments"?: ReadonlyArray<AgentAssignment>; readonly "persona"?: PersonaReference; readonly "personaOverride"?: boolean; readonly "personaAssignments"?: ReadonlyArray<PersonaAssignment>; readonly "modelId": string; readonly "version": number; readonly "createdAt": string; readonly "updatedAt": string; readonly "archivedAt"?: string | null; readonly "currentRun": Run | null; };
+export type ConversationSummary = { readonly "id": string; readonly "title": string; readonly "agentProfileId": string; readonly "agentRevisionId": string; readonly "agent"?: AgentReference; readonly "agentAssignments"?: ReadonlyArray<AgentAssignment>; readonly "persona"?: PersonaReference; readonly "personaOverride"?: boolean; readonly "personaAssignments"?: ReadonlyArray<PersonaAssignment>; readonly "modelId": string; readonly "version": number; readonly "createdAt": string; readonly "updatedAt": string; readonly "archivedAt"?: string | null; readonly "pinnedAt"?: string | null; readonly "pinned"?: boolean; readonly "currentRun": Run | null; };
+
+export type SavedLibraryAnswer = { readonly "artifactId": string; readonly "title": string; readonly "createdAt": string; };
 
 export type ConversationBranchOrigin = "root" | "edited_message" | "regenerated_response";
 
@@ -300,6 +304,8 @@ export type CreateReminderRequest = { readonly "content": string; readonly "dueA
 
 export type ReminderTransitionRequest = { readonly "expectedVersion": number; };
 
+export type ReminderUpdateRequest = { readonly "expectedVersion": number; readonly "content"?: string; readonly "dueAt"?: string; };
+
 export type RecurrenceFrequency = "daily" | "selected_weekday" | "weekly" | "monthly";
 
 export type RecurrenceRule = { readonly "frequency": "daily" | "selected_weekday" | "weekly" | "monthly"; readonly "interval": number; readonly "weekdays"?: ReadonlyArray<number>; readonly "monthDay"?: number | null; };
@@ -384,6 +390,10 @@ export type NotificationPage = { readonly "items": ReadonlyArray<Notification>; 
 
 export type NotificationAcknowledgeRequest = { readonly "expectedVersion": number; };
 
+export type NotificationAcknowledgeAllRequest = { readonly "deliveredUpTo"?: string | null; };
+
+export type NotificationBulkAcknowledgement = { readonly "acknowledgedCount": number; readonly "unacknowledgedCount": number; readonly "hasMore": boolean; };
+
 export type NotificationStreamEvent = ReminderNotificationLifecycleEvent | BriefingNotificationLifecycleEvent | WorkflowNotificationLifecycleEvent | ResearchNotificationLifecycleEvent | NotificationHeartbeatEvent;
 
 export type NotificationLifecycleEvent = ReminderNotificationLifecycleEvent | BriefingNotificationLifecycleEvent | WorkflowNotificationLifecycleEvent | ResearchNotificationLifecycleEvent;
@@ -426,7 +436,7 @@ export type WorkflowLimits = { readonly "maxSteps": 8; readonly "maxAgentRuns": 
 
 export type WorkflowDefinitionStatus = "active" | "retired" | "deleted";
 
-export type WorkflowDefinition = { readonly "id": string; readonly "displayName": string; readonly "status": WorkflowDefinitionStatus; readonly "latestRevisionId": string | null; readonly "version": number; readonly "createdAt": string; readonly "updatedAt": string; readonly "retiredAt": string | null; };
+export type WorkflowDefinition = { readonly "id": string; readonly "displayName": string; readonly "status": WorkflowDefinitionStatus; readonly "latestRevisionId": string | null; readonly "version": number; readonly "createdAt": string; readonly "updatedAt": string; readonly "retiredAt": string | null; readonly "latestDraftId"?: string | null; };
 
 export type WorkflowDefinitionPage = { readonly "items": ReadonlyArray<WorkflowDefinition>; readonly "nextCursor": string | null; };
 
@@ -554,7 +564,7 @@ export type BriefingSchedulePage = { readonly "items": ReadonlyArray<BriefingSch
 
 export type BriefingVersionCommand = { readonly "expectedVersion": number; };
 
-export type BriefingOccurrence = { readonly "id": string; readonly "scheduleId": string; readonly "sequence": number; readonly "status": BriefingOccurrenceStatus; readonly "version": number; readonly "dueAt": string; readonly "dueLocalDate": string; readonly "dueLocalTime": string; readonly "timeZone": ClientTimeZone; readonly "sourceCompleteness": BriefingSourceCompleteness; readonly "runId": string | null; readonly "resultId": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "startedAt": string | null; readonly "finishedAt": string | null; };
+export type BriefingOccurrence = { readonly "id": string; readonly "scheduleId": string; readonly "sequence": number; readonly "status": BriefingOccurrenceStatus; readonly "version": number; readonly "dueAt": string; readonly "dueLocalDate": string; readonly "dueLocalTime": string; readonly "timeZone": ClientTimeZone; readonly "sourceCompleteness": BriefingSourceCompleteness; readonly "runId": string | null; readonly "resultId": string | null; readonly "createdAt": string; readonly "updatedAt": string; readonly "startedAt": string | null; readonly "finishedAt": string | null; readonly "trigger"?: "scheduled" | "manual"; };
 
 export type BriefingOccurrencePage = { readonly "items": ReadonlyArray<BriefingOccurrence>; readonly "nextCursor": string | null; };
 
@@ -623,6 +633,18 @@ export type DocumentSummary = { readonly "id": string; readonly "filename": stri
 export type DocumentDetail = { readonly "id": string; readonly "filename": string; readonly "mediaType": DocumentMediaType; readonly "byteCount": number; readonly "status": DocumentStatus; readonly "failure": DocumentFailure | null; readonly "version": number; readonly "extractedTextLength": number; readonly "chunkCount": number; readonly "createdAt": string; readonly "updatedAt": string; };
 
 export type DocumentPreview = { readonly "documentId": string; readonly "text": string; readonly "truncated": boolean; readonly "totalCharacters": number; };
+
+export type DocumentPassage = { readonly "documentId": string; readonly "filename": string; readonly "locator": string; readonly "before": string; readonly "text": string; readonly "after": string; };
+
+export type DocumentCollection = { readonly "id": string; readonly "name": string; readonly "documentCount": number; readonly "readyDocumentCount": number; readonly "createdAt": string; readonly "updatedAt": string; };
+
+export type DocumentCollectionList = { readonly "items": ReadonlyArray<DocumentCollection>; };
+
+export type CreateDocumentCollectionRequest = { readonly "name": string; };
+
+export type RenameDocumentCollectionRequest = { readonly "name": string; };
+
+export type DocumentCollectionMembershipRequest = { readonly "documentIds": ReadonlyArray<string>; };
 
 export type DocumentUploadReceipt = { readonly "document": DocumentDetail; readonly "duplicate": boolean; };
 
@@ -736,6 +758,8 @@ export type ResearchEvidence = { readonly "sourceId": string; readonly "label": 
 
 export type ResearchEvidencePage = { readonly "items": ReadonlyArray<ResearchEvidence>; readonly "nextCursor": string | null; };
 
+export type ResearchEvidencePassages = { readonly "sourceId": string; readonly "label": string; readonly "url": string; readonly "publisher": string | null; readonly "retrievedAt": string; readonly "locator": string | null; readonly "excerpts": ReadonlyArray<string>; readonly "truncated": boolean; };
+
 export type ExtendResearchRequest = { readonly "expectedVersion": number; readonly "cumulativeBudget": ResearchBudget; };
 
 export type DeleteResearchRequest = { readonly "expectedVersion": number; readonly "deleteLinkedArtifacts": boolean; };
@@ -817,7 +841,7 @@ export type DependencyReadiness = { readonly "status": "ready" | "degraded" | "u
 export interface AuraApiOperations {
   readonly getSession: { readonly response: Session; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly startLogin: { readonly response: void; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "return_to"?: string; }; readonly headers: Readonly<Record<string, never>>; };
-  readonly completeLogin: { readonly response: void; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "code": string; readonly "state": string; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly completeLogin: { readonly response: void; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "code"?: string; readonly "state": string; readonly "error"?: string; readonly "error_description"?: string; }; readonly headers: Readonly<Record<string, never>>; };
   readonly logout: { readonly response: void; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
   readonly listModels: { readonly response: ModelCatalog; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly listTools: { readonly response: ToolCatalog; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
@@ -832,7 +856,7 @@ export interface AuraApiOperations {
   readonly getPersona: { readonly response: PersonaDetail; readonly body: never; readonly path: { readonly "persona_profile_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly updatePersonaStatus: { readonly response: PersonaDetail; readonly body: UpdatePersonaStatusRequest; readonly path: { readonly "persona_profile_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly createPersonaRevision: { readonly response: PersonaDetail; readonly body: CreatePersonaRevisionRequest; readonly path: { readonly "persona_profile_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
-  readonly listConversations: { readonly response: ConversationPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "q"?: string; readonly "agentProfileId"?: string; readonly "modelId"?: string; readonly "runStatus"?: RunStatus; readonly "archiveState"?: ConversationArchiveState; readonly "activityFrom"?: string; readonly "activityTo"?: string; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listConversations: { readonly response: ConversationPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "q"?: string; readonly "agentProfileId"?: string; readonly "modelId"?: string; readonly "runStatus"?: RunStatus; readonly "archiveState"?: ConversationArchiveState; readonly "activityFrom"?: string; readonly "activityTo"?: string; readonly "pinned"?: boolean; }; readonly headers: Readonly<Record<string, never>>; };
   readonly createConversation: { readonly response: ConversationRunAccepted; readonly body: CreateConversationRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getConversation: { readonly response: ConversationDetail; readonly body: never; readonly path: { readonly "conversation_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly updateConversation: { readonly response: ConversationSummary; readonly body: UpdateConversationRequest; readonly path: { readonly "conversation_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -841,12 +865,13 @@ export interface AuraApiOperations {
   readonly getConversationBranch: { readonly response: ConversationBranchDetail; readonly body: never; readonly path: { readonly "conversation_id": string; readonly "branch_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly createRun: { readonly response: ConversationRunAccepted; readonly body: CreateRunRequest; readonly path: { readonly "conversation_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly updateConversationMetadata: { readonly response: ConversationSummary; readonly body: UpdateConversationMetadataRequest; readonly path: { readonly "conversation_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
+  readonly saveConversationMessageToLibrary: { readonly response: SavedLibraryAnswer; readonly body: never; readonly path: { readonly "conversation_id": string; readonly "message_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly cancelRun: { readonly response: Run; readonly body: never; readonly path: { readonly "run_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly retryRun: { readonly response: ConversationRunAccepted; readonly body: never; readonly path: { readonly "run_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly regenerateRun: { readonly response: ConversationRunAccepted; readonly body: RegenerateRunRequest; readonly path: { readonly "run_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly streamRunEvents: { readonly response: RunEvent; readonly body: never; readonly path: { readonly "run_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "Last-Event-ID"?: string; }; };
   readonly getRunMemoryActivity: { readonly response: RunMemoryActivitySnapshot; readonly body: never; readonly path: { readonly "run_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
-  readonly listMemories: { readonly response: MemoryPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "kind"?: MemoryKind; readonly "scopeType"?: MemoryCollectionScopeType; readonly "agentProfileId"?: string; readonly "status"?: MemoryLifecycleStatus; readonly "provenanceType"?: MemoryProvenanceType; readonly "confidenceMin"?: number; readonly "confidenceMax"?: number; readonly "createdFrom"?: string; readonly "createdTo"?: string; readonly "includeHistorical"?: boolean; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listMemories: { readonly response: MemoryPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "kind"?: MemoryKind; readonly "scopeType"?: MemoryCollectionScopeType; readonly "agentProfileId"?: string; readonly "status"?: MemoryLifecycleStatus; readonly "provenanceType"?: MemoryProvenanceType; readonly "confidenceMin"?: number; readonly "confidenceMax"?: number; readonly "createdFrom"?: string; readonly "createdTo"?: string; readonly "includeHistorical"?: boolean; readonly "pinned"?: boolean; }; readonly headers: Readonly<Record<string, never>>; };
   readonly createMemory: { readonly response: MemoryDetail; readonly body: CreateMemoryRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly searchMemories: { readonly response: MemoryPage; readonly body: SearchMemoriesRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
   readonly getMemory: { readonly response: MemoryDetail; readonly body: never; readonly path: { readonly "memory_id": string; }; readonly query: { readonly "scopeType"?: MemoryScopeType; readonly "agentProfileId"?: string; }; readonly headers: Readonly<Record<string, never>>; };
@@ -874,6 +899,7 @@ export interface AuraApiOperations {
   readonly getReminder: { readonly response: Reminder; readonly body: never; readonly path: { readonly "reminder_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly completeReminder: { readonly response: Reminder; readonly body: ReminderTransitionRequest; readonly path: { readonly "reminder_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly cancelReminder: { readonly response: Reminder; readonly body: ReminderTransitionRequest; readonly path: { readonly "reminder_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
+  readonly updateReminder: { readonly response: Reminder; readonly body: ReminderUpdateRequest; readonly path: { readonly "reminder_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly listReminderSeries: { readonly response: ReminderSeriesPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly createReminderSeries: { readonly response: ReminderSeries; readonly body: CreateReminderSeriesRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getReminderSeries: { readonly response: ReminderSeries; readonly body: never; readonly path: { readonly "series_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
@@ -891,6 +917,7 @@ export interface AuraApiOperations {
   readonly listNotifications: { readonly response: NotificationPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "status"?: NotificationStatus; readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getNotification: { readonly response: Notification; readonly body: never; readonly path: { readonly "notification_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly acknowledgeNotification: { readonly response: Notification; readonly body: NotificationAcknowledgeRequest; readonly path: { readonly "notification_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
+  readonly acknowledgeAllNotifications: { readonly response: NotificationBulkAcknowledgement; readonly body: NotificationAcknowledgeAllRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly streamNotificationEvents: { readonly response: NotificationStreamEvent; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "Last-Event-ID"?: string; }; };
   readonly listWorkflows: { readonly response: WorkflowDefinitionPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly createWorkflowDraft: { readonly response: WorkflowDraft; readonly body: CreateWorkflowDraftRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -925,6 +952,7 @@ export interface AuraApiOperations {
   readonly deleteBriefingSchedule: { readonly response: BriefingDeletionReceipt; readonly body: DeleteBriefingScheduleRequest; readonly path: { readonly "schedule_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly listBriefingOccurrences: { readonly response: BriefingOccurrencePage; readonly body: never; readonly path: { readonly "schedule_id": string; }; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getBriefingOccurrence: { readonly response: BriefingOccurrence; readonly body: never; readonly path: { readonly "schedule_id": string; readonly "occurrence_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly requestBriefingNow: { readonly response: BriefingOccurrence; readonly body: BriefingVersionCommand; readonly path: { readonly "schedule_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly deleteBriefingOccurrenceHistory: { readonly response: BriefingDeletionReceipt; readonly body: DeleteBriefingHistoryRequest; readonly path: { readonly "schedule_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getBriefingResult: { readonly response: BriefingResult; readonly body: never; readonly path: { readonly "result_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly deleteBriefingResult: { readonly response: BriefingDeletionReceipt; readonly body: DeleteBriefingResultRequest; readonly path: { readonly "result_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -937,12 +965,19 @@ export interface AuraApiOperations {
   readonly getAttachmentPreview: { readonly response: AuraBinaryResponse; readonly body: never; readonly path: { readonly "attachment_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly createDocumentUpload: { readonly response: DocumentUploadSession; readonly body: CreateDocumentUploadRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly uploadDocumentContent: { readonly response: DocumentUploadReceipt; readonly body: AuraBinaryRequestBody; readonly path: { readonly "upload_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; readonly "X-Expected-Version": string; readonly "Content-Length": string; readonly "Content-Type": string; }; };
-  readonly listDocuments: { readonly response: DocumentPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "status"?: DocumentStatus; readonly "mediaType"?: DocumentMediaType; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listDocuments: { readonly response: DocumentPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; readonly "status"?: DocumentStatus; readonly "mediaType"?: DocumentMediaType; readonly "collectionId"?: string; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly listDocumentCollections: { readonly response: DocumentCollectionList; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly createDocumentCollection: { readonly response: DocumentCollection; readonly body: CreateDocumentCollectionRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
+  readonly renameDocumentCollection: { readonly response: DocumentCollection; readonly body: RenameDocumentCollectionRequest; readonly path: { readonly "collection_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
+  readonly deleteDocumentCollection: { readonly response: void; readonly body: never; readonly path: { readonly "collection_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
+  readonly addDocumentCollectionMembers: { readonly response: DocumentCollection; readonly body: DocumentCollectionMembershipRequest; readonly path: { readonly "collection_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
+  readonly removeDocumentCollectionMember: { readonly response: DocumentCollection; readonly body: never; readonly path: { readonly "collection_id": string; readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
   readonly searchDocuments: { readonly response: DocumentSearchResultPage; readonly body: SearchDocumentsRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; }; };
   readonly getDocument: { readonly response: DocumentDetail; readonly body: never; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly deleteDocument: { readonly response: DocumentDeletionReceipt; readonly body: DocumentTransitionRequest; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly downloadDocument: { readonly response: AuraBinaryResponse; readonly body: never; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly getDocumentPreview: { readonly response: DocumentPreview; readonly body: never; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly getDocumentPassage: { readonly response: DocumentPassage; readonly body: never; readonly path: { readonly "document_id": string; }; readonly query: { readonly "locator": string; }; readonly headers: Readonly<Record<string, never>>; };
   readonly retryDocumentProcessing: { readonly response: DocumentDetail; readonly body: DocumentTransitionRequest; readonly path: { readonly "document_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getCalendarConnection: { readonly response: CalendarConnection; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly startCalendarConnection: { readonly response: CalendarAuthorizationStart; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -959,6 +994,7 @@ export interface AuraApiOperations {
   readonly createResearchTask: { readonly response: ResearchAdmission; readonly body: CreateResearchRequest; readonly path: Readonly<Record<string, never>>; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly getResearchTask: { readonly response: ResearchDetail; readonly body: never; readonly path: { readonly "research_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly listResearchEvidence: { readonly response: ResearchEvidencePage; readonly body: never; readonly path: { readonly "research_id": string; }; readonly query: { readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
+  readonly getResearchEvidencePassages: { readonly response: ResearchEvidencePassages; readonly body: never; readonly path: { readonly "research_id": string; readonly "source_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly cancelResearchTask: { readonly response: ResearchDetail; readonly body: VersionedCommand; readonly path: { readonly "research_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly extendResearchTask: { readonly response: ResearchDetail; readonly body: ExtendResearchRequest; readonly path: { readonly "research_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly deleteResearchContent: { readonly response: ResearchDetail; readonly body: DeleteResearchRequest; readonly path: { readonly "research_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -967,6 +1003,7 @@ export interface AuraApiOperations {
   readonly listGeneratedArtifacts: { readonly response: GeneratedArtifactPage; readonly body: never; readonly path: Readonly<Record<string, never>>; readonly query: { readonly "mediaType"?: GeneratedArtifactMediaType; readonly "cursor"?: string; readonly "limit"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly getGeneratedArtifact: { readonly response: GeneratedArtifactDetail; readonly body: never; readonly path: { readonly "artifact_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
   readonly listGeneratedArtifactRevisions: { readonly response: ReadonlyArray<GeneratedArtifactRevision>; readonly body: never; readonly path: { readonly "artifact_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: Readonly<Record<string, never>>; };
+  readonly restoreGeneratedArtifactRevision: { readonly response: GeneratedArtifactDetail; readonly body: VersionedCommand; readonly path: { readonly "artifact_id": string; readonly "revision": number; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
   readonly previewGeneratedArtifact: { readonly response: GeneratedArtifactPreview; readonly body: never; readonly path: { readonly "artifact_id": string; }; readonly query: { readonly "revision"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly downloadGeneratedArtifact: { readonly response: AuraBinaryResponse; readonly body: never; readonly path: { readonly "artifact_id": string; }; readonly query: { readonly "revision"?: number; }; readonly headers: Readonly<Record<string, never>>; };
   readonly deleteGeneratedArtifact: { readonly response: GeneratedArtifactDetail; readonly body: VersionedCommand; readonly path: { readonly "artifact_id": string; }; readonly query: Readonly<Record<string, never>>; readonly headers: { readonly "X-CSRF-Token": string; readonly "Idempotency-Key": string; }; };
@@ -1024,6 +1061,7 @@ export const AURA_API_OPERATIONS = {
   getConversationBranch: { method: 'GET', pathTemplate: '/api/v1/conversations/{conversation_id}/branches/{branch_id}', requestMode: 'none', responseMode: 'json' },
   createRun: { method: 'POST', pathTemplate: '/api/v1/conversations/{conversation_id}/runs', requestMode: 'json', responseMode: 'json' },
   updateConversationMetadata: { method: 'PATCH', pathTemplate: '/api/v1/conversations/{conversation_id}/metadata', requestMode: 'json', responseMode: 'json' },
+  saveConversationMessageToLibrary: { method: 'POST', pathTemplate: '/api/v1/conversations/{conversation_id}/messages/{message_id}/save-to-library', requestMode: 'none', responseMode: 'json' },
   cancelRun: { method: 'POST', pathTemplate: '/api/v1/runs/{run_id}/cancel', requestMode: 'none', responseMode: 'json' },
   retryRun: { method: 'POST', pathTemplate: '/api/v1/runs/{run_id}/retry', requestMode: 'none', responseMode: 'json' },
   regenerateRun: { method: 'POST', pathTemplate: '/api/v1/runs/{run_id}/regenerate', requestMode: 'json', responseMode: 'json' },
@@ -1057,6 +1095,7 @@ export const AURA_API_OPERATIONS = {
   getReminder: { method: 'GET', pathTemplate: '/api/v1/reminders/{reminder_id}', requestMode: 'none', responseMode: 'json' },
   completeReminder: { method: 'POST', pathTemplate: '/api/v1/reminders/{reminder_id}/complete', requestMode: 'json', responseMode: 'json' },
   cancelReminder: { method: 'POST', pathTemplate: '/api/v1/reminders/{reminder_id}/cancel', requestMode: 'json', responseMode: 'json' },
+  updateReminder: { method: 'POST', pathTemplate: '/api/v1/reminders/{reminder_id}/update', requestMode: 'json', responseMode: 'json' },
   listReminderSeries: { method: 'GET', pathTemplate: '/api/v1/reminder-series', requestMode: 'none', responseMode: 'json' },
   createReminderSeries: { method: 'POST', pathTemplate: '/api/v1/reminder-series', requestMode: 'json', responseMode: 'json' },
   getReminderSeries: { method: 'GET', pathTemplate: '/api/v1/reminder-series/{series_id}', requestMode: 'none', responseMode: 'json' },
@@ -1074,6 +1113,7 @@ export const AURA_API_OPERATIONS = {
   listNotifications: { method: 'GET', pathTemplate: '/api/v1/notifications', requestMode: 'none', responseMode: 'json' },
   getNotification: { method: 'GET', pathTemplate: '/api/v1/notifications/{notification_id}', requestMode: 'none', responseMode: 'json' },
   acknowledgeNotification: { method: 'POST', pathTemplate: '/api/v1/notifications/{notification_id}/acknowledge', requestMode: 'json', responseMode: 'json' },
+  acknowledgeAllNotifications: { method: 'POST', pathTemplate: '/api/v1/notifications/acknowledge-all', requestMode: 'json', responseMode: 'json' },
   streamNotificationEvents: { method: 'GET', pathTemplate: '/api/v1/notifications/stream', requestMode: 'none', responseMode: 'event-stream' },
   listWorkflows: { method: 'GET', pathTemplate: '/api/v1/workflows', requestMode: 'none', responseMode: 'json' },
   createWorkflowDraft: { method: 'POST', pathTemplate: '/api/v1/workflows', requestMode: 'json', responseMode: 'json' },
@@ -1108,6 +1148,7 @@ export const AURA_API_OPERATIONS = {
   deleteBriefingSchedule: { method: 'POST', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/deletions', requestMode: 'json', responseMode: 'json' },
   listBriefingOccurrences: { method: 'GET', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/occurrences', requestMode: 'none', responseMode: 'json' },
   getBriefingOccurrence: { method: 'GET', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/occurrences/{occurrence_id}', requestMode: 'none', responseMode: 'json' },
+  requestBriefingNow: { method: 'POST', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/manual-occurrences', requestMode: 'json', responseMode: 'json' },
   deleteBriefingOccurrenceHistory: { method: 'POST', pathTemplate: '/api/v1/briefing-schedules/{schedule_id}/history-deletions', requestMode: 'json', responseMode: 'json' },
   getBriefingResult: { method: 'GET', pathTemplate: '/api/v1/briefing-results/{result_id}', requestMode: 'none', responseMode: 'json' },
   deleteBriefingResult: { method: 'POST', pathTemplate: '/api/v1/briefing-results/{result_id}/deletions', requestMode: 'json', responseMode: 'json' },
@@ -1121,11 +1162,18 @@ export const AURA_API_OPERATIONS = {
   createDocumentUpload: { method: 'POST', pathTemplate: '/api/v1/documents/uploads', requestMode: 'json', responseMode: 'json' },
   uploadDocumentContent: { method: 'PUT', pathTemplate: '/api/v1/documents/uploads/{upload_id}/content', requestMode: 'binary', responseMode: 'json' },
   listDocuments: { method: 'GET', pathTemplate: '/api/v1/documents', requestMode: 'none', responseMode: 'json' },
+  listDocumentCollections: { method: 'GET', pathTemplate: '/api/v1/document-collections', requestMode: 'none', responseMode: 'json' },
+  createDocumentCollection: { method: 'POST', pathTemplate: '/api/v1/document-collections', requestMode: 'json', responseMode: 'json' },
+  renameDocumentCollection: { method: 'PATCH', pathTemplate: '/api/v1/document-collections/{collection_id}', requestMode: 'json', responseMode: 'json' },
+  deleteDocumentCollection: { method: 'DELETE', pathTemplate: '/api/v1/document-collections/{collection_id}', requestMode: 'none', responseMode: 'json' },
+  addDocumentCollectionMembers: { method: 'POST', pathTemplate: '/api/v1/document-collections/{collection_id}/documents', requestMode: 'json', responseMode: 'json' },
+  removeDocumentCollectionMember: { method: 'DELETE', pathTemplate: '/api/v1/document-collections/{collection_id}/documents/{document_id}', requestMode: 'none', responseMode: 'json' },
   searchDocuments: { method: 'POST', pathTemplate: '/api/v1/documents/search', requestMode: 'json', responseMode: 'json' },
   getDocument: { method: 'GET', pathTemplate: '/api/v1/documents/{document_id}', requestMode: 'none', responseMode: 'json' },
   deleteDocument: { method: 'DELETE', pathTemplate: '/api/v1/documents/{document_id}', requestMode: 'json', responseMode: 'json' },
   downloadDocument: { method: 'GET', pathTemplate: '/api/v1/documents/{document_id}/content', requestMode: 'none', responseMode: 'binary' },
   getDocumentPreview: { method: 'GET', pathTemplate: '/api/v1/documents/{document_id}/preview', requestMode: 'none', responseMode: 'json' },
+  getDocumentPassage: { method: 'GET', pathTemplate: '/api/v1/documents/{document_id}/passages', requestMode: 'none', responseMode: 'json' },
   retryDocumentProcessing: { method: 'POST', pathTemplate: '/api/v1/documents/{document_id}/retry', requestMode: 'json', responseMode: 'json' },
   getCalendarConnection: { method: 'GET', pathTemplate: '/api/v1/integrations/calendar/connection', requestMode: 'none', responseMode: 'json' },
   startCalendarConnection: { method: 'POST', pathTemplate: '/api/v1/integrations/calendar/connection/start', requestMode: 'none', responseMode: 'json' },
@@ -1142,6 +1190,7 @@ export const AURA_API_OPERATIONS = {
   createResearchTask: { method: 'POST', pathTemplate: '/api/v1/research', requestMode: 'json', responseMode: 'json' },
   getResearchTask: { method: 'GET', pathTemplate: '/api/v1/research/{research_id}', requestMode: 'none', responseMode: 'json' },
   listResearchEvidence: { method: 'GET', pathTemplate: '/api/v1/research/{research_id}/evidence', requestMode: 'none', responseMode: 'json' },
+  getResearchEvidencePassages: { method: 'GET', pathTemplate: '/api/v1/research/{research_id}/evidence/{source_id}', requestMode: 'none', responseMode: 'json' },
   cancelResearchTask: { method: 'POST', pathTemplate: '/api/v1/research/{research_id}/cancel', requestMode: 'json', responseMode: 'json' },
   extendResearchTask: { method: 'POST', pathTemplate: '/api/v1/research/{research_id}/extensions', requestMode: 'json', responseMode: 'json' },
   deleteResearchContent: { method: 'POST', pathTemplate: '/api/v1/research/{research_id}/deletions', requestMode: 'json', responseMode: 'json' },
@@ -1150,6 +1199,7 @@ export const AURA_API_OPERATIONS = {
   listGeneratedArtifacts: { method: 'GET', pathTemplate: '/api/v1/artifacts', requestMode: 'none', responseMode: 'json' },
   getGeneratedArtifact: { method: 'GET', pathTemplate: '/api/v1/artifacts/{artifact_id}', requestMode: 'none', responseMode: 'json' },
   listGeneratedArtifactRevisions: { method: 'GET', pathTemplate: '/api/v1/artifacts/{artifact_id}/revisions', requestMode: 'none', responseMode: 'json' },
+  restoreGeneratedArtifactRevision: { method: 'POST', pathTemplate: '/api/v1/artifacts/{artifact_id}/revisions/{revision}/restorations', requestMode: 'json', responseMode: 'json' },
   previewGeneratedArtifact: { method: 'GET', pathTemplate: '/api/v1/artifacts/{artifact_id}/preview', requestMode: 'none', responseMode: 'json' },
   downloadGeneratedArtifact: { method: 'GET', pathTemplate: '/api/v1/artifacts/{artifact_id}/content', requestMode: 'none', responseMode: 'binary' },
   deleteGeneratedArtifact: { method: 'POST', pathTemplate: '/api/v1/artifacts/{artifact_id}/deletions', requestMode: 'json', responseMode: 'json' },

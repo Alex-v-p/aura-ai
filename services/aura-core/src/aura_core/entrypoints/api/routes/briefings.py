@@ -28,6 +28,7 @@ from aura_core.domains.automation.briefings.public import (
     as_result_payload,
     as_schedule_payload,
 )
+from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
 from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
@@ -111,16 +112,17 @@ def _service(request: Request) -> BriefingApplicationService:
     return _state(request).briefing_service
 
 
+_ERROR_RULES = (
+    DomainErrorRule((BriefingNotFound,), 404, "briefing resource not found"),
+    DomainErrorRule(
+        (BriefingVersionConflict, BriefingIdempotencyConflict, BriefingTransitionError), 409
+    ),
+    DomainErrorRule((BriefingValidationError,), 422),
+)
+
+
 def _error(exc: Exception) -> HTTPException:
-    if isinstance(exc, BriefingNotFound):
-        return HTTPException(404, "briefing resource not found")
-    if isinstance(
-        exc, (BriefingVersionConflict, BriefingIdempotencyConflict, BriefingTransitionError)
-    ):
-        return HTTPException(409, str(exc))
-    if isinstance(exc, (BriefingValidationError, ValueError, TypeError)):
-        return HTTPException(422, str(exc))
-    return HTTPException(500, "briefing operation failed")
+    return map_domain_error(exc, _ERROR_RULES)
 
 
 def _no_store(response: Response) -> None:
@@ -258,6 +260,32 @@ async def resume_briefing_schedule(
     return await _transition(
         request, response, schedule_id, body, session, idempotency_key, "resume"
     )
+
+
+@router.post(
+    "/api/v1/briefing-schedules/{schedule_id}/manual-occurrences",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def request_briefing_now(
+    request: Request,
+    response: Response,
+    schedule_id: UUID,
+    body: BriefingVersionRequest,
+    session: Session = Depends(require_csrf),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+) -> dict[str, object]:
+    _no_store(response)
+    try:
+        item = await _service(request).request_now(
+            session.principal.issuer,
+            session.principal.subject,
+            schedule_id,
+            expected_version=body.expected_version,
+            idempotency_key=str(idempotency_key),
+        )
+    except Exception as exc:
+        raise _error(exc) from exc
+    return as_occurrence_payload(item)
 
 
 @router.post("/api/v1/briefing-schedules/{schedule_id}/deletions")

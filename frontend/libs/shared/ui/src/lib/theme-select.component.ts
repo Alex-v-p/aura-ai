@@ -1,43 +1,75 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { SegmentedComponent, type AuraSegmentedOption } from './segmented.component';
+
+let nextId = 0;
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
+/**
+ * Theme choice: Automatic (follows the device) / Light / Dark.
+ * `variant="segmented"` (account menu) or `variant="cards"` (Settings › Appearance, with previews).
+ * Pair with AuraThemeService: `[value]="theme.preference()" (preferenceChange)="theme.setPreference($event)"`.
+ */
 @Component({
   selector: 'aura-theme-select',
   standalone: true,
+  imports: [SegmentedComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <fieldset class="theme-select">
-      <legend>Theme</legend>
-      @for (option of options; track option.value) {
-        <label class="theme-option" [class.is-selected]="value === option.value">
-          <input type="radio" name="theme" [value]="option.value" [checked]="value === option.value" (change)="preferenceChange.emit(option.value)" />
-          <span aria-hidden="true">{{ option.icon }}</span><span>{{ option.label }}</span>
-        </label>
-      }
-    </fieldset>
+    @if (variant === 'cards') {
+      <fieldset class="cards">
+        <legend class="sr-only">{{ label }}</legend>
+        @for (option of cardOptions; track option.value) {
+          <label class="card" [class.is-selected]="value === option.value">
+            <span class="preview" [class]="'preview preview-' + option.value" aria-hidden="true"></span>
+            <span class="choice">
+              <input type="radio" [name]="name" [value]="option.value" [checked]="value === option.value" (change)="choose(option.value)" />
+              <span><span class="choice-label">{{ option.label }}</span><span class="choice-help">{{ option.help }}</span></span>
+            </span>
+          </label>
+        }
+      </fieldset>
+    } @else {
+      <aura-segmented [label]="label" [name]="name" [options]="segmentOptions" [value]="value" (valueChange)="chooseValue($event)" />
+    }
   `,
   styles: [`
     :host { display: block; }
-    .theme-select { border: 0; margin: 0; padding: 0; display: grid; gap: .25rem; }
-    legend { color: var(--text-muted); font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: .35rem; }
-    .theme-option { align-items: center; border-radius: .5rem; color: var(--text-muted); cursor: pointer; display: flex; gap: .55rem; padding: .45rem .5rem; font-size: .8rem; transition: background .15s, color .15s; }
-    .theme-option:hover, .theme-option.is-selected { background: var(--surface-subtle); color: var(--text); }
-    input { accent-color: var(--accent); margin: 0; }
-    @media (max-width: 1279px) and (min-width: 721px) {
-      :host-context(.sidebar) .theme-select { justify-items: center; }
-      :host-context(.sidebar) legend { height: 1px; margin: -1px; overflow: hidden; position: absolute; width: 1px; clip: rect(0,0,0,0); }
-      :host-context(.sidebar) .theme-option { justify-content: center; padding: .45rem; }
-      :host-context(.sidebar) .theme-option span:not([aria-hidden]) { height: 1px; margin: -1px; overflow: hidden; position: absolute; width: 1px; clip: rect(0,0,0,0); }
-    }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .cards { border: 0; display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+    .card:hover { border-color: var(--control-border); }
+    .card.is-selected { border: 2px solid var(--accent); padding: 13px; }
+    .card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .preview { border: 1px solid var(--border); border-radius: var(--r-sm); display: block; height: 72px; }
+    .preview-system { background: linear-gradient(90deg, #fcf9fa 50%, #121012 50%); }
+    .preview-light { background: #fcf9fa; }
+    .preview-dark { background: #121012; }
+    .choice { align-items: flex-start; display: flex; gap: 8px; }
+    .choice input { accent-color: var(--accent); flex: 0 0 18px; height: 18px; margin: 1px 0 0; width: 18px; }
+    .choice-label { display: block; font-weight: 600; font-size: .875rem; }
+    .choice-help { color: var(--text-muted); display: block; font-size: .8125rem; }
+    @media (max-width: 560px) { .cards { grid-template-columns: minmax(0, 1fr); } .card { flex-direction: row; align-items: center; } .preview { flex: 0 0 56px; height: 40px; } }
   `],
 })
 export class ThemeSelectComponent {
   @Input({ required: true }) value: ThemePreference = 'system';
+  @Input() variant: 'segmented' | 'cards' = 'segmented';
+  @Input() label = 'Theme';
+  @Input() name = `aura-theme-${nextId++}`;
   @Output() readonly preferenceChange = new EventEmitter<ThemePreference>();
-  readonly options: ReadonlyArray<{ value: ThemePreference; label: string; icon: string }> = [
-    { value: 'system', label: 'System', icon: '◐' },
-    { value: 'light', label: 'Light', icon: '☼' },
-    { value: 'dark', label: 'Dark', icon: '◑' },
+  readonly segmentOptions: ReadonlyArray<AuraSegmentedOption> = [
+    { value: 'system', label: 'Auto', icon: 'monitor' },
+    { value: 'light', label: 'Light', icon: 'sun' },
+    { value: 'dark', label: 'Dark', icon: 'moon' },
   ];
+  readonly cardOptions: ReadonlyArray<{ value: ThemePreference; label: string; help: string }> = [
+    { value: 'system', label: 'Automatic', help: 'Follows your device' },
+    { value: 'light', label: 'Light', help: 'Always light' },
+    { value: 'dark', label: 'Dark', help: 'Always dark' },
+  ];
+
+  chooseValue(value: string): void { if (value === 'system' || value === 'light' || value === 'dark') this.choose(value); }
+
+  choose(value: ThemePreference): void { if (value !== this.value) this.preferenceChange.emit(value); }
 }

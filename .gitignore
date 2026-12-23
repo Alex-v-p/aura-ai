@@ -11,3 +11,31 @@ __pycache__/
 .ruff_cache/
 .pyright/
 .venv/
+
+# Claude Code: local worktrees, personal settings and per-worktree ports
+.claude/worktrees/
+.claude/settings.local.json
+.claude/worktree-ports.json
+# Local Ollama relay pid (Windows fallback)
+.local-ollama-relay.pid
+
+# Python build, coverage and type-checker output (REPO-6)
+*.egg-info/
+build/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+
+# Local runtime state at any depth (matches .dockerignore)
+state/
+.state/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/

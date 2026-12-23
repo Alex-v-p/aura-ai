@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+import garage_bootstrap_harness as garage
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -86,23 +88,39 @@ def test_observatory_garage_grant_is_write_only_scoped_and_fails_closed() -> Non
     document = _document(ROOT / "compose.yaml")
     services = _services(document)
     bootstrap = services["observatory-garage-bootstrap"]
-    command = str(bootstrap["command"])
+    environment = cast(dict[str, Any], bootstrap["environment"])
     bootstrap_text = repr(bootstrap)
 
-    assert "bucket allow --write --key" in command
-    assert "bucket allow --read" not in command
-    assert "unexpected preexisting bucket grant" in command
-    assert "bucket deny --read --key" in command
-    assert "bucket deny --owner --key" in command
-    assert "Remove a pre-existing read grant" in command
-    assert "grant verification failed closed" in command
-    assert "target_bucket_count" in command
-    assert "has_read_disabled" in command
-    assert "has_owner_disabled" in command
-    assert "has_write_grant" in command
-    assert "read/write/owner permission verification failed closed" in command
-    assert "AURA_GARAGE_BUCKET" in command
-    assert "AURA_OBSERVATORY_GARAGE_BUCKET" in command
+    # The shared script runs with this service's parameters.
+    assert environment["GARAGE_BOOTSTRAP_GRANT"] == "write-only"
+    assert environment["GARAGE_BOOTSTRAP_BUCKET_VAR"] == "AURA_OBSERVATORY_GARAGE_BUCKET"
+    assert environment["GARAGE_BOOTSTRAP_DISTINCT_BUCKET_VARS"] == "AURA_GARAGE_BUCKET"
+    run = garage.run_bootstrap("observatory-garage-bootstrap")
+    assert run.returncode == 0, run.stderr
+    assert run.final_flags == "W"
+    allows = [line for line in run.operations if line.startswith("bucket allow ")]
+    assert len(allows) == 1 and allows[0].startswith("bucket allow --write --key")
+    assert not any("--read" in line for line in allows)
+    assert any(line.startswith("bucket deny --read --key") for line in run.operations)
+    assert any(line.startswith("bucket deny --owner --key") for line in run.operations)
+
+    library = garage.LIB.read_text(encoding="utf-8")
+    assert "unexpected preexisting bucket grant" in library
+    assert "grant verification failed closed" in library
+    assert "target_bucket_count" in library
+    assert "permission verification failed closed" in library
+    # Compact flags are authoritative; the legacy word probes stay unused.
+    for legacy in ("has_read_disabled", "has_owner_disabled", "has_write_grant"):
+        assert legacy not in library
+    unrelated = garage.run_bootstrap(
+        "observatory-garage-bootstrap",
+        key_exists=True,
+        extra_rows="RW  fedcba9876543210  aura-documents",
+    )
+    assert unrelated.returncode == 78
+    assert "unexpected preexisting bucket grant" in unrelated.stderr
+    assert "AURA_GARAGE_BUCKET" in environment
+    assert "AURA_OBSERVATORY_GARAGE_BUCKET" in environment
     assert "observatory-garage-access-key" in bootstrap_text
     assert "aura-garage-access-key" not in bootstrap_text
     core_bootstrap_text = repr(services["aura-garage-bootstrap"])
@@ -131,19 +149,22 @@ def test_full_stack_fixture_uses_distinct_valid_garage_keys_without_printing_sec
         encoding="utf-8"
     )
 
-    def fixture_key(secret_name: str) -> str:
-        match = re.search(
-            rf"^write_fixture_secret {re.escape(secret_name)} (GK[A-Za-z0-9]{{24}})$",
-            runner,
-            flags=re.MULTILINE,
-        )
-        assert match is not None
-        return match.group(1)
-
-    core_key = fixture_key("aura-garage-access-key")
-    observatory_key = fixture_key("observatory-garage-access-key")
-    assert core_key.startswith("GK")
-    assert observatory_key.startswith("GK")
+    # Every Garage access key is generated per run by one function, never a committed literal.
+    for secret_name in ("aura-garage-access-key", "observatory-garage-access-key"):
+        assert re.findall(
+            rf"^write_fixture_secret {re.escape(secret_name)} (.+)$", runner, flags=re.MULTILINE
+        ) == ['"$(random_access_key)"']
+    generator = re.findall(r"^random_access_key\(\) \{.*\}$", runner, flags=re.MULTILINE)
+    assert len(generator) == 1
+    core_key, observatory_key = subprocess.run(
+        ["bash", "-c", f"{generator[0]}\nrandom_access_key; echo; random_access_key"],
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=10,
+    ).stdout.split()
+    assert re.fullmatch(r"GK[0-9a-f]{24}", core_key)
+    assert re.fullmatch(r"GK[0-9a-f]{24}", observatory_key)
     assert core_key != observatory_key
     assert 'printf \'%s\\n\' "$value" > "$secret_root/$name"' in runner
     assert 'printf \'%s\\n\' "$value"\n' not in runner
@@ -186,7 +207,8 @@ def test_full_stack_artifact_seed_matches_authorization_schema_and_contract() ->
     assert "fixture[\"request_id\"]," in runner
     assert "fixture[\"dataset_id\"]," in runner
     labels = set(re.findall(r'"label": "([a-z-]+)"', runner))
-    assert {"job-missing-object", "dataset", "suite", "cutoff-old", "cutoff-new", "purge-all"} <= labels
+    expected_labels = {"job-missing-object", "dataset", "suite", "cutoff-old", "cutoff-new"}
+    assert expected_labels | {"purge-all"} <= labels
     fixture_ids = re.findall(
         r'"(?:authorization_id|artifact_id|reference_id|request_id|result_id|'
         r'idempotency_key|job_id|dataset_id|suite_id|score_id)": "([0-9a-f-]{36})"',
@@ -210,9 +232,23 @@ def test_full_stack_runner_hands_off_through_distinct_provider_subnet() -> None:
     assert "aura-e2e-provider:" in runner
     assert "external: true" in runner
     assert "name: aura-e2e-provider" in runner
-    provider_members = runner.split("services:", 1)[1].split("secrets:", 1)[0]
-    assert provider_members.count("aura-e2e-provider") >= 3
-    assert "frontend-e2e:" in provider_members
+    override = runner.split("cat > \"$override\" <<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+    services = override.removeprefix("services:\n").split("\nsecrets:\n", 1)[0]
+    blocks = re.split(r"^  ([a-z0-9-]+):\n", "\n" + services, flags=re.MULTILINE)
+    provider_members = {
+        name
+        for name, body in zip(blocks[1::2], blocks[2::2], strict=True)
+        if "\n      - aura-e2e-provider\n" in f"\n{body}\n"
+    }
+    # Only the services that call the fixture OIDC, model or judge provider join it.
+    assert provider_members == {
+        "aura-core-api",
+        "aura-core-worker",
+        "observatory-api",
+        "observatory-evaluation-worker",
+        "aura-evaluation-runner",
+        "frontend-e2e",
+    }
 
 
 def test_full_stack_runner_serializes_compose_resource_lifecycle() -> None:

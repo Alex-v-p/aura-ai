@@ -156,17 +156,24 @@ def test_personal_first_migration_executes_idempotently_and_preserves_pins() -> 
                 ),
                 {"id": model_policy, "policy": '{"fallback": false}'},
             )
+            # Earlier migrations already seed the built-in profile: repoint it at the
+            # revision and policy under test.
+            connection.execute(
+                text(
+                    "UPDATE agent_profiles SET current_revision_id = :built_rev, version = 1 "
+                    "WHERE id = :built_in"
+                ),
+                {"built_in": _GENERAL_AGENT, "built_rev": built_in_revision},
+            )
             connection.execute(
                 text(
                     "INSERT INTO agent_profiles "
                     "(id, slug, display_name, status, version, current_revision_id) "
-                    "VALUES (:built_in, 'general-assistant', 'Aura', 'active', 1, :built_rev), "
+                    "VALUES "
                     "(:custom, 'custom-personal-first', 'Custom', 'active', 1, :custom_rev), "
                     "(:foreign, 'foreign-personal-first', 'Foreign', 'active', 1, NULL)"
                 ),
                 {
-                    "built_in": _GENERAL_AGENT,
-                    "built_rev": built_in_revision,
                     "custom": custom_profile,
                     "custom_rev": custom_revision,
                     "foreign": foreign_profile,
@@ -197,7 +204,7 @@ def test_personal_first_migration_executes_idempotently_and_preserves_pins() -> 
                     "INSERT INTO agent_revisions "
                     "(id, agent_profile_id, revision, display_name, system_prompt, purpose, "
                     "instructions, model_policy_revision_id, memory_policy_revision_id) "
-                    "VALUES (:built_rev, :built_in, 1, 'Aura', 'prompt', 'purpose', "
+                    "VALUES (:built_rev, :built_in, 100, 'Aura', 'prompt', 'purpose', "
                     "'instructions', :model, :built_policy), "
                     "(:custom_rev, :custom, 1, 'Custom', 'prompt', 'purpose', "
                     "'instructions', :model, :custom_policy)"
@@ -259,9 +266,10 @@ def test_personal_first_migration_executes_idempotently_and_preserves_pins() -> 
             connection.execute(
                 text(
                     "INSERT INTO memory_processing_jobs "
-                    "(id, principal_issuer, principal_subject, run_id, conversation_id, status) "
+                    "(id, principal_issuer, principal_subject, run_id, conversation_id, status, "
+                    "user_message_ids, assistant_message_ids) "
                     "VALUES (:id, 'https://aura.test', 'personal-first-owner', "
-                    ":run, :conversation, 'completed')"
+                    ":run, :conversation, 'completed', '[]'::jsonb, '[]'::jsonb)"
                 ),
                 {"id": job, "run": run, "conversation": conversation},
             )
@@ -269,9 +277,9 @@ def test_personal_first_migration_executes_idempotently_and_preserves_pins() -> 
                 text(
                     "INSERT INTO memory_candidates "
                     "(id, job_id, principal_issuer, principal_subject, action, confidence, "
-                    "state, decision_reason) "
+                    "state, decision_reason, grounded_message_ids) "
                     "VALUES (:id, :job, 'https://aura.test', 'personal-first-owner', 'review', "
-                    "0.8, 'review', 'invalid_provider_output')"
+                    "0.8, 'review', 'invalid_provider_output', '[]'::jsonb)"
                 ),
                 {"id": candidate, "job": job},
             )

@@ -34,6 +34,64 @@ from time import monotonic
 from typing import Protocol, cast
 from uuid import UUID, uuid4, uuid5
 
+from aura_core.platform.telemetry_documents import DOCUMENT_RETRIEVAL_SPAN_OPERATIONS
+
+# Trace, span and UUID identifier checks live in telemetry_identifiers.py.
+from aura_core.platform.telemetry_identifiers import (
+    _looks_like_uuid,
+    _valid_span_id,
+    _valid_trace_id,
+    _valid_uuid,
+    new_span_id,
+)
+from aura_core.platform.telemetry_identifiers import (
+    root_span_id as root_span_id,  # re-exported for existing callers
+)
+
+# The research vocabulary lives in telemetry_research.py; the code below keeps its previous names.
+from aura_core.platform.telemetry_research import (
+    RESEARCH_COMPONENT_DEPENDENCIES as _RESEARCH_COMPONENT_DEPENDENCIES,
+)
+from aura_core.platform.telemetry_research import (
+    RESEARCH_COMPONENT_ERRORS as _RESEARCH_COMPONENT_ERRORS,
+)
+from aura_core.platform.telemetry_research import (
+    RESEARCH_COMPONENT_OUTCOMES as _RESEARCH_COMPONENT_OUTCOMES,
+)
+from aura_core.platform.telemetry_research import (
+    RESEARCH_COMPONENT_STATUSES as _RESEARCH_COMPONENT_STATUSES,
+)
+from aura_core.platform.telemetry_research import RESEARCH_DELETION_TUPLES
+from aura_core.platform.telemetry_research import RESEARCH_ERROR_VALUES as _RESEARCH_ERROR_VALUES
+from aura_core.platform.telemetry_research import (
+    RESEARCH_METRIC_DEPENDENCIES as _RESEARCH_METRIC_DEPENDENCIES,
+)
+from aura_core.platform.telemetry_research import (
+    RESEARCH_METRIC_DIMENSIONS as _RESEARCH_METRIC_DIMENSIONS,
+)
+from aura_core.platform.telemetry_research import (
+    RESEARCH_METRIC_OPERATIONS as _RESEARCH_METRIC_OPERATIONS,
+)
+from aura_core.platform.telemetry_research import (
+    RESEARCH_OPERATION_VALUES as _RESEARCH_OPERATION_VALUES,
+)
+from aura_core.platform.telemetry_research import (
+    RESEARCH_OUTCOME_VALUES as _RESEARCH_OUTCOME_VALUES,
+)
+from aura_core.platform.telemetry_research import (
+    RESEARCH_PROVIDER_VALUES as _RESEARCH_PROVIDER_VALUES,
+)
+from aura_core.platform.telemetry_research import RESEARCH_STATUS_VALUES as _RESEARCH_STATUS_VALUES
+from aura_core.platform.telemetry_research import (
+    RESEARCH_TELEMETRY_COMPONENTS as _RESEARCH_TELEMETRY_COMPONENTS,
+)
+from aura_core.platform.telemetry_research import (
+    research_metric_tuple_allowed as _research_metric_tuple_allowed,
+)
+
+# Previous name, still imported from this module by the research instrumentation tests.
+_RESEARCH_DELETION_TUPLES = RESEARCH_DELETION_TUPLES
+
 
 class _ComponentVersions(Mapping[str, str]):
     """Canonical component catalogue with a legacy lookup-only alias.
@@ -58,9 +116,7 @@ class _ComponentVersions(Mapping[str, str]):
         return len(self._canonical)
 
     def __contains__(self, key: object) -> bool:
-        return key in self._canonical or (
-            isinstance(key, str) and key in self._legacy_aliases
-        )
+        return key in self._canonical or (isinstance(key, str) and key in self._legacy_aliases)
 
     def __getitem__(self, key: str) -> str:
         try:
@@ -242,12 +298,14 @@ _METRICS: Mapping[str, frozenset[str]] = {
             "persistence_duration_ms",
             "title_persistence_duration_ms",
             "conversation_attachment_admission_outcome",
+            "conversation_library_save_outcome",
         }
     ),
     "aura.runtime.model_inference": frozenset(
         {
             "errors",
             "inference_duration_ms",
+            "input_tokens",
             "output_tokens",
             "provider_errors",
             "title_generation_outcome",
@@ -365,10 +423,7 @@ _METRICS: Mapping[str, frozenset[str]] = {
         {"workflow_notification_step_duration_ms"}
     ),
     "aura.automation.workflow_step.wait_until": frozenset(
-        {
-            "workflow_wait_command_duration_ms",
-            "workflow_wait_lag_ms",
-        }
+        {"workflow_wait_command_duration_ms", "workflow_wait_lag_ms"}
     ),
     "aura.automation.workflow_checkpoint": frozenset(
         {"workflow_checkpoint_persistence_duration_ms"}
@@ -400,7 +455,11 @@ _METRICS: Mapping[str, frozenset[str]] = {
         {"briefing_context_assembly_duration_ms", "briefing_outcome_count"}
     ),
     "aura.automation.briefing_persistence": frozenset(
-        {"briefing_result_persistence_duration_ms", "briefing_outcome_count"}
+        {
+            "briefing_result_persistence_duration_ms",
+            "briefing_manual_admission_duration_ms",
+            "briefing_outcome_count",
+        }
     ),
     "aura.automation.briefing_cancellation": frozenset(
         {"briefing_cancellation_duration_ms", "briefing_outcome_count"}
@@ -620,10 +679,7 @@ _METRICS: Mapping[str, frozenset[str]] = {
         }
     ),
     "aura.automation.calendar_conflict": frozenset(
-        {
-            "calendar_conflict_evaluation_duration_ms",
-            "calendar_conflict_evaluation_outcome",
-        }
+        {"calendar_conflict_evaluation_duration_ms", "calendar_conflict_evaluation_outcome"}
     ),
     "aura.execution.task_projection@1": frozenset(
         {
@@ -769,6 +825,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
             "conversation.branch.create",
             "conversation.branch.get",
             "conversation.branch.list",
+            "conversation.library.save",
             "run.claim",
             "run.finish",
         }
@@ -834,6 +891,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
             "reminder.list",
             "reminder.complete",
             "reminder.cancel",
+            "reminder.update",
             "reminder.series.create",
             "reminder.series.update",
             "reminder.series.pause",
@@ -867,7 +925,9 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
     ),
     "aura.execution.briefing_admission": frozenset({"briefing.admission"}),
     "aura.execution.briefing_context": frozenset({"briefing.context.assemble"}),
-    "aura.automation.briefing_persistence": frozenset({"briefing.result.persist"}),
+    "aura.automation.briefing_persistence": frozenset(
+        {"briefing.result.persist", "briefing.occurrence.manual_admit"}
+    ),
     "aura.automation.briefing_cancellation": frozenset({"briefing.cancel"}),
     "aura.automation.briefing_delivery": frozenset({"briefing.delivery"}),
     "aura.governance.approval_workflow": frozenset(
@@ -933,9 +993,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
     ),
     "aura.knowledge.document_upload": frozenset({"document.upload"}),
     "aura.knowledge.document_processing": frozenset({"document.process", "document.retry"}),
-    "aura.knowledge.document_retrieval": frozenset(
-        {"document.search", "document.preview", "document.detail"}
-    ),
+    "aura.knowledge.document_retrieval": DOCUMENT_RETRIEVAL_SPAN_OPERATIONS,
     "aura.knowledge.document_deletion": frozenset({"document.delete"}),
     "aura.evaluation.runner": frozenset({"evaluation.execute", "evaluation.fixture.load"}),
     "aura.integration.calendar_connection": frozenset(
@@ -971,9 +1029,7 @@ _SPAN_OPERATIONS: Mapping[str, frozenset[str]] = {
     "aura.research.deletion@1": frozenset({"research.delete"}),
     "aura.artifacts.persistence@1": frozenset({"artifact.revision_write"}),
     "aura.artifacts.deletion@1": frozenset({"artifact.delete"}),
-    "aura.interaction.research_completion_delivery@1": frozenset(
-        {"research_completion.deliver"}
-    ),
+    "aura.interaction.research_completion_delivery@1": frozenset({"research_completion.deliver"}),
 }
 
 _SPAN_METRICS: Mapping[str, str] = {
@@ -1146,6 +1202,10 @@ _OPERATION_SPAN_METRICS: Mapping[tuple[str, str], str] = {
         "aura.automation.briefing_persistence",
         "briefing.result.persist",
     ): "briefing_result_persistence_duration_ms",
+    (
+        "aura.automation.briefing_persistence",
+        "briefing.occurrence.manual_admit",
+    ): "briefing_manual_admission_duration_ms",
     (
         "aura.automation.briefing_cancellation",
         "briefing.cancel",
@@ -1810,404 +1870,6 @@ _ENUM_DIMENSIONS: Mapping[str, frozenset[str]] = {
     "retry_class": frozenset({"none", "rate_limit", "transient", "unknown"}),
 }
 
-_RESEARCH_TELEMETRY_COMPONENTS = frozenset(
-    {
-        "aura.interaction.research_completion_delivery@1",
-        "aura.research.search@1",
-        "aura.research.static_fetch@1",
-        "aura.research.browser_fetch@1",
-        "aura.research.extraction@1",
-        "aura.research.coordinator@1",
-        "aura.research.cancellation@1",
-        "aura.research.planner@1",
-        "aura.research.evidence_validation@1",
-        "aura.research.citation_validation@1",
-        "aura.research.synthesis@1",
-        "aura.research.deletion@1",
-    }
-)
-_RESEARCH_PROVIDER_VALUES = frozenset(
-    {
-        "searxng",
-        "static_fetcher",
-        "browser_fetcher",
-        "ollama",
-        "postgresql",
-        "garage",
-        "nats",
-        "none",
-    }
-)
-_RESEARCH_OPERATION_VALUES = frozenset(
-    {
-        "research_completion.deliver",
-        "research.coordinate",
-        "research.cancel_command",
-        "research.plan",
-        "research.search",
-        "research.fetch_static",
-        "research.fetch_browser",
-        "research.extract",
-        "research.evidence_validate",
-        "research.citation_validate",
-        "research.synthesize",
-        "research.delete",
-        "research.queue_claim",
-        "research.cancel_settlement",
-        "research.budget_settle",
-        "research.browser_fallback",
-    }
-)
-_RESEARCH_OUTCOME_VALUES = frozenset(
-    {"success", "rejected", "partial", "canceled", "timeout", "failed", "unknown", "skipped"}
-)
-_RESEARCH_STATUS_VALUES = frozenset(
-    {
-        "queued",
-        "planning",
-        "searching",
-        "fetching",
-        "validating_evidence",
-        "synthesizing",
-        "persisting",
-        "draining",
-        "terminal",
-        "completed",
-        "partial",
-        "budget_exhausted",
-        "failed",
-        "canceled",
-        "interrupted",
-        "running",
-        "active",
-        "deletion_pending",
-        "deletion_failed",
-        "cleanup_unknown",
-        "deleted",
-        "skipped",
-    }
-)
-_RESEARCH_NON_DELETION_STATUSES = _RESEARCH_STATUS_VALUES - frozenset(
-    {"deletion_pending", "deletion_failed", "cleanup_unknown", "deleted"}
-) | frozenset({"running"})
-_RESEARCH_COMPONENT_STATUSES: dict[str, frozenset[str]] = {
-    component: _RESEARCH_NON_DELETION_STATUSES
-    for component in (
-        "aura.interaction.research_completion_delivery@1",
-        "aura.research.coordinator@1",
-        "aura.research.cancellation@1",
-        "aura.research.planner@1",
-        "aura.research.evidence_validation@1",
-        "aura.research.citation_validation@1",
-        "aura.research.synthesis@1",
-        "aura.research.search@1",
-        "aura.research.static_fetch@1",
-        "aura.research.browser_fetch@1",
-        "aura.research.extraction@1",
-    )
-}
-_RESEARCH_COMPONENT_STATUSES["aura.research.deletion@1"] = _RESEARCH_STATUS_VALUES
-_RESEARCH_METRIC_STATUS_VALUES: dict[str, frozenset[str]] = {
-    "research_plan_outcome_count": frozenset({"planning"}),
-    "research_plan_latency_ms": frozenset({"planning"}),
-    "research_search_outcome_count": frozenset({"searching"}),
-    "research_search_latency_ms": frozenset({"searching"}),
-    "research_search_candidate_count": frozenset({"searching"}),
-    "research_static_fetch_outcome_count": frozenset({"fetching"}),
-    "research_static_fetch_latency_ms": frozenset({"fetching"}),
-    "research_static_fetch_limit_rejection_count": frozenset({"fetching"}),
-    "research_browser_fetch_outcome_count": frozenset({"fetching"}),
-    "research_browser_fetch_latency_ms": frozenset({"fetching"}),
-    "research_browser_fetch_limit_rejection_count": frozenset({"fetching"}),
-    "research_extraction_outcome_count": frozenset({"validating_evidence"}),
-    "research_extraction_latency_ms": frozenset({"validating_evidence"}),
-    "research_extraction_rejected_count": frozenset({"validating_evidence"}),
-}
-_RESEARCH_DELETION_TUPLES: frozenset[tuple[str | None, str, str | None]] = frozenset(
-    {
-        (None, "success", None),
-        (None, "partial", "cleanup_unknown"),
-        (None, "failed", "deletion_failed"),
-        (None, "failed", "storage_unavailable"),
-        # Manifest round-trips may omit the optional error dimension; runtime
-        # failure emissions always use the explicit deletion_failed tuple.
-        (None, "failed", None),
-        (None, "rejected", "authorization_denied"),
-        (None, "rejected", "conflict"),
-        (None, "timeout", "timeout"),
-        (None, "unknown", "cleanup_unknown"),
-        ("active", "failed", "deletion_failed"),
-        ("deletion_pending", "partial", "cleanup_unknown"),
-        ("deletion_failed", "failed", "deletion_failed"),
-        ("cleanup_unknown", "unknown", "cleanup_unknown"),
-        ("deleted", "success", None),
-    }
-)
-
-
-def _research_metric_tuple_allowed(
-    component: str,
-    metric: str,
-    attributes: Mapping[str, str],
-    *,
-    is_span: bool = False,
-) -> bool:
-    """Enforce closed status/outcome/error tuples for research metrics."""
-    status = attributes.get("status")
-    outcome = attributes.get("outcome")
-    error_class = attributes.get("error_class")
-    allowed_statuses = _RESEARCH_METRIC_STATUS_VALUES.get(metric)
-    if status is not None and allowed_statuses is not None and status not in allowed_statuses:
-        return False
-    if (
-        component == "aura.interaction.research_completion_delivery@1"
-        and outcome in {"success", "skipped"}
-        and error_class is not None
-    ):
-        return False
-    if component == "aura.research.deletion@1":
-        if not is_span and status is None and error_class is None:
-            return outcome in _RESEARCH_COMPONENT_OUTCOMES[component]
-        return (status, outcome, error_class) in _RESEARCH_DELETION_TUPLES or (
-            is_span
-            and status is None
-            and (None, outcome, error_class) in _RESEARCH_DELETION_TUPLES
-        )
-    if component in {
-        "aura.research.search@1",
-        "aura.research.static_fetch@1",
-        "aura.research.browser_fetch@1",
-        "aura.research.extraction@1",
-    } and error_class == "resource_exhausted":
-        return outcome in {"failed", "rejected"}
-    return True
-
-
-_RESEARCH_COMPONENT_DEPENDENCIES: dict[str, frozenset[str]] = {
-    "aura.interaction.research_completion_delivery@1": frozenset(
-        {"conversation_public_api", "notification_public_api", "core_postgresql"}
-    ),
-    "aura.research.coordinator@1": frozenset({"core_postgresql", "none"}),
-    "aura.research.cancellation@1": frozenset({"core_postgresql"}),
-    "aura.research.planner@1": frozenset({"model_gateway"}),
-    "aura.research.evidence_validation@1": frozenset({"content_policy"}),
-    "aura.research.citation_validation@1": frozenset({"citation_validator"}),
-    "aura.research.synthesis@1": frozenset({"model_gateway"}),
-    "aura.research.deletion@1": frozenset({"core_postgresql"}),
-    "aura.research.search@1": frozenset({"searxng_port"}),
-    "aura.research.static_fetch@1": frozenset({"static_fetcher_port"}),
-    "aura.research.browser_fetch@1": frozenset({"browser_fetcher_port"}),
-    "aura.research.extraction@1": frozenset({"content_policy"}),
-}
-_RESEARCH_ERROR_VALUES = frozenset(
-    {
-        "authorization_denied",
-        "budget_exhausted",
-        "cancel_dispatch_failed",
-        "citation_invalid",
-        "cleanup_unknown",
-        "conflict",
-        "deletion_failed",
-        "destination_blocked",
-        "delivery_failed",
-        "redirect_blocked",
-        "prompt_injection_detected",
-        "provider_disabled",
-        "provider_unavailable",
-        "queue_unavailable",
-        "resource_exhausted",
-        "settlement_unknown",
-        "size_exceeded",
-        "storage_unavailable",
-        "timeout",
-        "type_rejected",
-        "validation_failed",
-    }
-)
-_RESEARCH_COMPONENT_OUTCOMES: dict[str, frozenset[str]] = {
-    "aura.interaction.research_completion_delivery@1": frozenset(
-        {"success", "partial", "failed", "unknown", "skipped"}
-    ),
-    "aura.research.coordinator@1": frozenset({"success", "rejected", "partial", "canceled", "timeout", "failed", "unknown"}),
-    "aura.research.cancellation@1": frozenset({"success", "rejected", "timeout", "failed", "unknown"}),
-    "aura.research.planner@1": frozenset({"success", "rejected", "timeout", "failed", "unknown"}),
-    "aura.research.evidence_validation@1": frozenset({"success", "rejected", "timeout", "failed", "unknown"}),
-    "aura.research.citation_validation@1": frozenset({"success", "rejected", "timeout", "failed", "unknown"}),
-    "aura.research.synthesis@1": frozenset({"success", "partial", "rejected", "timeout", "failed", "unknown"}),
-    "aura.research.deletion@1": frozenset({"success", "rejected", "partial", "timeout", "failed", "unknown"}),
-}
-_RESEARCH_COMPONENT_ERRORS: dict[str, frozenset[str]] = {
-    "aura.interaction.research_completion_delivery@1": frozenset(
-        {
-            "authorization_denied",
-            "conflict",
-            "delivery_failed",
-            "queue_unavailable",
-            "settlement_unknown",
-            "storage_unavailable",
-            "validation_failed",
-        }
-    ),
-    "aura.research.coordinator@1": frozenset({"validation_failed", "authorization_denied", "conflict", "budget_exhausted", "provider_disabled", "provider_unavailable", "queue_unavailable", "settlement_unknown", "timeout"}),
-    "aura.research.cancellation@1": frozenset({"authorization_denied", "conflict", "cancel_dispatch_failed", "provider_unavailable", "timeout", "settlement_unknown"}),
-    "aura.research.planner@1": frozenset({"validation_failed", "budget_exhausted", "prompt_injection_detected", "provider_unavailable", "timeout"}),
-    "aura.research.evidence_validation@1": frozenset({"validation_failed", "destination_blocked", "redirect_blocked", "type_rejected", "size_exceeded", "prompt_injection_detected", "timeout"}),
-    "aura.research.citation_validation@1": frozenset({"validation_failed", "citation_invalid", "conflict", "timeout"}),
-    "aura.research.synthesis@1": frozenset({"validation_failed", "citation_invalid", "budget_exhausted", "provider_unavailable", "timeout"}),
-    "aura.research.deletion@1": frozenset({"authorization_denied", "conflict", "deletion_failed", "cleanup_unknown", "storage_unavailable", "timeout"}),
-}
-for _provider_component in (
-    "aura.research.search@1",
-    "aura.research.static_fetch@1",
-    "aura.research.browser_fetch@1",
-    "aura.research.extraction@1",
-):
-    _RESEARCH_COMPONENT_OUTCOMES[_provider_component] = frozenset(
-        {"success", "rejected", "partial", "canceled", "timeout", "failed", "unknown"}
-    )
-    _RESEARCH_COMPONENT_ERRORS[_provider_component] = frozenset(
-        {
-            "validation_failed",
-            "provider_disabled",
-            "provider_unavailable",
-            "destination_blocked",
-            "redirect_blocked",
-            "type_rejected",
-            "size_exceeded",
-        "resource_exhausted",
-            "timeout",
-        }
-    )
-_RESEARCH_METRIC_OPERATIONS: dict[str, frozenset[str]] = {
-    "research_completion_outcome_count": frozenset({"research_completion.deliver"}),
-    "research_completion_latency_ms": frozenset({"research_completion.deliver"}),
-    "research_coordinate_outcome_count": frozenset({"research.coordinate"}),
-    "research_coordinate_latency_ms": frozenset({"research.coordinate"}),
-    "research_checkpoint_count": frozenset({"research.coordinate", "research.plan", "research.evidence_validate", "research.citation_validate", "research.synthesize", "research.cancel_command", "research.delete"}),
-    "research_queue_lag_ms": frozenset({"research.queue_claim"}),
-    "research_budget_wall_time_consumed_ms": frozenset({"research.budget_settle"}),
-    "research_budget_sources_consumed_count": frozenset({"research.budget_settle"}),
-    "research_budget_searches_consumed_count": frozenset({"research.budget_settle"}),
-    "research_budget_browser_pages_consumed_count": frozenset({"research.budget_settle"}),
-    "research_budget_model_calls_consumed_count": frozenset({"research.budget_settle"}),
-    "research_budget_exhaustion_count": frozenset({"research.budget_settle"}),
-    "research_static_fetch_settled_count": frozenset({"research.fetch_static"}),
-    "research_static_fetch_outcome_count": frozenset({"research.fetch_static"}),
-    "research_static_to_browser_fallback_count": frozenset({"research.browser_fallback"}),
-    "research_static_to_browser_fallback_ratio": frozenset({"research.browser_fallback"}),
-    "research_cancel_command_outcome_count": frozenset({"research.cancel_command"}),
-    "research_cancel_command_latency_ms": frozenset({"research.cancel_command"}),
-    "research_cancel_settlement_lag_ms": frozenset({"research.cancel_settlement"}),
-    "research_plan_outcome_count": frozenset({"research.plan"}),
-    "research_plan_latency_ms": frozenset({"research.plan"}),
-    "research_evidence_validation_outcome_count": frozenset({"research.evidence_validate"}),
-    "research_evidence_validation_latency_ms": frozenset({"research.evidence_validate"}),
-    "research_evidence_rejected_count": frozenset({"research.evidence_validate"}),
-    "research_citation_validation_outcome_count": frozenset({"research.citation_validate"}),
-    "research_citation_validation_latency_ms": frozenset({"research.citation_validate"}),
-    "research_citation_rejected_count": frozenset({"research.citation_validate"}),
-    "research_unsupported_claim_count": frozenset({"research.citation_validate", "research.synthesize"}),
-    "research_synthesis_outcome_count": frozenset({"research.synthesize"}),
-    "research_synthesis_latency_ms": frozenset({"research.synthesize"}),
-    "research_deletion_outcome_count": frozenset({"research.delete"}),
-    "research_deletion_latency_ms": frozenset({"research.delete"}),
-}
-_RESEARCH_METRIC_DEPENDENCIES: dict[str, frozenset[str | None]] = {
-    metric: frozenset({"core_postgresql"})
-    for metric in (
-        "research_coordinate_outcome_count", "research_coordinate_latency_ms", "research_checkpoint_count", "research_queue_lag_ms",
-        "research_cancel_command_outcome_count", "research_cancel_command_latency_ms", "research_cancel_settlement_lag_ms",
-        "research_deletion_outcome_count", "research_deletion_latency_ms",
-    )
-}
-_RESEARCH_METRIC_DEPENDENCIES.update(
-    {
-        "research_completion_outcome_count": frozenset(
-            {"conversation_public_api", "notification_public_api", "core_postgresql"}
-        ),
-        "research_completion_latency_ms": frozenset(
-            {"conversation_public_api", "notification_public_api", "core_postgresql"}
-        ),
-    }
-)
-_RESEARCH_METRIC_DEPENDENCIES.update(
-    {
-        metric: frozenset({"model_gateway"})
-        for metric in ("research_plan_outcome_count", "research_plan_latency_ms", "research_synthesis_outcome_count", "research_synthesis_latency_ms")
-    }
-)
-_RESEARCH_METRIC_DEPENDENCIES.update(
-    {
-        metric: frozenset({"content_policy"})
-        for metric in ("research_evidence_validation_outcome_count", "research_evidence_validation_latency_ms", "research_evidence_rejected_count")
-    }
-)
-_RESEARCH_METRIC_DEPENDENCIES.update(
-    {
-        metric: frozenset({"citation_validator"})
-        for metric in ("research_citation_validation_outcome_count", "research_citation_validation_latency_ms", "research_citation_rejected_count")
-    }
-)
-for _metric in (
-    "research_budget_wall_time_consumed_ms", "research_budget_sources_consumed_count", "research_budget_searches_consumed_count",
-    "research_budget_browser_pages_consumed_count", "research_budget_model_calls_consumed_count", "research_budget_exhaustion_count",
-    "research_static_fetch_settled_count", "research_static_to_browser_fallback_count", "research_static_to_browser_fallback_ratio",
-):
-    _RESEARCH_METRIC_DEPENDENCIES[_metric] = frozenset({None})
-_RESEARCH_METRIC_DEPENDENCIES["research_static_fetch_outcome_count"] = frozenset({None, "static_fetcher_port"})
-_RESEARCH_METRIC_DEPENDENCIES["research_unsupported_claim_count"] = frozenset({"citation_validator", "model_gateway"})
-_RESEARCH_METRIC_DEPENDENCIES["research_static_fetch_settled_count"] = frozenset({None, "static_fetcher_port"})
-_RESEARCH_METRIC_DIMENSIONS: dict[str, frozenset[str]] = {
-    metric: frozenset({"operation", "outcome", "status", "error_class", "dependency"})
-    for metric in (
-        "research_coordinate_outcome_count",
-        "research_coordinate_latency_ms",
-        "research_checkpoint_count",
-        "research_queue_lag_ms",
-        "research_cancel_command_outcome_count",
-        "research_cancel_command_latency_ms",
-        "research_cancel_settlement_lag_ms",
-        "research_plan_outcome_count",
-        "research_plan_latency_ms",
-        "research_evidence_validation_outcome_count",
-        "research_evidence_validation_latency_ms",
-        "research_evidence_rejected_count",
-        "research_citation_validation_outcome_count",
-        "research_citation_validation_latency_ms",
-        "research_citation_rejected_count",
-        "research_unsupported_claim_count",
-        "research_synthesis_outcome_count",
-        "research_synthesis_latency_ms",
-        "research_deletion_outcome_count",
-        "research_deletion_latency_ms",
-    )
-}
-for _metric in (
-    "research_completion_outcome_count",
-    "research_completion_latency_ms",
-):
-    _RESEARCH_METRIC_DIMENSIONS[_metric] = frozenset(
-        {"operation", "outcome", "status", "error_class", "dependency"}
-    )
-for _metric in (
-    "research_budget_wall_time_consumed_ms",
-    "research_budget_sources_consumed_count",
-    "research_budget_searches_consumed_count",
-    "research_budget_browser_pages_consumed_count",
-    "research_budget_model_calls_consumed_count",
-    "research_budget_exhaustion_count",
-):
-    _RESEARCH_METRIC_DIMENSIONS[_metric] = frozenset(
-        {"operation", "outcome", "status", "error_class"}
-    )
-for _metric in (
-    "research_static_fetch_settled_count",
-    "research_static_to_browser_fallback_count",
-    "research_static_to_browser_fallback_ratio",
-):
-    _RESEARCH_METRIC_DIMENSIONS[_metric] = frozenset(
-        {"operation", "outcome", "status", "provider", "degradation", "error_class"}
-    )
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 _OTLP_NO_TRACE_NAMESPACE = UUID("9e8e7f18-92ed-4c10-82ec-a0d1cdb0b35c")
 _OTLP_NO_TRACE_ID = "0" * 32
@@ -3323,16 +2985,13 @@ class MetadataMetrics:
                 self._rejected += 1
                 return
             allowed_metric_dimensions = _RESEARCH_METRIC_DIMENSIONS.get(metric)
-            if (
-                allowed_metric_dimensions is not None
-                and not set(attributes).issubset(allowed_metric_dimensions)
+            if allowed_metric_dimensions is not None and not set(attributes).issubset(
+                allowed_metric_dimensions
             ):
                 self._rejected += 1
                 return
             dependency = attributes.get("dependency")
-            component_dependencies = _RESEARCH_COMPONENT_DEPENDENCIES.get(
-                component, frozenset()
-            )
+            component_dependencies = _RESEARCH_COMPONENT_DEPENDENCIES.get(component, frozenset())
             if metric == "research_unsupported_claim_count":
                 component_dependencies = component_dependencies | frozenset(
                     {"citation_validator", "model_gateway"}
@@ -3591,35 +3250,9 @@ class TelemetryLifecycle:
             await self.metrics.flush()
 
 
-def new_span_id() -> str:
-    return secrets.token_hex(8)
-
-
-def root_span_id(trace_id: str) -> str:
-    if not _valid_trace_id(trace_id):
-        raise ValueError("trace id must be 32 lowercase hex characters")
-    return trace_id[:16]
-
-
 def _write_stdout(line: str) -> None:
     sys.stdout.write(f"{line}\n")
     sys.stdout.flush()
-
-
-def _valid_uuid(value: str) -> bool:
-    try:
-        UUID(value)
-    except ValueError, AttributeError:
-        return False
-    return True
-
-
-def _looks_like_uuid(value: str) -> bool:
-    return _valid_uuid(value)
-
-
-def _valid_trace_id(value: str) -> bool:
-    return len(value) == 32 and all(character in "0123456789abcdef" for character in value)
 
 
 def _ensure_workflow_trace_id(component: str, trace_id: str | None) -> str | None:
@@ -3636,10 +3269,6 @@ def _ensure_workflow_trace_id(component: str, trace_id: str | None) -> str | Non
     if trace_id is None or not _valid_trace_id(trace_id) or set(trace_id) == {"0"}:
         return secrets.token_hex(16)
     return trace_id
-
-
-def _valid_span_id(value: str) -> bool:
-    return len(value) == 16 and all(character in "0123456789abcdef" for character in value)
 
 
 class Stopwatch:

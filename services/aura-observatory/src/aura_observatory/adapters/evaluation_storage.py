@@ -392,7 +392,7 @@ class PostgresEvaluationArtifactRepository:
                     request.suite_id,
                     request.max_bytes,
                     request.created_at.astimezone(UTC),
-                    request.intended_use,
+                    intended_use,
                     request.artifact_version,
                 ),
             )

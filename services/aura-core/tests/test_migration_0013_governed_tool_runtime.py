@@ -117,7 +117,8 @@ def test_migration_0013_executes_built_in_successor_and_is_idempotent() -> None:
             ).one()
             old_revision = connection.execute(
                 text(
-                    "SELECT id, model_policy_revision_id FROM agent_revisions WHERE id = :id"
+                    "SELECT id, model_policy_revision_id, memory_policy_revision_id "
+                    "FROM agent_revisions WHERE id = :id"
                 ),
                 {"id": built_in.current_revision_id},
             ).one()
@@ -134,14 +135,15 @@ def test_migration_0013_executes_built_in_successor_and_is_idempotent() -> None:
                 text(
                     "INSERT INTO agent_revisions "
                     "(id, agent_profile_id, revision, display_name, system_prompt, purpose, "
-                    "instructions, model_policy_revision_id) "
+                    "instructions, model_policy_revision_id, memory_policy_revision_id) "
                     "VALUES (:id, :profile, 1, 'Custom', 'prompt', 'purpose', "
-                    "'instructions', :model)"
+                    "'instructions', :model, :memory_policy)"
                 ),
                 {
                     "id": custom_revision,
                     "profile": custom_profile,
                     "model": old_revision.model_policy_revision_id,
+                    "memory_policy": old_revision.memory_policy_revision_id,
                 },
             )
             connection.execute(
@@ -226,7 +228,7 @@ def test_migration_0013_executes_built_in_successor_and_is_idempotent() -> None:
                 ),
                 {"id": custom_revision},
             ).scalar_one()
-            assert built_in_after_first == (module._GENERAL_REVISION, 2)
+            assert built_in_after_first == (module._GENERAL_REVISION, built_in.version + 1)
             assert old_policy == uuid5(NAMESPACE, f"agent-tool-policy:{built_in.id}:1")
             assert successor_policy == module._GENERAL_POLICY
             assert custom_policy == uuid5(NAMESPACE, f"agent-tool-policy:{custom_profile}:1")

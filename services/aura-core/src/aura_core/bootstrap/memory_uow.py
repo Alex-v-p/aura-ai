@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -68,6 +69,7 @@ from aura_core.domains.knowledge.memory.recall import (
     MemoryRecallTelemetryPort,
 )
 from aura_core.domains.knowledge.memory.repository import SqlMemoryRepository
+from aura_core.platform.logging import best_effort, log_swallowed
 from aura_core.platform.outbox import OutboxCommand, SqlOutboxRepository, make_identifier_command
 from aura_core.platform.telemetry import (
     MemoryTraceContext,
@@ -88,6 +90,7 @@ from aura_core.runtime.models.ports import ProviderTraceContext
 # composition location that registers domain mappings with Core metadata.
 _ = memory_persistence
 
+LOGGER = logging.getLogger(__name__)
 _MEMORY_COMMAND_NAMESPACE = UUID("4c2a5df3-8b07-4a6d-a9ca-3d19f4ee0d4e")
 MemoryActivityEmitter = Callable[
     [MemoryProcessingCommand, str, object | None], Awaitable[None]
@@ -1087,7 +1090,8 @@ def memory_recall_service(
 
     class _RecallTelemetry(MemoryRecallTelemetryPort):
         def record(self, event: MemoryRecallTelemetryEvent) -> None:
-            try:
+            # Telemetry is strictly advisory to the conversation path.
+            with best_effort(LOGGER, "memory.recall.telemetry"):
                 record_memory_retrieval(
                     telemetry_metrics,
                     operation=event.operation,
@@ -1122,9 +1126,6 @@ def memory_recall_service(
                     gate_outcome=event.gate_outcome,
                     retrieval_version=event.retrieval_version,
                 )
-            except Exception:
-                # Telemetry is strictly advisory to the conversation path.
-                return
 
     return MemoryRecallService(
         repository,
@@ -1258,7 +1259,9 @@ def memory_processing_service(
             emitter = self._activity_emitter
             if emitter is None:
                 return
-            try:
+            # Run activity is an optional observation side effect. A publisher
+            # outage must never change Core settlement/cadence.
+            with best_effort(LOGGER, "memory.processing.activity_emit"):
                 settled = await repository.get_processing_job(job.id, job.issuer, job.subject)
                 if settled.status not in {ProcessingJobStatus.COMPLETED, ProcessingJobStatus.FAILED}:
                     return
@@ -1266,10 +1269,6 @@ def memory_processing_service(
                 if command is None:
                     return
                 await emitter(command, settled.status.value, result)
-            except Exception:
-                # Run activity is an optional observation side effect. A
-                # publisher outage must never change Core settlement/cadence.
-                return
 
         async def process_command(self, command: object) -> object:
             parser = getattr(MemoryProcessingCommand, "from_outbox", None)
@@ -1494,7 +1493,8 @@ def memory_processing_service(
                     retryable=True, error_class="generation", outcome="retryable", backlog=1
                 )
                 return False
-            except Exception:
+            except Exception as exc:
+                log_swallowed(LOGGER, "memory.embedding.job", exc, message="embedding job failed")
                 await settle_and_emit(
                     retryable=job.attempt_count < 3,
                     failed=job.attempt_count >= 3,

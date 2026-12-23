@@ -5,38 +5,72 @@
 from __future__ import annotations
 
 import hashlib
-import html
 import json
-import re
+import logging
 import secrets
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from time import monotonic
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 from uuid import UUID, uuid4, uuid5
 
+from aura_core.domains.artifacts.generated.content import (
+    COMPONENT_RE as COMPONENT_RE,
+)
+from aura_core.domains.artifacts.generated.content import (
+    KINDS as KINDS,
+)
+from aura_core.domains.artifacts.generated.content import (
+    MAX_ARTIFACT_BYTES,
+    GeneratedArtifactConflict,
+    GeneratedArtifactError,
+    GeneratedArtifactNotFound,
+    GeneratedArtifactStorageError,
+    GeneratedArtifactValidationError,
+    _creator_component,
+    _kind,
+    _matches_integrity,
+    _media_type,
+    _owner,
+    _title,
+    canonicalize_content,
+    sanitize_preview,
+)
+from aura_core.domains.artifacts.generated.content import (
+    MAX_FILENAME_LENGTH as MAX_FILENAME_LENGTH,
+)
+from aura_core.domains.artifacts.generated.content import (
+    MAX_PREVIEW_CHARS as MAX_PREVIEW_CHARS,
+)
+from aura_core.domains.artifacts.generated.content import (
+    MAX_TITLE_LENGTH as MAX_TITLE_LENGTH,
+)
+from aura_core.domains.artifacts.generated.content import (
+    MEDIA_TYPES as MEDIA_TYPES,
+)
+from aura_core.domains.artifacts.generated.content import (
+    OWNER_RE as OWNER_RE,
+)
+from aura_core.domains.artifacts.generated.content import (
+    GeneratedArtifactCleanupError as GeneratedArtifactCleanupError,
+)
+from aura_core.domains.artifacts.generated.content import (
+    safe_filename as safe_filename,
+)
 from aura_core.domains.artifacts.generated.ports import (
     GeneratedArtifactCleanupUnknown,
     GeneratedArtifactObjectStore,
     GeneratedArtifactObjectStoreError,
     GeneratedArtifactRepository,
 )
+from aura_core.platform.logging import log_swallowed
 
-MAX_ARTIFACT_BYTES = 10_000_000
-MAX_PREVIEW_CHARS = 262_144
-MAX_TITLE_LENGTH = 300
-MAX_FILENAME_LENGTH = 180
+LOGGER = logging.getLogger(__name__)
 ARTIFACT_ID_NAMESPACE = UUID("3c6d24c6-8707-4e31-a403-2bd9d8f6ed7f")
-OWNER_RE = re.compile(r"^[^\x00\n\r]{1,1024}$")
-COMPONENT_RE = re.compile(r"^aura\.[a-z0-9_.]+@[1-9][0-9]*$")
-MEDIA_TYPES = frozenset({
-    "text/markdown; charset=utf-8",
-    "text/plain; charset=utf-8",
-    "application/json",
-})
-KINDS = frozenset({"research_report", "research_source_manifest", "generated_text", "generated_data"})
+#: Creator component recorded on a revision that restores an earlier revision's content.
+RESTORE_COMPONENT = "aura.artifacts.restore@1"
 
 
 class GeneratedArtifactLifecycle(StrEnum):
@@ -45,30 +79,6 @@ class GeneratedArtifactLifecycle(StrEnum):
     DELETION_FAILED = "deletion_failed"
     CLEANUP_UNKNOWN = "cleanup_unknown"
     DELETED = "deleted"
-
-
-class GeneratedArtifactError(RuntimeError):
-    pass
-
-
-class GeneratedArtifactValidationError(GeneratedArtifactError, ValueError):
-    pass
-
-
-class GeneratedArtifactNotFound(GeneratedArtifactError):
-    pass
-
-
-class GeneratedArtifactConflict(GeneratedArtifactError):
-    pass
-
-
-class GeneratedArtifactStorageError(GeneratedArtifactError):
-    pass
-
-
-class GeneratedArtifactCleanupError(GeneratedArtifactError):
-    pass
 
 
 def _valid_trace_id(value: str) -> bool:
@@ -94,6 +104,17 @@ class GeneratedArtifactTraceContext:
             raise ValueError("invalid artifact trace context")
         if len(self.link_span_ids) > 4 or any(not _valid_span_id(link) for link in self.link_span_ids):
             raise ValueError("invalid artifact trace context")
+
+
+def _trace_kwargs(trace_context: GeneratedArtifactTraceContext | None) -> dict[str, Any]:
+    """Metric span context for an operation; empty lineage when none was admitted."""
+    if trace_context is None:
+        return {"trace_id": None, "parent_span_id": None, "link_span_ids": ()}
+    return {
+        "trace_id": trace_context.trace_id,
+        "parent_span_id": trace_context.parent_span_id,
+        "link_span_ids": trace_context.link_span_ids,
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,140 +267,6 @@ class GeneratedArtifactMetrics(Protocol):
     def record_span(self, component: str, operation: str, duration_ms: float, **attributes: object) -> None: ...
 
 
-def _owner(issuer: str, subject: str) -> tuple[str, str]:
-    if not OWNER_RE.fullmatch(issuer) or not OWNER_RE.fullmatch(subject):
-        raise GeneratedArtifactValidationError("invalid owner identity")
-    return issuer, subject
-
-
-def _media_type(value: str) -> str:
-    if value not in MEDIA_TYPES:
-        raise GeneratedArtifactValidationError("unsupported generated artifact media type")
-    return value
-
-
-def _kind(value: str) -> str:
-    if value not in KINDS:
-        raise GeneratedArtifactValidationError("unsupported generated artifact kind")
-    return value
-
-
-def _title(value: str) -> str:
-    if not value.strip() or len(value) > MAX_TITLE_LENGTH:
-        raise GeneratedArtifactValidationError("invalid generated artifact title")
-    if any(ord(char) < 32 and char not in "\t" for char in value):
-        raise GeneratedArtifactValidationError("invalid generated artifact title")
-    return value.strip()
-
-
-def canonicalize_content(content: bytes | str | object, media_type: str) -> bytes:
-    """Validate and canonicalize only the three system-generated types."""
-
-    _media_type(media_type)
-    if media_type == "application/json":
-        def reject_constant(value: str) -> object:
-            raise GeneratedArtifactValidationError(f"invalid JSON constant: {value}")
-
-        def reject_duplicate_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
-            result: dict[str, object] = {}
-            for key, value in pairs:
-                if key in result:
-                    raise GeneratedArtifactValidationError("duplicate JSON object key")
-                result[key] = value
-            return result
-
-        if isinstance(content, bytes):
-            try:
-                value = json.loads(
-                    content.decode("utf-8"),
-                    parse_constant=reject_constant,
-                    object_pairs_hook=reject_duplicate_pairs,
-                )
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise GeneratedArtifactValidationError("invalid UTF-8 JSON") from exc
-        elif isinstance(content, str):
-            try:
-                value = json.loads(
-                    content,
-                    parse_constant=reject_constant,
-                    object_pairs_hook=reject_duplicate_pairs,
-                )
-            except json.JSONDecodeError as exc:
-                raise GeneratedArtifactValidationError("invalid JSON") from exc
-        else:
-            value = content
-        try:
-            result = json.dumps(
-                value,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-                allow_nan=False,
-            )
-        except (TypeError, ValueError, UnicodeEncodeError) as exc:
-            raise GeneratedArtifactValidationError("JSON is not canonicalizable") from exc
-        try:
-            encoded = result.encode("utf-8")
-        except UnicodeEncodeError as exc:
-            raise GeneratedArtifactValidationError("JSON is not valid UTF-8") from exc
-    else:
-        if not isinstance(content, (bytes, str)):
-            raise GeneratedArtifactValidationError("text content is required")
-        if isinstance(content, bytes):
-            try:
-                encoded = content.decode("utf-8").encode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise GeneratedArtifactValidationError("text must be UTF-8") from exc
-        else:
-            try:
-                encoded = content.encode("utf-8")
-            except UnicodeEncodeError as exc:
-                raise GeneratedArtifactValidationError("text must be UTF-8") from exc
-    if not encoded or len(encoded) > MAX_ARTIFACT_BYTES:
-        raise GeneratedArtifactValidationError("artifact size exceeds the bounded limit")
-    return encoded
-
-
-def sanitize_preview(content: bytes, media_type: str) -> tuple[str, bool]:
-    encoded = canonicalize_content(content, media_type)
-    text = encoded.decode("utf-8")
-    if media_type == "application/json":
-        # Canonical JSON is already inert; avoid making a structured viewer
-        # executable by returning bounded text only.
-        safe = text
-    elif media_type == "text/markdown; charset=utf-8":
-        for _ in range(3):
-            decoded = html.unescape(text)
-            if decoded == text:
-                break
-            text = decoded
-        safe = re.sub(r"(?is)<!--.*?-->", "", text)
-        safe = re.sub(r"(?im)^\s{0,3}\[[^\]]+\]:\s*\S+.*$", "", safe)
-        for _ in range(8):
-            updated = re.sub(r"!\[([^\]]*)\]\s*(?:\([^)]*\)|\[[^]]*\])", r"\1", safe)
-            updated = re.sub(r"\[([^\]]+)\]\s*(?:\([^)]*\)|\[[^]]*\])", r"\1", updated)
-            if updated == safe:
-                break
-            safe = updated
-        safe = re.sub(r"<\s*(?:https?|data|file|javascript):[^>]*>", "", safe, flags=re.IGNORECASE)
-        safe = re.sub(r"<[^>]*>", "", safe)
-        safe = re.sub(r"(?i)(?:javascript|data|file|https?):\s*[^\s)<>]+", "", safe)
-        safe = html.escape(safe, quote=False)
-    else:
-        safe = text.replace("\x00", "")
-    truncated = len(safe) > MAX_PREVIEW_CHARS
-    return safe[:MAX_PREVIEW_CHARS], truncated
-
-
-def safe_filename(title: str | None, media_type: str, revision: int) -> str:
-    base = title or "artifact"
-    base = re.sub(r"[^A-Za-z0-9._ -]+", "", base).strip(" .")[:MAX_FILENAME_LENGTH] or "artifact"
-    suffix = ".md" if media_type.startswith("text/markdown") else ".txt" if media_type.startswith("text/") else ".json"
-    if not base.lower().endswith(suffix):
-        base += suffix
-    return f"{base}-r{revision}"
-
-
 def _command_fingerprint(
     *,
     artifact_id: UUID,
@@ -480,8 +367,9 @@ class GeneratedArtifactService:
                     error_class=error_class,
                     link_span_ids=link_span_ids,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                # Metadata telemetry is advisory; it must never fail the artifact operation.
+                log_swallowed(LOGGER, "artifacts.generated.metric", exc)
 
     async def _emit(self, event: GeneratedArtifactLifecycleEvent) -> None:
         self.lifecycle_events.append(event)
@@ -514,11 +402,10 @@ class GeneratedArtifactService:
             owner = _owner(issuer, subject)
             _kind(kind)
             _title(title)
-            if not COMPONENT_RE.fullmatch(creator_component):
-                raise GeneratedArtifactValidationError("invalid creator component")
+            _creator_component(creator_component)
             encoded = canonicalize_content(content, media_type)
         except GeneratedArtifactValidationError:
-            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="validation", error_class="validation_failed", trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else ())
+            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="validation", error_class="validation_failed", **_trace_kwargs(trace_context))
             raise
         aid = artifact_id or (
             uuid5(ARTIFACT_ID_NAMESPACE, f"create:{issuer}:{subject}:{idempotency_key}")
@@ -577,9 +464,7 @@ class GeneratedArtifactService:
             self._metric(
                 "artifact.revision_write", "success" if result is not None else "failed",
                 (monotonic() - started) * 1000, dependency=dependency,
-                trace_id=trace_context.trace_id if trace_context else None,
-                parent_span_id=trace_context.parent_span_id if trace_context else None,
-                link_span_ids=trace_context.link_span_ids if trace_context else (),
+                **_trace_kwargs(trace_context),
                 operation=phase, error_class=error_class,
             )
 
@@ -601,25 +486,24 @@ class GeneratedArtifactService:
             owner = _owner(issuer, subject)
             if expected_version < 1:
                 raise GeneratedArtifactValidationError("expected version is required")
-            if not COMPONENT_RE.fullmatch(creator_component):
-                raise GeneratedArtifactValidationError("invalid creator component")
+            _creator_component(creator_component)
             encoded = canonicalize_content(content, media_type)
         except GeneratedArtifactValidationError:
-            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="validation", error_class="validation_failed", trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else ())
+            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="validation", error_class="validation_failed", **_trace_kwargs(trace_context))
             raise
         try:
             current = cast(GeneratedArtifact | None, await self.repository.get(owner, artifact_id))
         except TimeoutError:
-            self._metric("artifact.revision_write", "timeout", (monotonic() - started) * 1000, operation="persistence", error_class="timeout", dependency="core_postgresql", trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else ())
+            self._metric("artifact.revision_write", "timeout", (monotonic() - started) * 1000, operation="persistence", error_class="timeout", dependency="core_postgresql", **_trace_kwargs(trace_context))
             raise
         except Exception:
-            self._metric("artifact.revision_write", "failed", (monotonic() - started) * 1000, operation="persistence", error_class="settlement_unknown", dependency="core_postgresql", trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else ())
+            self._metric("artifact.revision_write", "failed", (monotonic() - started) * 1000, operation="persistence", error_class="settlement_unknown", dependency="core_postgresql", **_trace_kwargs(trace_context))
             raise
         if current is None:
-            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="persistence", error_class="conflict", dependency="core_postgresql", trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else ())
+            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="persistence", error_class="conflict", dependency="core_postgresql", **_trace_kwargs(trace_context))
             raise GeneratedArtifactNotFound("artifact not found")
         if not current.available or current.current_revision is None:
-            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="persistence", error_class="conflict", dependency="core_postgresql", trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else ())
+            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="persistence", error_class="conflict", dependency="core_postgresql", **_trace_kwargs(trace_context))
             raise GeneratedArtifactConflict("artifact version is not appendable")
         now = self.clock().astimezone(UTC)
         next_revision = current.current_revision + 1
@@ -638,9 +522,9 @@ class GeneratedArtifactService:
                     idempotency_fingerprint=command_fingerprint,
                 )
                 if replay is not None:
-                    self._metric("artifact.revision_write", "success", (monotonic() - started) * 1000, operation="replay", dependency="core_postgresql", trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else ())
+                    self._metric("artifact.revision_write", "success", (monotonic() - started) * 1000, operation="replay", dependency="core_postgresql", **_trace_kwargs(trace_context))
                     return cast(GeneratedArtifact, replay)
-            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="persistence", error_class="conflict", dependency="core_postgresql", trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else ())
+            self._metric("artifact.revision_write", "rejected", (monotonic() - started) * 1000, operation="persistence", error_class="conflict", dependency="core_postgresql", **_trace_kwargs(trace_context))
             raise GeneratedArtifactConflict("artifact version is not appendable")
         result: GeneratedArtifact | None = None
         error_class: str | None = None
@@ -685,11 +569,69 @@ class GeneratedArtifactService:
             self._metric(
                 "artifact.revision_write", "success" if result else "failed",
                 (monotonic() - started) * 1000, dependency=dependency,
-                trace_id=trace_context.trace_id if trace_context else None,
-                parent_span_id=trace_context.parent_span_id if trace_context else None,
-                link_span_ids=trace_context.link_span_ids if trace_context else (),
+                **_trace_kwargs(trace_context),
                 operation=phase, error_class=error_class,
             )
+
+    async def restore_revision(
+        self,
+        issuer: str,
+        subject: str,
+        artifact_id: UUID,
+        *,
+        revision: int,
+        expected_version: int,
+        idempotency_key: str,
+        trace_context: GeneratedArtifactTraceContext | None = None,
+    ) -> GeneratedArtifact:
+        """Publish an earlier revision's verified bytes as a new latest revision; history is never rewritten."""
+        started = monotonic()
+
+        def rejected(outcome: str, error_class: str, dependency: str = "core_postgresql") -> None:
+            self._metric("artifact.revision_write", outcome, (monotonic() - started) * 1000, operation="restore", error_class=error_class, dependency=dependency, **_trace_kwargs(trace_context))
+
+        try:
+            owner = _owner(issuer, subject)
+            if revision < 1 or expected_version < 1 or not idempotency_key:
+                raise GeneratedArtifactValidationError("restore revision, expected version and idempotency key are required")
+            current = await self.get(issuer, subject, artifact_id)
+            if current.version != expected_version:
+                # Replay a settled restore from metadata alone, so a retry never depends on reading content.
+                stored = cast(GeneratedArtifactStoredRevision | None, await self.repository.get_revision(owner, artifact_id, revision))
+                if stored is not None:
+                    fingerprint = _command_fingerprint(
+                        artifact_id=artifact_id, owner=owner, kind=current.kind, title=current.title,
+                        media_type=stored.media_type, creator_component=RESTORE_COMPONENT,
+                        lineage=current.lineage, expected_version=expected_version,
+                        digest=stored.sha256, byte_count=stored.byte_count,
+                    )
+                    replay = await self.repository.replay_append(owner, artifact_id, idempotency_key=idempotency_key, idempotency_fingerprint=fingerprint)
+                    if replay is not None:
+                        self._metric("artifact.revision_write", "success", (monotonic() - started) * 1000, operation="replay", dependency="core_postgresql", **_trace_kwargs(trace_context))
+                        return cast(GeneratedArtifact, replay)
+            item, source, content = await self._verified_content(issuer, subject, artifact_id, revision)
+            if revision == item.current_revision and item.version == expected_version:
+                raise GeneratedArtifactConflict("revision is already current")
+        except GeneratedArtifactValidationError:
+            rejected("rejected", "validation_failed")
+            raise
+        except (GeneratedArtifactConflict, GeneratedArtifactNotFound):
+            rejected("rejected", "conflict")
+            raise
+        except GeneratedArtifactStorageError:
+            rejected("failed", "storage_unavailable", "garage_port")
+            raise
+        except GeneratedArtifactObjectStoreError as exc:
+            rejected("failed", "storage_unavailable", "garage_port")
+            raise GeneratedArtifactStorageError("artifact storage unavailable") from exc
+        except TimeoutError:
+            rejected("timeout", "timeout")
+            raise
+        return await self.append_revision(
+            issuer, subject, artifact_id, expected_version=expected_version,
+            media_type=source.media_type, content=content, creator_component=RESTORE_COMPONENT,
+            idempotency_key=idempotency_key, trace_context=trace_context,
+        )
 
     async def get(self, issuer: str, subject: str, artifact_id: UUID) -> GeneratedArtifact:
         item = cast(GeneratedArtifact | None, await self.repository.get(_owner(issuer, subject), artifact_id))
@@ -707,11 +649,7 @@ class GeneratedArtifactService:
     async def revisions(self, issuer: str, subject: str, artifact_id: UUID) -> list[GeneratedArtifactRevision]:
         await self.get(issuer, subject, artifact_id)
         return [
-            GeneratedArtifactRevision(
-                item.artifact_id, item.revision, item.media_type, item.sha256,
-                item.byte_count, item.creator_component, item.previous_revision,
-                item.created_at,
-            )
+            _public_revision(item)
             for item in await self.repository.revisions(_owner(issuer, subject), artifact_id)
         ]
 
@@ -720,19 +658,15 @@ class GeneratedArtifactService:
         return item, text, truncated
 
     async def preview_with_revision(self, issuer: str, subject: str, artifact_id: UUID, revision: int | None = None) -> tuple[GeneratedArtifact, GeneratedArtifactRevision, str, bool]:
-        item = await self.get(issuer, subject, artifact_id)
-        if not item.available:
-            raise GeneratedArtifactConflict("artifact content is unavailable")
-        row = cast(GeneratedArtifactStoredRevision | None, await self.repository.get_revision(_owner(issuer, subject), artifact_id, revision))
-        if row is None:
-            raise GeneratedArtifactNotFound("artifact revision not found")
-        content = await self._read(row.object_key)
-        if hashlib.sha256(content).hexdigest() != row.sha256 or len(content) != row.byte_count:
-            raise GeneratedArtifactStorageError("artifact integrity verification failed")
+        item, row, content = await self._verified_content(issuer, subject, artifact_id, revision)
         text, truncated = sanitize_preview(content, row.media_type)
-        return item, GeneratedArtifactRevision(row.artifact_id, row.revision, row.media_type, row.sha256, row.byte_count, row.creator_component, row.previous_revision, row.created_at), text, truncated
+        return item, row, text, truncated
 
     async def content(self, issuer: str, subject: str, artifact_id: UUID, revision: int | None = None) -> tuple[GeneratedArtifact, GeneratedArtifactRevision, bytes]:
+        return await self._verified_content(issuer, subject, artifact_id, revision)
+
+    async def _verified_content(self, issuer: str, subject: str, artifact_id: UUID, revision: int | None) -> tuple[GeneratedArtifact, GeneratedArtifactRevision, bytes]:
+        """Load an available revision's bytes and verify them against its recorded integrity."""
         item = await self.get(issuer, subject, artifact_id)
         if not item.available:
             raise GeneratedArtifactConflict("artifact content is unavailable")
@@ -740,9 +674,9 @@ class GeneratedArtifactService:
         if row is None:
             raise GeneratedArtifactNotFound("artifact revision not found")
         content = await self._read(row.object_key)
-        if hashlib.sha256(content).hexdigest() != row.sha256 or len(content) != row.byte_count:
+        if not _matches_integrity(content, row.sha256, row.byte_count):
             raise GeneratedArtifactStorageError("artifact integrity verification failed")
-        return item, GeneratedArtifactRevision(row.artifact_id, row.revision, row.media_type, row.sha256, row.byte_count, row.creator_component, row.previous_revision, row.created_at), content
+        return item, _public_revision(row), content
 
     @staticmethod
     def _cleanup_fingerprint(owner: tuple[str, str], artifact_id: UUID, expected_version: int, operation: str) -> str:
@@ -753,79 +687,43 @@ class GeneratedArtifactService:
 
     async def admit_delete(self, issuer: str, subject: str, artifact_id: UUID, *, expected_version: int, idempotency_key: str, trace_context: GeneratedArtifactTraceContext | None = None) -> GeneratedArtifact:
         """Admit deletion and return; object-store work is executed by the worker."""
-        started = monotonic()
-        result: GeneratedArtifact | None = None
-        error_class: str | None = None
-        outcome = "rejected"
-        try:
+
+        async def admit() -> object:
             owner = _owner(issuer, subject)
             fingerprint = self._cleanup_fingerprint(owner, artifact_id, expected_version, "delete")
-            result = cast(GeneratedArtifact, await self.repository.begin_delete(
+            return await self.repository.begin_delete(
                 owner, artifact_id, expected_version=expected_version,
                 idempotency_key=idempotency_key, idempotency_fingerprint=fingerprint,
-            ))
-            return result
-        except TimeoutError:
-            outcome = "timeout"
-            error_class = "timeout"
-            raise
-        except GeneratedArtifactConflict:
-            error_class = "conflict"
-            raise
-        except GeneratedArtifactValidationError:
-            error_class = "validation_failed"
-            raise
-        except Exception:
-            outcome = "unknown"
-            error_class = "settlement_unknown"
-            raise
-        finally:
-            self._metric("artifact.delete", "success" if result is not None else outcome, (monotonic() - started) * 1000, deletion=True, dependency="core_postgresql", error_class=error_class, trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else (), operation="admission")
+            )
+
+        return await self._admission(admit, trace_context)
 
     async def admit_retry_cleanup(self, issuer: str, subject: str, artifact_id: UUID, *, expected_version: int, idempotency_key: str, trace_context: GeneratedArtifactTraceContext | None = None) -> GeneratedArtifact:
-        started = monotonic()
-        result: GeneratedArtifact | None = None
-        error_class: str | None = None
-        outcome = "rejected"
-        try:
-            owner = _owner(issuer, subject)
-            fingerprint = self._cleanup_fingerprint(owner, artifact_id, expected_version, "retry_cleanup")
-            result = cast(GeneratedArtifact, await self.repository.admit_cleanup(
-                owner, artifact_id, expected_version=expected_version,
-                operation="retry_cleanup", idempotency_key=idempotency_key,
-                idempotency_fingerprint=fingerprint,
-            ))
-            return result
-        except TimeoutError:
-            outcome = "timeout"
-            error_class = "timeout"
-            raise
-        except GeneratedArtifactConflict:
-            error_class = "conflict"
-            raise
-        except GeneratedArtifactValidationError:
-            error_class = "validation_failed"
-            raise
-        except Exception:
-            outcome = "unknown"
-            error_class = "settlement_unknown"
-            raise
-        finally:
-            self._metric("artifact.delete", "success" if result is not None else outcome, (monotonic() - started) * 1000, deletion=True, dependency="core_postgresql", error_class=error_class, trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else (), operation="admission")
+        return await self._admit_cleanup(issuer, subject, artifact_id, "retry_cleanup", expected_version=expected_version, idempotency_key=idempotency_key, trace_context=trace_context)
 
     async def admit_reconcile_cleanup(self, issuer: str, subject: str, artifact_id: UUID, *, expected_version: int, idempotency_key: str, trace_context: GeneratedArtifactTraceContext | None = None) -> GeneratedArtifact:
+        return await self._admit_cleanup(issuer, subject, artifact_id, "reconcile_cleanup", expected_version=expected_version, idempotency_key=idempotency_key, trace_context=trace_context)
+
+    async def _admit_cleanup(self, issuer: str, subject: str, artifact_id: UUID, operation: str, *, expected_version: int, idempotency_key: str, trace_context: GeneratedArtifactTraceContext | None) -> GeneratedArtifact:
+        async def admit() -> object:
+            owner = _owner(issuer, subject)
+            fingerprint = self._cleanup_fingerprint(owner, artifact_id, expected_version, operation)
+            return await self.repository.admit_cleanup(
+                owner, artifact_id, expected_version=expected_version,
+                operation=operation, idempotency_key=idempotency_key,
+                idempotency_fingerprint=fingerprint,
+            )
+
+        return await self._admission(admit, trace_context)
+
+    async def _admission(self, admit: Callable[[], Awaitable[object]], trace_context: GeneratedArtifactTraceContext | None) -> GeneratedArtifact:
+        """Run one deletion admission and record its single admission metric."""
         started = monotonic()
         result: GeneratedArtifact | None = None
         error_class: str | None = None
         outcome = "rejected"
         try:
-            owner = _owner(issuer, subject)
-            fingerprint = self._cleanup_fingerprint(owner, artifact_id, expected_version, "reconcile_cleanup")
-            result = cast(GeneratedArtifact, await self.repository.admit_cleanup(
-                owner, artifact_id, expected_version=expected_version,
-                operation="reconcile_cleanup", idempotency_key=idempotency_key,
-                idempotency_fingerprint=fingerprint,
-            ))
+            result = cast(GeneratedArtifact, await admit())
             return result
         except TimeoutError:
             outcome = "timeout"
@@ -842,7 +740,7 @@ class GeneratedArtifactService:
             error_class = "settlement_unknown"
             raise
         finally:
-            self._metric("artifact.delete", "success" if result is not None else outcome, (monotonic() - started) * 1000, deletion=True, dependency="core_postgresql", error_class=error_class, trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else (), operation="admission")
+            self._metric("artifact.delete", "success" if result is not None else outcome, (monotonic() - started) * 1000, deletion=True, dependency="core_postgresql", error_class=error_class, **_trace_kwargs(trace_context), operation="admission")
 
     async def resume_pending_cleanup(self, issuer: str, subject: str, *, limit: int = 20, trace_context: GeneratedArtifactTraceContext | None = None) -> list[GeneratedArtifact]:
         """Claim durable cleanup admissions and execute them after a restart."""
@@ -876,7 +774,7 @@ class GeneratedArtifactService:
             error_class = "settlement_unknown"
             raise
         finally:
-            self._metric("artifact.delete", outcome if error_class is not None else "success", (monotonic() - started) * 1000, deletion=True, dependency="core_postgresql", error_class=error_class, trace_id=trace_context.trace_id if trace_context else None, parent_span_id=trace_context.parent_span_id if trace_context else None, link_span_ids=trace_context.link_span_ids if trace_context else (), operation="claim")
+            self._metric("artifact.delete", outcome if error_class is not None else "success", (monotonic() - started) * 1000, deletion=True, dependency="core_postgresql", error_class=error_class, **_trace_kwargs(trace_context), operation="claim")
 
     async def _settle_cleanup(
         self,
@@ -895,6 +793,7 @@ class GeneratedArtifactService:
         outcome = "failed"
         error_class: str | None = None
         dependency = "garage_port"
+        phase = "reconciliation" if operation == "reconcile_cleanup" else "settlement"
         owner = _owner(issuer, subject)
 
         async def settle_state(lifecycle: str, failure_code: str | None) -> GeneratedArtifact:
@@ -941,7 +840,7 @@ class GeneratedArtifactService:
                             existing = await self._read(row.object_key)
                         except GeneratedArtifactNotFound:
                             continue
-                        if hashlib.sha256(existing).hexdigest() != row.sha256 or len(existing) != row.byte_count:
+                        if not _matches_integrity(existing, row.sha256, row.byte_count):
                             raise GeneratedArtifactStorageError("artifact integrity verification failed")
                         # Reconciliation is deliberately read-only.  A present
                         # object means the provider state is not settled; only
@@ -971,28 +870,14 @@ class GeneratedArtifactService:
             outcome = "failed"
             error_class = "storage_unavailable"
             item = await settle_state(GeneratedArtifactLifecycle.DELETION_FAILED.value, "deletion_failed")
-        except GeneratedArtifactConflict:
+        except (GeneratedArtifactConflict, GeneratedArtifactNotFound):
             error_class = "conflict"
             dependency = "core_postgresql"
             self._metric(
                 "artifact.delete", "rejected", (monotonic() - started) * 1000,
                 deletion=True, error_class=error_class, dependency=dependency,
-                trace_id=trace_context.trace_id if trace_context else None,
-                parent_span_id=trace_context.parent_span_id if trace_context else None,
-                link_span_ids=trace_context.link_span_ids if trace_context else (),
-                operation="reconciliation" if operation == "reconcile_cleanup" else "settlement",
-            )
-            raise
-        except GeneratedArtifactNotFound:
-            error_class = "conflict"
-            dependency = "core_postgresql"
-            self._metric(
-                "artifact.delete", "rejected", (monotonic() - started) * 1000,
-                deletion=True, error_class=error_class, dependency=dependency,
-                trace_id=trace_context.trace_id if trace_context else None,
-                parent_span_id=trace_context.parent_span_id if trace_context else None,
-                link_span_ids=trace_context.link_span_ids if trace_context else (),
-                operation="reconciliation" if operation == "reconcile_cleanup" else "settlement",
+                **_trace_kwargs(trace_context),
+                operation=phase,
             )
             raise
         except Exception:
@@ -1002,10 +887,8 @@ class GeneratedArtifactService:
             self._metric(
                 "artifact.delete", outcome, (monotonic() - started) * 1000,
                 deletion=True, error_class=error_class, dependency=dependency,
-                trace_id=trace_context.trace_id if trace_context else None,
-                parent_span_id=trace_context.parent_span_id if trace_context else None,
-                link_span_ids=trace_context.link_span_ids if trace_context else (),
-                operation="reconciliation" if operation == "reconcile_cleanup" else "settlement",
+                **_trace_kwargs(trace_context),
+                operation=phase,
             )
             raise
         try:
@@ -1028,10 +911,8 @@ class GeneratedArtifactService:
                 deletion=True,
                 error_class=error_class,
                 dependency="transactional_outbox" if error_class == "delivery_failed" else dependency,
-                trace_id=trace_context.trace_id if trace_context else None,
-                parent_span_id=trace_context.parent_span_id if trace_context else None,
-                link_span_ids=trace_context.link_span_ids if trace_context else (),
-                operation="reconciliation" if operation == "reconcile_cleanup" else "settlement",
+                **_trace_kwargs(trace_context),
+                operation=phase,
             )
 
     async def _read(self, key: str) -> bytes:
@@ -1068,20 +949,28 @@ class GeneratedArtifactService:
                 existing = await self._read(revision.object_key)
             except (GeneratedArtifactError, FileNotFoundError) as read_exc:
                 raise GeneratedArtifactStorageError("artifact storage unavailable") from read_exc
-            if hashlib.sha256(existing).hexdigest() != revision.sha256 or len(existing) != revision.byte_count:
+            if not _matches_integrity(existing, revision.sha256, revision.byte_count):
                 raise GeneratedArtifactStorageError("artifact integrity verification failed") from exc
             return
         try:
             existing = await self._read(revision.object_key)
         except GeneratedArtifactError as exc:
             raise GeneratedArtifactStorageError("artifact storage unavailable") from exc
-        if hashlib.sha256(existing).hexdigest() != revision.sha256 or len(existing) != revision.byte_count:
+        if not _matches_integrity(existing, revision.sha256, revision.byte_count):
             raise GeneratedArtifactStorageError("artifact integrity verification failed")
 
     @staticmethod
     def _event(item: GeneratedArtifact, event_type: str) -> GeneratedArtifactLifecycleEvent:
         correlation = uuid5(ARTIFACT_ID_NAMESPACE, f"correlation:{item.id}")
         return GeneratedArtifactLifecycleEvent(item.id, item.version, item.lifecycle, item.current_revision, item.updated_at, event_type, correlation, uuid5(ARTIFACT_ID_NAMESPACE, f"causation:{item.id}:{item.version}"))
+
+
+def _public_revision(row: GeneratedArtifactStoredRevision) -> GeneratedArtifactRevision:
+    """Project a stored revision onto public metadata, dropping the object key."""
+    return GeneratedArtifactRevision(
+        row.artifact_id, row.revision, row.media_type, row.sha256, row.byte_count,
+        row.creator_component, row.previous_revision, row.created_at,
+    )
 
 
 async def _one(value: bytes) -> AsyncIterator[bytes]:

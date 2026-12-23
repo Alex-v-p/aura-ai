@@ -32,6 +32,7 @@ from aura_core.runtime.models.ports import (
     ModelTextDelta,
     ModelToolCall,
 )
+from aura_core.providers.models.ollama.thinking import OllamaThinkingSupport
 
 # Title inference is presentation metadata.  Keep the provider-side budget
 # deliberately small even when a model ignores the neutral prompt's brevity.
@@ -143,6 +144,7 @@ class OllamaAdapter:
         self._inventory_cache: tuple[float, tuple[ModelDescriptor, ...]] | None = None
         self._inventory_lock = asyncio.Lock()
         self._verification_cache: dict[tuple[str, str, str, str], ModelDescriptor | None] = {}
+        self._thinking = OllamaThinkingSupport(self._endpoint, self._inventory_timeout, telemetry)
 
     async def list_models(
         self, *, context: ProviderTraceContext | None = None
@@ -156,7 +158,9 @@ class OllamaAdapter:
         """Read fresh metadata for an explicit owner model-selection action."""
 
         async with self._inventory_lock:
-            return await self._load_inventory_locked(force=True, context=context)
+            descriptors = await self._load_inventory_locked(force=True, context=context)
+            self._thinking.cache.clear()  # a refresh may follow a model re-pull
+            return descriptors
 
     async def _load_inventory_locked(
         self, *, force: bool, context: ProviderTraceContext | None
@@ -662,31 +666,24 @@ class OllamaAdapter:
         reasoning seam without ever becoming assistant content.
         """
 
-        body = {
+        body: dict[str, object] = {
             "model": model_id,
             "messages": _serialize_messages(messages),
             "stream": True,
-            "think": True,
         }
         try:
-            async with httpx.AsyncClient(base_url=self._endpoint, timeout=self._timeout) as client:
-                async with client.stream("POST", "/api/chat", json=body) as response:
-                    response.raise_for_status()
-                    async for line in response.aiter_lines():
-                        if not line:
-                            continue
-                        payload = _decode_stream_line(line)
-                        message = payload.get("message")
-                        if isinstance(message, dict):
-                            thinking = message.get("thinking")
-                            if isinstance(thinking, str) and thinking:
-                                for chunk in _bounded_thinking_chunks(thinking):
-                                    yield ModelThinkingDelta(chunk)
-                            content = message.get("content")
-                            if isinstance(content, str) and content:
-                                yield ModelTextDelta(content)
-                        if payload.get("done") is True:
-                            yield ModelStreamCompleted()
+            async for payload in self._thinking_chat_frames(model_id, body):
+                message = payload.get("message")
+                if isinstance(message, dict):
+                    thinking = message.get("thinking")
+                    if isinstance(thinking, str) and thinking:
+                        for chunk in _bounded_thinking_chunks(thinking):
+                            yield ModelThinkingDelta(chunk)
+                    content = message.get("content")
+                    if isinstance(content, str) and content:
+                        yield ModelTextDelta(content)
+                if payload.get("done") is True:
+                    yield ModelStreamCompleted()
         except httpx.HTTPError as exc:
             raise OllamaUnavailable("model inference unavailable") from exc
 
@@ -698,44 +695,47 @@ class OllamaAdapter:
     ) -> AsyncIterator[ModelTextDelta | ModelThinkingDelta | ModelToolCall | ModelStreamCompleted]:
         """Normalize Ollama's native tool-call stream to the Core port."""
 
-        body = {
+        body: dict[str, object] = {
             "model": model_id,
             "messages": _serialize_messages(messages),
             "tools": list(tools),
             "stream": True,
-            "think": True,
         }
         try:
-            async with httpx.AsyncClient(base_url=self._endpoint, timeout=self._timeout) as client:
-                async with client.stream("POST", "/api/chat", json=body) as response:
-                    response.raise_for_status()
-                    async for line in response.aiter_lines():
-                        if not line:
-                            continue
-                        payload = _decode_stream_line(line)
-                        message = payload.get("message")
-                        if not isinstance(message, dict):
-                            continue
-                        thinking = message.get("thinking")
-                        if isinstance(thinking, str) and thinking:
-                            for chunk in _bounded_thinking_chunks(thinking):
-                                yield ModelThinkingDelta(chunk)
-                        content = message.get("content")
-                        if isinstance(content, str) and content:
-                            yield ModelTextDelta(content)
-                        calls = message.get("tool_calls")
-                        if isinstance(calls, list):
-                            for item in calls:
-                                if not isinstance(item, dict):
-                                    raise OllamaUnavailable("provider returned malformed tool call")
-                                function = item.get("function")
-                                if not isinstance(function, dict) or not isinstance(function.get("name"), str):
-                                    raise OllamaUnavailable("provider returned malformed tool call")
-                                yield ModelToolCall(function["name"], function.get("arguments", {}))
-                        if payload.get("done") is True:
-                            yield ModelStreamCompleted()
+            async for payload in self._thinking_chat_frames(model_id, body):
+                message = payload.get("message")
+                if not isinstance(message, dict):
+                    continue
+                thinking = message.get("thinking")
+                if isinstance(thinking, str) and thinking:
+                    for chunk in _bounded_thinking_chunks(thinking):
+                        yield ModelThinkingDelta(chunk)
+                content = message.get("content")
+                if isinstance(content, str) and content:
+                    yield ModelTextDelta(content)
+                calls = message.get("tool_calls")
+                if isinstance(calls, list):
+                    for item in calls:
+                        if not isinstance(item, dict):
+                            raise OllamaUnavailable("provider returned malformed tool call")
+                        function = item.get("function")
+                        if not isinstance(function, dict) or not isinstance(function.get("name"), str):
+                            raise OllamaUnavailable("provider returned malformed tool call")
+                        yield ModelToolCall(function["name"], function.get("arguments", {}))
+                if payload.get("done") is True:
+                    yield ModelStreamCompleted()
         except httpx.HTTPError as exc:
             raise OllamaUnavailable("model inference unavailable") from exc
+
+    async def _thinking_chat_frames(
+        self, model_id: str, body: dict[str, object]
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Decode /api/chat frames; ``think`` is sent only to thinking models."""
+
+        inventory = self._inventory_cache[1] if self._inventory_cache is not None else ()
+        async with httpx.AsyncClient(base_url=self._endpoint, timeout=self._timeout) as client:
+            async for line in self._thinking.stream_chat_lines(client, model_id, body, inventory):
+                yield _decode_stream_line(line)
 
     async def is_ready(self, model_id: str | None = None) -> bool:
         try:

@@ -65,6 +65,7 @@ class ConversationRecord:
     activity_at: datetime | None = None
     archived_at: datetime | None = None
     client_time_zone: str | None = None
+    pinned_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +92,7 @@ class SqlConversationRepository:
             activity_at,
             row.archived_at,
             row.client_time_zone,
+            getattr(row, "pinned_at", None),
         )
 
     @staticmethod
@@ -249,6 +251,10 @@ class SqlConversationRepository:
             query = query.where(ConversationRow.archived_at.is_(None))
         elif filters.archive_state is ConversationArchiveState.ARCHIVED:
             query = query.where(ConversationRow.archived_at.is_not(None))
+        if filters.pinned is True:
+            query = query.where(ConversationRow.pinned_at.is_not(None))
+        elif filters.pinned is False:
+            query = query.where(ConversationRow.pinned_at.is_(None))
         if filters.q is not None:
             query = query.where(ConversationRow.title.icontains(filters.q, autoescape=True))
         if filters.agent_profile_id is not None:
@@ -397,6 +403,7 @@ class SqlConversationRepository:
                 updated_at=record.updated_at,
                 title_state=record.title_state.value,
                 archived_at=record.archived_at,
+                pinned_at=record.pinned_at,
             )
         )
 
@@ -631,6 +638,7 @@ class SqlConversationRepository:
         row.version = record.version
         row.updated_at = record.updated_at
         row.archived_at = record.archived_at
+        row.pinned_at = record.pinned_at
 
     async def pending_title(
         self, session: AsyncSession, conversation_id: UUID

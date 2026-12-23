@@ -186,7 +186,12 @@ def test_orchestration_e2e_covers_recovery_races_and_core_independence() -> None
     assert 'otelcol_exporter_queue_batch_send_size_count' in script
     assert 'collector_recovery_deadline=$((SECONDS + step_timeout))' in script
     assert 'Collector retry queue did not drain within the bounded recovery window' in script
-    assert 'bounded_log_categories=' in script
+    # Service logs leave the runner only as finite category counts.
+    assert '. "$ROOT/deploy/compose/e2e/diagnostic-categories.sh"' in script
+    log_reads = re.findall(r"docker logs [^\n]*\n[^\n]*", script)
+    assert log_reads
+    for log_read in log_reads:
+        assert re.search(r"2>&1 \|\n\s+classify_diagnostic_stream\)", log_read), log_read
     assert 'printf \'%s\\n\' "$output" >&2' not in script
     assert 'AURA_E2E_TRACE_ONLY' in script
     assert '"phase":"trace_only"' in script

@@ -61,6 +61,16 @@ class SessionCookiePolicy:
     httponly: bool = True
     samesite: Literal["lax", "strict", "none"] = "lax"
     path: str = "/"
+    max_age: int | None = None
+
+
+# Matches the pending OIDC login-state TTL in the identity application service.
+LOGIN_BINDING_MAX_AGE_SECONDS = 600
+# Sliding idle refresh is written at most once per interval (BUGS-6), and only
+# while the session key still exists, so a concurrent revoke always wins.
+SESSION_IDLE_TIMEOUT = timedelta(hours=8)
+SESSION_ABSOLUTE_TIMEOUT = timedelta(hours=24)
+SESSION_REFRESH_INTERVAL = timedelta(minutes=5)
 
 
 class Settings(BaseSettings):
@@ -375,6 +385,19 @@ class Settings(BaseSettings):
             secure=self.secure_cookies,
         )
 
+    @property
+    def login_binding_cookie(self) -> SessionCookiePolicy:
+        """Short-lived cookie binding a pending OIDC login to the initiating browser.
+
+        SameSite=Lax keeps it on the provider's top-level GET redirect back to
+        the callback while withholding it from cross-site subresource requests.
+        """
+        return SessionCookiePolicy(
+            name="__Host-aura_login" if self.secure_cookies else "aura_login",
+            secure=self.secure_cookies,
+            max_age=LOGIN_BINDING_MAX_AGE_SECONDS,
+        )
+
     @model_validator(mode="after")
     def compose_runtime_secrets(self) -> Settings:
         password = read_secret(self.database_password, self.database_password_file)
@@ -521,6 +544,10 @@ def validate_stable_https_url(value: str, label: str, *, origin_only: bool = Fal
 
 class SessionBackend(Protocol):
     async def put(self, session_id: str, session: Session) -> None: ...
+    async def refresh(self, session_id: str, session: Session) -> bool:
+        """Overwrite an existing session only; return False when it no longer exists."""
+        ...
+
     async def get(self, session_id: str) -> Session | None: ...
     async def delete(self, session_id: str) -> None: ...
 
@@ -560,6 +587,8 @@ class RedisLoginStateBackend:
                     "returnTo": value.return_to,
                     "nonce": value.nonce,
                     "expiresAt": value.expires_at.isoformat(),
+                    "codeVerifier": value.code_verifier,
+                    "browserBindingHash": value.browser_binding_hash,
                 }
             ),
         )
@@ -574,8 +603,14 @@ class RedisLoginStateBackend:
         if value is None:
             return None
         data = json.loads(value)
+        # States written before PKCE/browser binding lack these fields; empty
+        # values are rejected by the login service rather than trusted.
         result = OidcLoginState(
-            data["returnTo"], data["nonce"], datetime.fromisoformat(data["expiresAt"])
+            data["returnTo"],
+            data["nonce"],
+            datetime.fromisoformat(data["expiresAt"]),
+            _optional_string(data.get("codeVerifier")) or "",
+            _optional_string(data.get("browserBindingHash")) or "",
         )
         return result if result.expires_at > datetime.now(UTC) else None
 
@@ -590,6 +625,13 @@ class MemorySessionBackend:
     async def get(self, session_id: str) -> Session | None:
         return self._sessions.get(hashlib.sha256(session_id.encode()).hexdigest())
 
+    async def refresh(self, session_id: str, session: Session) -> bool:
+        key = hashlib.sha256(session_id.encode()).hexdigest()
+        if key not in self._sessions:
+            return False
+        self._sessions[key] = session
+        return True
+
     async def delete(self, session_id: str) -> None:
         self._sessions.pop(hashlib.sha256(session_id.encode()).hexdigest(), None)
 
@@ -601,9 +643,29 @@ class RedisSessionBackend:
         self.client = client
 
     async def put(self, session_id: str, session: Session) -> None:
+        await self.client.setex(self._key(session_id), self._ttl(session), self._serialize(session))
+
+    async def refresh(self, session_id: str, session: Session) -> bool:
+        # SET ... XX is atomic in Valkey: it never recreates a key that a
+        # concurrent revoke() already deleted.
+        written = await self.client.set(
+            self._key(session_id), self._serialize(session), ex=self._ttl(session), xx=True
+        )
+        return bool(written)
+
+    @staticmethod
+    def _key(session_id: str) -> str:
+        return f"aura:session:{hashlib.sha256(session_id.encode()).hexdigest()}"
+
+    @staticmethod
+    def _ttl(session: Session) -> int:
+        return max(1, math.ceil((session.absolute_expires_at - datetime.now(UTC)).total_seconds()))
+
+    @staticmethod
+    def _serialize(session: Session) -> str:
         import json
 
-        payload = json.dumps(
+        return json.dumps(
             {
                 "issuer": session.principal.issuer,
                 "subject": session.principal.subject,
@@ -620,17 +682,11 @@ class RedisSessionBackend:
                 else None,
             }
         )
-        ttl = max(1, math.ceil((session.absolute_expires_at - datetime.now(UTC)).total_seconds()))
-        await self.client.setex(
-            f"aura:session:{hashlib.sha256(session_id.encode()).hexdigest()}", ttl, payload
-        )
 
     async def get(self, session_id: str) -> Session | None:
         import json
 
-        value = await self.client.get(
-            f"aura:session:{hashlib.sha256(session_id.encode()).hexdigest()}"
-        )
+        value = await self.client.get(self._key(session_id))
         if value is None:
             return None
         data = json.loads(value)
@@ -651,7 +707,7 @@ class RedisSessionBackend:
         )
 
     async def delete(self, session_id: str) -> None:
-        await self.client.delete(f"aura:session:{hashlib.sha256(session_id.encode()).hexdigest()}")
+        await self.client.delete(self._key(session_id))
 
 
 def _optional_string(value: object) -> str | None:
@@ -670,8 +726,8 @@ class SessionService:
         session = Session(
             principal,
             secrets.token_urlsafe(32),
-            now + timedelta(hours=8),
-            now + timedelta(hours=24),
+            now + SESSION_IDLE_TIMEOUT,
+            now + SESSION_ABSOLUTE_TIMEOUT,
             provider_tokens,
         )
         session_id = secrets.token_urlsafe(48)
@@ -691,8 +747,8 @@ class SessionService:
             if session is not None:
                 await self.backend.delete(session_id)
             return None
-        refreshed_idle = min(current + timedelta(hours=8), session.absolute_expires_at)
-        if refreshed_idle != session.idle_expires_at:
+        refreshed_idle = min(current + SESSION_IDLE_TIMEOUT, session.absolute_expires_at)
+        if refreshed_idle - session.idle_expires_at >= SESSION_REFRESH_INTERVAL:
             session = Session(
                 session.principal,
                 session.csrf_token,
@@ -700,7 +756,10 @@ class SessionService:
                 session.absolute_expires_at,
                 session.provider_tokens,
             )
-            await self.backend.put(session_id, session)
+            # Conditional write: if the session was revoked between our read
+            # and this refresh, it stays revoked and the request is rejected.
+            if not await self.backend.refresh(session_id, session):
+                return None
         return session
 
     async def revoke(self, session_id: str | None) -> None:

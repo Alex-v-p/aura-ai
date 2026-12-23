@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any, cast
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -173,6 +174,7 @@ def test_acceptance_inventory_rejects_missing_extra_and_replaced_tests() -> None
     )
 
 
+@pytest.mark.docker
 def test_synthetic_runner_passes_and_emits_metadata_only_evidence() -> None:
     result = subprocess.run(
         ["bash", str(RUNNER), "--synthetic-only"],
@@ -186,6 +188,7 @@ def test_synthetic_runner_passes_and_emits_metadata_only_evidence() -> None:
     assert "synthetic full-stack acceptance passed" in result.stdout
 
 
+@pytest.mark.docker
 def test_runner_fails_when_a_declared_service_observation_is_broken() -> None:
     environment = os.environ.copy()
     environment["AURA_GOVERNED_RESEARCH_INJECT_FAILURE"] = "frontend"
@@ -406,7 +409,7 @@ def test_upstream_inventory_covers_every_archived_required_check() -> None:
     expected = 0
     for number in range(142, 148):
         document = yaml.safe_load(
-            (ROOT / "work-items/archived" / f"AURA-{number:04d}.yaml").read_text(
+            (ROOT / "docs/history/work-items/archived" / f"AURA-{number:04d}.yaml").read_text(
                 encoding="utf-8"
             )
         )
@@ -865,6 +868,7 @@ def test_research_route_checks_require_the_complete_dedicated_journey_evidence()
             raise AssertionError("duplicate dedicated journey evidence was accepted")
 
 
+@pytest.mark.docker
 def test_overlapping_synthetic_runners_have_independent_compose_ownership() -> None:
     """Concurrent runs must not share or clean up each other's topology."""
 

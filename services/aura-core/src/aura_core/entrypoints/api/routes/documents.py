@@ -15,6 +15,10 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from aura_core.domains.knowledge.documents.passages import (
+    DocumentPassageNotFound,
+    read_document_passage,
+)
 from aura_core.domains.knowledge.documents.ports import (
     DocumentObjectStoreError,
     DocumentRepositoryUnavailable,
@@ -27,6 +31,10 @@ from aura_core.domains.knowledge.documents.public import (
     DocumentVersionConflict,
 )
 from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.routes.document_collections import (
+    collection_service,
+    translate_collection_errors,
+)
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
 from aura_core.runtime.models.ports import ProviderTraceContext
@@ -220,17 +228,31 @@ async def list_documents(
     limit: int = Query(default=30, ge=1, le=100),
     status_filter: DocumentStatus | None = Query(default=None, alias="status"),
     media_type: DocumentMediaType | None = Query(default=None, alias="mediaType"),
+    collection_id: UUID | None = Query(default=None, alias="collectionId"),
     session: Session = Depends(require_session),
 ) -> dict[str, object]:
     _no_store(response)
-    fingerprint = _fingerprint(_owner(session), status_filter, media_type)
+    # The collection joins the fingerprint only when set, so unfiltered cursors stay valid.
+    scope = () if collection_id is None else (collection_id,)
+    fingerprint = _fingerprint(_owner(session), status_filter, media_type, *scope)
     offset = _offset(cursor, fingerprint)
-    items = await _service(request).list(
-        *_owner(session),
-        limit=offset + limit + 1,
-        status=status_filter,
-        media_type=media_type,
-    )
+    if collection_id is None:
+        items = await _service(request).list(
+            *_owner(session),
+            limit=offset + limit + 1,
+            status=status_filter,
+            media_type=media_type,
+        )
+    else:
+        items = await translate_collection_errors(
+            collection_service(request).list_documents(
+                *_owner(session),
+                collection_id,
+                limit=offset + limit + 1,
+                status=status_filter,
+                media_type=media_type,
+            )
+        )
     page = items[offset : offset + limit]
     next_cursor = (
         _cursor(offset + limit, fingerprint) if len(items) > offset + limit else None
@@ -325,6 +347,49 @@ async def preview_document(
             detail="document preview unavailable",
             headers={"Cache-Control": "no-store"},
         ) from exc
+
+
+@router.get("/{document_id}/passages")
+async def read_passage(
+    request: Request,
+    document_id: UUID,
+    response: Response,
+    locator: str = Query(
+        ..., min_length=6, max_length=32, pattern=r"^(?:page|section):[1-9][0-9]{0,6}$"
+    ),
+    session: Session = Depends(require_session),
+) -> dict[str, object]:
+    """Return one cited passage with bounded surrounding text."""
+
+    _no_store(response)
+    try:
+        passage = await read_document_passage(
+            _service(request),
+            *_owner(session),
+            document_id,
+            locator,
+            context=ProviderTraceContext(trace_id=uuid4().hex, span_id=uuid4().hex[:16]),
+        )
+    except DocumentPassageNotFound as exc:
+        raise HTTPException(status_code=404, detail="document passage not found") from exc
+    except DocumentNotFound as exc:
+        raise HTTPException(status_code=404, detail="document not found") from exc
+    except DocumentValidationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except DocumentRepositoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="document passage unavailable",
+            headers={"Cache-Control": "no-store"},
+        ) from exc
+    return {
+        "documentId": str(passage.document_id),
+        "filename": passage.filename,
+        "locator": passage.locator,
+        "before": passage.before,
+        "text": passage.text,
+        "after": passage.after,
+    }
 
 
 @router.get("/{document_id}/content")

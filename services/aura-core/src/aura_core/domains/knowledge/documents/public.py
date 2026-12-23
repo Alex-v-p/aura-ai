@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import math
 import re
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable
@@ -28,8 +29,11 @@ from aura_core.domains.knowledge.documents.ports import (
     DocumentRepositoryUnavailable,
     DocumentSearchResult,
 )
+from aura_core.platform.logging import log_swallowed
 from aura_core.runtime.models.ports import ProviderTraceContext
 
+LOGGER = logging.getLogger(__name__)
+_REPLAY = "idempotent replay used after create failure"
 MAX_UPLOAD_BYTES = 100_000_000
 MAX_PREVIEW_CHARS = 20_000
 UPLOAD_SESSION_TTL = timedelta(minutes=15)
@@ -139,8 +143,7 @@ def _reconstruct_chunk_text(chunks: list[DocumentChunk]) -> str:
                 text += chunk.text[overlap:]
                 break
         else:
-            # Keep manually supplied or legacy chunks readable while the
-            # production chunker continues to use its deterministic overlap.
+            # Keep manually supplied or legacy chunks without overlap readable.
             text += "\n\n" + chunk.text
     return text
 
@@ -928,7 +931,7 @@ class DocumentService:
         ):
             raise PermissionError("document projection capability is not admitted")
 
-    def _record_metric(
+    def record_metric(
         self,
         component: str,
         operation: str,
@@ -944,6 +947,7 @@ class DocumentService:
         context: ProviderTraceContext | None = None,
         degradation: str | None = None,
     ) -> None:
+        """Record metadata-only telemetry (no content); sibling use cases share it."""
         metrics = self.metrics
         if metrics is None:
             return
@@ -962,8 +966,7 @@ class DocumentService:
                 "outcome": outcome,
             }
             parent_span_id = lineage.span_id if lineage.span_id != span_id else None
-            # MetadataMetrics requires this structural field even for a root
-            # span; unlike lineage attributes, None is meaningful here.
+            # MetadataMetrics requires this structural field even for a root span (None counts).
             span_kwargs["parent_span_id"] = parent_span_id
             if error_class is not None:
                 span_kwargs["error_class"] = error_class
@@ -1024,10 +1027,8 @@ class DocumentService:
                 metrics.increment(
                     component, "document_retry_count", trace_id=trace_id, outcome=outcome
                 )
-        except Exception:
-            # Telemetry is explicitly non-blocking and must never alter a
-            # document state transition.
-            return
+        except Exception as exc:  # Telemetry never alters a document state transition.
+            log_swallowed(LOGGER, "documents.telemetry", exc)
 
     def _owner(self, issuer: str, subject: str) -> tuple[str, str]:
         if not _OWNER_RE.fullmatch(issuer) or not _OWNER_RE.fullmatch(subject):
@@ -1121,13 +1122,14 @@ class DocumentService:
                 ):
                     create_kwargs["receipt_fingerprint"] = receipt_fingerprint
                 await cast(Any, self.repository).create_upload(document, **create_kwargs)
-            except Exception:
+            except Exception as exc:  # A match can hide any create failure, so log the replay.
                 prior = await self.repository.find_idempotency(owner, idempotency_key or "")
                 if prior is None:
                     prior = await self.repository.find_duplicate(owner, content_digest)
-                if prior is not None:
-                    return replace(prior, duplicate=True)
-                raise
+                if prior is None:
+                    raise
+                log_swallowed(LOGGER, "documents.upload.replay", exc, message=_REPLAY)
+                return replace(prior, duplicate=True)
             retained = True
             if self.commands is not None and not getattr(
                 self.repository, "transactional_outbox", False
@@ -1150,17 +1152,15 @@ class DocumentService:
             if not retained:
                 try:
                     await self.object_store.delete(object_key)
-                except Exception:
-                    if document_id is not None:
-                        try:
-                            await self.repository.mark_upload_cleanup(
-                                document_id, object_key, command_sink=self.commands
-                            )
-                        except Exception:
-                            # A failed durable cleanup handoff is itself a
-                            # dependency failure and must remain visible.
-                            raise
-            self._record_metric(
+                except Exception as exc:
+                    if document_id is None:
+                        log_swallowed(LOGGER, "documents.upload.object_cleanup", exc)
+                    else:
+                        # A failed durable cleanup handoff stays visible to the caller.
+                        await self.repository.mark_upload_cleanup(
+                            document_id, object_key, command_sink=self.commands
+                        )
+            self.record_metric(
                 "aura.knowledge.document_upload",
                 "document.upload",
                 started,
@@ -1263,19 +1263,20 @@ class DocumentService:
                         session.created_at,
                     ),
                 )
-        except Exception:
+        except Exception as exc:  # A replay can hide a failed emit after the write, so log it.
             if idempotency_key:
                 existing = await self.repository.find_upload_session(
                     (issuer, subject), idempotency_key
                 )
-                if existing is not None:
-                    if (
-                        existing.filename == filename
-                        and existing.media_type == media_type
-                        and existing.byte_count == byte_count
-                    ):
-                        self.upload_sessions[existing.id] = existing
-                        return existing
+                if (
+                    existing is not None
+                    and existing.filename == filename
+                    and existing.media_type == media_type
+                    and existing.byte_count == byte_count
+                ):
+                    log_swallowed(LOGGER, "documents.upload_session.replay", exc, message=_REPLAY)
+                    self.upload_sessions[existing.id] = existing
+                    return existing
             self.upload_sessions.pop(session.id, None)
             raise
         return session
@@ -1415,7 +1416,7 @@ class DocumentService:
         try:
             item = await self.repository.get(owner, document_id)
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1427,7 +1428,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1439,7 +1440,7 @@ class DocumentService:
             )
             raise
         if item is None:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1453,7 +1454,7 @@ class DocumentService:
         try:
             chunks = await self.repository.chunks(document_id)
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1465,7 +1466,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.detail",
                 started,
@@ -1476,7 +1477,7 @@ class DocumentService:
                 context=context,
             )
             raise
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_retrieval",
             "document.detail",
             started,
@@ -1506,7 +1507,7 @@ class DocumentService:
         try:
             document = await self.repository.get(owner, document_id)
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1517,7 +1518,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1528,7 +1529,7 @@ class DocumentService:
             )
             raise
         if document is None:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1539,7 +1540,7 @@ class DocumentService:
             )
             raise DocumentNotFound("document not found")
         if document.status is not DocumentStatus.READY:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1554,7 +1555,7 @@ class DocumentService:
         try:
             chunks = await self.repository.preview_chunks(owner, document_id)
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1566,7 +1567,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.preview",
                 started,
@@ -1580,7 +1581,7 @@ class DocumentService:
         ordered = sorted(chunks, key=lambda item: (item.ordinal, item.id))
         text = _reconstruct_chunk_text(ordered)
         bounded = text[:MAX_PREVIEW_CHARS]
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_retrieval",
             "document.preview",
             started,
@@ -1665,9 +1666,8 @@ class DocumentService:
                 query_model_id = result.model_id
                 query_model_revision = result.model_revision
                 query_model_digest = result.model_digest
-            except Exception:
-                # Lexical retrieval remains available during embedding-provider
-                # outage; the failure is represented only by bounded telemetry.
+            except Exception as exc:  # Lexical retrieval stays available.
+                log_swallowed(LOGGER, "documents.search.query_embedding", exc)
                 effective_embedding = None
                 embedding_degraded = True
         repository = cast(Any, self.repository)
@@ -1698,7 +1698,7 @@ class DocumentService:
                 result = list(repository_result)
                 identity_mismatch = False
         except DocumentRepositoryUnavailable:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.search",
                 started,
@@ -1709,7 +1709,7 @@ class DocumentService:
             )
             raise
         except Exception:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_retrieval",
                 "document.search",
                 started,
@@ -1726,7 +1726,7 @@ class DocumentService:
             if embedding_degraded
             else None
         )
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_retrieval",
             "document.search",
             started,
@@ -1748,7 +1748,7 @@ class DocumentService:
         started = monotonic()
         current = await self._get_by_id(document_id)
         if current.status in {DocumentStatus.READY, DocumentStatus.DELETING}:
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_processing",
                 "document.process",
                 started,
@@ -1837,8 +1837,8 @@ class DocumentService:
             # written chunk set visible to a later retry.
             try:
                 await self.repository.delete_chunks(document.id)
-            except Exception:
-                pass
+            except Exception as cleanup_exc:
+                log_swallowed(LOGGER, "documents.process.chunk_cleanup", cleanup_exc)
             try:
                 if hasattr(self.repository, "settle_failed"):
                     if getattr(self.repository, "transactional_outbox", False):
@@ -1885,7 +1885,7 @@ class DocumentService:
                     document.updated_at,
                 ),
             )
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_processing",
             "document.process",
             started,
@@ -1956,7 +1956,7 @@ class DocumentService:
                     document.updated_at,
                 ),
             )
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_deletion",
             "document.delete",
             started,
@@ -1996,7 +1996,7 @@ class DocumentService:
             and not document.subject
         ):
             # A successfully settled tombstone is an idempotent worker ACK.
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_deletion",
                 "document.delete",
                 started,
@@ -2047,6 +2047,7 @@ class DocumentService:
                 if tombstone is not None:
                     document = tombstone
         except Exception as exc:
+            log_swallowed(LOGGER, "documents.delete", exc)
             failed = await self.repository.save(
                 replace(
                     document,
@@ -2056,7 +2057,7 @@ class DocumentService:
                 ),
                 expected_version=document.version,
             )
-            self._record_metric(
+            self.record_metric(
                 "aura.knowledge.document_deletion",
                 "document.delete",
                 started,
@@ -2067,7 +2068,7 @@ class DocumentService:
                 context=context,
             )
             return failed
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_deletion",
             "document.delete",
             started,
@@ -2124,7 +2125,7 @@ class DocumentService:
             self.repository, "transactional_outbox", False
         ):
             await self.commands.publish(queued.id, operation="process")
-        self._record_metric(
+        self.record_metric(
             "aura.knowledge.document_processing",
             "document.retry",
             started,
@@ -2364,14 +2365,8 @@ class DocumentTaskProjectionApplication:
             raise TypeError("task projection query is invalid")
         if query.mode == "exact":
             assert query.source_id is not None
-            item = await self.get_for_task_projection(
-                query.source_id, capability=capability
-            )
-            return (
-                (item,)
-                if item.version >= query.minimum_source_version
-                else ()
-            )
+            item = await self.get_for_task_projection(query.source_id, capability=capability)
+            return (item,) if item.version >= query.minimum_source_version else ()
         values = await self.list_for_task_projection(
             cursor=query.cursor, limit=query.page_size, capability=capability
         )

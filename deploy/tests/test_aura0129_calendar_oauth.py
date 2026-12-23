@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
 from aura_core.platform.calendar_oauth import calendar_oauth_readiness
+from compose_env import ENV_FILE_ARGS, compose_environment
 
 ROOT = Path(__file__).parents[2]
 CALENDAR_SECRET_NAMES = {
@@ -35,7 +35,7 @@ def _services() -> dict[str, dict[str, Any]]:
 
 
 def _rendered_compose(*overlays: str) -> dict[str, Any]:
-    environment = os.environ.copy()
+    environment = compose_environment()
     environment.update(
         {
             "AURA_STATE_ROOT": "/tmp/aura-aura0129-test-state",
@@ -48,7 +48,7 @@ def _rendered_compose(*overlays: str) -> dict[str, Any]:
             "AURA_PROVIDER_CREDENTIAL_KEY_RING_FILE": "/tmp/aura0129-missing-key-ring",
         }
     )
-    command = ["docker", "compose"]
+    command = ["docker", "compose", *ENV_FILE_ARGS]
     command.extend(flag for overlay in overlays for flag in ("-f", str(ROOT / overlay)))
     command.extend(("config", "--format", "json"))
     result = subprocess.run(command, check=False, capture_output=True, text=True, env=environment)

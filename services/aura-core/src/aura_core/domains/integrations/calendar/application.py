@@ -9,13 +9,17 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from time import monotonic
 from typing import Any, cast
 from uuid import UUID, uuid4
+
+from aura_core.platform.clock import utc_now
+from aura_core.platform.logging import log_swallowed
 
 from .internal import (
     CalendarConflictCursorState,
@@ -54,6 +58,8 @@ from .public import (
     validate_query,
 )
 
+LOGGER = logging.getLogger(__name__)
+
 
 class CalendarApplicationService:
     """The single public use-case boundary for calendar reads and metadata."""
@@ -75,7 +81,7 @@ class CalendarApplicationService:
         self._credential_codec = credential_codec
         self._cursor_store = cursor_store
         self._conflict_observer = conflict_observer
-        self._clock = clock or (lambda: datetime.now(UTC))
+        self._clock = clock or utc_now
         self._active_attempts: dict[tuple[tuple[str, str], str], UUID] = {}
 
     def _now(self) -> datetime:
@@ -638,7 +644,8 @@ class CalendarApplicationService:
                         fingerprint=fingerprint if idempotency_key is not None else None,
                     )
                 raise
-            except Exception:
+            except Exception as exc:
+                log_swallowed(LOGGER, "calendar.revoke.provider", exc)
                 kwargs: dict[str, object] = {
                     "now": self._now(),
                     "success": False,
@@ -693,6 +700,7 @@ class CalendarApplicationService:
                 )
             finally:
                 raise
+        success = True
         try:
             await self._provider.revoke(owner, request=request)
         except (asyncio.CancelledError, TimeoutError):
@@ -705,25 +713,17 @@ class CalendarApplicationService:
                 fingerprint=fingerprint if idempotency_key is not None else None,
             )
             raise
-        except Exception:
-            result = await self._repository.finalize_revocation_attempt(
-                owner,
-                now=self._now(),
-                success=False,
-                reservation=reservation,
-                idempotency_key=idempotency_key,
-                fingerprint=fingerprint if idempotency_key is not None else None,
-            )
-            return result
-        result = await self._repository.finalize_revocation_attempt(
+        except Exception as exc:
+            log_swallowed(LOGGER, "calendar.revoke.provider", exc)
+            success = False
+        return await self._repository.finalize_revocation_attempt(
             owner,
             now=self._now(),
-            success=True,
+            success=success,
             reservation=reservation,
             idempotency_key=idempotency_key,
             fingerprint=fingerprint if idempotency_key is not None else None,
         )
-        return result
 
     async def replace_selection(
         self,
@@ -991,9 +991,9 @@ class CalendarApplicationService:
                     )
                 except asyncio.CancelledError:
                     raise
-                except Exception:
+                except Exception as exc:
                     # Observability must not change the closed conflict result.
-                    pass
+                    log_swallowed(LOGGER, "calendar.conflicts.observe", exc)
 
     @staticmethod
     def _conflict_key(conflict: CalendarConflict) -> str:

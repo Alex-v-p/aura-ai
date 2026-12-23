@@ -509,7 +509,7 @@ describe('ConversationStore', () => {
     const api = fakeApi(undefined, [], [], undefined, undefined, undefined, undefined, async () => { throw { status, message: 'Authentication required' }; });
     const authStore = new ConversationStore(api);
 
-    await vi.waitFor(() => expect(authStore.authState()).toBe('unauthenticated'));
+    await vi.waitFor(() => expect(authStore.authState()).toBe(status === 403 ? 'forbidden' : 'unauthenticated'));
     expect(authStore.loading()).toBe(false);
   });
   it('preserves an explicitly selected draft model and notice when delayed discovery completes', async () => {

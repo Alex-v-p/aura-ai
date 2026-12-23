@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from database_reset import reset_database
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -53,6 +54,9 @@ def test_live_upgrade_rejects_non_positive_versions_and_downgrades() -> None:
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     schema = f"aura0143_{uuid4().hex[:12]}"
+    # 0031 looks its constraint up by name in every schema, so a database left at head by
+    # another test would hide it from the private schema below.
+    reset_database(url)
     engine = create_engine(url)
     try:
         with engine.begin() as connection:

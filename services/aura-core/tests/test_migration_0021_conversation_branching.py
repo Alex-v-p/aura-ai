@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).parents[1]
 MIGRATION = ROOT / "migrations/versions/0021_conversation_branching.py"
 
@@ -51,10 +53,14 @@ def test_conversation_branching_migration_does_not_enable_destructive_downgrade(
     assert "DROP COLUMN" not in source
 
 
-def test_conversation_branching_backfill_has_no_root_bind_parameter() -> None:
+def test_conversation_branching_backfill_has_no_root_bind_parameter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     migration = _module()
     statements: list[object] = []
-    migration.op.execute = statements.append
+    # `migration.op` is the process-wide `alembic.op` proxy: patch it for this test only, or
+    # every later migration in the session silently executes no SQL.
+    monkeypatch.setattr(migration.op, "execute", statements.append)
 
     migration.upgrade()
 

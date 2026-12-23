@@ -6,15 +6,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 from time import monotonic
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from aura_core.domains.automation.notifications.public import (
     NotificationIdempotencyConflict,
@@ -22,8 +20,21 @@ from aura_core.domains.automation.notifications.public import (
     NotificationStatus,
     NotificationVersionConflict,
     as_payload,
+    decode_cursor,
 )
-from aura_core.entrypoints.api.routes.dependencies import require_csrf, require_session
+from aura_core.entrypoints.api.errors import DomainErrorRule, map_domain_error
+from aura_core.entrypoints.api.routes.dependencies import (
+    StreamSessionGuard,
+    require_csrf,
+    require_session,
+)
+from aura_core.entrypoints.api.routes.notification_sse import (
+    event_frame,
+    heartbeat_frame,
+    record_connection,
+    record_replay_failure,
+    record_replay_success,
+)
 from aura_core.entrypoints.api.state import AppState
 from aura_core.platform.auth import Session
 from aura_core.platform.telemetry import new_span_id
@@ -36,18 +47,23 @@ class NotificationAcknowledgeRequest(BaseModel):
     expected_version: int = Field(alias="expectedVersion", ge=1)
 
 
+class NotificationAcknowledgeAllRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    delivered_up_to: AwareDatetime | None = Field(default=None, alias="deliveredUpTo")
+
+
 def _state(request: Request) -> AppState:
     return request.app.state.aura
 
 
+_ERROR_RULES = (
+    DomainErrorRule((NotificationNotFound,), 404, "notification not found"),
+    DomainErrorRule((NotificationVersionConflict, NotificationIdempotencyConflict), 409),
+)
+
+
 def _error(exc: Exception) -> HTTPException:
-    if isinstance(exc, NotificationNotFound):
-        return HTTPException(404, "notification not found")
-    if isinstance(exc, (NotificationVersionConflict, NotificationIdempotencyConflict)):
-        return HTTPException(409, str(exc))
-    if isinstance(exc, (ValueError, TypeError)):
-        return HTTPException(422, str(exc))
-    return HTTPException(500, "notification operation failed")
+    return map_domain_error(exc, _ERROR_RULES)
 
 
 def _acknowledgement_error_class(exc: Exception) -> str:
@@ -99,6 +115,11 @@ async def list_notifications(
     limit: int = Query(default=30, ge=1, le=100),
     session: Session = Depends(require_session),
 ) -> dict[str, object]:
+    if cursor:
+        try:
+            decode_cursor(cursor, session.principal.issuer, session.principal.subject)
+        except ValueError as exc:
+            raise HTTPException(422, "invalid notification cursor") from exc
     try:
         page = await _state(request).notification_service.list(
             session.principal.issuer,
@@ -161,6 +182,33 @@ async def acknowledge_notification(
     return as_payload(item)
 
 
+@router.post("/acknowledge-all")
+async def acknowledge_all_notifications(
+    request: Request,
+    body: NotificationAcknowledgeAllRequest | None = None,
+    session: Session = Depends(require_csrf),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+) -> dict[str, object]:
+    # Known limitation: a bulk call records one notification.acknowledge span and
+    # outcome, so acknowledgement durations mix single and bulk (up to 500 rows)
+    # commands. A separate notification.acknowledge_all span and metric would need
+    # new names in platform/telemetry.py, which sits at its size-ratchet ceiling.
+    started = monotonic()
+    state = _state(request)
+    try:
+        result = await state.notification_service.acknowledge_all(
+            session.principal.issuer,
+            session.principal.subject,
+            delivered_up_to=body.delivered_up_to if body else None,
+            idempotency_key=str(idempotency_key),
+        )
+    except Exception as exc:
+        _record_acknowledgement(state, started, "error", _acknowledgement_error_class(exc))
+        raise _error(exc) from exc
+    _record_acknowledgement(state, started, "ok")
+    return result.payload()
+
+
 @router.get("/stream")
 async def stream_notification_events(
     request: Request,
@@ -178,21 +226,9 @@ async def stream_notification_events(
 
     connection_started = monotonic()
     trace_id = uuid4().hex
-    state.metrics.increment(
-        "aura.automation.notification_delivery",
-        "notification_sse_connection_count",
-        outcome="ok",
-    )
-    state.metrics.record_span(
-        "aura.automation.notification_delivery",
-        "notification.sse.connect",
-        (monotonic() - connection_started) * 1000,
-        trace_id=trace_id,
-        span_id=new_span_id(),
-        parent_span_id=None,
-        dependency="sse_client",
-        outcome="ok",
-    )
+    record_connection(state, trace_id, connection_started)
+
+    guard = StreamSessionGuard(request, session)
 
     async def generate() -> AsyncIterator[str]:
         cursor = last_event_id
@@ -201,54 +237,26 @@ async def stream_notification_events(
             try:
                 events = await state.notification_service.replay(issuer, subject, after=cursor)
             except Exception:
-                duration = (monotonic() - replay_started) * 1000
-                state.metrics.increment(
-                    "aura.automation.notification_delivery",
-                    "notification_failure_count",
-                    dependency="postgresql",
-                    outcome="error",
-                    error_class="persistence",
-                )
-                state.metrics.record_span(
-                    "aura.automation.notification_delivery",
-                    "notification.sse.replay",
-                    duration,
-                    trace_id=trace_id,
-                    span_id=new_span_id(),
-                    parent_span_id=None,
-                    dependency="postgresql",
-                    outcome="error",
-                    error_class="persistence",
-                )
+                record_replay_failure(state, trace_id, replay_started)
                 raise
-            if events:
-                state.metrics.observe(
-                    "aura.automation.notification_delivery",
-                    "notification_sse_replay_count",
-                    float(len(events)),
-                    outcome="ok",
-                )
-            state.metrics.record_span(
-                "aura.automation.notification_delivery",
-                "notification.sse.replay",
-                (monotonic() - replay_started) * 1000,
-                trace_id=trace_id,
-                span_id=new_span_id(),
-                parent_span_id=None,
-                dependency="postgresql",
-                outcome="ok",
-            )
+            record_replay_success(state, trace_id, replay_started, len(events))
             for event in events:
                 cursor = event.id
-                yield f"id: {event.id}\nevent: {event.payload()['eventType']}\ndata: {json.dumps(event.payload(), separators=(',', ':'))}\n\n"
+                yield event_frame(event)
                 await asyncio.sleep(0)
             # NATS is only an optimization wakeup; PostgreSQL replay remains
             # authoritative, so a missed or duplicate wakeup cannot lose or
             # duplicate an inbox event. AppState subscribes to that wakeup and
             # a timeout produces a heartbeat.
             woke = await state.notification_service.wait_for_wakeup(15.0)
+            # Logout or expiry during the wait, or while the heartbeat was
+            # being sent, ends the stream before any later event (BUGS-2).
+            if not await guard.still_valid():
+                return
             if not woke:
-                yield f"event: heartbeat\ndata: {json.dumps({'schemaVersion': 1, 'eventType': 'heartbeat', 'occurredAt': datetime.now(UTC).isoformat()}, separators=(',', ':'))}\n\n"
+                yield heartbeat_frame()
+                if not await guard.still_valid():
+                    return
 
     return StreamingResponse(
         generate(),

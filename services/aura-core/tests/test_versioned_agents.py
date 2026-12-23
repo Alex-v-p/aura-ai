@@ -56,6 +56,7 @@ from aura_core.platform.outbox import InMemoryOutbox
 from aura_core.providers.models.ollama.fake import FakeChatModel
 from aura_core.runtime.models.ports import ChatMessage, ModelDescriptor
 from aura_core.runtime.streaming.publisher import EventPublisher
+from database_reset import migrate_fresh_database
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -86,6 +87,7 @@ async def sql_agent_store() -> AsyncIterator[tuple[SqlAgentStore, str, str]]:
     database_url = os.environ.get("AURA_TEST_DATABASE_URL")
     if not database_url or os.environ.get("AURA_TEST_DEPENDENCIES_ISOLATED") != "1":
         pytest.skip("set isolated AURA_TEST_DATABASE_URL for SQL agent coverage")
+    migrate_fresh_database(database_url)
     try:
         engine = make_engine(database_url)
     except ModuleNotFoundError as exc:

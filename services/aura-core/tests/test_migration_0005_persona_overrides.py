@@ -25,6 +25,7 @@ from aura_core.domains.interaction.personas.public import (
 from aura_core.entrypoints.cli import alembic_config
 from aura_core.platform.auth import Settings
 from aura_core.platform.database.engine import make_engine, session_factory
+from database_reset import reset_database
 from sqlalchemy import create_engine, select, text
 
 MIGRATION_DIR = Path(__file__).parents[1] / "migrations" / "versions"
@@ -241,6 +242,7 @@ def test_upgrade_from_0004_backfills_default_persona_without_changing_conversati
 @pytest.mark.asyncio
 async def test_sql_persona_adapter_keeps_public_query_synchronized_after_disable() -> None:
     url = _isolated_database_url("AURA_0023_PERSONA_DATABASE_URL")
+    reset_database(url)
     engine = make_engine(url)
     sessions = session_factory(engine)
     try:

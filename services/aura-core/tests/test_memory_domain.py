@@ -237,6 +237,22 @@ def test_half_life_bounds_are_inclusive_and_reject_out_of_range(half_life: float
         validate_revision("a fact", 0.5, 0.5, half_life, None, None)
 
 
+def test_secret_detection_reads_pin_as_a_word_not_as_the_start_of_one() -> None:
+    for value in (
+        "pin: 4821",
+        "PIN 482193",
+        "PIN4821",
+        "pincode 4821",
+        "PIN-code: 4821",
+        "pinnummer 4821",
+        "otpcode 482193",
+        "my passcodes: 9921 1180",
+    ):
+        assert contains_secret(value), value
+    for value in ("The owner keeps a fictional pinned note.", "I like pine trees."):
+        assert not contains_secret(value), value
+
+
 def test_validation_rejects_credential_like_content_and_invalid_validity() -> None:
     credential_values = (
         "api_key: do-not-store",

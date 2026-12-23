@@ -38,6 +38,7 @@ from aura_core.platform.database.base import Base
 from aura_core.platform.database.engine import make_engine, session_factory
 from aura_core.platform.outbox.persistence import OutboxRow
 from aura_core.platform.outbox.repository import SqlOutboxRepository
+from database_reset import reset_database
 from sqlalchemy import select, text
 
 NOW = datetime(2026, 10, 28, 12, 0, tzinfo=UTC)
@@ -50,6 +51,7 @@ async def sql_source_adapters() -> Any:
         pytest.skip("isolated PostgreSQL is required for source cursor acceptance")
     # Importing all four mapping modules above registers their tables in the
     # same Core metadata used by production migrations.
+    reset_database(url)
     engine = make_engine(url)
     sessions = session_factory(engine)
     async with engine.begin() as connection:

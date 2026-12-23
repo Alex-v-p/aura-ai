@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID, uuid5
 
 from aura_core.domains.execution.tasks.transport import TaskSourceInvalidationStage
+from aura_core.domains.knowledge.documents.collection_repository import (
+    SqlDocumentCollectionRepository,
+)
+from aura_core.domains.knowledge.documents.collection_service import (
+    DocumentCollectionService,
+    MemoryDocumentCollectionRepository,
+)
 from aura_core.domains.knowledge.documents.persistence import DocumentLifecycleEventRow
 from aura_core.domains.knowledge.documents.public import (
     DOCUMENT_ID_NAMESPACE,
@@ -26,6 +33,13 @@ from aura_core.providers.document_parser import HttpDocumentParser
 from aura_core.providers.object_storage.garage import GarageS3ObjectStore, UnavailableObjectStore
 
 
+class DocumentServices(NamedTuple):
+    """The document use cases and the collection use cases over the same store."""
+
+    documents: DocumentService
+    collections: DocumentCollectionService
+
+
 def document_service(
     sessions: Any = None,
     *,
@@ -37,12 +51,38 @@ def document_service(
     parser: Any = None,
     embedding_model: str | None = None,
 ) -> DocumentService:
+    return document_services(
+        sessions,
+        settings=settings,
+        metrics=metrics,
+        testing=testing,
+        embedder=embedder,
+        commands=commands,
+        parser=parser,
+        embedding_model=embedding_model,
+    ).documents
+
+
+def document_services(
+    sessions: Any = None,
+    *,
+    settings: Any = None,
+    metrics: Any = None,
+    testing: bool = False,
+    embedder: Any = None,
+    commands: Any = None,
+    parser: Any = None,
+    embedding_model: str | None = None,
+) -> DocumentServices:
+    """Compose documents and collections together, on the same SQL or in-memory store."""
+
     effective_embedding_model = embedding_model or getattr(
         settings, "document_embedding_model", "qwen3-embedding:4b"
     )
     if testing or sessions is None:
-        return DocumentService(
-            MemoryDocumentRepository(),
+        memory = MemoryDocumentRepository()
+        documents = DocumentService(
+            memory,
             MemoryDocumentObjectStore(),
             embedder=embedder,
             embedding_model=effective_embedding_model,
@@ -50,6 +90,8 @@ def document_service(
             parser=parser,
             metrics=metrics,
         )
+        memory_collections = MemoryDocumentCollectionRepository(memory)
+        return DocumentServices(documents, DocumentCollectionService(memory_collections, documents))
     effective_commands = commands or SqlDocumentCommandSink(sessions)
     repository = SqlDocumentRepository(sessions, outbox=effective_commands)
     endpoint = settings.object_storage_endpoint
@@ -67,7 +109,7 @@ def document_service(
         if access_key and secret_key
         else UnavailableObjectStore()
     )
-    return DocumentService(
+    documents = DocumentService(
         repository,
         store,
         embedder=embedder,
@@ -76,6 +118,8 @@ def document_service(
         parser=parser or HttpDocumentParser(settings.document_parser_url),
         metrics=metrics,
     )
+    sql_collections = SqlDocumentCollectionRepository(sessions)
+    return DocumentServices(documents, DocumentCollectionService(sql_collections, documents))
 
 
 def processing_command(document_id: Any) -> OutboxCommand:

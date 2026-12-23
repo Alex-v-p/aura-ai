@@ -17,7 +17,11 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/research-searxng.Dockerfile
-    image: aura/research-searxng:1.0.0@sha256:fc2943975dea39558eb355b01b29c834785857c21516d16fa6d6078b1c5724b2
+      args:
+        SEARXNG_IMAGE: ${AURA_SEARXNG_IMAGE:-searxng/searxng:2026.10.28-c360868e5@sha256:268a4b460136dcefc8f2e896b6098ba3f770c8218dbbddcb86811b06b06816f1}
+    # Locally built: the integrity pin is the base-image digest in the build
+    # arg above (and the Dockerfile FROM), not a digest on this local tag.
+    image: aura/research-searxng:1.0.0
     init: true
     read_only: true
     security_opt:
@@ -76,7 +80,9 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/research-static-fetcher.Dockerfile
-    image: aura/research-static-fetcher:1.0.0@sha256:ec6a14df5b63e3fbb3498e3240f7f640c230f9dca67683d23265db3866697f2d
+      args:
+        RESEARCH_PYTHON_IMAGE: ${AURA_RESEARCH_PYTHON_IMAGE:-python:3.14-slim@sha256:ec6a14df5b63e3fbb3498e3240f7f640c230f9dca67683d23265db3866697f2d}
+    image: aura/research-static-fetcher:1.0.0
     init: true
     read_only: true
     security_opt:
@@ -123,12 +129,14 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/research-browser-fetcher.Dockerfile
-    image: aura/research-browser-fetcher:1.0.0@sha256:508b37a524219d210a67a7190beb079efda72553e0dcb9ef21d4dae8f8a7686b
+      args:
+        PLAYWRIGHT_PYTHON_IMAGE: ${AURA_PLAYWRIGHT_PYTHON_IMAGE:-mcr.microsoft.com/playwright/python:v1.56.0-noble@sha256:508b37a524219d210a67a7190beb079efda72553e0dcb9ef21d4dae8f8a7686b}
+    image: aura/research-browser-fetcher:1.0.0
     init: true
     read_only: true
     security_opt:
       - no-new-privileges:true
-      - seccomp=./deploy/research/provider-seccomp.json
+      - seccomp=./deploy/research/browser-provider-seccomp.json
     cap_drop: [ALL]
     pids_limit: 256
     mem_limit: 2g

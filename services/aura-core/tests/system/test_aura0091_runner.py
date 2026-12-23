@@ -20,6 +20,7 @@ from aura_core.platform.database.engine import make_engine, session_factory
 from aura_core.platform.evaluation_transport import validate_message
 from aura_core.runtime.replay.registry import ReplayContext, ReplayRegistry, ReplayResult
 from aura_core.runtime.replay.state import InMemoryEvaluationRunnerLedger
+from database_reset import migrate_fresh_database
 from sqlalchemy import text
 from test_aura0091_core import _request  # pyright: ignore[reportPrivateUsage]
 
@@ -62,6 +63,7 @@ async def test_sql_runner_ledger_duplicate_lease_terminal_and_publication_recove
     database_url = _database_url()
     if database_url is None:
         pytest.skip("set isolated AURA_TEST_DATABASE_URL for runner PostgreSQL acceptance")
+    migrate_fresh_database(database_url)
     engine = make_engine(database_url)
     sessions = session_factory(engine)
     payload = _request()
@@ -180,6 +182,7 @@ async def test_sql_runner_ledger_conflicts_cancellation_ordering_and_lease_fenci
     database_url = _database_url()
     if database_url is None:
         pytest.skip("set isolated AURA_TEST_DATABASE_URL for runner PostgreSQL acceptance")
+    migrate_fresh_database(database_url)
     engine = make_engine(database_url)
     sessions = session_factory(engine)
     ledger = SqlEvaluationRunnerLedger(sessions)
@@ -405,6 +408,7 @@ async def test_sql_receipt_and_pre_receipt_cancel_are_serialized() -> None:
     database_url = _database_url()
     if database_url is None:
         pytest.skip("set isolated AURA_TEST_DATABASE_URL for runner PostgreSQL acceptance")
+    migrate_fresh_database(database_url)
     engine = make_engine(database_url)
     sessions = session_factory(engine)
     ledger = SqlEvaluationRunnerLedger(sessions)
@@ -452,7 +456,12 @@ async def test_sql_receipt_and_pre_receipt_cancel_are_serialized() -> None:
             await asyncio.sleep(0.05)
             assert not request_task.done() and not cancel_task.done()
         received, cancelled = await asyncio.gather(request_task, cancel_task)
-        assert received.status == "cancelled" or cancelled is None
+        # Cancel first: it only records the cancellation and receipt settles it.
+        # Receipt first: it returns the queued attempt and the cancel settles it.
+        if cancelled is None:
+            assert received.status == "cancelled"
+        else:
+            assert (received.status, cancelled.status) == ("queued", "cancelled")
         current = await ledger.get(attempt_id)
         assert current is not None and current.status == "cancelled"
     finally:

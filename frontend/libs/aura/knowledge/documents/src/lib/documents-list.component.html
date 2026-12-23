@@ -1,0 +1,214 @@
+<div class="files">
+  <div class="sec-h">
+    <h2 [id]="headingId">Your files @if (loadedCount() !== null) { <span class="count num">{{ loadedCount() }}<span class="sr-only"> loaded</span></span> }</h2>
+  </div>
+
+  <div class="tools">
+    <div class="sbox">
+      <aura-icon name="search" [size]="16" />
+      <label class="sr-only" for="documents-search">Search your files</label>
+      <input #searchInput id="documents-search" type="search" [attr.maxlength]="searchMaxLength" placeholder="Search names and contents" autocomplete="off"
+        [value]="draft()" (input)="onInput(searchInput.value)" (keydown.enter)="searchNow($event)" />
+      @if (draft()) {
+        <button auraIconButton type="button" size="sm" icon="x" aria-label="Clear search" (click)="clearSearch()"></button>
+      }
+    </div>
+    @if (!searching()) {
+      <div class="chips" role="group" aria-label="File type">
+        @for (option of typeFilters; track option.value) {
+          <button auraChip type="button" [selected]="store.typeFilter() === option.value" (click)="setFilter(option.value)">{{ option.label }}</button>
+        }
+      </div>
+    }
+  </div>
+
+  @if (!searching()) {
+    <aura-document-collections-bar [selectedId]="store.collectionFilter()" (selected)="selectCollection($event)" (createRequested)="openDialog('create')" />
+  }
+
+  @if (searching()) {
+    <!-- FILE-04: search results replace the table. -->
+    @if (store.loading()) {
+      <p class="small muted" role="status">Searching your library…</p>
+      <div class="list" aria-busy="true"><aura-skeleton variant="row" [count]="2" /></div>
+    } @else if (store.searchError()) {
+      <aura-status-message tone="danger" live="assertive" title="Search isn't working right now">
+        <p class="banner-text">Your files are fine. Try again in a moment.</p>
+        <button auraButton type="button" variant="secondary" size="sm" icon="refresh" (click)="retrySearch()">Try again</button>
+      </aura-status-message>
+    } @else if (results().length === 0) {
+      <aura-empty-state icon="search" [title]="noMatchTitle()" message="Try fewer words, or check that the file shows Ready." [headingLevel]="3">
+        <button auraButton type="button" variant="secondary" size="sm" (click)="clearSearch()">Clear search</button>
+      </aura-empty-state>
+    } @else {
+      <div class="res-h">
+        <p class="small" role="status"><b>{{ plural(results().length, 'match', 'matches') }} for "{{ store.query() }}" in {{ plural(matchedFiles(), 'file', 'files') }}</b></p>
+        <button auraButton type="button" variant="ghost" size="sm" (click)="clearSearch()">Clear search</button>
+      </div>
+      <ul class="list" aria-label="Search results">
+        @for (result of results(); track result.evidenceId) {
+          <li>
+            <a class="res" [routerLink]="['/documents', result.documentId]" queryParamsHandling="preserve">
+              <span [class]="'ftype tone-' + resultBadge(result).tone" aria-hidden="true">{{ resultBadge(result).label }}</span>
+              <span class="res-body">
+                <span class="res-top"><b class="res-name">{{ result.displayName }}</b><span class="loc">{{ locator(result) }}</span></span>
+                <span class="ex">@for (part of parts(result); track $index) {@if (part.match) {<mark class="q">{{ part.text }}</mark>} @else {<span>{{ part.text }}</span>}}</span>
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+      <p class="tiny muted">Only files that show "Ready" can be searched.@if (showBestOf()) { Showing the best 20 matches.}@if (store.collectionFilter()) { Search looks through all your files, not only this collection.}</p>
+    }
+  } @else if (collectionGone()) {
+    <aura-empty-state icon="folder" title="This collection no longer exists" message="It may have been deleted in another tab. Your files are still in your library." [headingLevel]="3">
+      <button auraButton type="button" variant="secondary" size="sm" (click)="selectCollection(null)">Show all files</button>
+    </aura-empty-state>
+  } @else {
+    @if (collection(); as current) {
+      <div class="coll-h" data-testid="collection-header">
+        <div class="coll-title">
+          <h3 #collectionHeading class="coll-name" tabindex="-1">{{ current.name }}</h3>
+          <span class="small muted num">{{ collectionCounts() }}</span>
+        </div>
+        <div class="coll-actions">
+          <button auraButton type="button" variant="secondary" size="sm" icon="message-circle" [busy]="asking()" [disabled]="askHint() !== null || asking()"
+            [attr.aria-describedby]="askNote() ? 'collection-ask-note' : null" (click)="askAbout()">Ask about this collection</button>
+          <button auraButton type="button" variant="secondary" size="sm" icon="plus" (click)="pickerOpen.set(true)">Add files</button>
+          <button auraButton type="button" variant="ghost" size="sm" icon="pencil" (click)="openDialog('rename')">Rename</button>
+          <button auraButton type="button" variant="ghost" size="sm" icon="trash" (click)="openDialog('delete')">Delete collection</button>
+        </div>
+        @if (askNote(); as note) {
+          <p id="collection-ask-note" class="tiny ask-note" [class.row-error]="askError() !== null" [attr.role]="askError() ? 'alert' : null"><aura-icon name="info" [size]="14" />{{ note }}</p>
+        }
+      </div>
+    }
+    @if (firstLoad()) {
+      <!-- FILE-01 loading: table-shaped rows; heading, search and chips stay usable. -->
+      <aura-table-box label="Your files" aria-busy="true">
+        <span class="sr-only" role="status">Loading your files</span>
+        <table class="aura-table" aria-hidden="true">
+          <thead><tr><th scope="col">Name</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+            @for (row of skeletonRows; track row) {
+              <tr>
+                <td><div class="fname"><aura-skeleton variant="block" width="30px" height="30px" /><aura-skeleton class="grow" [width]="row % 2 ? '45%' : '65%'" /></div></td>
+                <td><aura-skeleton width="72px" /></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </aura-table-box>
+    } @else if (listError()) {
+      <aura-status-message tone="danger" live="assertive" title="We couldn't load your files">
+        <p class="banner-text">Aura can't reach its file service right now. Your files are safe.</p>
+        <button auraButton type="button" variant="secondary" size="sm" icon="refresh" (click)="store.load()">Try again</button>
+      </aura-status-message>
+    } @else if (empty() && store.collectionFilter()) {
+      <aura-empty-state icon="folder" title="This collection is empty" message="Add files to it. Files you delete from Aura also leave their collections." [headingLevel]="3">
+        @if (collection()) { <button auraButton type="button" variant="primary" icon="plus" (click)="pickerOpen.set(true)">Add files</button> }
+      </aura-empty-state>
+    } @else if (empty()) {
+      <aura-empty-state icon="file-text" title="No files yet" message="Add contracts, manuals or notes. Aura can read them, search them and quote them in chats." [headingLevel]="3">
+        <button auraButton type="button" variant="primary" icon="upload" (click)="uploadRequested.emit()">Upload your first file</button>
+        <p class="tiny muted empty-note">PDF, Word (DOCX), Markdown or plain text · up to 100 MB</p>
+      </aura-empty-state>
+    } @else {
+      @if (refreshError()) {
+        <!-- A reload failed while rows were already showing: keep the rows, say so, offer Try again. -->
+        <aura-status-message tone="danger" live="assertive" title="We couldn't load your files" data-testid="refresh-error">
+          <p class="banner-text">Aura can't reach its file service right now. Your files are safe.</p>
+          <button auraButton type="button" variant="secondary" size="sm" icon="refresh" (click)="store.load()">Try again</button>
+        </aura-status-message>
+      }
+      <p class="small muted hint"><aura-icon name="info" [size]="16" />Aura can search and use a file in chat once it shows "Ready".</p>
+
+      @if (filterName(); as name) {
+        <p class="small filter-sum"><b>{{ plural(rows().length, name + ' file', name + ' files') }}</b><span class="muted">&#32;· from the {{ items().length }} loaded</span></p>
+      }
+
+      @if (rows().length === 0) {
+        <aura-empty-state icon="filter" title="Nothing matches this filter" [message]="'None of your loaded files are ' + filterName() + '.'" [headingLevel]="3">
+          <button auraButton type="button" variant="secondary" size="sm" (click)="setFilter('all')">Clear filter</button>
+        </aura-empty-state>
+      } @else {
+        <aura-table-box [label]="tableLabel()">
+          <table class="aura-table">
+            <caption class="sr-only">{{ tableLabel() }}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col" class="col-hide">Type</th>
+                <th scope="col" class="r col-hide">Size</th>
+                <th scope="col" class="col-hide">Added</th>
+                <th scope="col">Status</th>
+                @if (collection()) { <th scope="col" class="rm-cell"><span class="sr-only">Actions</span></th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of rows(); track row.id) {
+                <tr [class.sel]="row.id === selectedId" [class.dim]="row.status === 'deleting'" [attr.data-row]="row.id">
+                  <td class="name-cell">
+                    <div class="fname">
+                      <span [class]="'ftype tone-' + badge(row).tone" aria-hidden="true">{{ badge(row).label }}</span>
+                      <div class="fname-text">
+                        <a class="file-link" data-file-row-link [attr.data-document-id]="row.id" [routerLink]="['/documents', row.id]" queryParamsHandling="preserve" [attr.aria-current]="row.id === selectedId ? 'page' : null"><b>{{ row.filename }}</b></a>
+                        @if (row.status === 'failed') { <p class="tiny muted row-hint">{{ failure(row).rowHint }}</p> }
+                        @if (collection() && row.status !== 'deleting') {
+                          <!-- Phones: the Actions column is hidden, so a short "Remove" sits under the name. -->
+                          <button auraButton type="button" class="rm-inline" variant="ghost" size="sm" data-remove-from-collection-inline [busy]="removingId() === row.id" [disabled]="removingId() !== null"
+                            [attr.aria-label]="'Remove from collection: ' + row.filename" (click)="removeFromCollection(row)">Remove</button>
+                        }
+                      </div>
+                    </div>
+                  </td>
+                  <td class="col-hide muted nw">{{ typeName(row) }}</td>
+                  <td class="r num col-hide nw">{{ size(row) }}</td>
+                  <td class="col-hide muted nw"><span [attr.title]="addedTitle(row) || null">{{ added(row) }}</span></td>
+                  <td>
+                    <div class="status-cell">
+                      <aura-pill [tone]="pill(row).tone">{{ pill(row).label }}</aura-pill>
+                      @if (row.status === 'failed' && row.id !== selectedId) {
+                        <div class="row-actions">
+                          @if (canRetry(row)) {
+                            <button auraButton type="button" variant="secondary" size="sm" [busy]="retryingId() === row.id" [disabled]="retryingId() !== null" (click)="retryReading(row)">Try reading again</button>
+                          }
+                          <button auraButton type="button" variant="ghost" size="sm" (click)="deleteRequested.emit(row.id)">Delete</button>
+                        </div>
+                        @if (store.retryError() && lastRetriedId() === row.id && retryingId() === null) {
+                          <p class="tiny row-error" role="alert">{{ store.retryError() }}</p>
+                        }
+                      }
+                    </div>
+                  </td>
+                  @if (collection()) {
+                    <td class="rm-cell">
+                      @if (row.status !== 'deleting') {
+                        <button auraButton type="button" variant="ghost" size="sm" data-remove-from-collection [busy]="removingId() === row.id" [disabled]="removingId() !== null"
+                          [attr.aria-label]="'Remove from collection: ' + row.filename" (click)="removeFromCollection(row)">Remove from collection</button>
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </aura-table-box>
+      }
+
+      @if (store.loadMoreError()) {
+        <div class="more">
+          <p class="small" role="alert">We couldn't load more files.</p>
+          <button auraButton type="button" variant="secondary" size="sm" (click)="store.loadMore()">Try again</button>
+        </div>
+      } @else if (store.hasMore()) {
+        <div class="more">
+          <button auraButton type="button" variant="ghost" size="sm" [busy]="store.loading()" (click)="store.loadMore()">Show more files</button>
+        </div>
+      }
+    }
+  }
+</div>
+
+<aura-document-collection-dialogs [mode]="dialogMode()" [collection]="collection()" (closed)="closeDialog()" (created)="onCreated($event)" (renamed)="onRenamed()" (deleted)="onDeleted($event)" />
+<aura-document-collection-picker [open]="pickerOpen()" [collection]="collection()" (closed)="pickerOpen.set(false)" (added)="onFilesAdded($event)" />

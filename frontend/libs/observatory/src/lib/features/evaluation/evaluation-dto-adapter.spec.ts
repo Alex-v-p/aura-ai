@@ -267,13 +267,14 @@ describe('evaluation transport adapters', () => {
   it('keeps authenticated evaluation state memory-only at the transport and feature boundaries', () => {
     const gateway = readFileSync('libs/observatory/src/lib/observatory-gateway.ts', 'utf8');
     const store = readFileSync('libs/observatory/src/lib/features/evaluation/evaluation-workspace.store.ts', 'utf8');
-    const component = readFileSync('libs/observatory/src/lib/features/evaluation/evaluation-workspace.component.ts', 'utf8');
     expect(gateway).toContain("cache: 'no-store'");
     expect(gateway).not.toMatch(/localStorage|sessionStorage|indexedDB|caches\./i);
     expect(store).not.toMatch(/localStorage|sessionStorage|indexedDB|caches\./i);
     expect(store).toContain('clear(): void');
-    expect(component).toContain('this.store.clear()');
-    expect(component).toContain("authState !== 'authenticated'");
-    expect(component).toContain('revision > this.lastEvaluationRevision && authState === \'authenticated\'');
+    // The old workspace component's session wiring now lives in connectEvaluationWorkspace(), which every page calls.
+    const connect = store.slice(store.indexOf('export function connectEvaluationWorkspace'));
+    expect(connect).toContain('store.clear()');
+    expect(connect).toContain("authState !== 'authenticated'");
+    expect(connect).toContain("revision > lastEvaluationRevision && authState === 'authenticated'");
   });
 });

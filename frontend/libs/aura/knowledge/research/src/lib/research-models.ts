@@ -1,7 +1,7 @@
 import { InjectionToken } from '@angular/core';
 import type {
-  ActiveResearchDetail, AuraOperationInput, CreateResearchRequest, ResearchAdmission, ResearchBudget, ResearchDetail,
-  ResearchEvidencePage, ResearchMode, ResearchPage, ResearchSettings, ResearchSummary, ReplaceResearchSettingsRequest, TaskStreamEvent,
+  AuraOperationInput, CreateResearchRequest, GeneratedArtifactDetail, GeneratedArtifactPreview, ResearchAdmission, ResearchBudget, ResearchDetail,
+  ResearchEvidencePage, ResearchMode, ResearchPage, ResearchSettings, ReplaceResearchSettingsRequest, TaskStreamEvent,
 } from '@aura/aura-api-client';
 
 export type { ActiveResearchDetail, CreateResearchRequest, ResearchAdmission, ResearchBudget, ResearchDetail, ResearchEvidencePage, ResearchMode, ResearchPage, ResearchSettings, ResearchSummary, ReplaceResearchSettingsRequest, TaskStreamEvent as ResearchTaskStreamEvent } from '@aura/aura-api-client';
@@ -16,12 +16,16 @@ export interface ResearchApi {
   list(query?: ResearchListQuery, signal?: AbortSignal): Promise<ResearchPage>;
   create(body: CreateResearchRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<ResearchAdmission>;
   get(id: string, signal?: AbortSignal): Promise<ResearchDetail>;
-  evidence(id: string, signal?: AbortSignal): Promise<ResearchEvidencePage>;
+  /** One page of evidence (50 per page); pass the previous page's nextCursor for the next one. */
+  evidence(id: string, signal?: AbortSignal, cursor?: string): Promise<ResearchEvidencePage>;
   cancel(id: string, expectedVersion: number, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
   extend(id: string, expectedVersion: number, cumulativeBudget: ResearchBudget, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
   delete(id: string, expectedVersion: number, deleteLinkedArtifacts: boolean, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
   retryCleanup(id: string, expectedVersion: number, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
   reconcileCleanup(id: string, expectedVersion: number, idempotencyKey: string, signal?: AbortSignal): Promise<ResearchDetail>;
+  /** Optional so older test doubles keep working; the real client implements both. */
+  artifact?(artifactId: string, signal?: AbortSignal): Promise<GeneratedArtifactDetail>;
+  artifactPreview?(artifactId: string, signal?: AbortSignal): Promise<GeneratedArtifactPreview>;
   subscribe(taskId: string, lastEventId: string | null, onEvent: (event: ResearchStreamEvent) => void, onState: (state: 'connected' | 'disconnected' | 'unauthorized' | 'malformed' | 'gap') => void): () => void;
 }
 

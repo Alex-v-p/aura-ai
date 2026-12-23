@@ -58,9 +58,12 @@
         "operationId": "completeLogin",
         "tags": ["Authentication"],
         "security": [],
+        "description": "OIDC redirect target. A successful authorization response carries code and state. An OIDC error response carries error, optional error_description, and state with no code; it fails closed with a fixed problem message, consumes the pending login state when the state and browser binding match, never echoes error_description, and never issues a session. A callback with neither code nor error is rejected with 400. Every failed callback clears the single-use login-binding cookie.",
         "parameters": [
-          { "name": "code", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1 } },
-          { "name": "state", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1 } }
+          { "name": "code", "in": "query", "required": false, "description": "Authorization code from a successful OIDC authorization response. Absent on an error response.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "state", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "error", "in": "query", "required": false, "description": "OIDC or OAuth 2.0 authorization error code, such as access_denied. Takes precedence over code when both are present.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "error_description", "in": "query", "required": false, "description": "Provider-supplied human-readable text. Ignored by Aura and never echoed, logged, or measured.", "schema": { "type": "string" } }
         ],
         "responses": {
           "302": { "description": "Session established and redirected to the validated same-origin return path", "headers": { "Location": { "required": true, "schema": { "type": "string" } }, "Set-Cookie": { "schema": { "type": "string" } } } },
@@ -276,7 +279,8 @@
           { "name": "runStatus", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/RunStatus" }, "description": "Matches the latest durable run status." },
           { "name": "archiveState", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/ConversationArchiveState", "default": "active" } },
           { "name": "activityFrom", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" }, "description": "Inclusive lower UTC bound for latest accepted user-message activity." },
-          { "name": "activityTo", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" }, "description": "Exclusive upper UTC bound for latest accepted user-message activity." }
+          { "name": "activityTo", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" }, "description": "Exclusive upper UTC bound for latest accepted user-message activity." },
+          { "name": "pinned", "in": "query", "required": false, "schema": { "type": "boolean" }, "description": "True returns only pinned conversations; false only unpinned ones. Omission applies no pin filter. Ordering is unchanged; clients order pinned items by pinnedAt." }
         ],
         "responses": {
           "200": { "description": "Conversations ordered by latest durably accepted user message, with conversation ID as a deterministic tie-breaker", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConversationPage" } } } },
@@ -401,13 +405,35 @@
         "parameters": [{ "$ref": "#/components/parameters/ConversationId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateConversationMetadataRequest" } } } },
         "responses": {
-          "200": { "description": "Conversation title or archive lifecycle metadata updated without changing activity ordering", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConversationSummary" } } } },
+          "200": { "description": "Conversation title, archive or pin metadata updated without changing activity ordering", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConversationSummary" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
           "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+        }
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/messages/{message_id}/save-to-library": {
+      "post": {
+        "operationId": "saveConversationMessageToLibrary",
+        "tags": ["Conversations"],
+        "description": "Copies one stored, owner-authorized assistant answer into a new generated_text Library artifact with conversation lineage. The server reads the stored answer; no client content is accepted. Replaying the same Idempotency-Key for the same answer returns the same artifact.",
+        "parameters": [
+          { "$ref": "#/components/parameters/ConversationId" },
+          { "name": "message_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Owner-scoped assistant message identifier." },
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "responses": {
+          "201": { "description": "Library artifact created (or replayed) from the stored assistant answer", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SavedLibraryAnswer" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "Conversation or message not found for this principal, or the message is not an assistant answer with text", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The assistant answer is still streaming, or the idempotency key conflicts", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -507,7 +533,8 @@
           { "name": "confidenceMax", "in": "query", "required": false, "schema": { "type": "number", "minimum": 0, "maximum": 1 } },
           { "name": "createdFrom", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
           { "name": "createdTo", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
-          { "name": "includeHistorical", "in": "query", "required": false, "schema": { "type": "boolean", "default": false }, "description": "When true, explicitly includes non-active lifecycle states in owner inspection results." }
+          { "name": "includeHistorical", "in": "query", "required": false, "schema": { "type": "boolean", "default": false }, "description": "When true, explicitly includes non-active lifecycle states in owner inspection results." },
+          { "name": "pinned", "in": "query", "required": false, "schema": { "type": "boolean" }, "description": "Optional pin filter. True returns only pinned memories, false only unpinned ones; omission returns both." }
         ],
         "responses": {
           "200": { "description": "Owner-scoped memories ordered by most recent update with memory ID as a deterministic tie-breaker. Omitted scope returns user memory; explicit all returns user and all owner-authorized agent scopes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemoryPage" } } } },
@@ -932,6 +959,24 @@
         }
       }
     },
+    "/api/v1/reminders/{reminder_id}/update": {
+      "post": {
+        "operationId": "updateReminder",
+        "tags": ["Reminders"],
+        "description": "Changes the text and/or due time of one scheduled or fired (not yet done) reminder. Moving the due time reschedules it; a fired reminder moved into the future becomes scheduled again. Snooze uses this call with a new dueAt.",
+        "parameters": [{ "$ref": "#/components/parameters/ReminderId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReminderUpdateRequest" } } } },
+        "responses": {
+          "200": { "description": "Reminder updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Reminder" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+        }
+      }
+    },
     "/api/v1/reminder-series": {
       "get": {
         "operationId": "listReminderSeries",
@@ -1187,6 +1232,23 @@
         }
       }
     },
+    "/api/v1/notifications/acknowledge-all": {
+      "post": {
+        "operationId": "acknowledgeAllNotifications",
+        "tags": ["Notifications"],
+        "description": "Acknowledges the caller's delivered notifications delivered at or before deliveredUpTo (all delivered when omitted or null), oldest first, at most 500 per call. Each one changes exactly as acknowledgeNotification would and emits the same notification.acknowledged event. Repeat with a new Idempotency-Key while hasMore is true. Replaying the same Idempotency-Key with the same body returns the originally recorded result without acknowledging anything new; reusing it with a different body returns 409.",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationAcknowledgeAllRequest" } } } },
+        "responses": {
+          "200": { "description": "Bounded owner-scoped bulk acknowledgement result without changing referenced reminders", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationBulkAcknowledgement" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+        }
+      }
+    },
     "/api/v1/notifications/stream": {
       "get": {
         "operationId": "streamNotificationEvents",
@@ -1426,6 +1488,19 @@
         }
       }
     },
+    "/api/v1/briefing-schedules/{schedule_id}/manual-occurrences": {
+      "post": {
+        "operationId": "requestBriefingNow",
+        "tags": ["Briefings"],
+        "description": "Admits one extra occurrence of an active or paused schedule now (\"Get one now\"). It runs through the same worker path as a scheduled occurrence and does not move the schedule's next due time. 409 when the schedule is deleted, its version changed, or an occurrence is already queued or running.",
+        "parameters": [{ "$ref": "#/components/parameters/BriefingScheduleId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BriefingVersionCommand" } } } },
+        "responses": {
+          "202": { "description": "Occurrence admitted", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BriefingOccurrence" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" }, "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+        }
+      }
+    },
     "/api/v1/briefing-schedules/{schedule_id}/history-deletions": {
       "post": {
         "operationId": "deleteBriefingOccurrenceHistory",
@@ -1645,14 +1720,116 @@
           { "name": "cursor", "in": "query", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 1024 }, "description": "Opaque owner- and filter-bound pagination cursor." },
           { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 } },
           { "name": "status", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/DocumentStatus" } },
-          { "name": "mediaType", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/DocumentMediaType" } }
+          { "name": "mediaType", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/DocumentMediaType" } },
+          { "name": "collectionId", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" }, "description": "Optional owner-scoped document collection filter; combines with status, mediaType, and cursor (the cursor is bound to it). An unknown collection or one owned by another principal returns 404. Additive (document collections)." }
         ],
         "responses": {
           "200": { "description": "Owner-scoped documents ordered by most recent update with document ID as a deterministic tie-breaker", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentPage" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "422": { "$ref": "#/components/responses/UnprocessableEntity" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/document-collections": {
+      "get": {
+        "operationId": "listDocumentCollections",
+        "tags": ["Documents"],
+        "description": "Lists the authenticated principal's document collections with member counts. Additive (document collections).",
+        "responses": {
+          "200": { "description": "Owner-scoped document collections ordered by case-insensitive name with collection ID as a deterministic tie-breaker", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollectionList" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "post": {
+        "operationId": "createDocumentCollection",
+        "tags": ["Documents"],
+        "description": "Creates an empty owner-scoped document collection. The name is trimmed and must be unique per owner ignoring case (409 collection name already used); an owner may hold at most 100 collections (409 collection limit reached). Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateDocumentCollectionRequest" } } } },
+        "responses": {
+          "201": { "description": "Owner-scoped document collection created", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollection" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/document-collections/{collection_id}": {
+      "parameters": [{ "$ref": "#/components/parameters/DocumentCollectionId" }],
+      "patch": {
+        "operationId": "renameDocumentCollection",
+        "tags": ["Documents"],
+        "description": "Renames an owner-scoped document collection. The name is trimmed and must be unique per owner ignoring case (409 collection name already used). Collections owned by another principal are indistinguishable from missing ones (404). Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RenameDocumentCollectionRequest" } } } },
+        "responses": {
+          "200": { "description": "Owner-scoped document collection renamed", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollection" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDocumentCollection",
+        "tags": ["Documents"],
+        "description": "Deletes an owner-scoped document collection and its memberships. Deleting a collection never deletes, moves, or changes its documents. Collections owned by another principal are indistinguishable from missing ones (404). Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "responses": {
+          "204": { "description": "Collection and its memberships deleted; member documents are untouched", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/document-collections/{collection_id}/documents": {
+      "parameters": [{ "$ref": "#/components/parameters/DocumentCollectionId" }],
+      "post": {
+        "operationId": "addDocumentCollectionMembers",
+        "tags": ["Documents"],
+        "description": "Adds owner-scoped documents to a collection. Idempotent: documents that are already members are ignored. Atomic: if any ID is not a document owned by the caller (or is being deleted), the request returns 404 document not found and nothing is added. A document may belong to several collections. Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollectionMembershipRequest" } } } },
+        "responses": {
+          "200": { "description": "Collection with updated member counts", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollection" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/document-collections/{collection_id}/documents/{document_id}": {
+      "parameters": [{ "$ref": "#/components/parameters/DocumentCollectionId" }, { "$ref": "#/components/parameters/DocumentId" }],
+      "delete": {
+        "operationId": "removeDocumentCollectionMember",
+        "tags": ["Documents"],
+        "description": "Removes one document from an owner-scoped collection without changing the document. Removing a document that is not a member is a no-op that still returns the collection. Additive (document collections).",
+        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "responses": {
+          "200": { "description": "Collection with updated member counts", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentCollection" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -1729,6 +1906,23 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/documents/{document_id}/passages": {
+      "get": {
+        "operationId": "getDocumentPassage",
+        "tags": ["Documents"],
+        "description": "Returns one cited passage (the chunk a DocumentCitation locator points to) with a bounded slice of the text around it, for a ready document owned by the authenticated principal. Text is already sanitized, remains untrusted evidence, and is never interpreted as HTML, Markdown, policy, or instructions. Additive (source citations view).",
+        "parameters": [{ "$ref": "#/components/parameters/DocumentId" }, { "name": "locator", "in": "query", "required": true, "schema": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^(?:page|section):[1-9][0-9]{0,6}$" }, "description": "The DocumentCitation locator, for example section:3." }],
+        "responses": {
+          "200": { "description": "Owner-authorized cited passage with surrounding text", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentPassage" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
@@ -1929,6 +2123,9 @@
     "/api/v1/research/{research_id}/evidence": {
       "get": { "operationId": "listResearchEvidence", "tags": ["Research"], "parameters": [{ "$ref": "#/components/parameters/ResearchId" }, { "name": "cursor", "in": "query", "schema": { "type": "string", "maxLength": 1024 } }, { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } }], "responses": { "200": { "description": "Task-scoped validated source evidence; deleted research returns no private evidence", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchEvidencePage" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" } } }
     },
+    "/api/v1/research/{research_id}/evidence/{source_id}": {
+      "get": { "operationId": "getResearchEvidencePassages", "tags": ["Research"], "description": "Returns the stored, already-sanitized excerpts for one validated source of an owner's research, so a citation can show the passage that supports it. Excerpts are untrusted web text and are never interpreted as HTML, Markdown, policy, or instructions. Deleted research returns 404. Additive (source citations view).", "parameters": [{ "$ref": "#/components/parameters/ResearchId" }, { "name": "source_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "The citation sourceId." }], "responses": { "200": { "description": "Owner-authorized source excerpts", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchEvidencePassages" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "422": { "$ref": "#/components/responses/UnprocessableEntity" }, "503": { "$ref": "#/components/responses/ServiceUnavailable" } } }
+    },
     "/api/v1/research/{research_id}/cancel": {
       "post": { "operationId": "cancelResearchTask", "tags": ["Research"], "parameters": [{ "$ref": "#/components/parameters/ResearchId" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VersionedCommand" } } } }, "responses": { "202": { "description": "Cancellation intent accepted without claiming reversal of admitted provider work", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchDetail" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" } } }
     },
@@ -1952,6 +2149,9 @@
     },
     "/api/v1/artifacts/{artifact_id}/revisions": {
       "get": { "operationId": "listGeneratedArtifactRevisions", "tags": ["Artifacts"], "parameters": [{ "$ref": "#/components/parameters/GeneratedArtifactId" }], "responses": { "200": { "description": "Immutable artifact revision metadata", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/GeneratedArtifactRevision" } } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/v1/artifacts/{artifact_id}/revisions/{revision}/restorations": {
+      "post": { "operationId": "restoreGeneratedArtifactRevision", "tags": ["Artifacts"], "description": "Owner-only restore: copies one earlier immutable revision's verified bytes into a new latest revision. History is never rewritten or removed; restoring the current revision is a conflict. Reuse the Idempotency-Key only for an exact replay.", "parameters": [{ "$ref": "#/components/parameters/GeneratedArtifactId" }, { "name": "revision", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 }, "description": "The earlier revision whose content becomes the new latest revision." }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/IdempotencyKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VersionedCommand" } } } }, "responses": { "201": { "description": "A new latest revision with the restored content was published, or the matching idempotent result returned", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeneratedArtifactDetail" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" }, "422": { "$ref": "#/components/responses/UnprocessableEntity" }, "503": { "$ref": "#/components/responses/ServiceUnavailable" } } }
     },
     "/api/v1/artifacts/{artifact_id}/preview": {
       "get": { "operationId": "previewGeneratedArtifact", "tags": ["Artifacts"], "parameters": [{ "$ref": "#/components/parameters/GeneratedArtifactId" }, { "name": "revision", "in": "query", "schema": { "type": "integer", "minimum": 1 } }], "responses": { "200": { "description": "Bounded inert sanitized text preview", "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } }, "X-Content-Type-Options": { "required": true, "schema": { "type": "string", "const": "nosniff" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeneratedArtifactPreview" } } } }, "409": { "$ref": "#/components/responses/Conflict" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
@@ -2030,6 +2230,7 @@
       "ApprovalId": { "name": "approval_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
       "DocumentId": { "name": "document_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
       "DocumentUploadId": { "name": "upload_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "DocumentCollectionId": { "name": "collection_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Opaque owner-scoped document collection identifier." },
       "AttachmentId": { "name": "attachment_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Opaque owner-scoped image attachment identifier." },
       "AttachmentUploadId": { "name": "upload_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Opaque owner-scoped image upload-session identifier." },
       "ResearchId": { "name": "research_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Opaque owner-scoped research identifier." },
@@ -2181,7 +2382,8 @@
           "confidenceMax": { "type": "number", "minimum": 0, "maximum": 1 },
           "createdFrom": { "type": "string", "format": "date-time" },
           "createdTo": { "type": "string", "format": "date-time" },
-          "includeHistorical": { "type": "boolean", "default": false }
+          "includeHistorical": { "type": "boolean", "default": false },
+          "pinned": { "type": "boolean", "description": "Optional pin filter. True returns only pinned memories, false only unpinned ones; omission returns both." }
         }
       },
       "MemorySummary": {
@@ -2199,7 +2401,8 @@
           "archivedAt": { "type": ["string", "null"], "format": "date-time" },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
-          "currentRelevance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Optional server-computed relevance using the revision half-life and latest reinforcement clock." }
+          "currentRelevance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Optional server-computed relevance using the revision half-life and latest reinforcement clock." },
+          "source": { "oneOf": [{ "$ref": "#/components/schemas/MemorySource" }, { "type": "null" }], "description": "Where the memory first came from (its earliest provenance). Identifiers only; null when Core has no provenance record." }
         }
       },
       "MemoryDetail": {
@@ -2218,6 +2421,7 @@
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
           "currentRelevance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Current server-computed relevance using the revision half-life and latest reinforcement clock." },
+          "source": { "oneOf": [{ "$ref": "#/components/schemas/MemorySource" }, { "type": "null" }], "description": "Where the memory first came from (its earliest provenance). Identifiers only; null when Core has no provenance record." },
           "revisions": { "type": "array", "items": { "$ref": "#/components/schemas/MemoryRevision" } },
           "provenance": { "type": "array", "items": { "$ref": "#/components/schemas/MemoryProvenance" } },
           "embeddingGenerations": { "type": "array", "items": { "$ref": "#/components/schemas/MemoryEmbeddingGeneration" } },
@@ -2255,7 +2459,22 @@
           "sourceContentDigest": { "type": ["string", "null"], "minLength": 1, "maxLength": 128 },
           "evidence": { "type": ["string", "null"], "maxLength": 32768, "description": "Immutable owner-inspectable source evidence. Memory and provenance content are never emitted to telemetry." },
           "observedAt": { "type": ["string", "null"], "format": "date-time" },
-          "createdAt": { "type": "string", "format": "date-time" }
+          "createdAt": { "type": "string", "format": "date-time" },
+          "conversationId": { "type": ["string", "null"], "format": "uuid", "description": "Owner conversation the source was observed in, when known." },
+          "messageId": { "type": ["string", "null"], "format": "uuid", "description": "Owner message the source was observed in, when known." },
+          "runId": { "type": ["string", "null"], "format": "uuid", "description": "Run that produced the source, when known." }
+        }
+      },
+      "MemorySource": {
+        "type": "object", "additionalProperties": false,
+        "description": "Identifier-only origin of a memory, derived from its earliest provenance record. Evidence text is never included here.",
+        "required": ["type", "conversationId", "messageId", "runId", "observedAt"],
+        "properties": {
+          "type": { "$ref": "#/components/schemas/MemoryProvenanceType" },
+          "conversationId": { "type": ["string", "null"], "format": "uuid", "description": "Owner conversation the memory was learned in, when known." },
+          "messageId": { "type": ["string", "null"], "format": "uuid", "description": "Owner message the memory was learned from, when known." },
+          "runId": { "type": ["string", "null"], "format": "uuid", "description": "Run that produced the memory, when known." },
+          "observedAt": { "type": "string", "format": "date-time" }
         }
       },
       "MemoryEmbeddingGeneration": {
@@ -2931,11 +3150,13 @@
         "required": ["version"],
         "anyOf": [
           { "required": ["title"] },
-          { "required": ["archived"] }
+          { "required": ["archived"] },
+          { "required": ["pinned"] }
         ],
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]+$", "description": "Manual title after trimming. C0 and C1 control characters, newlines, and Unicode line or paragraph separators are rejected." },
           "archived": { "type": "boolean", "description": "True archives an active conversation; false restores an archived conversation." },
+          "pinned": { "type": "boolean", "description": "True pins the conversation (keeping the original pin time if already pinned); false unpins it. Pinning an archived conversation is a conflict; archive and restore keep the pin." },
           "version": { "type": "integer", "minimum": 1, "description": "Expected current conversation version." }
         }
       },
@@ -2996,7 +3217,18 @@
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
           "archivedAt": { "type": ["string", "null"], "format": "date-time", "description": "Archive timestamp when available. Producers in contract version 1.3.0 and later include this property." },
+          "pinnedAt": { "type": ["string", "null"], "format": "date-time", "description": "When the owner pinned the conversation, or null when unpinned. Optional for older producers." },
+          "pinned": { "type": "boolean", "description": "True when pinnedAt is set. Optional for older producers; absence means unpinned." },
           "currentRun": { "oneOf": [{ "$ref": "#/components/schemas/Run" }, { "type": "null" }] }
+        }
+      },
+      "SavedLibraryAnswer": {
+        "type": "object", "additionalProperties": false,
+        "required": ["artifactId", "title", "createdAt"],
+        "properties": {
+          "artifactId": { "type": "string", "format": "uuid", "description": "Owner-scoped generated_text Library artifact identifier." },
+          "title": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Plain title derived from the answer's first line or heading." },
+          "createdAt": { "type": "string", "format": "date-time" }
         }
       },
       "ConversationBranchOrigin": { "type": "string", "enum": ["root", "edited_message", "regenerated_response"] },
@@ -3344,6 +3576,16 @@
         "type": "object", "additionalProperties": false,
         "required": ["expectedVersion"],
         "properties": { "expectedVersion": { "type": "integer", "minimum": 1 } }
+      },
+      "ReminderUpdateRequest": {
+        "type": "object", "additionalProperties": false,
+        "description": "At least one of content or dueAt is required.",
+        "required": ["expectedVersion"],
+        "properties": {
+          "expectedVersion": { "type": "integer", "minimum": 1 },
+          "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "dueAt": { "type": "string", "format": "date-time", "description": "RFC 3339 timestamp with an explicit offset. Must resolve to a strictly future instant and is normalized to UTC." }
+        }
       },
       "RecurrenceFrequency": { "type": "string", "enum": ["daily", "selected_weekday", "weekly", "monthly"] },
       "RecurrenceRule": {
@@ -3742,6 +3984,19 @@
         "required": ["expectedVersion"],
         "properties": { "expectedVersion": { "type": "integer", "minimum": 1 } }
       },
+      "NotificationAcknowledgeAllRequest": {
+        "type": "object", "additionalProperties": false,
+        "properties": { "deliveredUpTo": { "type": ["string", "null"], "format": "date-time", "description": "Only notifications delivered at or before this instant are acknowledged, so later arrivals stay unread. Omitted or null acknowledges every delivered notification." } }
+      },
+      "NotificationBulkAcknowledgement": {
+        "type": "object", "additionalProperties": false,
+        "required": ["acknowledgedCount", "unacknowledgedCount", "hasMore"],
+        "properties": {
+          "acknowledgedCount": { "type": "integer", "minimum": 0, "maximum": 500 },
+          "unacknowledgedCount": { "type": "integer", "minimum": 0, "description": "The caller's delivered notifications still unread after this call, including ones delivered after deliveredUpTo." },
+          "hasMore": { "type": "boolean", "description": "True when notifications at or before deliveredUpTo remain past the 500-per-call limit." }
+        }
+      },
       "NotificationStreamEvent": {
         "description": "Metadata-only notification stream envelope. Reminder content, briefing output and source content, workflow content, research questions, answers, citations, evidence, URLs, artifacts, notification content, owner identity, prompts, responses, credentials, provider material, and hidden reasoning are prohibited.",
         "oneOf": [
@@ -3871,7 +4126,7 @@
       "WorkflowDefinitionStatus": { "type": "string", "enum": ["active", "retired", "deleted"] },
       "WorkflowDefinition": {
         "type": "object", "additionalProperties": false, "required": ["id", "displayName", "status", "latestRevisionId", "version", "createdAt", "updatedAt", "retiredAt"],
-        "properties": { "id": { "type": "string", "format": "uuid" }, "displayName": { "type": "string", "minLength": 1, "maxLength": 160, "description": "NFC text additionally limited to 512 UTF-8 bytes." }, "status": { "$ref": "#/components/schemas/WorkflowDefinitionStatus" }, "latestRevisionId": { "type": ["string", "null"], "format": "uuid" }, "version": { "type": "integer", "minimum": 1 }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "retiredAt": { "type": ["string", "null"], "format": "date-time" } }
+        "properties": { "id": { "type": "string", "format": "uuid" }, "displayName": { "type": "string", "minLength": 1, "maxLength": 160, "description": "NFC text additionally limited to 512 UTF-8 bytes." }, "status": { "$ref": "#/components/schemas/WorkflowDefinitionStatus" }, "latestRevisionId": { "type": ["string", "null"], "format": "uuid" }, "version": { "type": "integer", "minimum": 1 }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "retiredAt": { "type": ["string", "null"], "format": "date-time" }, "latestDraftId": { "type": ["string", "null"], "format": "uuid", "description": "Optional. Id of the newest unpublished draft (open it with getWorkflowDraft); null when there is none, for example right after a publish." } }
       },
       "WorkflowDefinitionPage": { "type": "object", "additionalProperties": false, "required": ["items", "nextCursor"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/WorkflowDefinition" } }, "nextCursor": { "type": ["string", "null"], "maxLength": 1024 } } },
       "WorkflowDraft": {
@@ -4099,7 +4354,8 @@
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
           "startedAt": { "type": ["string", "null"], "format": "date-time" },
-          "finishedAt": { "type": ["string", "null"], "format": "date-time" }
+          "finishedAt": { "type": ["string", "null"], "format": "date-time" },
+          "trigger": { "type": "string", "enum": ["scheduled", "manual"], "description": "Optional. 'scheduled' for the daily cadence, 'manual' for a \"Get one now\" occurrence. Absent means scheduled." }
         }
       },
       "BriefingOccurrencePage": {
@@ -4417,6 +4673,60 @@
           "text": { "type": "string", "maxLength": 20000 },
           "truncated": { "type": "boolean", "description": "True when totalCharacters is greater than the number of characters returned in text." },
           "totalCharacters": { "type": "integer", "minimum": 0, "maximum": 10485760, "description": "Full sanitized extracted-text character count, consistent with DocumentDetail.extractedTextLength." }
+        }
+      },
+      "DocumentPassage": {
+        "type": "object", "additionalProperties": false,
+        "description": "Owner-authorized cited passage from a ready document: the chunk the locator points to plus bounded surrounding text (overlap with the passage removed). Text is already sanitized and remains untrusted evidence.",
+        "required": ["documentId", "filename", "locator", "before", "text", "after"],
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid" },
+          "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "locator": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^(?:page|section):[1-9][0-9]{0,6}$" },
+          "before": { "type": "string", "maxLength": 800, "description": "Text just before the passage; empty at the start of the document." },
+          "text": { "type": "string", "maxLength": 4000, "description": "The cited passage." },
+          "after": { "type": "string", "maxLength": 800, "description": "Text just after the passage; empty at the end of the document." }
+        }
+      },
+      "DocumentCollection": {
+        "type": "object", "additionalProperties": false,
+        "description": "Owner-scoped named group of documents. Membership never changes the documents themselves.",
+        "required": ["id", "name", "documentCount", "readyDocumentCount", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "documentCount": { "type": "integer", "minimum": 0, "description": "Member documents that are not being deleted." },
+          "readyDocumentCount": { "type": "integer", "minimum": 0, "description": "Member documents in status ready." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "DocumentCollectionList": {
+        "type": "object", "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/DocumentCollection" }, "description": "Ordered by case-insensitive name, then collection ID." }
+        }
+      },
+      "CreateDocumentCollectionRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Trimmed by the server; blank after trimming is rejected with 422." }
+        }
+      },
+      "RenameDocumentCollectionRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Trimmed by the server; blank after trimming is rejected with 422." }
+        }
+      },
+      "DocumentCollectionMembershipRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["documentIds"],
+        "properties": {
+          "documentIds": { "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } }
         }
       },
       "DocumentUploadReceipt": {
@@ -4871,6 +5181,7 @@
         "properties": { "sourceId": { "type": "string", "format": "uuid" }, "label": { "type": "string", "minLength": 1, "maxLength": 300 }, "url": { "type": "string", "format": "uri", "pattern": "^https://", "maxLength": 2048 }, "publisher": { "type": ["string", "null"], "maxLength": 300 }, "retrievedAt": { "type": "string", "format": "date-time" }, "mediaType": { "type": "string", "enum": ["text/html", "application/xhtml+xml", "text/plain"] }, "extractionMethod": { "type": "string", "enum": ["static", "browser"] }, "freshnessAt": { "type": ["string", "null"], "format": "date-time" }, "locators": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 255 } } }
       },
       "ResearchEvidencePage": { "type": "object", "additionalProperties": false, "required": ["items", "nextCursor"], "properties": { "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/ResearchEvidence" } }, "nextCursor": { "type": ["string", "null"], "maxLength": 1024 } } },
+      "ResearchEvidencePassages": { "type": "object", "additionalProperties": false, "description": "Stored excerpts for one validated research source. Excerpts are already sanitized, bounded, and remain untrusted web text.", "required": ["sourceId", "label", "url", "publisher", "retrievedAt", "locator", "excerpts", "truncated"], "properties": { "sourceId": { "type": "string", "format": "uuid" }, "label": { "type": "string", "minLength": 1, "maxLength": 300 }, "url": { "type": "string", "format": "uri", "pattern": "^https://", "maxLength": 2048 }, "publisher": { "type": ["string", "null"], "maxLength": 300 }, "retrievedAt": { "type": "string", "format": "date-time" }, "locator": { "type": ["string", "null"], "maxLength": 255 }, "excerpts": { "type": "array", "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 4000 } }, "truncated": { "type": "boolean", "description": "True when excerpts were dropped or shortened to fit the bounds." } } },
       "ExtendResearchRequest": { "type": "object", "additionalProperties": false, "required": ["expectedVersion", "cumulativeBudget"], "properties": { "expectedVersion": { "type": "integer", "minimum": 1 }, "cumulativeBudget": { "$ref": "#/components/schemas/ResearchBudget" } } },
       "DeleteResearchRequest": { "type": "object", "additionalProperties": false, "required": ["expectedVersion", "deleteLinkedArtifacts"], "properties": { "expectedVersion": { "type": "integer", "minimum": 1 }, "deleteLinkedArtifacts": { "type": "boolean", "default": false } } },
       "GeneratedArtifactMediaType": { "type": "string", "enum": ["text/markdown; charset=utf-8", "text/plain; charset=utf-8", "application/json"] },

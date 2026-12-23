@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from aura_core.entrypoints.cli import alembic_config
 from aura_core.platform.auth import Settings
 from sqlalchemy import create_engine, text
@@ -28,6 +29,16 @@ def _migration() -> tuple[Path, Any]:
 
 def _upgrade(url: str, revision: str) -> None:
     command.upgrade(alembic_config(Settings(database_url=url)), revision)
+
+
+def _script_head(url: str) -> str:
+    """The repository's current head: these tests upgrade to it, whatever it is today."""
+
+    head = ScriptDirectory.from_config(
+        alembic_config(Settings(database_url=url))
+    ).get_current_head()
+    assert head is not None
+    return head
 
 
 def test_memory_migration_has_single_forward_revision_and_no_destructive_downgrade() -> None:
@@ -124,7 +135,7 @@ def test_upgrade_from_0007_reaches_memory_head_without_replacing_prior_schema() 
         with engine.connect() as connection:
             assert connection.execute(
                 text("SELECT version_num FROM alembic_version")
-            ).scalar_one() == "0008_memory_foundation"
+            ).scalar_one() == _script_head(url)
             assert connection.execute(
                 text(
                     "SELECT 1 FROM information_schema.columns "

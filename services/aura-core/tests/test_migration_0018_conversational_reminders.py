@@ -113,12 +113,22 @@ def test_live_fresh_and_repeat_upgrade_preserve_historical_rows() -> None:
         with engine.begin() as connection:
             connection.execute(
                 text(
+                    "INSERT INTO principals (id, issuer, subject, display_name) "
+                    "VALUES (:id, 'https://migration.example', 'old', 'Old') "
+                    "ON CONFLICT DO NOTHING"
+                ),
+                {"id": historical_id},
+            )
+            connection.execute(
+                text(
                     "INSERT INTO conversations "
-                    "(id, principal_issuer, principal_subject, title, version) "
-                    "VALUES (:id, :issuer, :subject, 'historical', 1) "
+                    "(id, principal_id, title, agent_profile_id, agent_revision_id, "
+                    "model_id, version) "
+                    "SELECT :id, :id, 'historical', id, current_revision_id, 'chat', 1 "
+                    "FROM agent_profiles WHERE slug = 'general-assistant' "
                     "ON CONFLICT (id) DO NOTHING"
                 ),
-                {"id": historical_id, "issuer": "https://migration.example", "subject": "old"},
+                {"id": historical_id},
             )
         command.upgrade(config, "0018_conversational_reminders")
         command.upgrade(config, "0018_conversational_reminders")
