@@ -1792,7 +1792,7 @@ class PostgresCalibrationRepository:
                     record_fingerprint, review_provenance_component,
                     review_provenance_version, review_provenance_digest)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-                        %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (review_id) DO NOTHING
                 RETURNING review_id""",
                 (

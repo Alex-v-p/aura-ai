@@ -257,7 +257,7 @@ class PostgresRunEvidenceRepository(RunEvidenceRepository):
                     """INSERT INTO observatory_run_evidence_manifests(
                 evidence_id,event_id,run_id,trace_id,span_id,parent_span_id,sequence,step_category,evidence_kind,
                 capture_state,media_classification,media_type,digest,byte_count,captured_at,reason,fingerprint,object_key
-                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (evidence_id) DO NOTHING""",
                 (item.evidence_id, item.event_id, item.run_id, value["traceId"], value["spanId"], value.get("parentSpanId"), value["sequence"], value["stepCategory"], value["evidenceKind"], value["captureState"], value["mediaClassification"], value["mediaType"], value.get("digest"), value["byteCount"], value["observedAt"], value.get("reason"), item.fingerprint, run_evidence_object_key(item.run_id, item.evidence_id) if object_written else None),
                 )

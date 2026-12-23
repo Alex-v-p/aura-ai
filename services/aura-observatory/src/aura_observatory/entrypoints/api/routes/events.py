@@ -104,7 +104,6 @@ async def _initial_cursors(
                 run_cursor = await latest_event_id() if callable(latest_event_id) else None
             except Exception:
                 run_cursor = None
-            query_cursor = None
     elif callable(getattr(run_repository, "latest_event_id", None)):
         try:
             run_cursor = await run_repository.latest_event_id()

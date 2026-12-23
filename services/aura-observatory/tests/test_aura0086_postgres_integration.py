@@ -74,7 +74,10 @@ def test_postgres_catalogue_fresh_upgrade_rerun_and_nullable_sync() -> None:
         connection.execute(f"CREATE SCHEMA {_quoted_identifier(upgrade_schema)}")
         try:
             _set_schema(connection, upgrade_schema)
-            for path in sorted(MIGRATION_ROOT.glob("*.sql"))[:-1]:
+            before_components = [
+                path for path in sorted(MIGRATION_ROOT.glob("*.sql")) if path.name < "0006"
+            ]
+            for path in before_components:
                 connection.execute(path.read_text(encoding="utf-8"))
             # Reproduce the pre-0006 dependency key, where required_version
             # was part of a NOT NULL composite primary key.

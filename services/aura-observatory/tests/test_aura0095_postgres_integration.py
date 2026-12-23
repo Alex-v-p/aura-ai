@@ -53,9 +53,8 @@ def _isolated_schema(
         connection.execute(f"SET search_path TO {quoted}")
         migrations = sorted(MIGRATION_ROOT.glob("*.sql"))
         if not include_live_events:
-            migrations = [
-                path for path in migrations if path.name != "0011_evaluation_live_events.sql"
-            ]
+            # An existing 0010 schema: later migrations build on the 0011 ledger.
+            migrations = [path for path in migrations if path.name < "0011"]
         for migration in migrations:
             connection.execute(migration.read_text(encoding="utf-8"))
         connection.commit()
@@ -123,6 +122,7 @@ def test_postgres_0011_fresh_upgrade_rerun_constraints() -> None:
             "state",
             "occurred_at",
             "capture_policy",
+            "resource_version",  # added by 0013
         }
         lineage_columns = connection.execute(
             "SELECT column_name FROM information_schema.columns "

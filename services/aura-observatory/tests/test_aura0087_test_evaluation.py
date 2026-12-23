@@ -66,37 +66,46 @@ def _observation(
     return MetadataObservation.from_payload(payload)
 
 
-def test_full_stack_clickhouse_probe_helper_is_outer_scoped() -> None:
-    runner = (
+def _full_stack_runner() -> str:
+    return (
         Path(__file__).resolve().parents[3]
         / "deploy/compose/run-observatory-full-stack-e2e.sh"
     ).read_text(encoding="utf-8")
+
+
+def _embedded_programs(runner: str) -> list[str]:
+    return re.findall(r"<<'PY'[^\n]*\n(.*?)\nPY\n", runner, flags=re.DOTALL)
+
+
+def test_full_stack_clickhouse_probe_helper_is_outer_scoped() -> None:
+    runner = _full_stack_runner()
     helper = "def unavailable_postgres()"
     gate = "class ScanBoundaryStore"
-    assert runner.count(helper) == 1
-    assert runner.index(helper) < runner.index(gate)
-    assert "unavailable_postgres," in runner[runner.index(gate) :]
+    # The pre-browser preflight and the post-browser scan probe are separate programs.
+    programs = [program for program in _embedded_programs(runner) if gate in program]
+    assert len(programs) == 2
+    for program in programs:
+        assert program.count(helper) == 1
+        assert program.index(helper) < program.index(gate)
+        assert "unavailable_postgres," in program[program.index(gate) :]
     for label in (
         "ClickHouse quantile adapter preflight failed status=",
-        "ClickHouse scan-boundary adapter preflight failed status=",
+        "ClickHouse scan-boundary adapter failed status=",
         "ClickHouse overview/run adapter preflight failed status=",
     ):
         assert label in runner
 
 
 def test_full_stack_provider_gate_checks_quantiles_before_scan_fixture() -> None:
-    runner = (
-        Path(__file__).resolve().parents[3]
-        / "deploy/compose/run-observatory-full-stack-e2e.sh"
-    ).read_text(encoding="utf-8")
-    boundary_fixture = runner.index("boundary_insert = (")
-    quantile_success = runner.index(
-        "ProductionObservatoryStore quantileExact parity passed:"
-    )
-    scan_failure = runner.index(
-        "ClickHouse scan-boundary adapter preflight failed status="
-    )
-    assert quantile_success < boundary_fixture < scan_failure
+    runner = _full_stack_runner()
+    quantile_success = runner.index("ProductionObservatoryStore quantileExact parity passed:")
+    scan_probe_call = runner.index("\n  run_scan_boundary_probe\n")
+    assert quantile_success < scan_probe_call
+    # The million-row fixture exists only in the post-browser probe.
+    probes = [program for program in _embedded_programs(runner) if "numbers(1000001)" in program]
+    assert len(probes) == 1
+    assert "ClickHouse scan-boundary adapter failed status=" in probes[0]
+    assert "quantileExact" not in probes[0]
     assert '"measurement_name": "duration_ms"' in runner
 
 

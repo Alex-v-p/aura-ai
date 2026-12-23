@@ -274,6 +274,8 @@ async def test_postgres_enqueue_derives_payload_from_job_evaluator_definition_an
                         evaluator,
                     )
                 )
+            if query.startswith("SELECT 1 FROM observatory_evaluation_jobs"):
+                return _Result((1,))
             if "SELECT definition_json" in query:
                 return _Result((definition,))
             if "SELECT a.artifact_reference_id" in query:

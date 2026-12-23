@@ -451,7 +451,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                     capture_classification, deadline_at, max_attempts,
                     envelope_json) VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s, %s, %s::jsonb)
-                    ON CONFLICT (idempotency_key) DO NOTHING RETURNING job_id""",
+                    ON CONFLICT DO NOTHING RETURNING job_id""",
                     (
                         job_id,
                         request.request_id,
@@ -479,7 +479,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                     )
                     row = await existing.fetchone()
                     if row is None:
-                        raise OrchestrationError("idempotency_race")
+                        raise OrchestrationError("idempotency_conflict")
                     if str(row[1]) != request.fingerprint():
                         raise OrchestrationError("idempotency_conflict")
                     return _job_from_row(row, request)
@@ -531,15 +531,15 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
         async with self._connection_factory() as connection:
             async with connection.transaction():
                 result = await connection.execute(
-                    """SELECT attempt_id, job_id, attempt_number, request_digest,
-                    state, next_attempt_at, lease_token, lease_expires_at,
-                    started_at, completed_at, failure_code, terminal_reason
+                    """SELECT a.attempt_id, a.job_id, a.attempt_number, a.request_digest,
+                    a.state, a.next_attempt_at, a.lease_token, a.lease_expires_at,
+                    a.started_at, a.completed_at, a.failure_code, a.terminal_reason
                     FROM observatory_evaluation_attempts a
+                    JOIN observatory_evaluation_jobs j ON j.job_id = a.job_id
                     WHERE a.state = 'queued' AND a.next_attempt_at <= %s
-                    AND NOT EXISTS (SELECT 1 FROM observatory_evaluation_jobs j
-                                    WHERE j.job_id = a.job_id AND j.state IN
-                                    ('succeeded', 'failed', 'cancelled', 'deadline'))
-                    ORDER BY a.next_attempt_at, a.attempt_id LIMIT %s FOR UPDATE SKIP LOCKED""",
+                    AND j.state NOT IN ('succeeded', 'failed', 'cancelled', 'deadline')
+                    ORDER BY a.next_attempt_at, a.attempt_id LIMIT %s
+                    FOR UPDATE OF a, j SKIP LOCKED""",
                     (now, limit),
                 )
                 rows = await result.fetchall()
@@ -787,19 +787,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                 prior = await duplicate.fetchone()
                 if prior is not None:
                     return ResultApplication("duplicate")
-                attempt_result = await connection.execute(
-                    """SELECT a.attempt_id, a.job_id, a.attempt_number, a.request_digest,
-                    a.state, a.next_attempt_at, a.lease_token, a.lease_expires_at,
-                    a.started_at, a.completed_at, a.failure_code, a.terminal_reason,
-                    j.state, j.deadline_at, j.max_attempts
-                    FROM observatory_evaluation_attempts a JOIN observatory_evaluation_jobs j
-                    ON j.job_id=a.job_id WHERE a.attempt_id=%s AND a.job_id=%s FOR UPDATE""",
-                    (envelope["attemptId"], envelope["jobId"]),
-                )
-                row = await attempt_result.fetchone()
-                if row is None:
-                    raise OrchestrationError("unknown_attempt")
-                attempt = _attempt_from_row(row[:12])
+                # Lock order: the job row, then its attempt rows (as request_cancellation does).
                 job_result = await connection.execute(
                     """SELECT job_id, request_id, idempotency_key, request_version,
                     dataset_id, dataset_version, suite_id, suite_version,
@@ -810,8 +798,18 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                     (envelope["jobId"],),
                 )
                 job_row = await job_result.fetchone()
-                if job_row is None:
-                    raise OrchestrationError("unknown_job")
+                attempt_result = await connection.execute(
+                    """SELECT attempt_id, job_id, attempt_number, request_digest, state,
+                    next_attempt_at, lease_token, lease_expires_at, started_at,
+                    completed_at, failure_code, terminal_reason
+                    FROM observatory_evaluation_attempts
+                    WHERE attempt_id=%s AND job_id=%s FOR UPDATE""",
+                    (envelope["attemptId"], envelope["jobId"]),
+                )
+                row = await attempt_result.fetchone()
+                if job_row is None or row is None:
+                    raise OrchestrationError("unknown_attempt")
+                attempt = _attempt_from_row(row)
                 job = _job_from_full_row(job_row)
                 validate_result_binding(job, attempt, envelope)
                 job_state = job.state.value
@@ -1167,7 +1165,7 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
                         capture_classification, deadline_at, max_attempts, attempt_count,
                         envelope_json, created_at, updated_at)
                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s::jsonb,%s,%s)
-                        ON CONFLICT (idempotency_key) DO NOTHING""",
+                        ON CONFLICT DO NOTHING""",
                         (
                             job_id,
                             admission.request_id,
@@ -1318,6 +1316,8 @@ class PostgresEvaluationOrchestrationRepository(EvaluationOrchestrationRepositor
         require_utc(now, "now")
         async with self._connection_factory() as connection:
             async with connection.transaction():
+                lock_job = "SELECT 1 FROM observatory_evaluation_jobs WHERE job_id=%s FOR UPDATE"
+                await connection.execute(lock_job, (job_id,))  # lock order: job, then attempt
                 result = await connection.execute(
                     """SELECT j.job_id, j.request_id, j.idempotency_key,
                     j.dataset_id, j.suite_id, j.evaluator_id, j.evaluator_version,

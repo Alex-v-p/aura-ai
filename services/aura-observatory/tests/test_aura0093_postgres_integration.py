@@ -183,7 +183,7 @@ async def test_postgres_admits_first_declared_case_before_membership_exists() ->
                 "SELECT case_id, case_version, dataset_id, dataset_version "
                 "FROM observatory_evaluation_cases"
             )
-            assert await stored_cases.fetchall() == [
+            assert [tuple(map(str, row)) for row in await stored_cases.fetchall()] == [
                 (
                     dataset.case_ids[0],
                     "1.0.0",
@@ -195,7 +195,7 @@ async def test_postgres_admits_first_declared_case_before_membership_exists() ->
                 "SELECT case_id, case_version, dataset_id, dataset_version "
                 "FROM observatory_evaluation_dataset_cases"
             )
-            assert await stored_membership.fetchall() == [
+            assert [tuple(map(str, row)) for row in await stored_membership.fetchall()] == [
                 (
                     dataset.case_ids[0],
                     "1.0.0",
