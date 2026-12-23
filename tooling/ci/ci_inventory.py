@@ -56,6 +56,7 @@ PYTEST_TREES: tuple[TestTree, ...] = (
     TestTree("deploy", "deploy/tests", "deploy", pythonpath=("services/aura-core/src",)),
     # test_topology.py and e2e/test_fake_provider.py (the e2e runners are shell, not pytest).
     TestTree("deploy-compose", "deploy/compose", "deploy"),
+    TestTree("deploy-seed", "deploy/seed", "deploy"),
 )
 
 # Each stack is rendered with `docker compose config -q`; no container starts. The combinations

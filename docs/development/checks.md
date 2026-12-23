@@ -95,6 +95,7 @@ The trees come from `PYTEST_TREES` in `tooling/ci/ci_inventory.py`. Each runs in
 | CI tooling | `uv run pytest tooling/ci/tests` | `python` |
 | Deploy | `uv run pytest deploy/tests`, with `services/aura-core/src` on `PYTHONPATH` (it imports `aura_core` and has no conftest) | `deploy` |
 | Compose topology and fake provider | `uv run pytest deploy/compose` (`test_topology.py`, `e2e/test_fake_provider.py`) | `deploy` |
+| Demo seed | `uv run pytest deploy/seed` | `deploy` |
 | Shell tests | `bash deploy/compose/e2e/test_<name>.sh`, one per file | `deploy` |
 | Hook and script tests | `node --test .claude/hooks/guard.test.mjs scripts/*.test.mjs` | `node` |
 

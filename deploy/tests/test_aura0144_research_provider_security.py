@@ -717,19 +717,19 @@ async def test_browser_route_blocks_http_subresources_and_network_schemes() -> N
             def __init__(self, request: Request) -> None:
                 self.request = request
                 self.aborted = False
-                self.continued = False
+                self.fulfilled = False
 
             async def abort(self) -> None:
                 self.aborted = True
 
-            async def continue_(self) -> None:
-                self.continued = True
+            async def fulfill(self, **_kwargs: object) -> None:
+                self.fulfilled = True
 
         for url in ("http://private.example/", "file:///etc/passwd", "data:text/plain,secret"):
             route = Route(Request(url))
-            await BrowserFetcher._route(route)
+            await BrowserFetcher()._route_request(route)
             assert route.aborted is True
-            assert route.continued is False
+            assert route.fulfilled is False
     finally:
         sys.path.remove(str(BROWSER_SRC))
 

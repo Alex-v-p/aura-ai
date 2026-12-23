@@ -147,9 +147,16 @@ Open:
 The launcher creates a disposable `aura-owner` identity. Its generated password
 is stored locally at `.secrets/authentik-owner-password`; do not commit or paste
 that file. `./deploy/compose/seed-demo.sh` adds rerunnable, fictional
-[demo data](docs/runbooks/local-stack.md#demo-data) to a running stack. `down`
-stops the stack and keeps its disposable volumes; `reset` discards the local
-Core, Authentik, and Observatory state (run `up` again afterwards).
+[demo data](docs/runbooks/local-stack.md#demo-data) to a running stack.
+
+```sh
+# Stop the stack and keep its disposable volumes
+./deploy/compose/local-http.sh down
+
+# Discard the local Core, Authentik, and Observatory state, then start again
+./deploy/compose/local-http.sh reset
+./deploy/compose/local-http.sh up
+```
 
 The local launcher is intentionally HTTP and loopback-only. It is useful for
 development even when the eventual deployment sits behind an HTTPS reverse

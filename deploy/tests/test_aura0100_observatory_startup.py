@@ -15,6 +15,7 @@ from typing import Any, cast
 import garage_bootstrap_harness as garage
 import pytest
 import yaml
+from compose_env import ENV_FILE_ARGS, compose_environment
 
 ROOT = Path(__file__).parents[2]
 COMPOSE_FILES = (
@@ -53,10 +54,13 @@ def _services(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def _extracted_secret_helper() -> str:
     script = LOCAL_HTTP_SCRIPT.read_text(encoding="utf-8")
-    marker = 'python3 - "$path" "$kind" "$managed_default" <<\'PY\'\n'
+    # run_python feeds the interpreter the shared prelude followed by the heredoc.
+    assert """{ printf '%s\\n' "$PY_PRELUDE"; cat; } | "${PYTHON[@]}" - "$@\"""" in script
+    prelude = script.split("\nPY_PRELUDE='", 1)[1].split("\n'\n", 1)[0]
+    marker = 'run_python "$path" "$kind" "$managed_default" <<\'PY\'\n'
     _, remainder = script.split(marker, 1)
     helper, _ = remainder.split("\nPY\n", 1)
-    return helper + "\n"
+    return prelude + "\n" + helper + "\n"
 
 
 def _run_secret_helper(
@@ -382,13 +386,7 @@ def test_local_http_other_secret_kinds_preserve_existing_values(kind: str) -> No
 def _merged_compose_config() -> dict[str, Any]:
     if shutil.which("docker") is None:
         pytest.skip("Docker Compose is unavailable")
-    command = ["docker", "compose"]
-    env_file = ROOT / ".env"
-    if env_file.exists():
-        command.extend(["--env-file", str(env_file)])
-    local_env_file = ROOT / ".env.local-http"
-    if local_env_file.exists():
-        command.extend(["--env-file", str(local_env_file)])
+    command = ["docker", "compose", *ENV_FILE_ARGS]
     for compose_file in COMPOSE_FILES:
         command.extend(["-f", compose_file])
     command.extend(
@@ -402,9 +400,7 @@ def _merged_compose_config() -> dict[str, Any]:
             "json",
         ]
     )
-    environment = os.environ.copy()
-    environment.setdefault("AURA_OWNER_SUBJECT", "local-owner")
-    environment.setdefault("AURA_OBSERVATORY_OWNER_SUBJECT", "local-owner")
+    environment = compose_environment()
     environment.setdefault("AURA_SECURE_COOKIES", "false")
     result = subprocess.run(
         command,

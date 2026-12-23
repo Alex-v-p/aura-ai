@@ -589,6 +589,8 @@ async def test_browser_navigation_rejects_more_than_five_redirects(
         async def body(self) -> bytes:
             return b"bounded browser response"
 
+    hardening: list[str] = []
+
     class Locator:
         async def inner_text(self, *, timeout: int) -> str:
             del timeout
@@ -611,6 +613,12 @@ async def test_browser_navigation_rejects_more_than_five_redirects(
 
         async def __aexit__(self, *_args: object) -> None:
             return None
+
+        async def route_web_socket(self, pattern: str, _handler: object) -> None:
+            hardening.append(pattern)
+
+        async def add_init_script(self, *, script: str) -> None:
+            hardening.append(script)
 
         async def new_page(self) -> Page:
             return Page()
@@ -656,4 +664,5 @@ async def test_browser_navigation_rejects_more_than_five_redirects(
         )
 
     result = await BrowserFetcher().fetch(uuid4(), "https://example.com/")
+    assert hardening == ["**/*", fetcher_module.DISABLE_WEBRTC_INIT_SCRIPT]
     assert result.outcome == "redirect_blocked"

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-
+from openapi_evolutions import without_authorized_additions
 
 ROOT = Path(__file__).parents[2]
 CONTRACT_PATH = ROOT / "contracts/openapi/aura-v1.yaml"
@@ -116,8 +116,10 @@ def test_calendar_contract_is_v119_additive_and_operations_are_unique() -> None:
 
     baseline = _git_baseline()
     if baseline is not None:
-        baseline_paths = cast(dict[str, dict[str, Any]], baseline["paths"])
-        paths = cast(dict[str, dict[str, Any]], contract["paths"])
+        old = without_authorized_additions(baseline)
+        current = without_authorized_additions(contract)
+        baseline_paths = cast(dict[str, dict[str, Any]], old["paths"])
+        paths = cast(dict[str, dict[str, Any]], current["paths"])
         assert set(paths) >= set(baseline_paths)
         for path, item in baseline_paths.items():
             # Every pre-existing path item and operation is byte-for-byte
@@ -134,8 +136,10 @@ def test_calendar_contract_is_v119_additive_and_operations_are_unique() -> None:
         }
         assert contract["info"]["title"] == baseline["info"]["title"]
         assert contract["openapi"] == baseline["openapi"]
-        for component_group, baseline_components in cast(dict[str, dict[str, Any]], baseline["components"]).items():
-            current_components = cast(dict[str, Any], contract["components"])[component_group]
+        for component_group, baseline_components in cast(
+            dict[str, dict[str, Any]], old["components"]
+        ).items():
+            current_components = cast(dict[str, Any], current["components"])[component_group]
             for name, component in cast(dict[str, Any], baseline_components).items():
                 if component_group == "schemas" and name in {
                     "Approval",

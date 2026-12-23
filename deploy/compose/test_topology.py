@@ -437,17 +437,18 @@ class ComposeTopologyTests(unittest.TestCase):
         settings = (ROOT / "services/aura-observatory/src/aura_observatory/settings.py").read_text(
             encoding="utf-8"
         )
-        api_app = (
-            ROOT / "services/aura-observatory/src/aura_observatory/entrypoints/api/app.py"
-        ).read_text(encoding="utf-8")
+        entrypoint = ROOT / "services/aura-observatory/src/aura_observatory/entrypoints/api"
+        api_app = (entrypoint / "app.py").read_text(encoding="utf-8")
+        metrics_route = (entrypoint / "routes/system.py").read_text(encoding="utf-8")
         for service in (api, worker):
             self.assertNotIn("AURA_OBSERVATORY_METRICS_FILE", service)
             self.assertNotIn("/state/aura-observatory/metrics", service)
             self.assertNotIn("user: \"10002:10002\"", service)
             self.assertNotIn("volumes:", service)
         self.assertIn("default=None", settings)
-        self.assertIn("persisted_metric_series", api_app)
-        self.assertIn("metric_series", api_app)
+        self.assertIn("system.router.register(app)", api_app)
+        self.assertIn('@router.get("/metrics"', metrics_route)
+        self.assertIn("await query.persisted_metric_series()", metrics_route)
 
     def test_observatory_full_stack_runner_supplies_owner_login_and_outage_phase(self) -> None:
         runner = (ROOT / "deploy/compose/run-observatory-full-stack-e2e.sh").read_text(
@@ -1863,7 +1864,9 @@ class ComposeTopologyTests(unittest.TestCase):
                 password = 'pa"ss\\word with spaces'
                 result = self._run_valkey_start(service, password)
                 self.assertEqual(0, result["code"], result["stderr"])
-                self.assertNotIn("pa", result["argv"])
+                # The random temp directory name may itself contain "pa"; leave it out of the check.
+                argv = re.sub(r"/aura-valkey-start-[^/\s]+/", "/", result["argv"])
+                self.assertNotIn("pa", argv)
                 self.assertIn("/valkey.conf\n", result["argv"])
                 self.assertEqual('requirepass "pa\\"ss\\\\word with spaces"\n', result["config"])
                 rejected = self._run_valkey_start(service, "line1\nline2")

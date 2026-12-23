@@ -67,10 +67,15 @@ for marker in \
   'AURA-0121 bounds a large inspection' \
   'AURA-0121 completes confirmed evidence deletion exactly once' \
   'AURA-0121 discards delayed evidence after collapse and run change' \
-  'AURA-0121 clears disclosed bytes after live captured-to-deleted invalidation' \
-  'AURA-0121 closes the mobile navigation' \
-  'AURA-0121 exposes Observatory-owned SVG icons'; do
+  'AURA-0121 clears disclosed bytes after live captured-to-deleted invalidation'; do
   grep -Fq "$marker" "$ROOT/frontend/apps/observatory-web-e2e/src/observatory-web.spec.ts"
+done
+# The shell acceptance (phone navigation and decorative icons) lives in its own
+# spec since the rebuild around a phone bottom bar replaced the mobile drawer.
+for marker in \
+  'AURA-0121 the phone bottom bar marks the section of every page' \
+  'AURA-0121 keeps shell icons decorative next to their visible labels'; do
+  grep -Fq "$marker" "$ROOT/frontend/apps/observatory-web-e2e/src/observatory-web-shell.spec.ts"
 done
 # Aura Web is a separate product surface. Keep the regression check scoped to
 # production app sources so fixture prose elsewhere cannot create a false
@@ -246,16 +251,17 @@ for marker in (
     'recordPendingAnalyticsRequests',
     'endedAtMs: null',
     "requestfailed', recordAnalyticsFailure",
-    "getByRole('button', { name: 'Refresh metrics', exact: true })",
+    "getByRole('banner')",
+    "getByRole('button', { name: 'Refresh', exact: true })",
     'timeout: 30_000',
 ):
     if marker not in analytics:
         raise SystemExit(f'analytics diagnostic marker missing: {marker}')
-if analytics.index("page.on('request', recordAnalyticsRequest)") > analytics.index("button', { name: 'Analytics'"):
+if analytics.index("page.on('request', recordAnalyticsRequest)") > analytics.index("openDestination(page, 'Activity charts')"):
     raise SystemExit('analytics listeners must precede activation')
 if analytics.count('refreshMetrics.click') != 1:
     raise SystemExit('analytics acceptance must perform exactly one explicit Refresh click')
-if not analytics.index("Metric explorer") < analytics.index('refreshMetrics.click') < analytics.index('rows scanned'):
+if not analytics.index("openDestination(page, 'Activity charts')") < analytics.index('refreshMetrics.click') < analytics.index('records looked at'):
     raise SystemExit('analytics activation, refresh, and readiness are out of order')
 if 'no run_id filter' not in analytics or 'target-correlated' in analytics:
     raise SystemExit('analytics claim must remain global and non-target-correlated')
@@ -473,7 +479,8 @@ for marker in (
     'corePage.setDefaultTimeout(15_000)',
     'runSelectionDurationMs',
     'traceNavigationDurationMs',
-    '.click({\n        timeout: 15_000,',
+    'runLink(page, accepted.runId).click({ timeout: 15_000 })',
+    ".getByRole('link', { name: 'Steps', exact: true })\n        .click({ timeout: 15_000 })",
 ):
     if marker not in source:
         raise SystemExit(f'phase/timeline marker missing: {marker}')
@@ -502,7 +509,7 @@ for marker in (
 
 helper = source.index('async function ensureRunVisibleWithRecovery(')
 reload = source.index("await page.reload({ waitUntil: 'domcontentloaded' })", helper)
-reentry = source.index("await page.getByRole('button', { name: 'Runs', exact: true }).click", reload)
+reentry = source.index("await openDestination(page, 'All runs')", reload)
 recovered = source.index("result: 'recovered'", reload)
 failed = source.index("result: 'failed'", recovered)
 comparison = source.index('const comparisonVisibility = await ensureRunVisibleWithRecovery', primary)
@@ -546,8 +553,6 @@ if 'two independent 120,000 ms terminal polls' not in scenario:
 if scenario.count('timeout: 120_000') < 2:
     raise SystemExit('evaluation terminal polls lost their individual 120-second budgets')
 for marker in (
-    "click({ timeout: 15_000 })",
-    "selectOption(name, { timeout: 15_000 })",
     "new Promise<void>((resolve) => setTimeout(resolve, 1_000))",
     "'signInCompletedMs'",
     "'preflightCollectionsCompletedMs'",
@@ -574,9 +579,16 @@ for marker in (
 ):
     if marker not in source:
         raise SystemExit(f'page-close-safe suite checkpoint marker missing: {marker}')
+# Moving between setup pages must stay locally bounded (phone picker and
+# desktop links alike), so a stalled one cannot consume the aggregate budget.
+opener_start = source.index('async function openExperimentsSection(')
+opener = source[opener_start:source.index('\n}\n', opener_start)]
+for marker in ('selectOption({ label }, { timeout: 15_000 })', 'click({ timeout: 15_000 })'):
+    if marker not in opener:
+        raise SystemExit(f'evaluation section navigation is not locally bounded: {marker}')
 checkpoint = source.index('async function collectEvaluationSuiteCheckpoint(')
-selection = source.index('const selectTab =', evaluation)
-checkpoint_call = source.index('collectEvaluationSuiteCheckpoint(page, workspace, suiteId)', selection)
+selection = source.index("await openExperimentsSection(page, 'Check suites')", evaluation)
+checkpoint_call = source.index('await collectEvaluationSuiteCheckpoint(', selection)
 artifact = source.index("writeBoundedBrowserArtifact('suite-selection-diagnostic.json'", selection)
 failure_throw = source.index('throw cause;', selection)
 if not checkpoint < selection < checkpoint_call < artifact < failure_throw:

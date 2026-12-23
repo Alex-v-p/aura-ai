@@ -9,6 +9,13 @@ import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+from openapi_evolutions import (
+    ADDED_PARAMETERS,
+    ADDED_PROPERTIES,
+    ADDED_RESPONSES,
+    without_authorized_additions,
+)
+
 ROOT = Path(__file__).parents[2]
 OPENAPI_PATH = ROOT / "contracts/openapi/aura-v1.yaml"
 NOTIFICATION_EVENTS_PATH = ROOT / "contracts/events/automation/v1/notification-events.schema.json"
@@ -107,6 +114,8 @@ def test_openapi_remains_additive_except_for_authorized_typed_unions() -> None:
         return
     assert contract["servers"] == baseline["servers"]
     assert contract["security"] == baseline["security"]
+    contract = without_authorized_additions(contract)
+    baseline = without_authorized_additions(baseline)
     for path, item in baseline["paths"].items():
         if path in EVOLVED_PATHS:
             assert path in contract["paths"], path
@@ -117,6 +126,25 @@ def test_openapi_remains_additive_except_for_authorized_typed_unions() -> None:
             if group == "schemas" and name in EVOLVED_COMPONENTS:
                 continue
             assert contract["components"][group][name] == component, f"{group}/{name}"
+
+
+def test_authorized_additions_are_present_and_optional() -> None:
+    contract = _openapi()
+    for path, names in ADDED_PARAMETERS.items():
+        parameters = {
+            item["name"]: item
+            for item in contract["paths"][path]["get"]["parameters"]
+            if "name" in item
+        }
+        for name in names:
+            assert parameters[name]["in"] == "query", path
+            assert parameters[name]["required"] is False, path
+    for path, statuses in ADDED_RESPONSES.items():
+        assert set(statuses) <= set(contract["paths"][path]["get"]["responses"]), path
+    for name, properties in ADDED_PROPERTIES.items():
+        schema = contract["components"]["schemas"][name]
+        assert set(properties) <= set(schema["properties"]), name
+        assert not set(properties) & set(schema.get("required", [])), name
 
 
 def test_auth_callback_accepts_oidc_error_responses_and_stays_closed() -> None:

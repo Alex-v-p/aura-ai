@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import garage_bootstrap_harness as garage
 import yaml
+from compose_env import ENV_FILE_ARGS, compose_environment
 
 ROOT = Path(__file__).parents[2]
 
@@ -99,6 +100,10 @@ def test_core_nats_identity_has_only_the_exact_current_jetstream_matrix() -> Non
         ("aura-core-approval-resume-worker", "aura.runs.resume.v1"),
         ("aura-core-document-process-worker", "aura.knowledge.documents.process.v1"),
         ("aura-core-document-delete-worker", "aura.knowledge.documents.delete.v1"),
+        ("aura-core-research-worker", "aura.knowledge.research.execute.v1"),
+        ("aura-core-workflow-worker", "aura.workflows.wake.v1"),
+        ("aura-core-task-projection", "aura.execution.task_source_invalidated.v1"),
+        ("aura-core-briefing-worker", "aura.automation.briefings.wake.v1"),
     )
     expected_jetstream = {
         "$JS.API.INFO",
@@ -137,6 +142,10 @@ def test_core_nats_identity_has_only_the_exact_current_jetstream_matrix() -> Non
         "aura.memory.process.v1",
         "aura.knowledge.documents.process.v1",
         "aura.knowledge.documents.delete.v1",
+        "aura.knowledge.research.execute.v1",
+        "aura.workflows.wake.v1",
+        "aura.execution.task_source_invalidated.v1",
+        "aura.automation.briefings.wake.v1",
     } <= normal_subscribe
     assert "$JS.API.STREAM.DELETE.AURA_RUNS" not in normal_publish
     assert "$JS.API.STREAM.PURGE.AURA_RUNS" not in normal_publish
@@ -427,8 +436,7 @@ def test_observatory_postgres_healthcheck_renders_shell_escape_without_nul() -> 
         [
             "docker",
             "compose",
-            "--env-file",
-            ".env",
+            *ENV_FILE_ARGS,
             "--profile",
             "observatory",
             "config",
@@ -436,6 +444,7 @@ def test_observatory_postgres_healthcheck_renders_shell_escape_without_nul() -> 
             "json",
         ],
         cwd=ROOT,
+        env=compose_environment(),
         check=True,
         capture_output=True,
         text=True,
