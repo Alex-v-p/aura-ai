@@ -11,7 +11,7 @@ import { TodayDataService } from './data/today-data.service';
 import type { TodayAccess, TodayApproval, TodayLiveState, TodayMemorySuggestion, TodayReminder, TodaySectionState, TodayUpdate } from './data/today-models';
 
 // Only the store token is needed; the fake below stands in for it.
-vi.mock('@aura/aura/interaction/conversations', () => ({ ConversationStore: class ConversationStore {} }));
+vi.mock('@aura/aura/interaction/conversations', () => ({ ConversationStore: class ConversationStore {}, CitationsPanelComponent: class CitationsPanelComponent {} }));
 
 getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
 

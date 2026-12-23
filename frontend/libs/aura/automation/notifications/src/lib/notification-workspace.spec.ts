@@ -42,14 +42,14 @@ describe('notification centre contracts', () => {
     expect(store).toContain('private async reconcileAndConnect()');
   });
 
-  it('keeps Today on a stable unread projection when the workspace changes view', () => {
+  // What Today does with this is covered in daily-action's today-data.service.spec.ts.
+  it('keeps a stable unread projection when the workspace changes view', () => {
     expect(store).toContain('readonly unreadCollection = signal<NotificationCollection | null>(null)');
     expect(store).toContain('if (view === \'unread\') {');
     expect(store).toContain('this.unreadCollection.set(page)');
     expect(store).toContain('this.unreadCollection.set(null)');
     expect(store).toContain('loadUnreadProjection(this.api)');
     expect(store).toContain("reconcileAcknowledged(current, updated, 'unread')");
-    expect(readFileSync('libs/aura/daily-action/src/lib/daily-action-page.component.ts', 'utf8')).toContain('this.notifications.unreadCollection()');
   });
 
   it('does not consume a second unread request while switching to History', () => {
@@ -68,15 +68,7 @@ describe('notification centre contracts', () => {
     expect(store).not.toContain("this.setError(error, 'Unread notifications are temporarily unavailable.')");
   });
 
-  it('keeps Today projection recovery separate from the active History connection', () => {
-    const daily = readFileSync('libs/aura/daily-action/src/lib/daily-action-page.component.ts', 'utf8');
-    expect(daily).toContain('historyWorkspaceActive ? this.notifications.unreadProjectionLoading() : this.notifications.loading()');
-    expect(daily).toContain('historyWorkspaceActive ? this.notifications.unreadProjectionErrorStatus() : this.notifications.errorStatus()');
-    expect(daily).toContain('historyWorkspaceActive ? this.notifications.unreadProjectionNotice() : this.notifications.notice()');
-    expect(daily).toContain('historyWorkspaceActive ? null : this.notifications.connectionState()');
-    expect(daily).toContain("if (this.notifications.view() === 'history') this.notifications.retryUnreadProjection(); else this.notifications.retryConnection();");
-    expect(daily).toContain('readonly notificationLiveState = computed<DailySourceState>');
-    expect(daily).toContain('retryNotificationConnection(): void');
+  it('offers a retry for live updates in the inbox', () => {
     expect(page).toContain('Retry live updates');
   });
 

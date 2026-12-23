@@ -90,11 +90,11 @@ describe('ChatThreadComponent', () => {
   let store: FakeStore;
   let approvals: { start: ReturnType<typeof vi.fn>; forConversation: ReturnType<typeof vi.fn>; inspect: ReturnType<typeof vi.fn>; approve: ReturnType<typeof vi.fn>; reject: ReturnType<typeof vi.fn> };
   let toasts: AuraToastService;
-  let passages: { passage: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn>; retry: ReturnType<typeof vi.fn> };
+  let passages: { passage: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn>; refresh: ReturnType<typeof vi.fn>; retry: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     store = fakeStore();
-    passages = { passage: vi.fn(() => signal({ status: 'loading' }).asReadonly()), load: vi.fn(), retry: vi.fn() };
+    passages = { passage: vi.fn(() => signal({ status: 'loading' }).asReadonly()), load: vi.fn(), refresh: vi.fn(), retry: vi.fn() };
     approvals = { start: vi.fn(async () => undefined), forConversation: vi.fn(() => []), inspect: vi.fn(async () => ({ id: 'a1' })), approve: vi.fn(async () => true), reject: vi.fn(async () => true) };
     TestBed.configureTestingModule({
       imports: [ChatThreadComponent],

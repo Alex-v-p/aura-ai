@@ -39,11 +39,11 @@ const JUMP = /^jump to first error$/i;
 
 /** "Step 3 of 11", with or without "more to load" after it. */
 async function expectStep(page: Page, step: number): Promise<void> {
-  await expect(main(page).getByText(new RegExp(`^Step ${step} of ${TOTAL}\\b`)).first()).toBeVisible();
+  await expect(main(page).getByText(new RegExp(`^\\s*Step ${step} of ${TOTAL}\\b`)).first()).toBeVisible();
 }
 
 async function readStep(page: Page): Promise<number> {
-  const text = await main(page).getByText(new RegExp(`^Step \\d+ of ${TOTAL}\\b`)).first().innerText();
+  const text = await main(page).getByText(new RegExp(`^\\s*Step \\d+ of ${TOTAL}\\b`)).first().innerText();
   return Number(/^Step (\d+)/.exec(text)?.[1] ?? Number.NaN);
 }
 
@@ -53,6 +53,7 @@ function currentItem(page: Page): Locator {
 
 test.describe('Observatory Web mocked browser acceptance: replay a chat', () => {
   test('opens a chat from More and steps, plays, changes speed and jumps to the first error', async ({ page }) => {
+    await page.clock.install();
     await openFixture(page, problems, '/more');
 
     await contentLink(page, 'Replay a chat').click();
@@ -85,7 +86,8 @@ test.describe('Observatory Web mocked browser acceptance: replay a chat', () => 
     await control(page, PAUSE).click();
     await expect(control(page, PLAY)).toBeVisible();
     const paused = await readStep(page);
-    await page.waitForTimeout(2_000);
+    // Run past several playback ticks: a paused player must not move.
+    await page.clock.runFor(2_000);
     expect(await readStep(page)).toBe(paused);
 
     // Speed choices.

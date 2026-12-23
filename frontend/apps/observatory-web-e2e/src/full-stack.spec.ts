@@ -405,12 +405,12 @@ type ExperimentsSectionLabel = keyof typeof EXPERIMENTS_SECTION_PATHS;
 async function openExperimentsSection(page: Page, label: ExperimentsSectionLabel): Promise<void> {
   await openDestination(page, 'Experiments and baselines');
   if (isPhoneLayout(page)) {
-    await page.getByRole('main').getByRole('combobox', { name: 'Section' }).selectOption({ label });
+    await page.getByRole('main').getByRole('combobox', { name: 'Section' }).selectOption({ label }, { timeout: 15_000 });
   } else {
     await page
       .getByRole('navigation', { name: 'Experiments and baselines sections' })
       .getByRole('link', { name: new RegExp(`^${escapeRegExp(label)}\\b`, 'u') })
-      .click();
+      .click({ timeout: 15_000 });
   }
   await expectPath(page, EXPERIMENTS_SECTION_PATHS[label]);
   await expect(pageHeading(page)).toBeVisible();

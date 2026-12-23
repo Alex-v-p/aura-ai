@@ -4,9 +4,9 @@ import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@ang
 import type { Approval, MemoryCandidateSummary, Notification, Reminder } from '@aura/aura-api-client';
 import { BRIEFING_API } from '@aura/aura/automation/briefings';
 import { AuraNotificationsApi, NotificationStore } from '@aura/aura/automation/notifications';
-import { AuraRemindersApi } from '@aura/aura/automation/reminders';
+import { AuraRemindersApi, ReminderStore } from '@aura/aura/automation/reminders';
 import { TASKS_API } from '@aura/aura/activity/tasks';
-import { ApprovalStore, AuraApprovalsApi } from '@aura/aura/governance/approvals';
+import { ApprovalStore, AuraApprovalsApi, InboxHubTabs } from '@aura/aura/governance/approvals';
 import { ConversationStore, type AuthState } from '@aura/aura/interaction/conversations';
 import { MEMORY_API } from '@aura/aura/knowledge/memory';
 import { RESEARCH_API } from '@aura/aura/knowledge/research';
@@ -15,7 +15,7 @@ import { TODAY_TASK_POLL_MS, TodayDataService } from './today-data.service';
 
 // Only the store's DI token is needed; the fake below stands in for it. This
 // also keeps the spec independent of the chat components loaded by that index.
-vi.mock('@aura/aura/interaction/conversations', () => ({ ConversationStore: class ConversationStore {} }));
+vi.mock('@aura/aura/interaction/conversations', () => ({ ConversationStore: class ConversationStore {}, CitationsPanelComponent: class CitationsPanelComponent {} }));
 
 const NOW = new Date(2026, 10, 26, 14, 0, 0);
 const at = (hours: number, days = 0): string => new Date(2026, 10, 26 + days, hours, 0, 0).toISOString();
@@ -31,7 +31,7 @@ const candidate = (id: string): MemoryCandidateSummary => ({
   sensitivity: 'normal' as MemoryCandidateSummary['sensitivity'], relatedMemoryId: null, memoryId: null, decisionReason: null, createdAt: at(9), decidedAt: null,
 });
 
-function harness(options: { authState?: AuthState; snooze?: boolean } = {}) {
+function harness(options: { authState?: AuthState; snooze?: boolean; realNotificationStore?: boolean } = {}) {
   const approvalsApi = {
     list: vi.fn(async () => ({ items: [approval('a1'), approval('a2')], nextCursor: null })),
     get: vi.fn(async (id: string) => ({ ...approval(id), proposal: { id: 'p', content: 'Call the plumber', dueAt: at(17) } })),
@@ -39,7 +39,7 @@ function harness(options: { authState?: AuthState; snooze?: boolean } = {}) {
     reject: vi.fn(async (id: string) => ({ ...approval(id), status: 'rejected' as const })),
   };
   const notificationsApi = {
-    list: vi.fn(async () => ({ items: [reminderNote('n1', 'r1'), reminderNote('n2', 'r2'), reminderNote('n3', 'r3'), reminderNote('n4', 'r4')], nextCursor: null, unacknowledgedCount: 4 })),
+    list: vi.fn(async (_cursor?: string, _status?: Notification['status']) => ({ items: [reminderNote('n1', 'r1'), reminderNote('n2', 'r2'), reminderNote('n3', 'r3'), reminderNote('n4', 'r4')], nextCursor: null as string | null, unacknowledgedCount: 4 })),
     acknowledge: vi.fn(async (id: string) => ({ ...reminderNote(id, 'r1'), status: 'acknowledged' as const })),
   };
   const remindersApi: Record<string, unknown> = {
@@ -93,7 +93,10 @@ function harness(options: { authState?: AuthState; snooze?: boolean } = {}) {
       { provide: BRIEFING_API, useValue: briefingApi },
       { provide: ConversationStore, useValue: conversations },
       { provide: ApprovalStore, useValue: approvalStore },
-      { provide: NotificationStore, useValue: notificationStore },
+      // The real store needs its own collaborators faked instead of being replaced.
+      ...(options.realNotificationStore
+        ? [{ provide: ReminderStore, useValue: { load: vi.fn() } }, { provide: InboxHubTabs, useValue: { connectUnreadCount: vi.fn() } }]
+        : [{ provide: NotificationStore, useValue: notificationStore }]),
       { provide: TODAY_TASK_POLL_MS, useValue: 0 },
     ],
   });
@@ -335,5 +338,69 @@ describe('TodayDataService', () => {
     TestBed.flushEffects();
     await settle();
     expect(h.approvalsApi.list).toHaveBeenCalledTimes(2);
+  });
+
+  describe('with the Inbox workspace on the real notification store', () => {
+    const unavailable = (): Error => Object.assign(new Error('down'), { status: 503 });
+
+    async function openBoth() {
+      const h = harness({ realNotificationStore: true });
+      const store = TestBed.inject(NotificationStore);
+      await store.refresh();
+      h.service.start();
+      TestBed.flushEffects();
+      await settle();
+      return { ...h, store };
+    }
+
+    it('keeps Today on a stable unread projection when the workspace changes view', async () => {
+      const h = await openBoth();
+      h.notificationsApi.list.mockImplementation(async (_cursor, status) => status === 'delivered'
+        ? { items: [reminderNote('n1', 'r1'), reminderNote('n2', 'r2')], nextCursor: null, unacknowledgedCount: 2 }
+        : { items: [{ ...reminderNote('old', 'r9'), status: 'acknowledged' }], nextCursor: null, unacknowledgedCount: 0 });
+      await h.service.reloadUpdates();
+
+      await h.store.setView('history');
+      TestBed.flushEffects();
+      await settle();
+
+      expect(h.store.collection().items.map((item) => item.id)).toEqual(['old']);
+      expect(h.service.updates().map((item) => item.id)).toEqual(['n1', 'n2']);
+      expect(h.service.needsYou().unreadCount).toBe(2);
+      expect(h.store.unreadTabCount()).toBe(4);
+    });
+
+    it('keeps Today projection recovery separate from the active History connection', async () => {
+      const h = await openBoth();
+      const healthy = h.notificationsApi.list.getMockImplementation()!;
+      h.notificationsApi.list.mockImplementation(async (cursor, status) => {
+        if (status !== 'delivered') throw unavailable();
+        return healthy(cursor, status);
+      });
+
+      // History fails: Today's updates are untouched.
+      await h.store.setView('history');
+      TestBed.flushEffects();
+      await settle();
+      expect(h.store.errorStatus()).toBe(503);
+      expect(h.service.updatesState()).toMatchObject({ status: 'ready', stale: false, errorStatus: null });
+      expect(h.service.updates()).toHaveLength(4);
+
+      // Today's retry asks only for unread updates and leaves the History workspace as it is.
+      h.notificationsApi.list.mockClear();
+      h.service.updatesState().retry();
+      await settle();
+      expect(h.notificationsApi.list.mock.calls).toEqual([[undefined, 'delivered']]);
+      expect(h.store.view()).toBe('history');
+      expect(h.store.errorStatus()).toBe(503);
+
+      // And a failure on Today's side is not reported to the workspace.
+      h.notificationsApi.list.mockImplementation(healthy);
+      await h.store.refresh();
+      h.notificationsApi.list.mockRejectedValueOnce(unavailable());
+      await h.service.reloadUpdates();
+      expect(h.service.updatesState()).toMatchObject({ stale: true, errorStatus: 503 });
+      expect(h.store.errorStatus()).toBeNull();
+    });
   });
 });
