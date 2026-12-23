@@ -99,6 +99,8 @@ The trees come from `PYTEST_TREES` in `tooling/ci/ci_inventory.py`. Each runs in
 | Shell tests | `bash deploy/compose/e2e/test_<name>.sh`, one per file | `deploy` |
 | Hook and script tests | `node --test .claude/hooks/guard.test.mjs scripts/*.test.mjs` | `node` |
 
+**Tests that start Compose stacks.** Three tests in `deploy/tests/test_aura0148_platform.py` carry the `docker` marker: they start the governed-research stacks and run Playwright, so `verify_all.py` and `check_changed.py` leave them out (ADR-0020) and **no CI job runs them**. Run them by hand when you change `deploy/compose/run-governed-research-e2e.sh` or `deploy/compose/e2e/governed-research/`: `PYTHONPATH=services/aura-core/src uv run pytest deploy/tests -m docker` (Bash; needs Docker, pnpm, the frontend dependencies and Playwright browsers).
+
 Setting `PYTHONPATH` for the deploy tree: `$env:PYTHONPATH = "services/aura-core/src"` (PowerShell) or `PYTHONPATH=services/aura-core/src uv run pytest deploy/tests` (Bash). `verify_all.py --group <g> --dry-run` prints the exact steps of a group; `check_changed.py` picks the tree of each changed file the same way.
 
 ## Database tests

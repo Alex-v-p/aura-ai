@@ -42,6 +42,8 @@ class TestTree:
     group: str
     # Extra import roots (repo-relative) for trees without a conftest that sets them up.
     pythonpath: tuple[str, ...] = ()
+    # pytest -m expression, for trees with tests that the PR jobs must not run.
+    markers: str | None = None
 
 
 PYTEST_TREES: tuple[TestTree, ...] = (
@@ -53,7 +55,14 @@ PYTEST_TREES: tuple[TestTree, ...] = (
     TestTree("tooling-architecture", "tooling/architecture/tests", "python"),
     TestTree("tooling-ci", "tooling/ci/tests", "python"),
     # deploy/tests imports aura_core (calendar OAuth readiness) and has no conftest of its own.
-    TestTree("deploy", "deploy/tests", "deploy", pythonpath=("services/aura-core/src",)),
+    # Its `docker` tests start real Compose stacks, which PR jobs do not do (ADR-0020).
+    TestTree(
+        "deploy",
+        "deploy/tests",
+        "deploy",
+        pythonpath=("services/aura-core/src",),
+        markers="not docker",
+    ),
     # test_topology.py and e2e/test_fake_provider.py (the e2e runners are shell, not pytest).
     TestTree("deploy-compose", "deploy/compose", "deploy"),
     TestTree("deploy-seed", "deploy/seed", "deploy"),
@@ -143,6 +152,8 @@ def python_module(*args: str) -> list[str]:
 def pytest_step(tree: TestTree, targets: Sequence[str] = (), junit_dir: Path | None = None) -> Step:
     junit = junit_dir / f"pytest-{tree.name}.xml" if junit_dir else None
     argv = python_module("pytest", *(targets or [tree.path]))
+    if tree.markers:
+        argv += ["-m", tree.markers]
     if junit:
         argv += [f"--junitxml={junit}", "-o", "junit_family=xunit2"]
     label = f"pytest {tree.name}" if not targets else f"pytest {tree.name} (changed)"
