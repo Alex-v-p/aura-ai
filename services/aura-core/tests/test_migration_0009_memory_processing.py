@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from aura_core.domains.knowledge.memory.public import (
     MemoryKind,
     MemoryNotFound,
@@ -68,6 +69,16 @@ def _database_unavailable(exc: BaseException) -> bool:
             "driver not loaded",
         )
     )
+
+
+def _script_head(url: str) -> str:
+    """The repository's current head: these tests upgrade to it, whatever it is today."""
+
+    head = ScriptDirectory.from_config(
+        alembic_config(Settings(database_url=url))
+    ).get_current_head()
+    assert head is not None
+    return head
 
 
 def test_processing_migration_is_forward_only_and_owner_scoped() -> None:
@@ -160,7 +171,7 @@ def test_upgrade_from_memory_foundation_reaches_processing_head_when_database_is
         with engine.connect() as connection:
             assert (
                 connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                == "0009_memory_processing"
+                == _script_head(url)
             )
             tables = set(
                 connection.execute(
@@ -204,7 +215,7 @@ def test_fresh_install_reaches_processing_head_when_database_is_available() -> N
         with engine.connect() as connection:
             assert (
                 connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                == "0009_memory_processing"
+                == _script_head(url)
             )
             assert connection.execute(
                 text(
@@ -264,6 +275,9 @@ async def test_migrated_schema_accepts_owner_scoped_vector_attachment() -> None:
             generation_id=generation.id,
             vector=(0.1, 0.2, 0.3),
             digest="b" * 64,
+            model_id="migrated-embedder",
+            model_revision="rev-1",
+            model_digest="a" * 64,
             scope_type=MemoryScopeType.USER,
         )
         assert len(attached.embeddings) == 1
@@ -278,6 +292,9 @@ async def test_migrated_schema_accepts_owner_scoped_vector_attachment() -> None:
                 generation_id=generation.id,
                 vector=(0.1, 0.2, 0.3),
                 digest="c" * 64,
+                model_id="migrated-embedder",
+                model_revision="rev-1",
+                model_digest="a" * 64,
                 scope_type=MemoryScopeType.USER,
             )
     finally:

@@ -21,6 +21,7 @@ from aura_core.domains.interaction.agents.public import (
     platform_memory_policy_id,
 )
 from aura_core.platform.database.engine import make_engine, session_factory
+from database_reset import migrate_fresh_database
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, OperationalError
 
@@ -165,6 +166,7 @@ async def test_sql_policy_revision_allocation_counts_deterministic_blank_seed() 
     profile_id = uuid4()
     legacy_policy_id = platform_memory_policy_id(profile_id)
     created_policy_id = uuid4()
+    migrate_fresh_database(database_url)
     try:
         engine = make_engine(database_url)
     except ModuleNotFoundError as exc:

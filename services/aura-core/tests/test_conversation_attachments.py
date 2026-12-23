@@ -1741,7 +1741,8 @@ async def test_sql_attachment_lifecycle_and_topic_outbox_are_atomic() -> None:
             async def stage_command(self, *_: object, **__: object) -> None:
                 raise RuntimeError("forced attachment topic failure")
 
-        failed = replace(item, id=uuid4(), version=item.version + 1)
+        # A different file: the deleted row keeps its owner/digest pair, which stays unique.
+        failed = replace(item, id=uuid4(), digest="f" * 64, version=item.version + 1)
         failed_event = AttachmentLifecycleEvent(
             failed.id,
             failed.status,
@@ -1752,7 +1753,12 @@ async def test_sql_attachment_lifecycle_and_topic_outbox_are_atomic() -> None:
             causation_id=failed.id,
             stored_object_count=2,
         )
-        before_outbox_ids = {row.id for row in outbox}
+        async with sessions() as session:
+            before_outbox_ids = set(
+                await session.scalars(
+                    select(OutboxRow.id).where(OutboxRow.topic == ATTACHMENT_EVENT_TOPIC)
+                )
+            )
         failing = SqlAttachmentRepository(sessions, outbox=FailingOutbox())  # type: ignore[arg-type]
         with pytest.raises(RuntimeError, match="forced attachment topic failure"):
             await failing.save_with_event(failed, failed_event)

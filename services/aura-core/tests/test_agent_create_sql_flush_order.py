@@ -36,6 +36,7 @@ from aura_core.domains.interaction.agents.public import (
     ToolPolicySnapshot,
 )
 from aura_core.platform.database.base import Base
+from database_reset import migrate_fresh_database
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, OperationalError
@@ -277,6 +278,7 @@ async def test_sql_create_agent_satisfies_database_foreign_keys() -> None:
         pytest.skip("set isolated AURA_TEST_DATABASE_URL for SQL agent create coverage")
     from aura_core.platform.database.engine import make_engine, session_factory
 
+    migrate_fresh_database(database_url)
     try:
         engine = make_engine(database_url)
     except ModuleNotFoundError as exc:

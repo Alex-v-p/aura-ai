@@ -40,6 +40,7 @@ from aura_core.platform.auth import Session
 from aura_core.platform.database.engine import make_engine, session_factory
 from aura_core.platform.telemetry import new_span_id
 from aura_core.runtime.models.ports import ModelDescriptor
+from database_reset import reset_database
 from fastapi import FastAPI
 from sqlalchemy import event, update
 from sqlalchemy.exc import OperationalError
@@ -71,6 +72,7 @@ async def sql_metadata_fixture() -> AsyncIterator[tuple[SqlConversationStore, As
             "set AURA_TEST_DATABASE_URL and AURA_TEST_DEPENDENCIES_ISOLATED=1 "
             "for disposable PostgreSQL concurrency and pagination coverage"
         )
+    reset_database(database_url)
     engine = make_engine(database_url)
     sessions = session_factory(engine)
     try:

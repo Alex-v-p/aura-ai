@@ -57,6 +57,7 @@ from aura_core.domains.knowledge.memory.repository import SqlMemoryRepository
 from aura_core.platform.database.base import Base
 from aura_core.platform.database.engine import make_engine, session_factory
 from aura_core.platform.telemetry import MetadataMetrics
+from database_reset import reset_database
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -83,6 +84,7 @@ async def sql_memory_store() -> AsyncIterator[tuple[SqlMemoryRepository, AsyncEn
         )
     # Importing the mapping above registers the vector-backed tables in Core
     # metadata; the migration owns extension creation in production.
+    reset_database(database_url)
     try:
         engine = make_engine(database_url)
     except ModuleNotFoundError as exc:

@@ -138,7 +138,11 @@ EXPECTED = {
     ),
     "briefing-persistence.yaml": (
         "aura.automation.briefing_persistence",
-        {"briefing_result_persistence_duration_ms", "briefing_outcome_count"},
+        {
+            "briefing_result_persistence_duration_ms",
+            "briefing_manual_admission_duration_ms",
+            "briefing_outcome_count",
+        },
         {"briefing.result-persistence.v1"},
     ),
     "briefing-cancellation.yaml": (

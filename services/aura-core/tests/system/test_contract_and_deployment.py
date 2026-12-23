@@ -567,7 +567,7 @@ def test_platform_requires_encrypted_state_and_isolates_identity_cache() -> None
     identity_override = (ROOT / "deploy/compose/local-identity.yaml").read_text()
     assert "${AURA_STATE_ROOT:?encrypted state root is required}" in compose
     assert (
-        "${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server@sha256:"
+        "${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server:2026.5.7@sha256:"
         "76bf433fd434c067cb25dc3e197cee793998441cda912441ea275293e76cc32c}"
     ) in identity_override
     assert "AUTHENTIK_REDIS__HOST: authentik-valkey" in identity_override

@@ -100,6 +100,9 @@ def test_real_postgresql_upgrade_preserves_legacy_outbox_and_is_repeatable() -> 
     engine = create_engine(url)
     try:
         with engine.begin() as connection:
+            # Revision 0001 builds from today's mappings, so remove the table a
+            # pre-0014 database did not have; 0014 itself must create it.
+            connection.execute(text("DROP TABLE IF EXISTS reminders CASCADE"))
             assert (
                 connection.execute(
                     text(

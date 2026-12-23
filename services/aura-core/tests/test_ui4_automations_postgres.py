@@ -38,6 +38,7 @@ from aura_core.domains.automation.reminders.public import (
 )
 from aura_core.domains.automation.reminders.repository import SqlReminderRepository
 from aura_core.platform.auth import Settings
+from database_reset import reset_database
 
 MIGRATION_HEAD_BEFORE = "0034_workflow_revision_updated"
 MIGRATION = "0036_briefing_manual_occurrences"
@@ -106,8 +107,11 @@ def test_migration_0036_upgrades_existing_rows_allows_manual_rows_and_downgrades
     from sqlalchemy import create_engine, text
     from sqlalchemy.exc import IntegrityError
 
-    # Works on a fresh database and on one kept from an earlier run.
-    _upgrade(url, "head")
+    # Start empty (also on a database kept from an earlier run) and stop at 0036: the later
+    # 0035_conversation_pinned_at revision cannot be downgraded, so head cannot walk back.
+    if os.environ.get("AURA_TEST_DEPENDENCIES_ISOLATED") == "1":
+        reset_database(url)
+    _upgrade(url, MIGRATION)
     command.downgrade(alembic_config(Settings(database_url=url)), MIGRATION_HEAD_BEFORE)
     engine = create_engine(url)
     schedule_id, day = uuid4(), date(2026, 11, 27)

@@ -37,6 +37,7 @@ from aura_core.domains.interaction.agents.public import (
     AgentCatalog,
 )
 from aura_core.domains.interaction.personas.public import ConfigurationNotFound
+from database_reset import migrate_fresh_database
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, OperationalError
 
@@ -161,6 +162,7 @@ async def test_live_built_in_aura_current_revision_tool_policy_resolves() -> Non
         )
     from aura_core.platform.database.engine import make_engine, session_factory
 
+    migrate_fresh_database(database_url)
     try:
         engine = make_engine(database_url)
     except ModuleNotFoundError as exc:

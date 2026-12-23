@@ -46,6 +46,7 @@ from aura_core.runtime.streaming.publisher import EventPublisher
 from authlib.jose import JsonWebKey, JsonWebToken
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from database_reset import reset_database
 from sqlalchemy import text, update
 
 from conftest import owner_client
@@ -87,6 +88,7 @@ async def sql_store() -> AsyncIterator[SqlConversationStore]:
             "set AURA_TEST_DATABASE_URL and AURA_TEST_DEPENDENCIES_ISOLATED=1 "
             "for a disposable PostgreSQL database"
         )
+    reset_database(database_url)
     engine = make_engine(database_url)
     sessions = session_factory(engine)
     try:

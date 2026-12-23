@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -35,10 +36,18 @@ class RunRow(Base):
     memory_embedding_generation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     memory_recall_metadata: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     tool_policy_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
-    tool_call_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    tool_calls_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    tool_timeout_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=30_000)
-    tool_retry_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tool_call_limit: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    tool_calls_used: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    tool_timeout_ms: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30_000, server_default="30000"
+    )
+    tool_retry_limit: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     client_time_zone: Mapped[str | None] = mapped_column(String(128))
     approval_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     pending_tool_call_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
@@ -48,7 +57,9 @@ class RunRow(Base):
     research_origin: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     research_activity: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     artifact_refs: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB)
-    document_search_used: Mapped[bool] = mapped_column(default=False, nullable=False)
+    document_search_used: Mapped[bool] = mapped_column(
+        default=False, nullable=False, server_default=text("false")
+    )
     provider: Mapped[str] = mapped_column(String(64), nullable=False)
     model_id: Mapped[str] = mapped_column(String(255), nullable=False)
     retry_of_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))

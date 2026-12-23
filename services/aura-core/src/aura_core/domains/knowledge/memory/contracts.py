@@ -889,8 +889,8 @@ _SECRET_PATTERNS = (
     re.compile(r"\bnpm_[A-Za-z0-9]{20,}\b", re.I),
     re.compile(r"\b(?:glpat-|pat_|token_)[A-Za-z0-9_-]{16,}\b", re.I),
     re.compile(
-        r"\b(?:otp|one[- ]time password|pin|passcode|recovery code|seed phrase|"
-        r"mnemonic)\s*[:=]?\s*[A-Za-z0-9 -]{4,}",
+        r"\b(?:(?:otp|pin)(?:[- ]?(?:code|number|nummer))?|one[- ]time password|passcode|"
+        r"recovery code|seed phrase|mnemonic)s?(?![A-Za-z])\s*[:=]?\s*[A-Za-z0-9 -]{4,}",
         re.I,
     ),
     re.compile(r"\b(?:ya29\.|1//)[A-Za-z0-9_-]{20,}\b"),
