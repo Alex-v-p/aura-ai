@@ -109,6 +109,9 @@ jobs:
       PGPASSWORD: fixture-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The contract tests compare with origin/dev.
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
@@ -117,13 +120,13 @@ jobs:
       - name: Provision one disposable database per DB-gated test variable
         run: bash .github/scripts/provision-test-databases.sh
       - name: Python verify (fails on unexpected skips)
-        run: uv run python tooling/ci/verify_all.py --group python --fail-on-skip --junit-dir reports
+        run: uv run python tooling/ci/verify_all.py --group python --fail-on-skip --junit-dir "$RUNNER_TEMP/reports"
       - name: Upload JUnit reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-junit
-          path: reports/
+          path: ${{ runner.temp }}/reports/
           if-no-files-found: warn
           retention-days: 14
 

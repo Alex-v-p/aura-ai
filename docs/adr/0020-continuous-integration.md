@@ -16,7 +16,7 @@ Three further facts shaped the design. PostgreSQL-gated tests skip when their DS
 1. **One workflow**, `.github/workflows/ci.yml`, on `pull_request` into `dev`, `main` and `feature/**` (including `labeled`/`unlabeled`), on `push` to `dev` and `main`, and on manual dispatch. `permissions: contents: read` at the top; the secrets job adds `pull-requests: read`. One concurrency group per PR or ref with cancel-in-progress. Every job has a timeout and runs on `ubuntu-latest`.
 2. **The workflow holds no check logic.** Jobs call the same entry points developers use ([`checks.md`](../development/checks.md)):
    - `architecture`: `uv run python tooling/architecture/check.py --base <ref> --strict-base --json`, full history. The base is `origin/<base branch>` on a PR and the pushed-over commit on a push. `--strict-base` makes an unresolvable base a failure instead of a silent fallback to `HEAD~1`; only manual runs use the default base.
-   - `python`: `uv run python tooling/ci/verify_all.py --group python --fail-on-skip --junit-dir reports`, JUnit reports uploaded as an artifact.
+   - `python`: `uv run python tooling/ci/verify_all.py --group python --fail-on-skip --junit-dir <temp dir>`, JUnit reports uploaded as an artifact.
    - `frontend`: `pnpm install --frozen-lockfile` in `frontend/`, then `verify_all.py --group frontend`. pnpm comes from `packageManager` and Node from `engines.node` in `frontend/package.json`. The Nx `check-generated` targets for the API clients run in this group (cross-area decision 7).
    - `deploy`: `verify_all.py --group deploy` (Compose config validation; no containers are started and no images are built).
    - `node`: `verify_all.py --group node` (hook and script tests under `.claude/hooks/` and `scripts/`).

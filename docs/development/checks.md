@@ -126,7 +126,7 @@ Tests that need PostgreSQL read a DSN from an environment variable (`AURA_TEST_D
 | Job | Command |
 |---|---|
 | `architecture` | `tooling/architecture/check.py --base origin/<base branch> --strict-base --json` (full history; only the PR label acknowledges protected changes) |
-| `python` | `verify_all.py --group python --fail-on-skip --junit-dir reports` against a PostgreSQL service, `AURA_REQUIRE_DB=1` |
+| `python` | `verify_all.py --group python --fail-on-skip --junit-dir <temp dir>` against a PostgreSQL service, `AURA_REQUIRE_DB=1` |
 | `frontend` | `pnpm install --frozen-lockfile`, then `verify_all.py --group frontend` |
 | `deploy` | `verify_all.py --group deploy` (Compose config only) |
 | `node` | `verify_all.py --group node` |
